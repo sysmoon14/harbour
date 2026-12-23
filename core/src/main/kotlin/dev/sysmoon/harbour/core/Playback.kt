@@ -19,7 +19,14 @@ data class Words(
 ) {
     /** Nothing here can show them, so the server has to put them in the picture. */
     val burnt get() = track.isEmpty() && url.isEmpty()
-    val label: String get() = listOf(Tongues.name(language).ifEmpty { title.ifEmpty { "Subtitles ${index + 1}" } }, if (forced) "Foreign parts only" else "", if (deaf) "With sounds described" else "").filter { it.isNotEmpty() }.joinToString("  \u00b7  ")
+    val name: String get() = Tongues.name(language).ifEmpty { title.ifEmpty { "Subtitles ${index + 1}" } }
+    val note: String get() = listOf(if (forced) "Foreign parts only" else "", if (deaf) "With sounds described" else "").filter { it.isNotEmpty() }.joinToString("  \u00b7  ")
+    val label: String get() = listOf(name, note).filter { it.isNotEmpty() }.joinToString("  \u00b7  ")
+
+    companion object {
+        /** The ones there's any way to show, with those in [mine] first: a disc can have thirty, in no order at all. */
+        fun offered(all: List<Words>, mine: String) = all.filter { !it.hopeless }.sortedBy { !Tongues.same(it.language, mine) }
+    }
 }
 
 /** Languages by their own codes, however the file spelled them. */
@@ -144,8 +151,12 @@ class Plan(
                     recipe.said("audio_codec") + " " + recipe.said("audio_layout"), if (heard.optBoolean("atmos_preserved")) "Atmos" else "", if (heard.optBoolean("passthrough")) "untouched" else "").filter { it.isNotBlank() }.joinToString(", "))
         }
 
-        /** Most addresses are from the root of Silo's API. A server that shares the work out gives whole ones. */
-        fun address(base: String, given: String) = if (given.startsWith("http://") || given.startsWith("https://")) given else base + "/" + given.trimStart('/')
+        /** [base] is the root of Silo's API. It gives addresses from there, or from the root of the server with the API's own path on the front, or whole ones when the work is shared out. */
+        fun address(base: String, given: String) = when {
+            given.startsWith("http://") || given.startsWith("https://") -> given
+            given.startsWith("/api/") -> base.substringBeforeLast("/api/") + given
+            else -> base + "/" + given.trimStart('/')
+        }
     }
 }
 

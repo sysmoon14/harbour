@@ -105,8 +105,8 @@ class PlayerTest {
 
     private fun sub(n: Int, language: String, more: String = "") = """{"track_id":"file:42:subtitle:$n","combined_index":$n,"source":"embedded","codec":"subrip","language":"$language","forced":false,"hearing_impaired":false,"label":"","delivery":"sidecar"$more}"""
     private fun decision(sound: Int) = if (refuse) """{"outcome":"adaptation_unavailable","session_id":"s1","terminal":{"reason":"transcode_disabled","message":"This film needs converting","retryable":false}}""" else """{"outcome":"playable","session_id":"s1","playback_plan":{"plan_id":"plan-${++plans}","plan_attempt_key":"v3:$plans","session_id":"s1","delivery":"$delivery",
-        "stream":{"url":"/stream/s1?n=$plans","protocol":"http_progressive","container":"mkv"},"timeline":{$timeline},"selected_tracks":{"audio":{"id":"","index":$sound}},"effective_recipe":{"video_codec":"hevc","audio_codec":"eac3","height":2160,"frame_rate":23.976},
-        "claims":{},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
+        "stream":{"url":"/api/v2/stream/s1?n=$plans","protocol":"http_progressive","container":"mkv"},"timeline":{$timeline},"selected_tracks":{"audio":{"id":"","index":$sound}},"effective_recipe":{"video_codec":"hevc","audio_codec":"eac3","height":2160,"frame_rate":23.976},
+        "claims":{},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
 
     private fun answer(x: Asked): Answer {
         calls += x
@@ -340,6 +340,18 @@ class PlayerTest {
         looper.idleFor(Duration.ofSeconds(30)); c.start().resume()
         until("where it was") { players.size == 2 && p.played.isNotEmpty() }; assertEquals(300.0, JSONObject(said("/playback/start").last().body).getDouble("start_position"), 1.0); assertFalse("still paused", p.going)
         p.picture(); c.pause().stop(); looper.idleFor(Duration.ofMinutes(6)); c.start(); assertTrue("not a film nobody remembers", a.isFinishing)
+    }
+
+    @Test fun `there is always a home to go back to`() {
+        val home = android.content.ComponentName(RuntimeEnvironment.getApplication(), HomeActivity::class.java)
+        val tasks = shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.app.ActivityManager::class.java))
+        fun behind(activities: Int) = tasks.setAppTasks(listOf(org.robolectric.shadows.ShadowAppTask.newInstance().also { shadowOf(it).setTaskInfo(android.app.ActivityManager.RecentTaskInfo().apply { baseActivity = home; numActivities = activities }) }))
+        fun started() = generateSequence { shadowOf(a).nextStartedActivity }.mapNotNull { it.component?.className }.toList()
+        watching(); assertTrue("the title is still up, and one press is still enough", controls.up); behind(1); key(back); assertTrue(a.isFinishing)
+        assertEquals("it's right behind", emptyList<String>(), started())
+        c.pause().stop().destroy()
+        watching(); key(up); key(back); assertFalse("asked for, so they go first", controls.up || a.isFinishing); behind(0); key(back); assertTrue(a.isFinishing)
+        assertEquals("it fell over during the film", listOf(home.className), started())
     }
 
     @Test fun `gone before Silo answered`() {

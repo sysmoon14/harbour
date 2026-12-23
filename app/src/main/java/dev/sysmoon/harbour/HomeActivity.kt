@@ -213,6 +213,8 @@ class HomeActivity : Activity() {
     /** Home pressed while already here: back to the first card. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // It was here all along after all, so it stays where they left it.
+        if (intent.getBooleanExtra(AS_IT_WAS, false)) return
         // On the way in from an app this can come first or second. Either way the question stands.
         if (resting) { setResting(false); return askWho() }
         if (aside) setAside(false)
@@ -912,7 +914,9 @@ class HomeActivity : Activity() {
     /** Several layers that move or fade together. They don't overlap, so fading them needs no drawing of its own. */
     private class Group(context: Context) : FrameLayout(context) { override fun hasOverlappingRendering() = false }
 
-    private companion object {
+    internal companion object {
+        /** Said by a film that has finished and couldn't see this behind it. */
+        const val AS_IT_WAS = "as_it_was"
         val DRIFT = AccelerateDecelerateInterpolator()
         const val PHONE = "phone"
         const val ALL = "all"

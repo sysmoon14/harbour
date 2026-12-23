@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.play
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
@@ -27,7 +28,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
@@ -41,6 +42,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
+import dev.sysmoon.harbour.HomeActivity
 import dev.sysmoon.harbour.core.Attempt
 import dev.sysmoon.harbour.core.Captions
 import dev.sysmoon.harbour.core.Decision
@@ -60,6 +62,7 @@ import dev.sysmoon.harbour.ui.OK
 import dev.sysmoon.harbour.ui.Toast
 import dev.sysmoon.harbour.ui.direction
 import org.json.JSONObject
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -109,6 +112,8 @@ class PlayerActivity : Activity() {
     private var untouched = 0
     private var pressed = 0L
     private var steps = ""
+    /** Whether they've pressed anything since this one began. */
+    private var touched = false
     private var note = ""
     private var gone = false
 
@@ -139,7 +144,7 @@ class PlayerActivity : Activity() {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = pause(false)
                 override fun onPause() = pause(true)
-                override fun onStop() = finish()
+                override fun onStop() = leave()
                 override fun onSeekTo(ms: Long) = go(ms / 1000.0)
                 override fun onSkipToNext() = playNext()
                 override fun onFastForward() = skip(true, 0)
@@ -175,7 +180,7 @@ class PlayerActivity : Activity() {
         val l = left ?: return
         left = null
         // The TV has been off, or this has been forgotten about: coming back to a film nobody asked for would be odd.
-        if (l.asleep || SystemClock.elapsedRealtime() - l.since > 5 * 60_000) return finish()
+        if (l.asleep || SystemClock.elapsedRealtime() - l.since > 5 * 60_000) return leave()
         paused = l.paused
         again(l.film, l.at)
     }
@@ -187,6 +192,14 @@ class PlayerActivity : Activity() {
         end()
         super.onStop()
         if (!isFinishing && left == null) finish()
+    }
+
+    /** Back to the home screen: the one behind this, just as it was. If it fell over during the film there isn't one, so a new one. */
+    private fun leave() {
+        val behind = runCatching { getSystemService(ActivityManager::class.java).appTasks.map { it.taskInfo } }.getOrNull()
+        if (behind != null && behind.none { it.numActivities > 0 && it.baseActivity?.className == HomeActivity::class.java.name })
+            startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(HomeActivity.AS_IT_WAS, true))
+        finish()
     }
 
     override fun onDestroy() {
@@ -204,6 +217,7 @@ class PlayerActivity : Activity() {
     // Getting a film.
 
     private fun opening(title: String, line: String) {
+        touched = false
         controls.title = title
         controls.line = line
         controls.next = ""
@@ -224,7 +238,7 @@ class PlayerActivity : Activity() {
             val n = runCatching { read(o) }.getOrNull()
             main.post {
                 if (mine != turn || gone) { if (n != null) stop(n, null, ""); return@post }
-                steps += ", Silo $told ms"
+                if (pressed > 0) steps += ", Silo $told ms"
                 if (n != null) begun(n) else giveUp(o.optString("failed").ifEmpty { no })
             }
         }
@@ -372,6 +386,10 @@ class PlayerActivity : Activity() {
             say()
         }
 
+        override fun onTracksChanged(t: Tracks) {
+            Log.i("Harbour", "Film: tracks " + t.groups.filter { it.isSelected }.joinToString { g -> g.getTrackFormat(0).run { "$id ${codecs ?: sampleMimeType} ${language.orEmpty()}" } })
+        }
+
         override fun onCues(group: CueGroup) { if (captions == null) lines.found(group.cues) }
 
         override fun onPlayerError(e: PlaybackException) = failed(e)
@@ -421,7 +439,7 @@ class PlayerActivity : Activity() {
                 main.post {
                     if (now !== n || gone) return@post
                     // It has forgotten us, so it's asked afresh. Or it was stopped on purpose, by someone else or for being left too long.
-                    if (e.code == 404) again(n.film.id, place()) else if (e.code == 410) { note = "Silo stopped it"; toast.say("Silo stopped this film"); main.postDelayed({ if (now === n) finish() }, 2_500) }
+                    if (e.code == 404) again(n.film.id, place()) else if (e.code == 410) { note = "Silo stopped it"; toast.say("Silo stopped this film"); main.postDelayed({ if (now === n) leave() }, 2_500) }
                 }
             }
         }
@@ -535,7 +553,7 @@ class PlayerActivity : Activity() {
                 if (ok) return@post finish()
                 controls.waiting = false
                 toast.say(why.replaceFirstChar { it.uppercase() })
-                main.postDelayed({ finish() }, 3_500)
+                main.postDelayed({ leave() }, 3_500)
             }
         }
     }
@@ -588,13 +606,14 @@ class PlayerActivity : Activity() {
     }
 
     private fun ended() {
-        if (next != null && !declined && untouched < ENOUGH) playNext() else finish()
+        if (next != null && !declined && untouched < ENOUGH) playNext() else leave()
     }
 
     private fun playNext() {
         val n = now ?: return
         val e = next ?: return
         untouched++
+        steps = "next"
         end()
         opening(n.film.title, e.line)
         collect { counter.begin(e.id, n.person, null, n.proof).orEmpty() }
@@ -617,7 +636,7 @@ class PlayerActivity : Activity() {
         val n = now ?: return
         when (panel.kind) {
             "menu" -> when (c.id) {
-                "words" -> n.plan.words.filter { !it.hopeless }.let { all -> panel.show("words", "Subtitles", listOf(Choice("", "Off", on = chosen == null)) + all.map { Choice(it.id, it.label, on = it.id == chosen?.id) }, all.indexOfFirst { it.id == chosen?.id } + 1) }
+                "words" -> Words.offered(n.plan.words, Locale.getDefault().language).let { all -> panel.show("words", "Subtitles", listOf(Choice("", "Off", on = chosen == null)) + all.map { Choice(it.id, it.name, it.note, on = it.id == chosen?.id) }, all.indexOfFirst { it.id == chosen?.id } + 1) }
                 "sound" -> panel.show("sound", "Sound", n.film.sounds.map { Choice("${it.index}", it.label, on = it.index == n.plan.sound) }, n.plan.sound)
                 "next" -> playNext()
                 "start" -> { panel.close(); go(0.0) }
@@ -663,16 +682,17 @@ class PlayerActivity : Activity() {
         val down = e.action == KeyEvent.ACTION_DOWN
         val once = down && e.repeatCount == 0
         val dir = direction(e.keyCode)
-        if (once) untouched = 0
         val back = e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE
+        if (once) { untouched = 0; if (!back) touched = true }
         when {
             back -> if (!down) when {
                 panel.kind == "words" || panel.kind == "sound" -> menu(panel.kind)
                 panel.open -> panel.close()
                 controls.target != null -> { main.removeCallbacks(land); controls.target = null; wake() }
                 controls.next.isNotEmpty() -> { declined = true; controls.next = "" }
-                controls.up && !paused && seen -> controls.show(false)
-                else -> finish()
+                // The title comes up by itself at the start, and that's when they see it's the wrong one. One press is enough then.
+                controls.up && !paused && touched -> controls.show(false)
+                else -> leave()
             }
             panel.open && dir != null -> if (down) { if (dir == Dir.UP || dir == Dir.DOWN) panel.move(dir) else if (once && dir == Dir.LEFT) { if (panel.kind == "menu") panel.close() else menu(panel.kind) } }
             panel.open && e.keyCode in OK -> if (once) panel.picked?.let(::picked)
@@ -687,7 +707,7 @@ class PlayerActivity : Activity() {
             e.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || e.keyCode == KeyEvent.KEYCODE_SPACE -> if (once) pause(!paused)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY -> if (once) pause(false)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE -> if (once) pause(true)
-            e.keyCode == KeyEvent.KEYCODE_MEDIA_STOP -> if (once) finish()
+            e.keyCode == KeyEvent.KEYCODE_MEDIA_STOP -> if (once) leave()
             e.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || e.keyCode == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> if (down) skip(true, e.repeatCount)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || e.keyCode == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> if (down) skip(false, e.repeatCount)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT -> if (once) playNext()
@@ -698,7 +718,7 @@ class PlayerActivity : Activity() {
     }
 
     /** Chooses tracks by which they are in the file. Its own choices go by language, which can't tell a film from its commentary. */
-    private class Picker(context: Context) : DefaultTrackSelector(context) {
+    internal class Picker(context: Context) : DefaultTrackSelector(context) {
         @Volatile private var sound = -1
         @Volatile private var sounds = 0
         @Volatile private var words = ""
@@ -712,16 +732,17 @@ class PlayerActivity : Activity() {
         }
 
         override fun selectAllTracks(info: MappedTrackInfo, formats: Array<Array<IntArray>>, mixed: IntArray, params: Parameters): Array<ExoTrackSelection.Definition?> {
-            val b = params.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, words.isEmpty())
+            // Said here rather than in the settings: those are gone over again afterwards, from the ones it was set up with.
+            val picks = super.selectAllTracks(info, formats, mixed, params)
             for (r in 0 until info.rendererCount) {
                 val groups = info.getTrackGroups(r)
                 when (info.getRendererType(r)) {
                     // Only if every one Silo knows of is here: with some left out, their order means nothing.
-                    C.TRACK_TYPE_AUDIO -> if (groups.length == sounds && sound in 0 until groups.length) b.addOverride(TrackSelectionOverride(groups[sound], 0))
-                    C.TRACK_TYPE_TEXT -> (0 until groups.length).map(groups::get).firstOrNull { it.getFormat(0).id == words }?.let { b.addOverride(TrackSelectionOverride(it, 0)) }
+                    C.TRACK_TYPE_AUDIO -> if (groups.length == sounds && sound in 0 until groups.length && info.getTrackSupport(r, sound, 0) == C.FORMAT_HANDLED) picks[r] = ExoTrackSelection.Definition(groups[sound], 0)
+                    C.TRACK_TYPE_TEXT -> picks[r] = (0 until groups.length).map(groups::get).firstOrNull { words.isNotEmpty() && it.getFormat(0).id == words }?.let { ExoTrackSelection.Definition(it, 0) }
                 }
             }
-            return super.selectAllTracks(info, formats, mixed, b.build())
+            return picks
         }
     }
 

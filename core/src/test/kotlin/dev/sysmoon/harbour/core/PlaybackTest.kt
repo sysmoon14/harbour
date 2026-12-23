@@ -24,6 +24,9 @@ class PlaybackTest {
     @Test fun `a plan is read as the server meant it`() {
         val p = plan()
         assertEquals("s1", p.session); assertFalse(p.hls); assertEquals(12.5, p.start, 0.0); assertEquals(7200.0, p.length, 0.0); assertEquals(1, p.sound); assertEquals(23.976, p.rate, 0.0)
+        assertEquals("as the server really says it", "$base/stream/s1?st=a%2Fb+c", Plan.address(base, "/api/v2/stream/s1?st=a%2Fb+c"))
+        assertEquals("https://silo.example/tv/api/v2/stream/s1", Plan.address("https://silo.example/tv/api/v2", "/api/v2/stream/s1"))
+        assertEquals("https://other.example/stream/v3/s1", Plan.address(base, "https://other.example/stream/v3/s1"))
         assertEquals("the signed part is kept to the letter", "$base/stream/s1?st=a%2Fb+c", p.url)
         assertEquals("$base/stream/s1/subtitles/0.vtt?file_id=42", p.words.single().url)
         assertEquals("2160p hevc, Dolby Vision, eac3 5.1, Atmos, untouched", p.picture)
@@ -164,4 +167,24 @@ class PlaybackTest {
         assertNull("already right", Rates.best(30.0, 60f, shield)); assertNull("nothing suits", Rates.best(25.0, 60f, listOf(60f))); assertNull(Rates.best(0.0, 60f, shield))
     }
 
+
+    @Test fun `their own language first`() {
+        fun w(i: Int, language: String, hopeless: Boolean = false) = Words("$i", i, "subrip", language, "", false, false, "", "$i", true, hopeless)
+        val all = listOf(w(0, "cze"), w(1, "eng"), w(2, "fre"), w(3, "en-GB"), w(4, "en", hopeless = true))
+        assertEquals(listOf(1, 3, 0, 2), Words.offered(all, "en").map { it.index })
+        assertEquals(listOf(2, 0, 1, 3), Words.offered(all, "fr").map { it.index })
+    }
+
+    @Test fun `skipping about`() {
+        assertEquals("a tap", 110.0, Skip.to(100.0, true, 0, 7200.0), 0.0)
+        assertEquals(90.0, Skip.to(100.0, false, 0, 7200.0), 0.0)
+        assertEquals("held for a while", 160.0, Skip.to(100.0, true, 90, 7200.0), 0.0)
+        assertEquals("not before the start", 0.0, Skip.to(4.0, false, 0, 7200.0), 0.0)
+        assertEquals("nor past the end", 7195.0, Skip.to(7190.0, true, 90, 7200.0), 0.0)
+        assertEquals("a length nobody knows", 160.0, Skip.to(100.0, true, 90, 0.0), 0.0)
+        assertEquals("2:03", Skip.clock(123.9)); assertEquals("1:02:03", Skip.clock(3723.0)); assertEquals("0:00", Skip.clock(-3.0))
+        assertEquals("as the credits begin", 1410.0, Skip.offer(1410.0, 1500.0), 0.0)
+        assertEquals("nobody has said", 1470.0, Skip.offer(0.0, 1500.0), 0.0)
+        assertEquals("that can't be right", 1470.0, Skip.offer(60.0, 1500.0), 0.0)
+    }
 }
