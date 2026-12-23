@@ -34,7 +34,6 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -227,6 +226,7 @@ class PlayerActivity : Activity() {
         rewind = intent.getIntExtra(REWIND, 0)
         pressed = intent.getLongExtra(PRESSED, 0L)
         steps = "screen ${SystemClock.elapsedRealtime() - pressed} ms"
+        Tap.ready(intent.getStringExtra(SERVER).orEmpty())
         look(intent)
         opening(intent.getStringExtra(TITLE).orEmpty(), intent.getStringExtra(LINE).orEmpty())
         val id = intent.getStringExtra(ASKED).orEmpty()
@@ -424,6 +424,7 @@ class PlayerActivity : Activity() {
         // The sound that comes with it is already the one asked for, unless the film is coming just as it is.
         picker.choose(if (plan.hls) -1 else plan.sound, now?.film?.sounds?.size ?: 0, if (plan.hls) "" else chosen?.track.orEmpty())
         chosen?.let { if (!it.burnt && (it.track.isEmpty() || plan.hls)) fetch(it) }
+        Tap.film = if (plan.hls) "" else plan.url
         val mine = turn
         suit(plan.rate) {
             if (mine != turn || player !== p) return@suit
@@ -596,6 +597,8 @@ class PlayerActivity : Activity() {
         main.removeCallbacks(tick)
         main.removeCallbacks(report)
         main.removeCallbacks(ahead)
+        // Some decoders are slow to let go. That isn't something going wrong with the film.
+        player?.removeListener(watcher)
         player?.release()
         player = null
         if (n != null) stop(n, at, note + if (dropped > 0) ". $dropped frames missed" else "")
@@ -887,7 +890,7 @@ class PlayerActivity : Activity() {
         val once = down && e.repeatCount == 0
         val dir = direction(e.keyCode)
         val back = e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE
-        if (once) { untouched = 0; if (!back) touched = true }
+        if (once) { untouched = 0; if (!back) { touched = true; now?.let { Tap.ready(it.base) } } }
         when {
             back -> if (!down) when {
                 panel.open && panel.kind != "menu" -> menu(panel.kind)
@@ -968,7 +971,7 @@ class PlayerActivity : Activity() {
                 .setTrackSelector(picker)
                 // Enough for a few seconds of the largest films, and never most of the memory there is.
                 .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 60_000, 1_000, 3_000).setTargetBufferBytes(minOf(96L shl 20, Runtime.getRuntime().maxMemory() / 2).toInt()).build())
-                .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setConnectTimeoutMs(8_000).setReadTimeoutMs(20_000).setUserAgent("HarbourTV")))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(Tap.Factory))
                 .setAudioAttributes(Talents.FILM, true)
                 .setHandleAudioBecomingNoisy(true)
                 // Near enough is quicker than exact.
@@ -979,6 +982,7 @@ class PlayerActivity : Activity() {
         private val NEAR = SeekParameters(3_000_000, 3_000_000)
         private const val ASKED = "asked"
         private const val FILM = "film"
+        private const val SERVER = "server"
         private const val PERSON = "person"
         private const val TITLE = "title"
         private const val LINE = "line"
@@ -998,9 +1002,9 @@ class PlayerActivity : Activity() {
         private const val LAST = -1L
         private const val END = "At the end of this"
 
-        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int, behind: List<File>): Intent = Intent(context, PlayerActivity::class.java)
+        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int, behind: List<File>, server: String): Intent = Intent(context, PlayerActivity::class.java)
             .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(AT, at).putExtra(CHILD, who.child)
-            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(PRESSED, SystemClock.elapsedRealtime())
+            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(SERVER, server).putExtra(PRESSED, SystemClock.elapsedRealtime())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }

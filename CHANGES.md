@@ -8,6 +8,7 @@
 * Coming back from something you started from Carry on, it is first in the row and the highlight is on it.
 * The film player can be turned on and off from the set-up page as well.
 * The film player has a new look. The picture and logo stay on the screen from the moment you press OK until the film begins, chapters have bigger pictures, skipping shows a strip of what's to either side, the list of choices is a small menu in the corner, and the next episode has a card with its own picture.
+* Films start sooner, and leaving one is quicker. Harbour is also as quick straight after an update as it is a week later: until now Android left each new version slow until it got round to it some night. That begins with the update after this one.
 * The glass on the home screen is properly frosted: smoother, darker, and coloured by what's behind it.
 * Left alone, the whole screen dims, the background too, and brightens at the first press.
 

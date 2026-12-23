@@ -80,6 +80,7 @@ class Controls(context: Context) : Layer(context) {
             val was = field
             if (was == v) return
             field = v
+            since = SystemClock.uptimeMillis()
             // The strip goes along by one, whichever way they went.
             slide.snap(if (was == null || v == null) 0f else if (v > was) 1f else -1f)
             slide.to(0f)
@@ -101,6 +102,9 @@ class Controls(context: Context) : Layer(context) {
     var quietly = false
         // A wait that's still going on when that stops counts from here, or the ring would flash up over the first of the film.
         set(v) { if (field != v) { field = v; since = SystemClock.uptimeMillis(); invalidate() } }
+
+    /** Whether to say there's a wait. A moment's isn't worth remarking on, nor is one while they're still choosing where to go. */
+    internal val turning get() = waiting && !quietly && target == null && SystemClock.uptimeMillis() - since > PATIENT
 
     private val shown = Glide(this, 0f, 180)
     private val held = Glide(this, 0f, 160)
@@ -186,9 +190,8 @@ class Controls(context: Context) : Layer(context) {
         if (j > 0f) skippable(c, j)
         val o = offer.step()
         if (o > 0f) after(c, o)
-        // A moment's wait isn't worth remarking on.
-        if (!waiting || quietly) return
-        if (SystemClock.uptimeMillis() - since > PATIENT) spin(c) else postInvalidateDelayed(PATIENT)
+        if (!waiting || quietly || target != null) return
+        if (turning) spin(c) else postInvalidateDelayed(PATIENT)
     }
 
     private fun bar(c: Canvas) {

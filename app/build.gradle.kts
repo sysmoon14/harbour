@@ -13,7 +13,7 @@ android {
         applicationId = "dev.sysmoon.harbour"
         minSdk = 28
         targetSdk = 35
-        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 13
+        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 30
         versionName = System.getenv("HARBOUR_VERSION") ?: "0.8.1"
     }
 

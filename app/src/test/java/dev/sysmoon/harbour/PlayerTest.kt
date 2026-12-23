@@ -240,6 +240,19 @@ class PlayerTest {
     private val curtain get() = find(Curtain::class.java)!!
     private val sheet by lazy { Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888) }
 
+    @Test fun `a ring for a long wait, but not over something that already says so`() {
+        open(); assertTrue(controls.waiting); looper.idleFor(Duration.ofSeconds(2))
+        assertFalse("the opening screen has its own", controls.turning)
+        // The first of the film is often there a moment before the rest of it.
+        p.listeners.toList().forEach { it.onRenderedFirstFrame() }
+        assertTrue(controls.waiting); assertFalse("no flash of it over the first picture", controls.turning)
+        looper.idleFor(Duration.ofMillis(600)); assertTrue(controls.turning)
+        p.become(Player.STATE_READY); assertFalse(controls.turning)
+        p.become(Player.STATE_BUFFERING); looper.idleFor(Duration.ofMillis(300)); assertFalse(controls.turning); looper.idleFor(Duration.ofMillis(300)); assertTrue(controls.turning)
+        key(right); assertFalse("still choosing where", controls.turning)
+        key(back); assertFalse("counted from when they stopped", controls.turning)
+    }
+
     @Test fun `off until it's asked for, and then OK plays it here`() {
         assertFalse(Hub.silo.player.on)
         val home = Robolectric.buildActivity(HomeActivity::class.java).setup()

@@ -1,6 +1,11 @@
 package dev.sysmoon.harbour.core
 
 import org.json.JSONArray
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 /** A build of Harbour that can be fetched. [sha256] is empty when GitHub doesn't say. */
 data class Release(val version: String, val title: String, val apk: String, val size: Long, val sha256: String)
@@ -8,6 +13,8 @@ data class Release(val version: String, val title: String, val apk: String, val 
 object Releases {
     const val REPO = "sysmoon14/harbour"
     const val FILE = "harbour.apk"
+    /** Android pairs it with [FILE] by name. */
+    const val WANTS = "harbour.dm"
     private val NUMBERS = Regex("""\d+(\.\d+)*""")
 
     /** The highest version in GitHub's list. One still being tried out is only for a TV that asked for those. */
@@ -19,6 +26,17 @@ object Releases {
             val name = o.optString("name").takeIf { it.isNotBlank() && it != "null" } ?: "Harbour $version"
             Release(version, name, f.getString("browser_download_url"), f.optLong("size"), f.optString("digest").takeIf { it.startsWith("sha256:") }?.substringAfter(':').orEmpty())
         }.maxWithOrNull { x, y -> compare(x.version, y.version) }
+    }
+
+    /**
+     * The parts of [apk] that Android should make ready when it goes on, put the way it likes to be told, or null if
+     * the build doesn't say. This is only right for Android 9 to 11.
+     */
+    fun wants(apk: File): ByteArray? = ZipFile(apk).use { z ->
+        val list = z.getEntry("assets/dexopt/baseline.prof") ?: return null
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { o -> o.putNextEntry(ZipEntry("primary.prof")); z.getInputStream(list).use { it.copyTo(o) }; o.closeEntry() }
+        out.toByteArray()
     }
 
     fun newer(candidate: String, installed: String) = compare(candidate, installed) > 0

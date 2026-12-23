@@ -47,7 +47,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** Main thread. Silo is asked at once, while the player is still getting itself on screen. [behind] is where there may be a picture for it to open with. */
     fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList()): Intent {
         val id = begin(card.target, who.id, if (fresh) 0.0 else null)
-        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind, behind)
+        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind, behind, silo.base)
     }
 
     /** On a worker. The film's own lettering and the face of whoever is watching, which the home screen has already. */

@@ -25,6 +25,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -47,7 +48,7 @@ import java.time.Duration
 @Config(sdk = [30, 34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class TvScreensTest {
     private val looper = shadowOf(Looper.getMainLooper())
-    private val build = ByteArray(300_000) { (it * 31).toByte() }
+    private var build = ByteArray(300_000) { (it * 31).toByte() }
     @Volatile private var print = MessageDigest.getInstance("SHA-256").digest(build).joinToString("") { "%02x".format(it) }
     @Volatile private var releases = "[]"
     @Volatile private var up = true
@@ -224,6 +225,32 @@ class TvScreensTest {
         assertNull(shadowOf(RuntimeApp.app).nextStartedActivity)
         assertNotNull("still there to choose", Hub.updates.ready)
         c.restart().start().resume()
+    }
+
+    @Test fun `if Android won't have what's sent along with a build, the build goes again by itself`() {
+        val whole = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(whole).use { z -> z.putNextEntry(java.util.zip.ZipEntry("assets/dexopt/baseline.prof")); z.write(ByteArray(900)) }
+        build = whole.toByteArray()
+        print = MessageDigest.getInstance("SHA-256").digest(build).joinToString("") { "%02x".format(it) }
+        releases = "[${release("99.3.0")}]"
+        home()
+        until("it is found") { Hub.updates.ready != null }
+        val said = mutableListOf<String>()
+        Hub.updates.install { said += it }
+        until("Android has it") { handedOver() }
+        until("nothing more to come") { Thread.getAllStackTraces().keys.none { it.name == "update" } }
+        // As above, that includes an answer with nothing in it.
+        looper.idle(); said.clear()
+        val first = installer.mySessions.single().sessionId
+        val no = Intent().putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_INVALID)
+        Updates.Answer().onReceive(a, no)
+        val second = installer.mySessions.single().sessionId
+        if (android.os.Build.VERSION.SDK_INT > 30) { assertEquals("newer ones are sent the build alone", first, second); assertTrue("wouldn't" in said.last()); return }
+        assertNotEquals("it was asked again", first, second)
+        assertFalse("and nobody was bothered with it", said.any { "wouldn't" in it })
+        Updates.Answer().onReceive(a, no)
+        assertEquals("but not for ever", second, installer.mySessions.single().sessionId)
+        assertTrue(said.last(), "wouldn't" in said.last())
     }
 
     @Test fun `the first time, Android's switch comes first and the update carries on after it`() {

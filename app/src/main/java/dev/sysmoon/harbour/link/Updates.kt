@@ -77,7 +77,7 @@ class Updates(private val context: Context) {
         answer = say
         say("Fetching Harbour ${r.version}")
         Thread({
-            val sent = runCatching { hand(fetch(r)) }.onFailure { Log.w("Harbour", "Update: ${it.message}") }.isSuccess
+            val sent = runCatching { fetch(r).let { hand(it, wants(it)) } }.onFailure { Log.w("Harbour", "Update: ${it.message}") }.isSuccess
             Hub.main.post { if (!sent) { busy = false; say("The update couldn't be fetched. Try again later.") } }
         }, "update").start()
     }
@@ -128,7 +128,14 @@ class Updates(private val context: Context) {
 
     private fun whole(file: File, r: Release) = (r.size == 0L || file.length() == r.size) && (r.sha256.isEmpty() || r.sha256 == MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) })
 
-    private fun hand(apk: File) {
+    /**
+     * What Android should make ready as it puts [apk] on, which is what the Play Store sends along too. Without it a new
+     * version is slow to open until Android gets round to it, some night soon. Newer Androids want it another way.
+     */
+    private fun wants(apk: File) = if (Build.VERSION.SDK_INT <= 30) runCatching { Releases.wants(apk) }.getOrNull() else null
+
+    private fun hand(apk: File, wants: ByteArray?) {
+        given = apk.takeIf { wants != null }
         val installer = context.packageManager.packageInstaller
         // Left over from a time nobody answered.
         installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
@@ -140,11 +147,14 @@ class Updates(private val context: Context) {
         val id = installer.createSession(how)
         installer.openSession(id).use { s ->
             s.openWrite(Releases.FILE, 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; s.fsync(out) }
+            wants?.let { w -> s.openWrite(Releases.WANTS, 0, w.size.toLong()).use { out -> out.write(w); s.fsync(out) } }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
             s.commit(PendingIntent.getBroadcast(context, id, Intent(context, Answer::class.java), flags).intentSender)
         }
     }
 
+    /** What was handed over with something extra. If Android won't have it, it might without. */
+    private var given: File? = null
     private var answer: (String) -> Unit = {}
 
     /** How Android got on with it. If all went well this app has already been replaced. */
@@ -173,6 +183,8 @@ class Updates(private val context: Context) {
         Hub.prefs.edit().remove(BACK).apply()
         if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
             Log.w("Harbour", "Update: $status ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+            val plain = given.takeIf { status == PackageInstaller.STATUS_FAILURE_INVALID }
+            if (plain != null && runCatching { hand(plain, null) }.isSuccess) { busy = true; return }
             answer(if (status == PackageInstaller.STATUS_FAILURE_CONFLICT) "That build has a different key, so Android won't put it over this one" else "Android wouldn't install the update")
         }
     }

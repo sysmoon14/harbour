@@ -1,0 +1,8 @@
+# What Android should make ready when Harbour is put on, instead of over the next few nights: all of
+# Harbour, and the parts of others it leans on to open and to play. See Updates.hand.
+Ldev/sysmoon/harbour/**;
+HSPLdev/sysmoon/harbour/**->**(**)**
+Landroidx/media3/**;
+HSPLandroidx/media3/**->**(**)**
+Lkotlin/**;
+HSPLkotlin/**->**(**)**

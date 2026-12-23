@@ -27,6 +27,20 @@ class TvTest {
         assertNull("a draft isn't out", Releases.newest("[${release("v3.0").replace("\"draft\":false", "\"draft\":true")}]", true))
     }
 
+    @Test fun `a build says what to make ready, and Android is told in its own way`() {
+        fun apk(vararg names: String) = java.io.File.createTempFile("build", ".apk").also { f ->
+            f.deleteOnExit()
+            java.util.zip.ZipOutputStream(f.outputStream()).use { z -> names.forEach { z.putNextEntry(java.util.zip.ZipEntry(it)); z.write(it.toByteArray()); z.closeEntry() } }
+        }
+        assertNull("it doesn't say", Releases.wants(apk("classes.dex")))
+        java.util.zip.ZipInputStream(Releases.wants(apk("classes.dex", "assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm"))!!.inputStream()).use { z ->
+            assertEquals("primary.prof", z.nextEntry.name)
+            assertEquals("assets/dexopt/baseline.prof", z.readBytes().decodeToString())
+            assertNull(z.nextEntry)
+        }
+        assertEquals("the same name, or Android wouldn't know what it was for", Releases.FILE.substringBefore('.'), Releases.WANTS.substringBefore('.'))
+    }
+
     @Test fun `the fingerprint, when there is one`() {
         assertEquals("abc", Releases.newest("[${release("v1", more = ",\"digest\":\"sha256:abc\"")}]", false)!!.sha256)
         assertEquals("", Releases.newest("[${release("v1", more = ",\"digest\":null")}]", false)!!.sha256)

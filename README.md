@@ -219,7 +219,9 @@ Only the TV's own command line may use these. Other apps can't, and saved keys a
 * A button press is arithmetic and one redraw. Nothing on that path touches a disk or a network.
 * Backgrounds are shown only from files already on the TV. New ones download while the remote has been still for a few seconds and Harbour is on screen, or overnight. A button press pauses them; opening an app stops them.
 * A film's picture is looked for once, in the background, and kept. It has to be at least 1920 by 1080, and Harbour measures how sharp it really is, as a small picture that has been stretched can say it is any size. If the first isn't sharp it looks at a few more and keeps the best. The background only starts to change half a second after you stop moving, and stays as it was if the picture isn't ready.
-* The film player starts asking Silo how to play something while its screen is still opening. Chapter pictures are fetched once the film is well under way, or when you ask for them.
+* The film player starts asking Silo how to play something while its screen is still opening, and gets a line open to the server before there's anything to fetch. Chapter pictures are fetched once the film is well under way, or when you ask for them.
+* A skip hangs up on what was being fetched instead of waiting for it, and the next piece comes down a line that was opened when you pressed the button.
+* Each update tells Android which parts of Harbour to get ready as it goes on, as the Play Store does. Otherwise a new version would be slower to open until Android got round to it, some night soon.
 * Aerials play on their own video layer behind the menus, wait until the menus have dimmed, and are let go before another app opens.
 * If aerials slow the menus on a TV, Harbour goes back to photos there by itself.
 * The phone page shows the measured time from press to picture.
