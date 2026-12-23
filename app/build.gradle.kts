@@ -42,6 +42,9 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     testOptions.unitTests.isIncludeAndroidResources = true
     testOptions.unitTests.all {
+        // Google's own copy of Maven Central, for the Android the tests run on: Central turns GitHub's machines away when they are busy.
+        it.systemProperty("robolectric.dependency.repo.id", "maven-central-mirror")
+        it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
         it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
         // So a failure on GitHub says why in the log.
         it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
