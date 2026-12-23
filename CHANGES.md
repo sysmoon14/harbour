@@ -11,6 +11,7 @@
 * Films start sooner, and leaving one is quicker. Harbour is also as quick straight after an update as it is a week later: until now Android left each new version slow until it got round to it some night. That begins with the update after this one.
 * Skipping about in a large 4K film is much quicker: under a second, where it could be four. A skip no longer leaves a still picture with the sound running on.
 * Subtitles say which is which when the film does: with sounds described, commentary, sing-along, or which kind of Chinese.
+* The home controls, and the film player's, open smoothly the first time as well, and presses in the player answer sooner.
 * The glass on the home screen is properly frosted: smoother, darker, and coloured by what's behind it.
 * Left alone, the whole screen dims, the background too, and brightens at the first press.
 

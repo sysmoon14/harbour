@@ -172,7 +172,24 @@ class Controls(context: Context) : Layer(context) {
     /** Paused is said large, unless there's something else on the screen to look at. */
     private fun mark() = held.to(if (up && !playing) 1f else 0f)
 
+    /**
+     * Draws everything once, too faintly to be seen. The first time costs the graphics chip several times what it does after that,
+     * so it's done while the film is still on its way instead of at their first press.
+     */
+    fun rehearse() { rehearsing = true; invalidate() }
+    private var rehearsing = false
+
     override fun paint(c: Canvas) {
+        if (rehearsing) {
+            rehearsing = false
+            if (shown.value == 0f) {
+                val all = c.saveLayerAlpha(0f, 0f, 1920f, 1080f, 1)
+                stopped(c, 1f)
+                bar(c)
+                who?.let { badge.draw(c, it, face, !hold || it.picture.isEmpty()) }
+                c.restoreToCount(all)
+            }
+        }
         val h = held.step()
         if (h > 0f) stopped(c, h)
         val a = shown.step()

@@ -69,7 +69,8 @@ class Chooser(context: Context) : Layer(context) {
 
     /** Runs when it has covered the screen, and again as it starts to clear. */
     var covering: (Boolean) -> Unit = {}
-    private var covered = false
+    var covered = false
+        private set
 
     init { visibility = View.INVISIBLE; Glass.watch(this) }
 

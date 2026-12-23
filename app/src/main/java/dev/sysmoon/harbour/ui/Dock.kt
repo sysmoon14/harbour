@@ -92,6 +92,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         arrow.strokeWidth = if (Kit.young) 3.4f else 2f
         below.color = if (Kit.young) Kit.TEXT else Kit.MUTED
         cameras = emptyList()
+        rehearsed = false
         // Names are cut to fit as they arrive, so take everything again.
         name = STRANGE
         invalidate()
@@ -106,6 +107,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
     fun raise(on: Boolean) {
         if (on == up) return
         up = on
+        rehearsed = true
         // On its way out it stays as it was, menu and all: a card that rearranges itself while it closes looks broken.
         if (on) {
             turning = null
@@ -130,6 +132,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
     /** Nobody can see it: the TV is asleep, or another app is in front. */
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) rehearsed = false
         if (up) if (visibility == VISIBLE) watch() else stills.stop()
     }
 
@@ -267,12 +270,39 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         }
     }
 
+    /**
+     * Draws the open card once, too faintly to be seen. The first time costs several frames, which nobody notices while the
+     * screen is still, and everybody does when they've just pressed down. False when there's no need.
+     */
+    fun rehearse(): Boolean {
+        if (rehearsed || up || lone || !there) return false
+        rehearsed = true
+        rehearsing = true
+        invalidate()
+        return true
+    }
+    /** Until it looks different, or the TV has thrown away what it kept ready because something else was in front. */
+    private var rehearsed = false
+    private var rehearsing = false
+
     override fun paint(c: Canvas) {
         // Over other apps the window is only as tall as it needs to be, and stands on the foot of the screen.
         c.translate(0f, height / k - 1080f)
         val p = open.step()
         val high = lid.step()
-        if (p <= 0f) { if (!lone) { glass(c); pill(c, 1f) }; return }
+        if (p <= 0f) {
+            if (lone) return
+            glass(c)
+            pill(c, 1f)
+            if (!rehearsing) return
+            rehearsing = false
+            val all = c.saveLayerAlpha(0f, 0f, 1920f, 1080f, 1)
+            val from = 1080f - FOOT - card()
+            Glass.pane(c, LEFT, from, RIGHT, 1080f - FOOT, ROUND)
+            c.translate(LEFT, from)
+            contents(c, .5f)
+            return c.restoreToCount(all)
+        }
         val top = 1080f - FOOT - high
         // The line grows into the card. Over other apps the card rises from below instead.
         val l: Float; val t: Float; val r: Float; val b: Float

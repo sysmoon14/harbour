@@ -487,7 +487,7 @@ class NightTest {
         val c = home(); val a = c.get(); val root = a.window.decorView
         val behind = find(root, Backdrop::class.java)
         until("the house") { Hub.house.weather != null && Hub.chips.size == 2 && Hub.chips.none { it.value.isEmpty() } }
-        val before = still(root, "c0-grown")
+        val before = still(root, "c0-grown"); val then = Hub.chips
         assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(behind.childs)
         Hub.silo.choose("kids"); looper.idle()
         assertTrue(dev.sysmoon.harbour.ui.Kit.young)
@@ -511,8 +511,8 @@ class NightTest {
         until("their rows") { library().firstOrNull()?.second == titles("ana") }
         a.key(down, back); nav(a).reset(); a.key(left); looper.idleFor(Duration.ofSeconds(3))
         val after = still(root, "c11-grown-again")
-        // All but the clock, which may have moved on.
-        for (b in listOf(before, after)) Canvas(b).drawRect(1640f, 20f, 1900f, 120f, Paint())
+        // All but the clock, and the temperature, which may have moved on.
+        for (b in listOf(before, after)) { Canvas(b).drawRect(1640f, 20f, 1900f, 120f, Paint()); if (Hub.chips != then) Canvas(b).drawRect(60f, 940f, 900f, 1080f, Paint()) }
         val off = (0 until 1080 step 2).flatMap { y -> (0 until 1920 step 2).filter { before.getPixel(it, y) != after.getPixel(it, y) }.map { it to y } }
         assertEquals("as it was before, but not from ${off.minOfOrNull { it.first }},${off.minOfOrNull { it.second }} to ${off.maxOfOrNull { it.first }},${off.maxOfOrNull { it.second }}", 0, off.size)
         c.pause().stop().destroy()

@@ -68,6 +68,8 @@ class Updates(private val context: Context) {
         return "Harbour ${r.version} is ready. It's in settings, at the top."
     }
     private var welcomed = false
+    /** Whether this is the first run of this version. */
+    val fresh get() = was != BuildConfig.VERSION_NAME
 
     /** Fetches it and hands it to Android, which asks before putting it on. The first time, Android has to be told Harbour may. */
     fun install(say: (String) -> Unit) {

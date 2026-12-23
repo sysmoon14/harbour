@@ -78,6 +78,7 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 import org.json.JSONObject
+import kotlin.math.ceil
 
 /**
  * A film from Silo, full screen, in a process of its own.
@@ -320,7 +321,7 @@ class PlayerActivity : Activity() {
         curtain.title = title
         curtain.show(intent.getStringArrayExtra(BEHIND).orEmpty().map(::File), solid = true)
         controls.quietly = true
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        awake(true)
         engine()
     }
 
@@ -443,6 +444,7 @@ class PlayerActivity : Activity() {
         }
         main.removeCallbacks(tick)
         main.post(tick)
+        main.post(controls::rehearse)
     }
 
     /** Sets the TV to the film's own rate if it has one that suits, and then goes on. */
@@ -548,7 +550,7 @@ class PlayerActivity : Activity() {
         val from = Skip.offer(n.film.credits, n.plan.length)
         if (e == null || declined || n.plan.length <= 0 || at < from || controls.target != null || strip.open) { controls.next = null; return }
         controls.next = e
-        controls.nextIn = if (goesOn) (n.plan.length - at).toInt() else -1
+        controls.nextIn = if (goesOn) ceil(n.plan.length - at).toInt().coerceAtLeast(1) else -1
     }
     private val goesOn get() = untouched < ENOUGH && bedtime != LAST
 
@@ -747,12 +749,18 @@ class PlayerActivity : Activity() {
         main.removeCallbacks(settle)
         main.postDelayed(settle, 4_000)
         main.removeCallbacks(restful)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        awake(true)
         // Left paused, the screen may rest like any other.
         if (paused) main.postDelayed(restful, 10 * 60_000)
     }
     private val settle = Runnable { if (!paused && seen && controls.target == null) controls.show(false) }
-    private val restful = Runnable { if (paused) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    private val restful = Runnable { if (paused) awake(false) }
+
+    /** Android lays the whole window out again whenever it's told this, even if it was so already. On a slow TV that is several frames. */
+    private fun awake(on: Boolean) {
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if ((window.attributes.flags and flag != 0) != on) window.setFlags(if (on) flag else 0, flag)
+    }
 
     /** Shows where it would go, and goes once they stop. */
     private fun skip(forward: Boolean, repeats: Int) {
@@ -870,7 +878,7 @@ class PlayerActivity : Activity() {
         if (now == null) return@Runnable
         if (!paused) pause(true)
         main.removeCallbacks(restful)
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        awake(false)
     }
 
     private fun wear(n: Now, w: Words?) {

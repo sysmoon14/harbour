@@ -131,7 +131,12 @@ class HomeActivity : Activity() {
         chooser = Chooser(this)
         // Whatever is under a screenful of glass needn't be drawn.
         browse.covering = { cover(browsing = it) }
-        chooser.covering = { cover(choosing = it) }
+        // A new version has all its drawing to work out again. The first time, home stays there behind the question while it does.
+        var fresh = Hub.updates.fresh
+        chooser.covering = { on ->
+            if (on && fresh) Hub.main.postDelayed({ if (chooser.covered) cover(choosing = true) }, 1_500) else cover(choosing = on)
+            fresh = false
+        }
         doorstep = Doorstep(this) {}.apply { alpha = 0f; visibility = View.INVISIBLE }
         menu = FrameLayout(this)
         scrim = Scrim(this)
@@ -220,6 +225,7 @@ class HomeActivity : Activity() {
         Hub.main.removeCallbacks(tick)
         Hub.main.removeCallbacks(doze)
         Hub.main.removeCallbacks(drift)
+        Hub.main.removeCallbacks(rehearse)
         Hub.main.removeCallbacks(lateData)
         super.onStop()
     }
@@ -891,6 +897,18 @@ class HomeActivity : Activity() {
         Hub.main.removeCallbacks(drift)
         if (Habits.away > 0) Hub.main.postDelayed(doze, Habits.away * 60_000L)
         if (Habits.aside > 0) Hub.main.postDelayed(drift, Habits.aside * 1_000L)
+        Hub.main.removeCallbacks(rehearse)
+        Hub.main.postDelayed(rehearse, 700)
+    }
+    /**
+     * A moment without a press is the time to get the home controls ready to open. That includes the rest making way for them:
+     * for two frames it's a shade less than solid, which takes the graphics chip some work the first time and can't be seen.
+     */
+    private val rehearse = Runnable {
+        if (resting || aside || moving || chooser.open || browse.open || !dock.rehearse()) return@Runnable
+        val all = listOf(headline, tabs, rail, top).filter { it.alpha == 1f }
+        for (v in all) v.alpha = .99f
+        rail.postOnAnimation { rail.postOnAnimation { for (v in all) if (v.alpha == .99f) v.alpha = 1f } }
     }
 
     /** Left alone for a few seconds, everything dims where it is, the picture too, as if the lights had gone down. It comes back quicker than it went. */
