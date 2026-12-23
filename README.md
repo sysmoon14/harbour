@@ -191,6 +191,7 @@ Backgrounds use at most 700 MB, or a tenth of the free space if that is less.
 | | Source | Rights |
 |---|---|---|
 | Your photos | Your Immich server | Yours; kept in the app's private storage |
+| A child's scenes | Drawn for Harbour, in `art/scenes` | Part of this project |
 | Landscapes | Wikimedia Commons, featured landscapes | Free licences; the credit is shown on the resting screen |
 | Aerials | [AerialCommunity](https://github.com/glouel/AerialCommunity), by Joshua Michaels and Hal Bergman | Given for use with the Aerial screensaver project |
 | Aerials | [AerialShots](https://github.com/RobinFrcd/AerialShots), by Robin Fourcade | Given for use with the Aerial screensaver project |
