@@ -22,6 +22,7 @@ import dev.sysmoon.harbour.link.Net
 import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Backgrounds already on this TV. Only these are ever shown, so nothing on
@@ -31,8 +32,10 @@ class Store(private val context: Context, private val gate: QuietGate) {
     private val dir = File(context.noBackupFilesDir, "backdrops")
     private val index = File(dir, "index.json")
     private val busy = AtomicBoolean()
-    @Volatile private var nextAt = 0L
-    @Volatile private var changed = false
+    /** How many times the choices have changed. A run answers the one it began with, never a later one. */
+    private val asks = AtomicInteger()
+    /** The last ask that was answered, and when it is worth asking for more. */
+    @Volatile private var rest = -1 to 0L
 
     @Volatile var ready = emptyList<Scene>()
         private set
@@ -40,7 +43,7 @@ class Store(private val context: Context, private val gate: QuietGate) {
 
     fun file(scene: Scene) = File(dir, scene.key)
     /** The choices changed: drop any run under way, and let the next request start afresh. */
-    fun askAgain() { nextAt = 0; changed = true }
+    fun askAgain() { asks.incrementAndGet() }
 
     /** Worker thread. */
     fun load(): List<Scene> {
@@ -56,15 +59,15 @@ class Store(private val context: Context, private val gate: QuietGate) {
     /** Asks for more if the store is short or a day old. Does nothing during a run, or soon after one: hourly at most, or ten minutes after a failure. */
     fun refill(cancelled: () -> Boolean, done: () -> Unit = {}) {
         val now = SystemClock.elapsedRealtime()
-        if (now < nextAt) return done()
+        if (rest.let { (ask, until) -> ask == asks.get() && now < until }) return done()
         if (!busy.compareAndSet(false, true)) return done()
         Hub.slow.execute {
-            changed = false
-            val stop = { changed || cancelled() }
-            try { val ok = fill(stop); if (!stop()) nextAt = now + if (ok) 60 * 60_000 else 10 * 60_000 } catch (e: Exception) { Log.w("Harbour", "Backgrounds: ${e.message}") } finally {
+            val ask = asks.get()
+            val stop = { asks.get() != ask || cancelled() }
+            try { val ok = fill(stop); if (!stop()) rest = ask to now + if (ok) 60 * 60_000 else 10 * 60_000 } catch (e: Exception) { Log.w("Harbour", "Backgrounds: ${e.message}") } finally {
                 busy.set(false)
                 // New choices made during this run are started on now, not whenever someone next asks.
-                if (changed && !cancelled()) refill(cancelled, done) else done()
+                if (asks.get() != ask && !cancelled()) refill(cancelled, done) else done()
             }
         }
     }
@@ -100,10 +103,7 @@ class Store(private val context: Context, private val gate: QuietGate) {
             val wanted = Hub.immich.find(OWN)
             take(wanted, OWN, Hub.prefs.getStringSet("bg.bad", emptySet()).orEmpty(), cancelled)
             if (!Hub.immich.ready) { forgetOwn(); return true }
-            if (cancelled()) return true
-            val keep = wanted.mapTo(HashSet()) { it.key }
-            remove(ready.filter { it.kind == SceneKind.OWN && it.key !in keep }.map { it.key })
-            Hub.prefs.edit().putLong("bg.day.OWN", today).apply { if (wanted.isEmpty()) putString("bg.note.OWN", "Nothing matched today") else remove("bg.note.OWN") }.apply()
+            finish(wanted, today, cancelled)
             true
         } catch (e: Exception) {
             Log.w("Harbour", "Immich: ${e.message}")
@@ -112,9 +112,24 @@ class Store(private val context: Context, private val gate: QuietGate) {
         }
     }
 
+    /** That's today's done, unless the choices changed while the last photo was being put away. Never at the same time as [changeOwn]. */
+    @Synchronized private fun finish(wanted: List<Scene>, today: Long, cancelled: () -> Boolean) {
+        if (cancelled()) return
+        val keep = wanted.mapTo(HashSet()) { it.key }
+        remove(ready.filter { it.kind == SceneKind.OWN && it.key !in keep }.map { it.key })
+        Hub.prefs.edit().putLong("bg.day.OWN", today).apply { if (wanted.isEmpty()) putString("bg.note.OWN", "Nothing matched today") else remove("bg.note.OWN") }.apply()
+    }
+
+    /**
+     * Different photos were chosen: the old ones go at once, and new ones are asked for. All one step, so
+     * a run that is just finishing, or just starting, can't take today as done with the old ones.
+     */
+    @Synchronized fun changeOwn() { forgetOwn(); askAgain() }
+
     /** Takes the household's photos off this TV, half-finished ones too. */
-    @Synchronized fun forgetOwn() {
+    @Synchronized private fun forgetOwn() {
         load()
+        Hub.prefs.edit().remove("bg.day.OWN").apply()
         remove(ready.filter { it.kind == SceneKind.OWN }.map { it.key })
         dir.listFiles()?.filter { SceneKind.OWN.ending in it.name }?.forEach { it.delete() }
     }

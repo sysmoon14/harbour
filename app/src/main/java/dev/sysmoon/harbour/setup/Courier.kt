@@ -71,7 +71,7 @@ object Courier {
             } else said += "not Silo (${answer.optString("why", "the sign-in wasn't approved")})"
         }
         line.send(JSONObject().put("done", said.joinToString(", ")).toString())
-        Hub.backdrops.askAgain()
+        if (settings.has("immich.key")) Hub.backdrops.changeOwn() else Hub.backdrops.askAgain()
         Hub.main.post { Hub.house.restart(); Hub.changed() }
         return "Copied: ${said.joinToString(", ")}"
     }

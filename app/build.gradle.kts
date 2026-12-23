@@ -41,7 +41,11 @@ android {
     buildFeatures { buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     testOptions.unitTests.isIncludeAndroidResources = true
-    testOptions.unitTests.all { it.maxParallelForks = 2 }
+    testOptions.unitTests.all {
+        it.maxParallelForks = 2
+        // So a failure on GitHub says why in the log.
+        it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
     packaging.resources.excludes += setOf("META-INF/versions/**", "META-INF/*.kotlin_module", "kotlin/**", "DebugProbesKt.bin", "META-INF/LICENSE.md", "org/bouncycastle/**/*.properties")
 }
 

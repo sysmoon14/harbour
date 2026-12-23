@@ -105,7 +105,7 @@ class ImmichTest {
     }
 
     private fun until(what: String, ok: () -> Boolean) {
-        repeat(300) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
+        repeat(PATIENCE) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
         throw AssertionError("Never happened: $what\n" + calls.joinToString("\n") + "\n" + Hub.prefs.getString("bg.note.OWN", ""))
     }
 
@@ -153,6 +153,15 @@ class ImmichTest {
         page("/api/immich/forget", JSONObject())
         assertEquals(emptyList<Scene>(), own()); assertEquals(emptyList<String>(), files())
         assertFalse(Hub.immich.connected)
+    }
+
+    @Test fun `choices made just as the last photo lands are still answered`() {
+        page("/api/immich", JSONObject().put("url", immich()).put("key", "secret-key"))
+        fun wait(what: String, ok: () -> Boolean) { val end = System.nanoTime() + 20_000_000_000; while (!ok()) { if (System.nanoTime() > end) throw AssertionError("Never happened: $what"); looper.idleFor(Duration.ofMillis(1)) } }
+        repeat((System.getenv("HARBOUR_TIMES") ?: "12").toInt()) {
+            choose("album:$coast"); wait("the album, time $it") { own().size == 6 }
+            choose("person:$nell"); wait("the person, time $it") { own().size == 3 && own().all { p -> p.url in (20..22).map { n -> "immich:${id(n)}" } } }
+        }
     }
 
     @Test fun `immich 2 is asked in its own form, and missing permissions are named`() {

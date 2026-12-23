@@ -76,7 +76,7 @@ class ConnectionsTest {
 
     /** Real network threads and the paused main thread, taking turns. */
     private fun until(what: String, ok: () -> Boolean) {
-        repeat(400) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
+        repeat(PATIENCE) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
         throw AssertionError("Never happened: $what\n" + calls.joinToString("\n"))
     }
 

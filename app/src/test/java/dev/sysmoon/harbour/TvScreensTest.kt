@@ -80,7 +80,7 @@ class TvScreensTest {
 
     private fun home() { c = Robolectric.buildActivity(HomeActivity::class.java).setup(); installer = a.packageManager.packageInstaller; looper.idleFor(Duration.ofSeconds(1)) }
     private fun until(what: String, ok: () -> Boolean) {
-        repeat(300) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
+        repeat(PATIENCE) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
         throw AssertionError("Never happened: $what\n" + org.robolectric.shadows.ShadowLog.getLogsForTag("Harbour").joinToString("\n") { it.msg })
     }
     private fun key(vararg codes: Int, holdMs: Long = 40) = codes.forEach { code ->
@@ -185,6 +185,9 @@ class TvScreensTest {
         assertEquals("first in the list", "update", list.picked!!.id)
         key(ok)
         until("Android has it") { handedOver() }
+        // The stand-in for Android answers at once, from that thread and with nothing in it. Let that go by first.
+        until("nothing more to come") { Thread.getAllStackTraces().keys.none { it.name == "update" } }
+        looper.idle()
         assertTrue("every byte", build.contentEquals(File(a.cacheDir, "update/harbour-99.1.0.apk").readBytes()))
         assertEquals("dev.sysmoon.harbour", installer.mySessions.single().appPackageName)
 

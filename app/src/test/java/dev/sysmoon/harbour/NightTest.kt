@@ -139,7 +139,7 @@ class NightTest {
     }
 
     private fun until(what: String, ok: () -> Boolean) {
-        repeat(300) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
+        repeat(PATIENCE) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
         throw AssertionError("Never happened: $what\n" + asked.joinToString("\n") { "${it.method} ${it.path}?${it.query} ${it.headers["x-profile-id"]}" } + house.asked)
     }
 

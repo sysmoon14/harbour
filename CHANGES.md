@@ -6,3 +6,4 @@
 * The gear at the top opens a short settings list: the TV's own settings, set-up from your phone, which home screen the TV opens on, and updates.
 * Harbour finds its own updates. A gold dot on the settings button means there is one; OK fetches it and Android asks before putting it on.
 * Coming home asks Ferry for your channels again, so a new favourite is there at once.
+* Photos you choose on your phone just as the last batch arrives are no longer left until the next day.

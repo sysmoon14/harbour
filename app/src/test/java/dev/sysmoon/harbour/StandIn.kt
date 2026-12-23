@@ -26,6 +26,9 @@ object Later {
     fun start(looper: org.robolectric.shadows.ShadowLooper) = looper.idleFor(java.time.Duration.ofHours(3L * ++runs))
 }
 
+/** How many looks before something is said never to happen: at least half a minute, as GitHub's machines can be slow. */
+const val PATIENCE = 1_500
+
 class Asked(val method: String, val path: String, val query: String, val headers: Map<String, String>, val body: String)
 
 /** What a stand-in answers: text, a file, somewhere else to go, or a stream that stays open. */

@@ -92,8 +92,7 @@ class SetupActions(private val closed: () -> Boolean) {
 
     /** Off the TV first, so nothing you just unpicked can still appear. */
     private fun changePhotos() {
-        Hub.backdrops.askAgain()
-        Hub.backdrops.forgetOwn()
+        Hub.backdrops.changeOwn()
         Hub.backdrops.refill(closed)
     }
 
