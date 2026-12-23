@@ -200,10 +200,13 @@ private class Still(context: Context) : View(context) {
         set(v) { field = v; invalidate() }
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
     private val box = RectF()
+    private val word = Kit.text(Kit.body, 32f, Kit.MUTED).apply { textAlign = Paint.Align.CENTER }
 
     override fun onDraw(c: Canvas) {
         c.drawColor(0xFF000000.toInt())
-        val b = picture ?: return
+        val b = picture
+        // A camera on a battery takes a few seconds to wake.
+        if (b == null) { word.textSize = 32f * height / 1080f; c.drawText("Getting a picture\u2026", width / 2f, height / 2f, word); return }
         val s = minOf(width.toFloat() / b.width, height.toFloat() / b.height)
         box.set((width - b.width * s) / 2f, (height - b.height * s) / 2f, (width + b.width * s) / 2f, (height + b.height * s) / 2f)
         c.drawBitmap(b, null, box, smooth)

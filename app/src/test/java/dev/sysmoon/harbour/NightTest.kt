@@ -754,7 +754,7 @@ class NightTest {
         val c = home(); val a = c.get(); val root = a.window.decorView
         until("the house") { Hub.chips.size == 2 }
         until("the weather") { Hub.house.weather?.words?.contains("8") == true }
-        assertEquals("On its schedule", Hub.chips[1].value.substringAfter(" \u00b7 "))
+        assertTrue("nothing about its schedule, which it is following", Hub.chips[1].value.endsWith("\u00b0 now"))
         a.key(down, right)
         shot(root, "n4-climate")
         a.key(ok); shot(root, "n4-climate-options")
@@ -848,6 +848,9 @@ class NightTest {
         a.key(ok); looper.idleFor(Duration.ofSeconds(1))
         assertNull(shadowOf(a).nextStartedActivity); assertEquals(0f, cards.translationY); assertEquals(1f, words.alpha)
         assertFalse("and nobody is asked who they are", chooser(a).open)
+        looper.idleFor(Duration.ofSeconds(12)); assertTrue(cards.translationY > 200f)
+        a.key(ok, holdMs = 700); looper.idleFor(Duration.ofSeconds(1))
+        assertFalse("nor does holding it open a menu", chooser(a).open); assertEquals(0f, cards.translationY)
         looper.idleFor(Duration.ofSeconds(12)); assertTrue(cards.translationY > 200f)
         a.key(back); assertEquals("nor does Back do anything more", 0, nav(a).card)
         looper.idleFor(Duration.ofSeconds(12)); a.key(right); looper.idleFor(Duration.ofSeconds(1))

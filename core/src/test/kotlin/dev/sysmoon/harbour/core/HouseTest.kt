@@ -46,7 +46,7 @@ class HouseTest {
         val zone = """{"entity_id":"climate.den","state":"auto","attributes":{"friendly_name":"Den","hvac_modes":["auto","heat","off"],"preset_modes":["none","boost"],"preset_mode":"%s",
             "current_temperature":18.9,"temperature":16,"min_temp":5,"max_temp":28,"target_temp_step":0.5,"hvac_action":"%s","reason":"16\u00b0 until tomorrow 07:00, then 19\u00b0"}}"""
         val c = chip(zone.format("none", "idle"))
-        assertEquals(listOf("18.9\u00b0 now \u00b7 On its schedule", "16\u00b0", "16\u00b0 until tomorrow 07:00, then 19\u00b0"), listOf(c.value, c.big, c.note))
+        assertEquals(listOf("18.9\u00b0 now", "16\u00b0", "16\u00b0 until tomorrow 07:00, then 19\u00b0"), listOf(c.value, c.big, c.note))
         assertFalse(c.lit); assertNull("OK turns the dial, not the heating off", c.call)
         assertEquals("16.5\u00b0", House.turned(c, 1).big)
         assertEquals("one place to look in the menu", listOf("Follow its schedule" to true, "Keep one temperature" to false, "Off" to false, "Boost" to false), c.menu.map { it.label to it.lit })

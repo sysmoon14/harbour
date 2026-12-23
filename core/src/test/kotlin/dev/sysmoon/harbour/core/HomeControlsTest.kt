@@ -29,9 +29,10 @@ class HomeControlsTest {
     @Test fun `while it is boosted, stopping comes first and it says until when`() {
         val at = java.time.OffsetDateTime.now().withHour(18).withMinute(5).withSecond(0).withNano(0)
         val c = chip(zone("boost", ""","boost_until":"$at""""))
-        assertEquals("18.9\u00b0 now \u00b7 Boost until 18:05", c.value)
+        assertEquals("Boost until 18:05", c.value)
         assertEquals("Stop boost" to HouseCall("hearth", "cancel_boost"), c.menu.first { it.part == 2 }.let { it.label to it.call })
         assertEquals("18.9\u00b0 now \u00b7 Boost", chip(zone("boost", ""","boost_until":null""")).value)
+        assertEquals("kept at one temperature when it has a schedule", "18.9\u00b0 now \u00b7 Held", chip(zone("none").replace("\"state\":\"auto\"", "\"state\":\"heat\"")).value)
     }
 
     @Test fun `hot water is for the whole house`() {

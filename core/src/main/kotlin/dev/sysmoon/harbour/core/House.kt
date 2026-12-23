@@ -78,16 +78,18 @@ object House {
         val busy = text("hvac_action").takeIf { it in BUSY }
         // A boost that can be asked for by the hour. Others only have it on or off.
         val timed = a.has("boost_minutes") && a.has("zone_id")
+        val until = if (boost == null) "" else clock(text("boost_until"))
+        val modes = a.list("hvac_modes")
+        // Following its schedule is what it usually does, so only something else is worth the room.
         val how = when {
             s == "off" -> "Off"
-            boost != null -> listOf(boost.sentence(), clock(text("boost_until")).let { if (it.isEmpty()) "" else "until $it" }).filter { it.isNotEmpty() }.joinToString(" ")
+            boost != null -> boost.sentence() + if (until.isEmpty()) "" else " until $until"
             busy != null -> busy.sentence()
-            s == "auto" -> "On its schedule"
+            s == "heat" && "auto" in modes -> "Held"
             else -> ""
         }
         val menu = ArrayList<Chip>()
         fun option(label: String, icon: String, on: Boolean, part: Int, call: HouseCall) { menu += Chip(id, label, icon, if (on) "Now" else "", on, call, part = part) }
-        val modes = a.list("hvac_modes")
         val presets = a.list("preset_modes")
         for (m in modes.sortedBy { MODES.keys.indexOf(it).let { i -> if (i < 0) 99 else i } }) if (m != "off") {
             val (label, icon) = MODES[m] ?: (m.sentence() to "heat")
@@ -102,7 +104,7 @@ object House {
             p == "boost" && timed -> for (m in spells(n("boost_minutes", 60.0).toInt())) option("Boost ${spell(m)}", "fire", false, 2, HouseCall("hearth", "boost", with = mapOf("minutes" to m)))
             else -> option(p.sentence(), "fire", p == boost, 2, HouseCall("climate", "set_preset_mode", with = mapOf("preset_mode" to p)))
         }
-        return Chip(id, name, "heat", listOf(if (now == null) "" else "$now\u00b0 now", how).filter { it.isNotEmpty() }.joinToString(" \u00b7 ").ifEmpty { s.sentence() },
+        return Chip(id, name, "heat", listOf(if (now == null || until.isNotEmpty()) "" else "$now\u00b0 now", how).filter { it.isNotEmpty() }.joinToString(" \u00b7 ").ifEmpty { s.sentence() },
             busy == "heating", null,
             if (s == "off" || want == null) null else Dial(want.toDouble(), n("min_temp", 5.0), n("max_temp", 30.0), n("target_temp_step", .5).coerceAtLeast(.1)),
             big = when { s == "off" -> ""; want != null -> "${number(want)}\u00b0"; low != null && high != null -> "$low\u2013$high\u00b0"; else -> "" },
