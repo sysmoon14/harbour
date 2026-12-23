@@ -121,12 +121,17 @@ class Art(context: Context) : Pictures {
     private fun name(key: String) = MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
     private fun prune(where: File, most: Int) { where.listFiles()?.let { l -> if (l.size > most) l.sortedBy { it.lastModified() }.take(most / 3).forEach { it.delete() } } }
 
+    /** A card and its lettering often want the same file at the same moment. One fetches it and the other waits. */
+    private val doors = Array(16) { Any() }
+
     private fun save(key: String, url: String): File {
         val file = File(dir, name(key))
-        if (!file.exists()) {
-            dir.mkdirs()
-            if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
-            prune(dir, 500)
+        synchronized(doors[key.hashCode().mod(doors.size)]) {
+            if (!file.exists()) {
+                dir.mkdirs()
+                if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
+                prune(dir, 500)
+            }
         }
         return file
     }

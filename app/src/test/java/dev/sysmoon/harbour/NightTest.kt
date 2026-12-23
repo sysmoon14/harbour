@@ -432,6 +432,22 @@ class NightTest {
 
     private fun nav(a: HomeActivity) = HomeActivity::class.java.getDeclaredField("nav").apply { isAccessible = true }.get(a) as dev.sysmoon.harbour.core.HomeNav
 
+    @Test fun `what's new waits until someone has said who's watching`() {
+        letMumIn()
+        val before = Hub.updates
+        fun swap(u: Any) = Hub.javaClass.getDeclaredField("updates").apply { isAccessible = true }.set(null, u)
+        Hub.prefs.edit().putString("update.was", "0.0.1").commit()
+        swap(dev.sysmoon.harbour.link.Updates(org.robolectric.RuntimeEnvironment.getApplication()))
+        Hub.askWho = true
+        val c = home(); val a = c.get()
+        fun said() = HomeActivity::class.java.getDeclaredField("toast").apply { isAccessible = true }.get(a).let { t -> t.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(t) as String }
+        assertEquals("who", chooser(a).kind); assertTrue(chooser(a).open)
+        assertEquals("", said())
+        a.key(back); looper.idle()
+        assertEquals("Harbour is now ${BuildConfig.VERSION_NAME}", said())
+        c.pause().stop().destroy(); swap(before)
+    }
+
     @Test fun `with the question off, what is highlighted is what opens`() {
         letMumIn()
         Hub.prefs.edit().putBoolean("who.ask", false).commit()

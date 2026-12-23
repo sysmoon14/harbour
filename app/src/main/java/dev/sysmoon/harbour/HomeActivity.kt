@@ -376,9 +376,10 @@ class HomeActivity : Activity() {
     /** Asked whenever you come home from an app, or the TV wakes. */
     private fun askWho() {
         if (!Hub.askWho) return
-        Hub.askWho = false
         // A PIN is for keeping others out, so it doesn't outlast whoever entered it. Not even if Silo has signed this TV out.
+        // That redraws, and until the question is up nothing should be said over it.
         Hub.silo.lock()
+        Hub.askWho = false
         if (!Hub.silo.ready) return
         browse.close()
         if (moving) settle()
@@ -630,7 +631,7 @@ class HomeActivity : Activity() {
             nav.setShelves(tab, next.map { it.id to it.cards.size })
         }
         draw()
-        if (!resting && !chooser.open) Hub.updates.news()?.let(toast::say)
+        if (!resting && !chooser.open && !Hub.askWho) Hub.updates.news()?.let(toast::say)
         // Behind "Who's watching?" nothing is drawn, but whoever it is wants their cards when it clears. Last asked, first made.
         if (chooser.open && chooser.kind in WHO) row()?.let { Hub.art.ahead(it.cards) }
     }

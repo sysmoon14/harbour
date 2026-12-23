@@ -3,6 +3,8 @@
 ## 0.6.1: A smoother first update
 
 * The first time you update, Harbour takes you straight to the switch in Android's settings that allows it, and carries on with the update when you come back.
+* The message after an update waits until you've said who's watching.
+* Now and then a title's card came up without its lettering. It doesn't any more.
 
 ## 0.6.0: Inputs, TV settings and updates
 

@@ -89,6 +89,7 @@ class SecondVersionTest {
             val path = a.path.removePrefix("/api/v2")
             when {
                 pictures[a.path] != null -> Answer(200, file = pictures[a.path])
+                a.path.startsWith("/slow/") -> { Thread.sleep(300); Answer(200, file = pictures["/grinch.png"]) }
                 a.path == "/moved.png" -> Answer(301, location = "/four.png")
                 path == "/system/identity" -> Answer(200, """{"server_id":"srv-1"}""")
                 path == "/auth/device/start" -> Answer(200, """{"device_code":"dev","user_code":"WXYZ-9876","verification_uri":"http://x","interval":1,"expires_in":60}""")
@@ -141,6 +142,15 @@ class SecondVersionTest {
         Hub.prefs.edit().putString("silo.url", web.url).putString("silo.refresh", "r").putString("silo.access", "kitchen").putString("silo.profiles", people).commit()
         Hub.silo.loadProfiles()
         until("profiles") { Hub.silo.profiles.size == 3 }
+    }
+
+    @Test fun `a card and its lettering want the same file at the same moment, and both get it`() {
+        val cards = (1..3).map { Card("s$it", CardKind.TITLE, "Slow $it", "Silo", "", "", art = web.url + "/still.png", logo = web.url + "/slow/$it.png?sig=1", target = "s$it") }
+        for (card in cards) { Hub.art.card(card); Hub.art.lettering(card) }
+        until("every picture") { cards.all { Hub.art.card(it) != null && Hub.art.lettering(it) != null } }
+        assertTrue("with its lettering on it", cards.all { Hub.art.card(it)!!.named })
+        for (i in 1..3) assertEquals("fetched once", 1, asked.count { it.path == "/slow/$i.png" })
+        assertEquals("one still between them", 1, asked.count { it.path == "/still.png" })
     }
 
     @Test fun `titles show their lettering, channels their badges, people their faces`() {
