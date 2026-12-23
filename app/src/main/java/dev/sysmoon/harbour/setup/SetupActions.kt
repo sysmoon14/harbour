@@ -85,6 +85,8 @@ class SetupActions(private val closed: () -> Boolean) {
                     if (code === c) { code = null; if (!ok) Hub.prefs.edit().putString("silo.last", "Sign-in wasn't approved").apply() }
                 }, "silo sign-in").start()
             }
+            // Films in Harbour itself. A trial, so it's off until asked for.
+            "/api/direct" -> Hub.silo.player.on = o.getBoolean("on")
             "/api/profile" -> o.getString("id").let { id -> Hub.main.post { Hub.silo.choose(id) } }
             "/api/ferry" -> { Hub.ferry.pair(o.getString("pin").trim()); Hub.main.post { Hub.ferry.refresh() } }
             "/api/backgrounds" -> Hub.prefs.edit().putString("bg.mode", Mode.valueOf(o.getString("mode")).name).putBoolean("bg.slow", false).apply().also { Hub.backdrops.askAgain(); Hub.main.post(Hub::changed) }
@@ -168,7 +170,7 @@ class SetupActions(private val closed: () -> Boolean) {
             .put("house", JSONObject().put("url", Hub.prefs.getString("ha.url", "")).put("token", !Hub.prefs.getString("ha.token", "").isNullOrEmpty()).put("room", Hub.house.room).put("chips", JSONArray(Hub.house.ids)).put("most", House.MAX_CHIPS)
                 .put("cameras", JSONArray(Hub.house.cameras)).put("mostCameras", House.MAX_CAMERAS).put("callers", JSONArray(Hub.house.callers.map { it.json() }))
                 .put("plain", JSONArray(Hub.house.plain)).put("weather", Hub.prefs.getString("ha.weather", "")).put("told", Hub.house.told).put("action", Hub.house.action).put("line", Hub.house.note))
-            .put("silo", JSONObject().put("url", Hub.prefs.getString("silo.url", "")).put("ready", Hub.silo.ready).put("code", c?.shown).put("link", c?.link).put("last", Hub.prefs.getString("silo.last", ""))
+            .put("silo", JSONObject().put("url", Hub.prefs.getString("silo.url", "")).put("ready", Hub.silo.ready).put("code", c?.shown).put("link", c?.link).put("last", Hub.prefs.getString("silo.last", "")).put("direct", Hub.silo.player.on)
                 .put("ask", Hub.prefs.getBoolean("who.ask", true)).put("only", Hub.prefs.getBoolean("child.only", false)).put("rows", JSONArray(Hub.shelves[Hub.LIBRARY].map { "${it.title} (${it.cards.size})" })).put("carry", Hub.cards(Hub.CARRY_ON).size)
                 .put("profile", Hub.silo.profile?.id).put("profiles", JSONArray().apply { Hub.silo.profiles.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("pin", it.pin).put("child", it.child)) } }))
             .put("ferry", !Hub.prefs.getString("ferry.token", "").isNullOrEmpty())

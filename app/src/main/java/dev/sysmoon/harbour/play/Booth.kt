@@ -1,0 +1,95 @@
+package dev.sysmoon.harbour.play
+
+import android.content.ContentProvider
+import android.content.ContentProviderClient
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.os.DeadObjectException
+import android.os.Handler
+import android.os.Looper
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.link.HttpFailure
+import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Where the player asks the home screen for things. Closed to every other app. */
+class Booth : ContentProvider() {
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        started()
+        val x = extras ?: Bundle.EMPTY
+        fun said(key: String) = x.getString(key).orEmpty()
+        fun body() = x.getString("body")?.let(::JSONObject)
+        val player = Hub.silo.player
+        val out = Bundle()
+        when (method) {
+            "answer" -> out.putString("body", player.answer(arg.orEmpty())?.toString())
+            "begin" -> out.putString("body", player.begin(arg.orEmpty(), said("person"), if (x.containsKey("at")) x.getDouble("at") else null, x.getString("proof")))
+            "ask" -> try {
+                out.putString("body", player.ask(arg.orEmpty(), said("method"), body(), said("person"), x.getString("proof"), x.getBoolean("able")).toString())
+            } catch (e: HttpFailure) { out.putInt("code", e.code) } catch (e: Exception) { out.putInt("code", -1) }
+            "over" -> player.over(arg.orEmpty(), body(), said("person"), x.getString("proof"), said("note"))
+            // Opening another app is for the main thread, and this waits to hear whether it could.
+            "hand" -> CountDownLatch(1).let { done ->
+                Hub.main.post { out.putBoolean("ok", runCatching { player.hand(arg.orEmpty(), said("title"), x.getDouble("at"), said("person")) }.getOrDefault(false)); done.countDown() }
+                done.await(5, TimeUnit.SECONDS)
+            }
+        }
+        return out
+    }
+
+    /** The home screen may have been let go while a film was on, and be starting again for this. */
+    private fun started() {
+        if (Looper.myLooper() == Looper.getMainLooper()) return
+        val ready = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post { ready.countDown() }
+        ready.await(10, TimeUnit.SECONDS)
+    }
+
+    override fun onCreate() = true
+    override fun query(uri: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = null
+    override fun getType(uri: Uri) = null
+    override fun insert(uri: Uri, values: ContentValues?) = null
+    override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
+    override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<String>?) = 0
+}
+
+/** The player's side of [Booth]. Everything here waits for an answer, so never on the main thread. */
+class Counter(private val context: Context) {
+    // Not the ordinary kind: with that, Android ends the player too if the home screen ever fails.
+    private var client: ContentProviderClient? = null
+
+    @Synchronized private fun open() = client ?: context.contentResolver.acquireUnstableContentProviderClient(AUTHORITY).also { client = it }
+    @Synchronized fun close() { client?.close(); client = null }
+
+    /** Several can wait at once: saying a film is over mustn't queue behind asking for one. */
+    private fun call(method: String, arg: String?, extras: Bundle? = null): Bundle? {
+        repeat(2) {
+            val c = open() ?: return null
+            try { return c.call(method, arg, extras) } catch (e: DeadObjectException) { close() }
+        }
+        return null
+    }
+
+    fun answer(id: String): JSONObject? = call("answer", id)?.getString("body")?.let(::JSONObject)
+
+    fun begin(film: String, person: String, at: Double?, proof: String?): String? =
+        call("begin", film, Bundle().apply { putString("person", person); putString("proof", proof); if (at != null) putDouble("at", at) })?.getString("body")
+
+    /** Throws [HttpFailure] with what Silo said, or -1 if it said nothing. */
+    fun ask(path: String, method: String, body: JSONObject?, person: String, proof: String?, able: Boolean = false): JSONObject {
+        val b = call("ask", path, Bundle().apply { putString("method", method); putString("body", body?.toString()); putString("person", person); putString("proof", proof); putBoolean("able", able) }) ?: throw HttpFailure(-1, "Harbour isn't answering")
+        return JSONObject(b.getString("body") ?: throw HttpFailure(b.getInt("code"), "Silo answered ${b.getInt("code")}"))
+    }
+
+    fun over(session: String, body: JSONObject?, person: String, proof: String?, note: String) {
+        call("over", session, Bundle().apply { putString("body", body?.toString()); putString("person", person); putString("proof", proof); putString("note", note) })
+    }
+
+    fun hand(film: String, title: String, at: Double, person: String): Boolean =
+        call("hand", film, Bundle().apply { putString("title", title); putDouble("at", at); putString("person", person) })?.getBoolean("ok") == true
+
+    private companion object { const val AUTHORITY = "dev.sysmoon.harbour.player" }
+}

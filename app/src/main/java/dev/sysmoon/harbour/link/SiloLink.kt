@@ -41,7 +41,9 @@ data class Profile(val id: String, val name: String, val pin: Boolean, val avata
 /** Silo's server for the rows, and Silo on this TV for playing. */
 class SiloLink(private val context: Context) {
     private val prefs get() = Hub.prefs
-    private val base get() = prefs.getString("silo.url", "").orEmpty()
+    val base get() = prefs.getString("silo.url", "").orEmpty()
+    /** Films played in Harbour itself rather than in Silo. */
+    val player = SiloPlayer(context, this)
     val ready get() = !prefs.getString("silo.refresh", null).isNullOrEmpty()
 
     @Volatile var profiles: List<Profile> = runCatching { read(Hub.prefs.getString("silo.profiles", "[]").orEmpty()) }.getOrDefault(emptyList())
@@ -61,6 +63,8 @@ class SiloLink(private val context: Context) {
     /** Proof that a PIN was entered, by profile. Never saved, so a restart asks again. */
     private val unlocked = ConcurrentHashMap<String, String>()
     private fun open(who: Profile) = !who.pin || unlocked.containsKey(who.id)
+    /** For a film to keep hold of, so it still plays if this app is restarted behind it. */
+    fun proof(id: String): String? = unlocked[id]
     /** True while the person showing has a PIN that hasn't been entered. */
     val locked get() = profile?.let { !open(it) } == true
 
@@ -141,6 +145,9 @@ class SiloLink(private val context: Context) {
             } else if (misses > 0) { misses = 0; Hub.art.retryFailed(); Hub.changed() }
         }
     }
+
+    /** Main thread. Something has been watched, so the rows have changed. */
+    fun freshen() { at = 0; refresh() }
 
     fun refresh() {
         val now = SystemClock.elapsedRealtime()
@@ -280,11 +287,13 @@ class SiloLink(private val context: Context) {
 
     private fun ask(path: String, profileId: String?, body: JSONObject? = null) = call(path, profileId, body)
 
-    private fun call(path: String, profileId: String?, body: JSONObject?, method: String? = null): JSONObject {
+    /** On a worker. */
+    fun call(path: String, profileId: String?, body: JSONObject?, method: String? = null, proof: String? = null): JSONObject {
         fun once(token: String) = Net.json("$base/api/v2$path", buildMap {
             put("Authorization", "Bearer $token")
-            if (profileId != null) { put("X-Profile-Id", profileId); unlocked[profileId]?.let { put("X-Profile-Token", it) } }
+            if (profileId != null) { put("X-Profile-Id", profileId); (proof ?: unlocked[profileId])?.let { put("X-Profile-Token", it) } }
             put("X-Silo-Client-Family", "tv")
+            put("X-Silo-Device-Id", deviceId())
         }, body, method)
         val token = prefs.getString("silo.access", "").orEmpty()
         return try { once(token) } catch (e: HttpFailure) { if (e.code == 401) once(renew(token)) else throw e }
@@ -359,9 +368,9 @@ class SiloLink(private val context: Context) {
     }
 
     /** Shown on the setup page, so a failed hand-off can be explained later. */
-    private fun note(text: String) = prefs.edit().putString("silo.last", text).apply()
+    fun note(text: String) = prefs.edit().putString("silo.last", text).apply()
 
-    private fun deviceId() = prefs.getString("device", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("device", it).apply() }
+    @Synchronized private fun deviceId() = prefs.getString("device", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("device", it).apply() }
 
     /** Silo's remote control port on this TV. It only listens while Silo is on screen, so this waits for it. */
     private fun receiver(): Pair<String, Int>? {

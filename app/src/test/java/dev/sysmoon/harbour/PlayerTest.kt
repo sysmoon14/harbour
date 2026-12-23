@@ -1,0 +1,353 @@
+package dev.sysmoon.harbour
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.ExoPlayer
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.SiloFacts
+import dev.sysmoon.harbour.play.Controls
+import dev.sysmoon.harbour.play.Panel
+import dev.sysmoon.harbour.play.PlayerActivity
+import dev.sysmoon.harbour.ui.Chooser
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.lang.reflect.Proxy
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Does as it's told, and lets a test say what happens next. */
+@UnstableApi
+private class PretendPlayer {
+    val listeners = ArrayList<Player.Listener>()
+    val played = ArrayList<Pair<String, Long>>()
+    val sought = ArrayList<Long>()
+    var position = 0L
+    var state = Player.STATE_IDLE
+    var going = false
+    var prepared = 0
+    var released = false
+
+    val player = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(ExoPlayer::class.java)) { _, m, args ->
+        when (m.name) {
+            "addListener" -> { listeners += args[0] as Player.Listener; null }
+            "setMediaItem" -> { val at = args.getOrNull(1) as? Long ?: 0L; played += (args[0] as MediaItem).localConfiguration!!.uri.toString() to at; position = at; null }
+            "seekTo" -> { sought += args[0] as Long; position = args[0] as Long; null }
+            "getMediaItemCount" -> if (played.isEmpty()) 0 else 1
+            "getCurrentPosition", "getBufferedPosition" -> position
+            "getPlaybackState" -> state
+            "setPlayWhenReady" -> { going = args[0] as Boolean; null }
+            "prepare" -> { prepared++; become(Player.STATE_BUFFERING); null }
+            "release" -> { released = true; null }
+            "hashCode" -> 1
+            "equals" -> args[0] === this
+            else -> when (m.returnType) { Boolean::class.java -> false; Int::class.java -> 0; Long::class.java -> 0L; Float::class.java -> 0f; else -> null }
+        }
+    } as ExoPlayer
+
+    fun become(next: Int) { state = next; listeners.toList().forEach { it.onPlaybackStateChanged(next) } }
+    fun picture() { become(Player.STATE_READY); listeners.toList().forEach { it.onRenderedFirstFrame() } }
+    fun fail(code: Int, cause: Throwable = RuntimeException("codec")) {
+        state = Player.STATE_IDLE
+        val e = ExoPlaybackException.createForRenderer(cause, "video", 0, null, 0, false, code)
+        listeners.toList().forEach { it.onPlayerError(e); it.onPlaybackStateChanged(Player.STATE_IDLE) }
+    }
+}
+
+/** Films played in Harbour itself, against a stand-in for Silo and a player that only pretends. */
+@UnstableApi
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [30], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class PlayerTest {
+    private val looper = shadowOf(Looper.getMainLooper())
+    private val calls = CopyOnWriteArrayList<Asked>()
+    private val players = ArrayList<PretendPlayer>()
+    private val p get() = players.last()
+    private lateinit var silo: StandIn
+    private lateinit var c: ActivityController<PlayerActivity>
+    private val a get() = c.get()
+    @Volatile private var installation = "home-1"
+    @Volatile private var plans = 0
+    @Volatile private var delivery = "original_http"
+    @Volatile private var timeline = """"player_start_seconds":61.0,"timeline_offset_seconds":0,"can_seek_anywhere":true"""
+    @Volatile private var refuse = false
+    @Volatile private var progress = 200
+    @Volatile private var burnt = false
+    @Volatile private var mode = "off"
+    @Volatile private var slow = 0L
+
+    private fun sub(n: Int, language: String, more: String = "") = """{"track_id":"file:42:subtitle:$n","combined_index":$n,"source":"embedded","codec":"subrip","language":"$language","forced":false,"hearing_impaired":false,"label":"","delivery":"sidecar"$more}"""
+    private fun decision(sound: Int) = if (refuse) """{"outcome":"adaptation_unavailable","session_id":"s1","terminal":{"reason":"transcode_disabled","message":"This film needs converting","retryable":false}}""" else """{"outcome":"playable","session_id":"s1","playback_plan":{"plan_id":"plan-${++plans}","plan_attempt_key":"v3:$plans","session_id":"s1","delivery":"$delivery",
+        "stream":{"url":"/stream/s1?n=$plans","protocol":"http_progressive","container":"mkv"},"timeline":{$timeline},"selected_tracks":{"audio":{"id":"","index":$sound}},"effective_recipe":{"video_codec":"hevc","audio_codec":"eac3","height":2160,"frame_rate":23.976},
+        "claims":{},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
+
+    private fun answer(x: Asked): Answer {
+        calls += x
+        val path = x.path.removePrefix("/api/v2")
+        if (path == "/playback/start") Thread.sleep(slow)
+        return when {
+            path == "/profiles" -> Answer(200, """{"items":[{"id":"p1","name":"Nell","has_pin":false}]}""")
+            path == "/home/sections" -> Answer(200, """{"sections":[]}""")
+            path == "/playback/capabilities" -> Answer(200, """{"installation_id":"$installation"}""")
+            path.startsWith("/watch/") -> Answer(200, """{"content_id":"${path.substringAfterLast('/')}","type":"episode","title":"The One","series_title":"Some Show","series_id":"show","season_number":1,"episode_number":${if (path.endsWith("e4")) 4 else 5},"effective_subtitle_mode":"$mode","effective_subtitle_language":"en",
+                "playback_variants":[{"default_file_id":"42"}],"versions":[{"file_id":"42","chapters":[1,2,3],"credits":{"start_seconds":1400},"audio_tracks":[{"codec":"eac3","channels":6,"language":"en","title":""},{"codec":"aac","channels":2,"language":"en","title":"Commentary"}]}]}""")
+            path == "/playback/start" -> if (JSONObject(x.body).getString("installation_id") != installation) Answer(409, "") else Answer(201, decision(0))
+            path.endsWith("/replan") -> Answer(200, decision(JSONObject(x.body).getJSONObject("selected_tracks").getJSONObject("audio").getInt("index")))
+            path.endsWith("/progress") -> Answer(progress, "{}")
+            path == "/playback/s1" -> Answer(200, "{}")
+            path == "/catalog/series/show/seasons/1/episodes" -> Answer(200, """{"items":[{"content_id":"e4","season_number":1,"episode_number":4,"title":"The One","files":[{}]},{"content_id":"e5","season_number":1,"episode_number":5,"title":"The Next One","files":[{}]}]}""")
+            path == "/catalog/series/show/seasons" -> Answer(200, """{"items":[{"season_number":1}]}""")
+            path.endsWith(".vtt") -> Answer(200, "WEBVTT\n\n00:00.000 --> 20:00.000\nHello there,\nit's snowing\n")
+            path.startsWith("/subtitle-prefs/") || path.startsWith("/audio-prefs/") -> Answer(204, "")
+            else -> Answer(404, "")
+        }
+    }
+
+    private fun said(end: String, method: String? = null) = calls.filter { it.path.endsWith(end) && (method == null || it.method == method) }
+    private fun until(what: String, ok: () -> Boolean) {
+        repeat(PATIENCE) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
+        throw AssertionError("Never happened: $what\n" + calls.joinToString("\n") { "${it.method} ${it.path} ${it.body.take(200)}" } + "\n" + org.robolectric.shadows.ShadowLog.getLogsForTag("Harbour").takeLast(20).joinToString("\n") { it.msg })
+    }
+    /** Long enough for something to have gone wrong, if it was going to. */
+    private fun rest(ms: Long = 900) { repeat(10) { looper.idleFor(Duration.ofMillis(ms / 10)); Thread.sleep(10) } }
+
+    private val card = Card("m", CardKind.TITLE, "Some Show", "Silo", "Series 1, episode 4", target = "e4", position = 61.0, silo = SiloFacts("e4", "episode", "show", "in_progress"))
+
+    @Before fun start() {
+        Later.start(looper)
+        silo = StandIn(on = ::answer)
+        Hub.askWho = false
+        Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", silo.url).putString("silo.access", "t").putString("silo.refresh", "r").putString("silo.home", "home-1").commit()
+        Hub.silo.loadProfiles()
+        until("signed in") { Hub.silo.profile?.id == "p1" }
+        PlayerActivity.make = { _, _ -> PretendPlayer().also { players += it }.player }
+    }
+
+    @After fun stop() {
+        if (::c.isInitialized && !a.isDestroyed) c.pause().stop().destroy()
+        rest(300)
+        silo.close()
+        Hub.prefs.edit().clear().commit()
+    }
+
+    private fun open(fresh: Boolean = false) {
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Hub.silo.profile!!, fresh)).setup()
+        until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }
+    }
+    private fun watching() { open(); p.picture(); looper.idleFor(Duration.ofMillis(400)) }
+
+    private fun key(code: Int, times: Int = 1) = repeat(times) {
+        val t = android.os.SystemClock.uptimeMillis()
+        a.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)); a.dispatchKeyEvent(KeyEvent(t, t + 40, KeyEvent.ACTION_UP, code, 0))
+    }
+    private val ok = KeyEvent.KEYCODE_DPAD_CENTER; private val left = KeyEvent.KEYCODE_DPAD_LEFT; private val right = KeyEvent.KEYCODE_DPAD_RIGHT
+    private val up = KeyEvent.KEYCODE_DPAD_UP; private val down = KeyEvent.KEYCODE_DPAD_DOWN; private val back = KeyEvent.KEYCODE_BACK
+    private fun <T : View> find(type: Class<T>, v: View = a.window.decorView): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(type, g.getChildAt(it)) } }
+    private val panel get() = find(Panel::class.java)!!
+    private val controls get() = find(Controls::class.java)!!
+    private fun choose(id: String) { key(up, 9); repeat(9) { if (panel.picked?.id == id) return key(ok); key(down) }; throw AssertionError("no $id in the list") }
+    /** What the menu says about something. */
+    private fun note(id: String): String { key(down); repeat(9) { panel.picked?.let { if (it.id == id) return it.note.also { key(back) } }; key(down) }; throw AssertionError("no $id") }
+
+    /** As it would be over a film: grey here, where the film would be. */
+    private fun shot(name: String) {
+        looper.idleFor(Duration.ofMillis(500))
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(b).apply { drawColor(0xFF000000.toInt()) }
+        val stage = controls.parent as ViewGroup
+        (0 until stage.childCount).map(stage::getChildAt).filter { it is dev.sysmoon.harbour.ui.Layer }.forEach { canvas.saveLayerAlpha(0f, 0f, 1920f, 1080f, (it.alpha * 255).toInt()); it.draw(canvas); canvas.restore() }
+        File("build/screens").mkdirs()
+        File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun `off until it's asked for, and then OK plays it here`() {
+        assertFalse(Hub.silo.player.on)
+        val home = Robolectric.buildActivity(HomeActivity::class.java).setup()
+        fun press(code: Int) { val t = android.os.SystemClock.uptimeMillis(); home.get().dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)); home.get().dispatchKeyEvent(KeyEvent(t, t + 40, KeyEvent.ACTION_UP, code, 0)) }
+        fun sent(): Intent? { looper.idleFor(Duration.ofMillis(300)); return shadowOf(home.get()).nextStartedActivity }
+        Hub.put(Hub.CARRY_ON, listOf(card), save = false)
+        looper.idleFor(Duration.ofSeconds(3))
+        press(ok)
+        assertNull("Silo isn't here, and this wasn't asked for", sent()); assertEquals(0, said("/playback/start").size)
+        // From settings on the TV, or the phone.
+        press(KeyEvent.KEYCODE_MENU); looper.idleFor(Duration.ofMillis(300))
+        val list = find(Chooser::class.java, home.get().window.decorView)!!
+        repeat(8) { if (list.picked?.id != "direct") press(down) }
+        assertEquals("Off", list.picked!!.note); press(ok); assertEquals("On", list.picked!!.note); assertTrue(Hub.silo.player.on)
+        press(back); looper.idleFor(Duration.ofMillis(300)); press(ok)
+        val i = sent()!!
+        assertEquals(PlayerActivity::class.java.name, i.component!!.className)
+        until("already asked for, before the player is even up") { said("/playback/start").size == 1 }
+        assertTrue("coming back isn't coming home", Hub.errand)
+        home.pause().stop(); assertFalse(Hub.askWho); home.destroy()
+    }
+
+    @Test fun `it starts as the right person, from where they were`() {
+        open()
+        val start = JSONObject(said("/playback/start").single().body)
+        assertEquals("p1", said("/playback/start").single().headers["x-profile-id"]); assertEquals("p1", start.getString("profile_id")); assertFalse("Silo knows where", start.has("start_position"))
+        assertTrue(start.getJSONArray("client_features").length() > 0 && start.has("client_capabilities") && start.has("client_playback_context"))
+        assertEquals("${silo.url}/api/v2/stream/s1?n=1" to 61_000L, p.played.single()); assertTrue(p.going)
+        shot("player-opening")
+        p.picture(); shot("player-controls")
+        looper.idleFor(Duration.ofSeconds(5)); assertFalse("out of the way", controls.up)
+        until("Silo hears about it") { said("/progress").isNotEmpty() }
+        JSONObject(said("/progress")[0].body).let { assertEquals(61.0, it.getDouble("position"), 1.0); assertFalse(it.getBoolean("is_paused")); assertEquals("home-1", it.getString("installation_id")) }
+        p.position = 300_000
+        key(back); assertTrue(a.isFinishing); c.pause().stop()
+        until("Silo knows where they left") { said("/playback/s1", "DELETE").isNotEmpty() }
+        assertEquals(300.0, JSONObject(said("/playback/s1", "DELETE")[0].body).getDouble("position"), 0.0); assertTrue(p.released)
+        until("and the rows are read again") { said("/home/sections").size >= 2 }
+        assertTrue(Hub.prefs.getString("silo.last", "")!!.startsWith("Played in Harbour"))
+    }
+
+    @Test fun `from the beginning, and a server that has been set up afresh`() {
+        installation = "home-2"
+        open(fresh = true)
+        assertEquals(listOf("home-1", "home-2"), said("/playback/start").map { JSONObject(it.body).getString("installation_id") })
+        assertEquals(0.0, JSONObject(said("/playback/start").last().body).getDouble("start_position"), 0.0); assertEquals("home-2", Hub.prefs.getString("silo.home", ""))
+    }
+
+    @Test fun `left and right show where, and then go once`() {
+        watching()
+        key(right, 3); assertEquals(91.0, controls.target!!, 1.0); assertTrue(p.sought.isEmpty())
+        shot("player-skipping")
+        looper.idleFor(Duration.ofMillis(700)); assertEquals(listOf(91_000L), p.sought); assertNull(controls.target)
+        key(left); key(ok); assertEquals("OK goes at once, and doesn't pause", 81_000L, p.sought.last()); assertTrue(p.going)
+        key(right); key(back); looper.idleFor(Duration.ofSeconds(1)); assertEquals("thought better of it", 2, p.sought.size); assertFalse(a.isFinishing)
+        key(ok); assertFalse(p.going); key(KeyEvent.KEYCODE_MEDIA_PLAY); assertTrue(p.going)
+        until("told as it happened") { said("/progress").any { JSONObject(it.body).getBoolean("is_paused") } }
+    }
+
+    @Test fun `a film being converted is asked for again from where they want to be`() {
+        delivery = "server_transcode_hls"; timeline = """"player_start_seconds":1.0,"timeline_offset_seconds":60,"can_seek_anywhere":false,"seek_window_start_seconds":60,"seek_window_end_seconds":120"""
+        watching()
+        key(right); looper.idleFor(Duration.ofSeconds(1)); assertEquals("in what has been sent", listOf(11_000L), p.sought)
+        timeline = """"player_start_seconds":0,"timeline_offset_seconds":600,"can_seek_anywhere":false,"seek_window_start_seconds":600,"seek_window_end_seconds":700"""
+        repeat(6) { key(right) }; looper.idleFor(Duration.ofSeconds(1))
+        until("sent from there") { p.played.size == 2 }
+        JSONObject(said("/replan").single().body).let { assertEquals("seek_reanchor", it.getString("operation")); assertEquals(131.0, it.getDouble("position_seconds"), 1.0); assertEquals("plan-1", it.getString("failed_plan_id")) }
+        p.position = 5_000; p.picture(); looper.idleFor(Duration.ofMillis(400)); key(right); assertEquals("still in the film's own time", 615.0, controls.target!!, 1.0)
+    }
+
+    @Test fun `subtitles and sound`() {
+        watching()
+        assertEquals("Off", note("words"))
+        key(down); shot("player-menu"); choose("words"); assertEquals("words", panel.kind); shot("player-subtitles")
+        choose("file:42:subtitle:0"); until("on the screen") { said("0.vtt").isNotEmpty() }; looper.idleFor(Duration.ofMillis(600))
+        until("remembered for the show") { said("/subtitle-prefs/show", "PUT").isNotEmpty() }
+        JSONObject(said("/subtitle-prefs/show")[0].body).let { assertEquals("always", it.getString("subtitle_mode")); assertEquals("en", it.getJSONObject("track_signature").getString("language")) }
+        until("read") { looper.idleFor(Duration.ofMillis(200)); shot("player-words"); File("build/screens/player-words.png").length() > 0 }
+        assertEquals("nothing had to be sent again", 0, said("/replan").size)
+        // Pictures of words, which nothing here can draw.
+        burnt = true; key(down); choose("words"); choose("file:42:subtitle:2")
+        until("put in the picture") { p.played.size == 2 }
+        JSONObject(said("/replan")[0].body).let { assertEquals("track_change", it.getString("operation")); assertEquals(2, it.getJSONObject("selected_tracks").getJSONObject("subtitle").getInt("index")) }
+        burnt = false; p.picture(); key(down); choose("words"); choose("")
+        until("and out of it again") { p.played.size == 3 }; assertFalse(JSONObject(said("/replan")[1].body).getJSONObject("selected_tracks").has("subtitle"))
+        until("off for the show") { said("/subtitle-prefs/show").size == 3 }; assertEquals("off", JSONObject(said("/subtitle-prefs/show").last().body).getString("subtitle_mode"))
+        // The other sound.
+        p.picture(); key(down); choose("sound"); choose("1"); until("the commentary") { p.played.size == 4 }
+        assertEquals(1, JSONObject(said("/replan").last().body).getJSONObject("selected_tracks").getJSONObject("audio").getInt("index")); assertTrue("Commentary" in note("sound"))
+    }
+
+    @Test fun `subtitles they always have are there from the start`() {
+        mode = "always"; watching()
+        until("fetched") { said("0.vtt").isNotEmpty() }; assertEquals("English", note("words"))
+        assertEquals("choosing isn't what happened, so nothing is remembered", 0, said("/subtitle-prefs/show").size)
+    }
+
+    @Test fun `the next episode offers itself, and plays`() {
+        watching()
+        until("known") { said("/episodes").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(5))
+        p.position = 1_410_000; looper.idleFor(Duration.ofSeconds(1)); assertEquals("as the credits begin", "Series 1, episode 5 \u00b7 The Next One", controls.next)
+        shot("player-next")
+        key(back); looper.idleFor(Duration.ofSeconds(1)); assertEquals("they want the credits", "", controls.next); assertFalse(a.isFinishing)
+        key(left); looper.idleFor(Duration.ofSeconds(2)); p.position = 1_480_000; looper.idleFor(Duration.ofSeconds(1)); assertTrue(controls.next.isNotEmpty()); assertTrue(controls.nextIn in 18..21)
+        p.position = 1_500_000; p.become(Player.STATE_ENDED)
+        until("the next one") { players.size == 2 && p.played.isNotEmpty() }
+        until("the last one is over") { said("/playback/s1", "DELETE").isNotEmpty() }
+        assertEquals(1500.0, JSONObject(said("/playback/s1", "DELETE").single().body).getDouble("position"), 0.0); assertTrue(said("/watch/e5").isNotEmpty())
+        // That was the last.
+        p.picture(); until("looked for") { said("/seasons").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1)); p.become(Player.STATE_ENDED); assertTrue(a.isFinishing)
+    }
+
+    @Test fun `what can't be decoded is asked for some other way, and then left to Silo`() {
+        watching(); p.position = 200_000
+        p.fail(PlaybackException.ERROR_CODE_DECODING_FAILED)
+        until("another way") { p.played.size == 2 }
+        JSONObject(said("/replan").single().body).let { assertEquals("failure_recovery", it.getString("operation")); assertEquals("decoder_failed", it.getJSONObject("failure").getString("classification")); assertEquals("v3:1", it.getJSONArray("attempted_plan_keys").getString(0)); assertEquals(200.0, it.getDouble("position_seconds"), 0.0) }
+        refuse = true; p.fail(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)
+        // Silo's app isn't on this TV, so it can only say so.
+        until("given up") { a.isFinishing }; assertEquals(1, said("/playback/s1", "DELETE").size)
+        assertEquals("Handed to Silo: This film needs converting", Hub.prefs.getString("silo.last", ""))
+    }
+
+    @Test fun `silo's own app takes over what the server won't send`() {
+        refuse = true
+        val pm = shadowOf(RuntimeEnvironment.getApplication().packageManager)
+        val app = android.content.ComponentName("org.siloserver.silo", "org.siloserver.silo.Main")
+        pm.addActivityIfNotPresent(app); pm.addIntentFilterForActivity(app, android.content.IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) })
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Hub.silo.profile!!, false)).setup()
+        until("out of the way") { a.isFinishing }
+        val opened = generateSequence { shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity }.toList()
+        assertTrue("$opened", opened.any { it.component?.packageName == "org.siloserver.silo" })
+        assertEquals("nothing was started here, so there is nothing to stop", 0, said("/playback/s1", "DELETE").size)
+        Hub.silo.cameHome()
+    }
+
+    @Test fun `a lost connection is tried again, and a lost session is a new one`() {
+        watching(); p.position = 200_000
+        p.fail(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED); assertEquals(1, p.prepared)
+        until("tried again") { p.prepared == 2 }; assertEquals("the same address", 1, p.played.size); assertEquals(0, said("/replan").size)
+        p.picture(); progress = 404; p.position = 210_000
+        until("asked afresh") { said("/playback/start").size == 2 }; progress = 200
+        assertEquals(210.0, JSONObject(said("/playback/start").last().body).getDouble("start_position"), 1.0)
+        until("and on") { p.played.size == 2 }
+        p.picture(); progress = 410; until("stopped by someone") { a.isFinishing }
+    }
+
+    @Test fun `something else on the screen, and back`() {
+        watching(); p.position = 300_000; key(ok)
+        c.pause().stop(); assertTrue(p.released); assertFalse(a.isFinishing); until("told") { said("/playback/s1", "DELETE").isNotEmpty() }
+        looper.idleFor(Duration.ofSeconds(30)); c.start().resume()
+        until("where it was") { players.size == 2 && p.played.isNotEmpty() }; assertEquals(300.0, JSONObject(said("/playback/start").last().body).getDouble("start_position"), 1.0); assertFalse("still paused", p.going)
+        p.picture(); c.pause().stop(); looper.idleFor(Duration.ofMinutes(6)); c.start(); assertTrue("not a film nobody remembers", a.isFinishing)
+    }
+
+    @Test fun `gone before Silo answered`() {
+        slow = 700
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Hub.silo.profile!!, false)).setup()
+        key(back); c.pause().stop()
+        until("the film nobody is watching is stopped") { said("/playback/s1", "DELETE").isNotEmpty() }
+        assertFalse("and nowhere is said, so where they were stands", JSONObject(said("/playback/s1", "DELETE").single().body).has("position"))
+        assertNotNull(Hub.silo.profile)
+    }
+}

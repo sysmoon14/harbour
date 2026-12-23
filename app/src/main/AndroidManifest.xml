@@ -61,6 +61,18 @@
             android:screenOrientation="landscape"
             android:taskAffinity="dev.sysmoon.harbour.camera" />
 
+        <!-- Films, on their own: one that goes wrong can't take the home screen with it, and the pictures waiting to be shown aren't kept in the home screen's memory. -->
+        <activity
+            android:name=".play.PlayerActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|colorMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":player"
+            android:screenOrientation="landscape"
+            android:taskAffinity="dev.sysmoon.harbour.player" />
+        <provider android:name=".play.Booth" android:authorities="dev.sysmoon.harbour.player" android:exported="false" />
+
         <activity android:name=".setup.SetupActivity" android:exported="false" android:screenOrientation="landscape" />
 
         <!-- The Home button: tap for home, hold for the room. Sees button presses only. -->

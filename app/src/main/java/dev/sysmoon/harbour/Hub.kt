@@ -42,6 +42,8 @@ import java.util.concurrent.TimeUnit
 class HarbourApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // The player runs on its own, and has no use for rows, lights or photos.
+        if (getProcessName() != packageName) return
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.Builder().detectNetwork().detectDiskWrites().penaltyLog().build())
         }
@@ -131,6 +133,7 @@ object Hub {
         apps = Apps(context)
         backdrops = Store(context, gate)
         updates = Updates(context)
+        silo.player.warm()
         // Asleep, or left long enough for a screensaver: whoever picks up the remote next may be someone else.
         context.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { askWho = true }

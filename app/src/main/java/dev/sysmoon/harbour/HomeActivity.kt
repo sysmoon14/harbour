@@ -390,10 +390,11 @@ class HomeActivity : Activity() {
     private fun settingsNow(): List<Choice> {
         val new = Hub.updates.ready
         val version = if (new != null) Choice("update", "Update to Harbour ${new.version}") else Choice("look", "Look for updates")
-        val rest = listOf(
+        val rest = listOfNotNull(
             Choice("tv", "TV settings", "Picture, sound, network"),
             Choice("phone", "Set up from your phone", "Rooms, Silo, photos"),
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
+            if (Hub.silo.ready) Choice("direct", "Play films in Harbour (trial)", if (Hub.silo.player.on) "On" else "Off") else null,
             if (FrontDoor.ours(this)) Choice("other", "Use a different home screen") else Choice("ours", "Make Harbour the home screen"))
         return if (newFirst) listOf(version) + rest else rest + version
     }
@@ -419,6 +420,7 @@ class HomeActivity : Activity() {
     /** What was picked in settings. */
     private fun set(what: String) {
         if (what == "idle") return chooser.show("idle", "Backgrounds and screensaver", "OK changes one", Chooser.Shape.LIST, idling())
+        if (what == "direct") { Hub.silo.player.on = !Hub.silo.player.on; return chooser.update(settingsNow()) }
         if (what == "look") return Hub.updates.look(now = true) { ok ->
             toast.say(if (!ok) "GitHub isn't answering" else if (Hub.updates.ready == null) "This is the latest version" else "Harbour ${Hub.updates.ready!!.version} is ready")
             if (chooser.open && chooser.kind == "settings") chooser.update(settingsNow(), Hub.updates.line)
@@ -657,6 +659,7 @@ class HomeActivity : Activity() {
         chooser.show("title", card.title, card.meta, Chooser.Shape.LIST, listOfNotNull(
             if (card.target.isEmpty()) null else Choice("play", if (card.position > 0) "Carry on" else if (show) "Play the next episode" else "Play"),
             if (card.position > 0) Choice("start", "Play from the beginning") else null,
+            if (Hub.silo.player.on && card.target.isNotEmpty()) Choice("silo", "Play it in Silo") else null,
             Choice("page", "Open its page in Silo"),
             if (f.type == "movie" || f.type == "series") Choice("want", if (f.listed) "Take off your watchlist" else "Add to your watchlist") else null,
             if (show) null else Choice("seen", if (f.seen) "Mark as not watched" else "Mark as watched"),
@@ -672,7 +675,8 @@ class HomeActivity : Activity() {
         }
         when (what) {
             "play" -> open(card)
-            "start" -> open(card.copy(position = 0.0))
+            "start" -> open(card.copy(position = 0.0), fresh = true)
+            "silo" -> { director.stop(); if (!Hub.silo.play(card, checkNotNull(Hub.silo.profile))) toast.say("Silo isn't on this TV") }
             "page" -> runCatching { startActivity(Hub.silo.page(card)) }.onFailure { toast.say("Silo wouldn't open") }
             "want" -> Hub.silo.want(card, !f.listed, said(if (f.listed) "Off your watchlist" else "On your watchlist", f.copy(listed = !f.listed)))
             "seen" -> Hub.silo.seen(card, !f.seen, said(if (f.seen) "Marked as not watched" else "Marked as watched", f.copy(seen = !f.seen)))
@@ -699,14 +703,19 @@ class HomeActivity : Activity() {
         takeData(now = true)
     }
 
-    private fun open(card: Card) {
+    private fun open(card: Card, fresh: Boolean = false) {
         if (card.id == Apps.CHOOSE.id) return chooseApps()
         if (card.kind == CardKind.COLLECTION) return lookInside(card)
         // Free the decoder first: the app about to open wants it.
         director.stop()
         val ok = runCatching {
             when (card.kind) {
-                CardKind.TITLE -> if (card.target.isEmpty()) startActivity(Hub.silo.page(card)) else check(Hub.silo.play(card, checkNotNull(Hub.silo.profile)))
+                CardKind.TITLE -> {
+                    val who = checkNotNull(Hub.silo.profile)
+                    if (card.target.isEmpty()) startActivity(Hub.silo.page(card))
+                    else if (Hub.silo.player.on && !Hub.silo.locked) { Hub.errand = true; startActivity(Hub.silo.player.open(card, who, fresh)) }
+                    else check(Hub.silo.play(card, who))
+                }
                 CardKind.CHANNEL, CardKind.LINK -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(card.target)).setPackage("dev.sysmoon.ferry"))
                 CardKind.INPUT -> startActivity(Inputs.open(card))
                 CardKind.COLLECTION -> Unit
