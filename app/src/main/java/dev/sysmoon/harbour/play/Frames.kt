@@ -1,0 +1,216 @@
+package dev.sysmoon.harbour.play
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.ImageDecoder
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.util.Log
+import android.util.LruCache
+import dev.sysmoon.harbour.core.Part
+import dev.sysmoon.harbour.core.Previews
+import dev.sysmoon.harbour.link.HttpFailure
+import dev.sysmoon.harbour.link.Net
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+
+/**
+ * Little pictures out of the film, for its parts and for seeing where a skip would land. Asked for on the main
+ * thread, which never waits: null means it's coming, and [landed] says when it has. One quiet thread fetches
+ * them, newest wanted first, and nothing at all is fetched until the film itself is well under way.
+ */
+class Frames(private val dir: File, private val landed: () -> Unit) {
+    private val main = Handler(Looper.getMainLooper())
+    private val queue = object : LinkedBlockingDeque<Runnable>() { override fun offer(e: Runnable) = offerFirst(e) }
+    private val hand = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, queue) { r -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 6); r.run() }, "film pictures") }.apply { prestartAllCoreThreads() }
+
+    private val kept = LruCache<String, Bitmap>(48)
+    private val asked = HashSet<String>()
+    private val failed = HashSet<String>()
+
+    /** Each film. What was asked for an older one is let go. */
+    @Volatile private var turn = 0
+    private var source: (() -> Previews?)? = null
+    private var previews: Previews? = null
+    private var fetching = false
+    private var later: (() -> Unit)? = null
+    /** How often the list has had to be asked for: the addresses in it only last so long. */
+    private var tries = 0
+
+    // The place being skipped over right now. Only the latest matters, so holding the button never builds a queue.
+    @Volatile private var wanted: Previews.Spot? = null
+    private var cutting = false
+    private var last: Bitmap? = null
+
+    // On the worker.
+    private var open: Sheet? = null
+
+    /** Main thread. [source] asks Silo for the list, on the worker, once it's wanted. Null if there isn't one. */
+    fun begin(source: (() -> Previews?)?) {
+        end()
+        this.source = source
+        tries = 0
+    }
+
+    fun end() {
+        turn++
+        source = null
+        previews = null
+        fetching = false
+        later = null
+        wanted = null
+        last = null
+        cutting = false
+        queue.clear()
+        asked.clear()
+        failed.clear()
+        kept.evictAll()
+    }
+
+    fun close() {
+        end()
+        hand.execute { shut(); prune() }
+        hand.shutdown()
+    }
+
+    /** Has the pictures for [parts], and for skipping about near [place], here before anyone asks. */
+    fun ready(place: Double, parts: List<Part>) {
+        if (source != null && list() == null) { later = { ready(place, parts) }; return }
+        parts.asReversed().forEach(::of)
+        val p = previews ?: return
+        val mine = turn
+        val here = p.at(place)?.sheet ?: return
+        for (s in listOf(here, here + 1)) p.sheets.getOrNull(s)?.let { url -> queue.offerLast(Runnable { if (mine == turn) runCatching { save(url) } }) }
+    }
+
+    /** The film at [place], or the last one there was while that's on its way: it changes too fast to flash. */
+    fun at(place: Double): Bitmap? {
+        val spot = list()?.at(place) ?: return last
+        kept.get("p${spot.n}")?.let { last = it; return it }
+        if (spot != wanted) { wanted = spot; if (!cutting) cut() }
+        return last
+    }
+
+    /** A new skip begins, somewhere else in the film. */
+    fun forget() { last = null }
+
+    private fun cut() {
+        val p = previews ?: return
+        val mine = turn
+        cutting = true
+        hand.execute {
+            val spot = wanted
+            val b = if (spot == null || mine != turn) null else runCatching { piece(p, spot) }.onFailure { trouble(it, mine) }.getOrNull()
+            // The next one along is where they'll be in a moment.
+            if (spot != null && b != null) p.sheets.getOrNull(spot.sheet + 1)?.let { url -> queue.offerLast(Runnable { if (mine == turn) runCatching { save(url) } }) }
+            main.post {
+                if (mine != turn) return@post
+                cutting = false
+                if (b != null && spot != null) { kept.put("p${spot.n}", b); last = b; landed() }
+                if (b != null && wanted != spot) cut() else wanted = null
+            }
+        }
+    }
+
+    /** The picture for [part]: its own, or one cut from the film. */
+    fun of(part: Part): Bitmap? {
+        if (hand.isShutdown) return null
+        val key: String
+        val make: () -> Bitmap
+        if (part.picture.isNotEmpty()) {
+            key = part.picture.substringBefore('?')
+            make = { ImageDecoder.decodeBitmap(ImageDecoder.createSource(save(part.picture))) { d, i, _ -> if (i.size.width > WIDE) d.setTargetSize(WIDE, maxOf(1, i.size.height * WIDE / i.size.width)) } }
+        } else {
+            val p = list() ?: return null
+            val spot = p.at(part.glimpse) ?: return null
+            key = "p${spot.n}"
+            make = { piece(p, spot) }
+        }
+        kept.get(key)?.let { return it }
+        if (key in failed || !asked.add(key)) return null
+        val mine = turn
+        hand.execute {
+            if (mine != turn) return@execute
+            val b = runCatching(make).onFailure { trouble(it, mine) }.getOrNull()
+            main.post {
+                if (mine != turn) return@post
+                asked -= key
+                if (b != null) kept.put(key, b) else failed += key
+                landed()
+            }
+        }
+        return null
+    }
+
+    /** Asks for the list the first time it's wanted. */
+    private fun list(): Previews? {
+        previews?.let { return it }
+        val s = source ?: return null
+        if (fetching || tries >= 3) return null
+        fetching = true
+        tries++
+        val mine = turn
+        hand.execute {
+            val told = runCatching(s).onFailure { Log.w("Harbour", "Film pictures: ${it.message}") }
+            val p = told.getOrNull()
+            main.post {
+                if (mine != turn) return@post
+                fetching = false
+                previews = p
+                // An answer, and it's that there aren't any.
+                if (p == null && told.isSuccess) source = null
+                if (p != null) { landed(); later?.invoke() }
+                later = null
+            }
+        }
+        return null
+    }
+
+    /** The addresses are signed, and run out if a film is left paused for long enough. */
+    private fun trouble(e: Throwable, mine: Int) {
+        Log.w("Harbour", "Film pictures: ${e.message}")
+        if (e is HttpFailure && e.code in 400..499) main.post { if (mine == turn) { previews = null; failed.clear() } }
+    }
+
+    private fun piece(p: Previews, s: Previews.Spot): Bitmap {
+        val file = save(p.sheets[s.sheet])
+        val sheet = open?.takeIf { it.file == file } ?: run { shut(); unfold(file).also { open = it } }
+        val b = sheet.cut(Rect(s.x, s.y, s.x + p.w, s.y + p.h))
+        // Graphics memory draws fastest, and doesn't count against the film's.
+        return b.copy(Bitmap.Config.HARDWARE, false) ?: b
+    }
+
+    private fun shut() { open?.shut?.invoke(); open = null }
+
+    private fun save(url: String): File {
+        val file = File(dir, MessageDigest.getInstance("SHA-1").digest(url.substringBefore('?').toByteArray()).joinToString("") { "%02x".format(it) })
+        if (!file.exists()) {
+            dir.mkdirs()
+            if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
+        }
+        return file
+    }
+
+    /** Enough for the last few films, so going back to one has its pictures at once. */
+    private fun prune() { dir.listFiles()?.let { l -> if (l.size > MOST) l.sortedBy { it.lastModified() }.take(l.size - MOST * 2 / 3).forEach { it.delete() } } }
+
+    /** A sheet of little pictures, kept open while they're being cut from it. */
+    internal class Sheet(val file: File, val shut: () -> Unit = {}, val cut: (Rect) -> Bitmap)
+
+    internal companion object {
+        /** Tests have their own way: what they run on can't read part of a picture. */
+        var unfold: (File) -> Sheet = { file ->
+            @Suppress("DEPRECATION") val d = BitmapRegionDecoder.newInstance(file.path, false)
+            Sheet(file, d::recycle) { d.decodeRegion(it, BitmapFactory.Options()) }
+        }
+        const val MOST = 240
+        /** As large as they're ever drawn. */
+        const val WIDE = 346
+    }
+}

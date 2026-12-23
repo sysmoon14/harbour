@@ -26,7 +26,8 @@ class Booth : ContentProvider() {
         val out = Bundle()
         when (method) {
             "answer" -> out.putString("body", player.answer(arg.orEmpty())?.toString())
-            "begin" -> out.putString("body", player.begin(arg.orEmpty(), said("person"), if (x.containsKey("at")) x.getDouble("at") else null, x.getString("proof")))
+            "begin" -> out.putString("body", player.begin(arg.orEmpty(), said("person"), if (x.containsKey("at")) x.getDouble("at") else null, x.getString("proof"), said("file")))
+            "look" -> player.look(arg.orEmpty(), said("logo")).let { (logo, face) -> out.putString("logo", logo?.path); out.putString("face", face?.path) }
             "ask" -> try {
                 out.putString("body", player.ask(arg.orEmpty(), said("method"), body(), said("person"), x.getString("proof"), x.getBoolean("able")).toString())
             } catch (e: HttpFailure) { out.putInt("code", e.code) } catch (e: Exception) { out.putInt("code", -1) }
@@ -75,8 +76,11 @@ class Counter(private val context: Context) {
 
     fun answer(id: String): JSONObject? = call("answer", id)?.getString("body")?.let(::JSONObject)
 
-    fun begin(film: String, person: String, at: Double?, proof: String?): String? =
-        call("begin", film, Bundle().apply { putString("person", person); putString("proof", proof); if (at != null) putDouble("at", at) })?.getString("body")
+    fun begin(film: String, person: String, at: Double?, proof: String?, file: String = ""): String? =
+        call("begin", film, Bundle().apply { putString("person", person); putString("proof", proof); putString("file", file); if (at != null) putDouble("at", at) })?.getString("body")
+
+    /** Where to find the film's lettering, and the face of whoever is watching. Null for whichever there isn't. */
+    fun look(person: String, logo: String): Pair<String?, String?> = call("look", person, Bundle().apply { putString("logo", logo) }).let { it?.getString("logo") to it?.getString("face") }
 
     /** Throws [HttpFailure] with what Silo said, or -1 if it said nothing. */
     fun ask(path: String, method: String, body: JSONObject?, person: String, proof: String?, able: Boolean = false): JSONObject {

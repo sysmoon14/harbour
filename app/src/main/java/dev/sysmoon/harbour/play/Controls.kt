@@ -1,14 +1,20 @@
 package dev.sysmoon.harbour.play
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.Part
+import dev.sysmoon.harbour.core.Parts
 import dev.sysmoon.harbour.core.Skip
+import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.ui.Choice
+import dev.sysmoon.harbour.ui.Faces
 import dev.sysmoon.harbour.ui.Glass
 import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Kit
@@ -24,6 +30,28 @@ class Controls(context: Context) : Layer(context) {
         set(v) { field = v; invalidate() }
     var line = ""
         set(v) { field = v; invalidate() }
+    /** The film's own lettering, which says it better than [title] does. */
+    var logo: Bitmap? = null
+        set(v) { field = v; invalidate() }
+    /** The lettering is on its way, so nothing is said until it's here: words and then a logo would be a flicker. */
+    var hold = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** Whose film it is. */
+    var who: Profile? = null
+        set(v) { field = v; wide = 0f; invalidate() }
+    var face: Bitmap? = null
+        set(v) { field = v; invalidate() }
+    private var wide = 0f
+    /** Where the film's own chapters begin, and what they're called. */
+    var parts = emptyList<Part>()
+        set(v) { field = v; invalidate() }
+    var hint = ""
+    /** What the film looks like somewhere else in it, if that's known yet. */
+    var glimpse: (Double) -> Bitmap? = { null }
+    /** Something OK would skip, such as the intro. */
+    var leap = ""
+        set(v) { if (field != v) { field = v; jump.to(if (v.isEmpty()) 0f else 1f); if (v.isNotEmpty()) leapt = v; invalidate() } }
+    private var leapt = ""
     private var place = 0.0
     private var length = 0.0
     private var buffered = 0.0
@@ -45,6 +73,7 @@ class Controls(context: Context) : Layer(context) {
 
     private val shown = Glide(this, 0f, 180)
     private val offer = Glide(this, 0f, 260)
+    private val jump = Glide(this, 0f, 180)
     var up = false
         private set
     var onUp: (Boolean) -> Unit = {}
@@ -61,8 +90,15 @@ class Controls(context: Context) : Layer(context) {
     private val knob = Kit.fill(Kit.TEXT)
     private val icon = Kit.fill(Kit.TEXT)
     private val ring = Kit.stroke(Kit.TEXT, 6f)
+    private val notch = Kit.fill(0xD904080F.toInt())
+    private val rim = Kit.stroke(Kit.TEXT, 3f)
+    private val pressed = Kit.text(Kit.strong, 30f, Kit.ink)
+    private val faces = Faces(18f)
+    private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val still = Still()
+    private val box = RectF()
 
-    override fun dress() { gone.color = Kit.gold; small.color = Kit.gold; invalidate() }
+    override fun dress() { gone.color = Kit.gold; small.color = Kit.gold; pressed.color = Kit.ink; invalidate() }
 
     fun at(place: Double, length: Double, buffered: Double) {
         // The screen only changes when the words or the bar would.
@@ -87,7 +123,14 @@ class Controls(context: Context) : Layer(context) {
             val all = if (a < 1f) c.saveLayerAlpha(0f, 600f, 1920f, 1080f, (255 * a).toInt()) else c.save()
             bar(c)
             c.restoreToCount(all)
+            who?.let { w ->
+                val top = if (a < 1f) c.saveLayerAlpha(1000f, 40f, 1920f, 120f, (255 * a).toInt()) else c.save()
+                whose(c, w)
+                c.restoreToCount(top)
+            }
         }
+        val j = jump.step()
+        if (j > 0f) skippable(c, j)
         val o = offer.step()
         if (o > 0f) after(c, o)
         // A moment's wait isn't worth remarking on.
@@ -96,14 +139,16 @@ class Controls(context: Context) : Layer(context) {
 
     private fun bar(c: Canvas) {
         c.drawRect(0f, 620f, 1920f, 1080f, foot)
-        c.drawText(Kit.cut(title, head, 1500f), 94f, 868f, head)
-        quiet.textAlign = Paint.Align.LEFT
-        if (line.isNotEmpty()) c.drawText(Kit.cut(line, quiet, 1500f), 96f, 912f, quiet)
         val to = target ?: place
+        val there = target?.let(glimpse)
+        if (there == null) named(c)
         fun x(s: Double) = 96f + 1728f * (if (length > 0) (s / length).coerceIn(0.0, 1.0).toFloat() else 0f)
         c.drawRoundRect(96f, 950f, 1824f, 958f, 4f, 4f, track)
         if (buffered > place) c.drawRoundRect(96f, 950f, x(buffered), 958f, 4f, 4f, ahead)
         c.drawRoundRect(96f, 950f, x(to), 958f, 4f, 4f, gone)
+        // Gaps where its chapters begin, but not so many that there's more gap than bar.
+        if (parts.size in 2..40) for (i in 1 until parts.size) x(parts[i].start).let { c.drawRect(it - 1.5f, 949f, it + 1.5f, 959f, notch) }
+        if (there != null) seen(c, there, x(to), to)
         c.drawCircle(x(to), 954f, if (target != null) 17f else 12f, knob)
         // What OK does now is the other one of these.
         if (playing) { c.drawRect(97f, 992f, 104f, 1016f, icon); c.drawRect(111f, 992f, 118f, 1016f, icon) }
@@ -117,7 +162,58 @@ class Controls(context: Context) : Layer(context) {
         quiet.textAlign = Paint.Align.RIGHT
         c.drawText("Ends at ${HOUR.format(Date(System.currentTimeMillis() + ((length - to) * 1000).toLong()))}", 1824f - clock.measureText(left) - 28f, 1014f, quiet)
         quiet.textAlign = Paint.Align.CENTER
-        c.drawText("Down for sound, subtitles and more", 960f, 1014f, quiet)
+        c.drawText(hint, 960f, 1014f, quiet)
+    }
+
+    /** What's on: its own lettering, or its name if it has none. */
+    private fun named(c: Canvas) {
+        val foot = if (line.isEmpty()) 912f else 868f
+        val l = logo
+        if (l != null) {
+            val s = minOf(1f, 600f / l.width, 150f / l.height)
+            val under = if (line.isEmpty()) foot else foot + 4f
+            box.set(96f, under - l.height * s, 96f + l.width * s, under)
+            c.drawBitmap(l, null, box, smooth)
+        } else if (!hold) c.drawText(Kit.cut(title, head, 1500f), 94f, foot, head)
+        quiet.textAlign = Paint.Align.LEFT
+        if (line.isNotEmpty()) c.drawText(Kit.cut(line, quiet, 1500f), 96f, 912f, quiet)
+    }
+
+    /** The film where a skip would land, over that place on the bar. */
+    private fun seen(c: Canvas, b: Bitmap, x: Float, at: Double) {
+        val h = minOf(400f * b.height / b.width, 240f)
+        val w = h * b.width / b.height
+        val left = (x - w / 2).coerceIn(96f, 1824f - w)
+        c.save()
+        c.translate(left, 918f - h)
+        still.draw(c, b, w, h, 14f)
+        c.drawRoundRect(0f, 0f, w, h, 14f, 14f, rim)
+        c.restore()
+        val said = parts.getOrNull(Parts.at(parts, at))?.name.orEmpty()
+        if (said.isEmpty()) return
+        name.textAlign = Paint.Align.CENTER
+        val cut = Kit.cut(said, name, 700f)
+        val half = name.measureText(cut) / 2
+        c.drawText(cut, (left + w / 2).coerceIn(96f + half, 1824f - half), 900f - h, name)
+        name.textAlign = Paint.Align.LEFT
+    }
+
+    /** Who is watching, top right, to be seen at a glance. */
+    private fun whose(c: Canvas, w: Profile) {
+        if (wide == 0f) wide = minOf(name.measureText(w.name), 420f)
+        val left = 1824f - wide - 100f
+        Glass.pane(c, left, 48f, 1824f, 112f, 32f, lone = true)
+        if (face != null || !hold || w.picture.isEmpty()) faces.draw(c, w, face, left + 34f, 80f, 26f)
+        c.drawText(Kit.cut(w.name, name, 421f), left + 74f, 91f, name)
+    }
+
+    private fun skippable(c: Canvas, a: Float) {
+        val w = pressed.measureText(leapt) + 80f
+        val all = c.saveLayerAlpha(1300f, 730f, 1920f, 840f, (255 * a).toInt())
+        c.translate((1f - a) * 40f, 0f)
+        c.drawRoundRect(1824f - w, 748f, 1824f, 820f, 36f, 36f, gone)
+        c.drawText(leapt, 1864f - w, 795f, pressed)
+        c.restoreToCount(all)
     }
 
     /** What comes next, bottom right, clear of the controls whether or not they are up. */

@@ -113,17 +113,24 @@ class Art(context: Context) : Pictures {
             if (file.exists()) runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) }.onSuccess { return Drawn(it, named) }.onFailure { file.delete() }
         }
         val made = make() ?: return null
-        if (keep(made)) Hub.io.execute {
-            runCatching {
-                ready.mkdirs()
-                val part = File.createTempFile("part", null, ready)
-                part.outputStream().use { made.bitmap.copy(Bitmap.Config.ARGB_8888, false).compress(if (clear) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 93, it) }
-                part.renameTo(File(ready, name + if (made.named) ".named" else ".plain"))
-                prune(ready, 600)
-            }
-        }
+        if (keep(made)) Hub.io.execute { runCatching { store(File(ready, name + if (made.named) ".named" else ".plain"), made.bitmap, clear) } }
         return made
     }
+
+    private fun store(file: File, b: Bitmap, clear: Boolean) {
+        ready.mkdirs()
+        val part = File.createTempFile("part", null, ready)
+        part.outputStream().use { b.copy(Bitmap.Config.ARGB_8888, false).compress(if (clear) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 93, it) }
+        part.renameTo(file)
+        prune(ready, 600)
+    }
+
+    /** On a worker. Where finished lettering is kept, for the player, which is on its own and has no pictures. */
+    fun lettering(logo: String): File? = if (logo.isEmpty()) null else kept("logo:" + logo.substringBefore('?')) { logo(logo, LOGO_W, LOGO_H) }
+    /** The same for a face. */
+    fun faceFile(p: Profile): File? = if (p.picture.isEmpty()) null else kept("face:" + p.avatar) { round(save(p.avatar, p.picture)) }
+
+    private fun kept(key: String, make: () -> Bitmap): File? = runCatching { File(ready, name("$MAKE $key") + ".named").also { if (!it.exists()) store(it, make(), clear = true) } }.getOrNull()
 
     private fun name(key: String) = MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
     private fun prune(where: File, most: Int) { where.listFiles()?.let { l -> if (l.size > most) l.sortedBy { it.lastModified() }.take(most / 3).forEach { it.delete() } } }

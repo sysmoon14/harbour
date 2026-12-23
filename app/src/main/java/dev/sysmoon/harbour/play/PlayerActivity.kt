@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.ImageDecoder
 import android.hardware.display.DisplayManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -49,36 +50,48 @@ import dev.sysmoon.harbour.core.Decision
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Film
 import dev.sysmoon.harbour.core.Following
+import dev.sysmoon.harbour.core.Mark
+import dev.sysmoon.harbour.core.Parts
 import dev.sysmoon.harbour.core.Plan
+import dev.sysmoon.harbour.core.Previews
 import dev.sysmoon.harbour.core.Rates
 import dev.sysmoon.harbour.core.Skip
+import dev.sysmoon.harbour.core.Skips
 import dev.sysmoon.harbour.core.Sound
 import dev.sysmoon.harbour.core.Words
 import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.Net
+import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.ui.Choice
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.OK
 import dev.sysmoon.harbour.ui.Toast
 import dev.sysmoon.harbour.ui.direction
-import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 /**
  * A film from Silo, full screen, in a process of its own.
  *
- * OK pauses, left and right skip, down is for sound and subtitles, Back leaves.
+ * OK pauses, left and right skip, up is for its chapters, down for sound and
+ * subtitles, Back leaves.
  * Whatever this can't manage, Silo's own app is asked to play instead, from the
  * same place.
  */
 @UnstableApi
 class PlayerActivity : Activity() {
     /** The film that is on. Its plan changes when the server has to send it some other way. */
-    private class Now(val film: Film, val attempt: Attempt, val person: String, val proof: String?, val base: String, @Volatile var plan: Plan)
+    private class Now(val film: Film, val attempt: Attempt, val person: String, val proof: String?, val base: String, @Volatile var plan: Plan) {
+        val parts = film.parts(plan.length)
+        /** Whether they came with the film, or it was only cut into even lengths. */
+        val own = parts.any { it.picture.isNotEmpty() || it.name.isNotEmpty() }
+        val called = if (own) "Chapters" else "Scenes"
+    }
     /** Where they were when something else came over the film. */
-    private class Left(val film: String, val at: Double, val paused: Boolean, val since: Long, val asleep: Boolean)
+    private class Left(val film: String, val file: String, val at: Double, val paused: Boolean, val since: Long, val asleep: Boolean)
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var counter: Counter
@@ -91,7 +104,9 @@ class PlayerActivity : Activity() {
     private lateinit var video: SurfaceView
     private lateinit var lines: Lines
     private lateinit var controls: Controls
+    private lateinit var strip: Strip
     private lateinit var panel: Panel
+    private lateinit var frames: Frames
     private lateinit var toast: Toast
     private lateinit var picker: Picker
     private var player: ExoPlayer? = null
@@ -114,6 +129,14 @@ class PlayerActivity : Activity() {
     private var steps = ""
     /** Whether they've pressed anything since this one began. */
     private var touched = false
+    // Something to skip: which, since where in the film, and what has been skipped by itself or waved away.
+    private var skips = Skips()
+    private var inside: Mark? = null
+    private var since = 0.0
+    private val passed = HashSet<Mark>()
+    private val waved = HashSet<Mark>()
+    /** When to stop for the night, if they've said, or [LAST] for once this one is over. */
+    private var bedtime = 0L
     private var note = ""
     private var gone = false
 
@@ -125,11 +148,14 @@ class PlayerActivity : Activity() {
         video = SurfaceView(this)
         lines = Lines(this)
         controls = Controls(this)
+        frames = Frames(File(cacheDir, "film")) { controls.invalidate(); strip.invalidate() }
+        strip = Strip(this, frames::of)
+        controls.glimpse = frames::at
         panel = Panel(this)
         toast = Toast(this)
         stage = FrameLayout(this).apply {
             setBackgroundColor(0xFF000000.toInt())
-            listOf(video, lines, controls, panel, toast).forEach(::addView)
+            listOf(video, lines, controls, strip, panel, toast).forEach(::addView)
             isFocusable = true
             isFocusableInTouchMode = true
             defaultFocusHighlightEnabled = false
@@ -137,9 +163,11 @@ class PlayerActivity : Activity() {
         setContentView(stage)
         stage.requestFocus()
         stage.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        controls.onUp = lines::raise
+        fun rise() = lines.raise(if (strip.open) 1.35f else if (controls.up) 1f else 0f)
+        controls.onUp = { rise() }
         // One thing at a time to look at.
         panel.onOpen = { if (it) controls.show(false) else if (paused) wake() }
+        strip.onOpen = { if (it) controls.show(false) else { main.removeCallbacks(fold); if (paused) wake() }; rise() }
         session = MediaSession(this, "Harbour").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = pause(false)
@@ -162,6 +190,8 @@ class PlayerActivity : Activity() {
         Kit.dress(intent.getBooleanExtra(CHILD, false))
         end()
         untouched = 0
+        bedtime = 0
+        main.removeCallbacks(night)
         asked(intent)
     }
 
@@ -170,9 +200,29 @@ class PlayerActivity : Activity() {
         paused = false
         pressed = intent.getLongExtra(PRESSED, 0L)
         steps = "screen ${SystemClock.elapsedRealtime() - pressed} ms"
+        look(intent)
         opening(intent.getStringExtra(TITLE).orEmpty(), intent.getStringExtra(LINE).orEmpty())
         val id = intent.getStringExtra(ASKED).orEmpty()
         collect { id }
+    }
+
+    /** Its lettering, and the face of whoever is watching. The home screen has both ready, so they're here about as soon as the controls are. */
+    private fun look(of: Intent) {
+        val person = of.getStringExtra(PERSON).orEmpty()
+        val logo = of.getStringExtra(LOGO).orEmpty()
+        val who = Profile(person, of.getStringExtra(NAME).orEmpty(), false, of.getStringExtra(AVATAR).orEmpty(), of.getStringExtra(PICTURE).orEmpty())
+        controls.logo = null
+        controls.face = null
+        controls.who = who.takeIf { it.name.isNotEmpty() }
+        controls.hold = logo.isNotEmpty()
+        if (logo.isEmpty() && who.picture.isEmpty()) return
+        Thread({
+            fun read(path: String?) = path?.let { p -> runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(p))) }.getOrNull() }
+            val (l, f) = runCatching { counter.look(person, logo) }.getOrNull()?.let { read(it.first) to read(it.second) } ?: (null to null)
+            main.post { if (of === intent && !gone) { controls.logo = l; controls.face = f; controls.hold = false } }
+        }, "film look").start()
+        // It may have to be fetched, and by then they'd want to know what's on.
+        main.postDelayed({ if (of === intent) controls.hold = false }, 1_200)
     }
 
     override fun onStart() {
@@ -182,13 +232,13 @@ class PlayerActivity : Activity() {
         // The TV has been off, or this has been forgotten about: coming back to a film nobody asked for would be odd.
         if (l.asleep || SystemClock.elapsedRealtime() - l.since > 5 * 60_000) return leave()
         paused = l.paused
-        again(l.film, l.at)
+        again(l.film, l.at, l.file)
     }
 
     /** Nothing is left running behind another app. A doorbell comes and goes, though, so it knows where they were. */
     override fun onStop() {
         val n = now
-        if (!isFinishing && n != null) left = Left(n.film.id, place(), paused, SystemClock.elapsedRealtime(), !getSystemService(PowerManager::class.java).isInteractive)
+        if (!isFinishing && n != null) left = Left(n.film.id, n.film.file, place(), paused, SystemClock.elapsedRealtime(), !getSystemService(PowerManager::class.java).isInteractive)
         end()
         super.onStop()
         if (!isFinishing && left == null) finish()
@@ -206,6 +256,7 @@ class PlayerActivity : Activity() {
         gone = true
         turn++
         main.removeCallbacksAndMessages(null)
+        frames.close()
         session?.release()
         // After whatever is still to be said.
         tells.execute { counter.close() }
@@ -221,7 +272,10 @@ class PlayerActivity : Activity() {
         controls.title = title
         controls.line = line
         controls.next = ""
+        controls.leap = ""
         controls.target = null
+        controls.parts = emptyList()
+        controls.hint = ""
         controls.waiting = true
         controls.at(0.0, 0.0, 0.0)
         controls.show(true)
@@ -247,8 +301,8 @@ class PlayerActivity : Activity() {
 
     private fun read(o: JSONObject): Now? {
         if (o.has("failed")) return null
-        val film = Film.of(o.getJSONObject("film")) ?: return null
         val base = o.getString("base")
+        val film = Film.of(o.getJSONObject("film"), base) ?: return null
         return when (val d = Decision.of(o.getJSONObject("answer"), base)) {
             is Decision.No -> { no = d.message.ifEmpty { d.reason }; null }
             is Decision.Play -> Now(film, Attempt(o.getString("attempt"), o.getString("home"), o.getString("person")) { UUID.randomUUID().toString() },
@@ -263,15 +317,27 @@ class PlayerActivity : Activity() {
         next = null
         controls.title = n.film.title
         controls.line = n.film.line
+        controls.parts = if (n.own) n.parts else emptyList()
+        controls.hint = (if (n.parts.isEmpty()) "Down" else "Up for ${n.called.lowercase()}, down") + " for sound, subtitles and more"
+        inside = null
+        passed.clear()
+        waved.clear()
+        frames.begin(if (n.film.previews) ({ Previews.of(counter.ask("/watch/${Uri.encode(n.film.id)}/trickplay?file_id=${Uri.encode(n.film.file)}", "GET", null, n.person, n.proof), n.base) }) else null)
+        main.removeCallbacks(ahead)
         val heard = n.film.sounds.getOrNull(n.plan.sound)?.language.orEmpty()
         chosen = n.film.begin(n.plan.words, heard)
         captions = null
         lines.clear()
         // Only these need asking for: everything else can be shown over the film as it is.
-        if (chosen?.burnt == true && n.plan.burnt != chosen?.id) other("track_change", n.plan.start + n.plan.offset) else show(n.plan)
+        if (chosen?.burnt == true && n.plan.burnt != chosen?.id) other("track_change", n.plan.start + n.plan.offset) else show(n.plan, back = pressed > 0)
         if (n.film.series.isNotEmpty()) asks.execute {
             val e = runCatching { following(n) }.onFailure { Log.w("Harbour", "What comes next: ${it.message}") }.getOrNull()
             main.post { if (now === n) next = e }
+        }
+        // Few films have anything to skip, and then there's nothing to ask.
+        if (n.film.marks.any { it.kind != Mark.Kind.PREVIEW }) asks.execute {
+            val s = runCatching { Skips.of(counter.ask(Skips.ASK, "GET", null, n.person, n.proof)) }.onFailure { Log.w("Harbour", "What to skip: ${it.message}") }.getOrNull() ?: return@execute
+            main.post { if (now === n) skips = s }
         }
         main.removeCallbacks(report)
         main.postDelayed(report, EVERY)
@@ -285,13 +351,13 @@ class PlayerActivity : Activity() {
     }
 
     /** The same film, or another, from [at]. */
-    private fun again(film: String, at: Double?) {
+    private fun again(film: String, at: Double?, file: String = now?.film?.file.orEmpty()) {
         val n = now
         val person = n?.person ?: intent.getStringExtra(PERSON).orEmpty()
         val proof = n?.proof
         controls.waiting = true
         engine()
-        collect { counter.begin(film, person, at, proof).orEmpty() }
+        collect { counter.begin(film, person, at, proof, file).orEmpty() }
     }
 
     // Showing it.
@@ -312,7 +378,8 @@ class PlayerActivity : Activity() {
     }
     private var dropped = 0
 
-    private fun show(plan: Plan) {
+    /** [back] has it begin a little before where they left it, to remind them. */
+    private fun show(plan: Plan, back: Boolean = false) {
         val p = engine()
         // The sound that comes with it is already the one asked for, unless the film is coming just as it is.
         picker.choose(if (plan.hls) -1 else plan.sound, now?.film?.sounds?.size ?: 0, if (plan.hls) "" else chosen?.track.orEmpty())
@@ -320,7 +387,7 @@ class PlayerActivity : Activity() {
         val mine = turn
         suit(plan.rate) {
             if (mine != turn || player !== p) return@suit
-            p.setMediaItem(MediaItem.Builder().setUri(plan.url).apply { if (plan.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build(), (plan.start * 1000).toLong())
+            p.setMediaItem(MediaItem.Builder().setUri(plan.url).apply { if (plan.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build(), ((plan.start - if (back && !plan.hls && plan.start > 90) 5 else 0) * 1000).toLong())
             p.playWhenReady = !paused
             p.prepare()
         }
@@ -363,6 +430,7 @@ class PlayerActivity : Activity() {
             Log.i("Harbour", "Film: $note ($steps). ${n.plan.way}, ${n.plan.why}: ${n.plan.picture}")
             pressed = 0
             wake()
+            main.postDelayed(ahead, 15_000)
         }
 
         override fun onVideoSizeChanged(size: VideoSize) {
@@ -408,7 +476,9 @@ class PlayerActivity : Activity() {
             val at = place()
             captions?.let { lines.say(it.at(at)) }
             controls.at(at, n.plan.length, (player?.bufferedPosition ?: 0) / 1000.0 + n.plan.offset)
+            strip.at(Parts.at(n.parts, at), at)
             offer(n, at)
+            leaps(n, at)
             main.postDelayed(this, if (captions != null) 100 else 300)
         }
     }
@@ -416,10 +486,31 @@ class PlayerActivity : Activity() {
     private fun offer(n: Now, at: Double) {
         val e = next
         val from = Skip.offer(n.film.credits, n.plan.length)
-        if (e == null || declined || n.plan.length <= 0 || at < from || controls.target != null) { controls.next = ""; return }
+        if (e == null || declined || n.plan.length <= 0 || at < from || controls.target != null || strip.open) { controls.next = ""; return }
         controls.next = e.line
         val rest = (n.plan.length - at).toInt()
-        controls.nextIn = if (untouched < ENOUGH && rest <= 30) rest else -1
+        controls.nextIn = if (goesOn && rest <= 30) rest else -1
+    }
+    private val goesOn get() = untouched < ENOUGH && bedtime != LAST
+
+    /** Offers to skip the intro as it begins, for a few seconds, and again if they skip about inside it. Or just does, if that's what they've told Silo they like. */
+    private fun leaps(n: Now, at: Double) {
+        val m = if (!seen || controls.waiting || controls.target != null || strip.open || panel.open || controls.next.isNotEmpty()) null else n.film.skippable(at, n.plan.length)
+        if (m == null || m in waved || !skips.offers(m.kind)) { inside = null; controls.leap = ""; return }
+        if (m !== inside) { inside = m; since = at }
+        val what = when (m.kind) { Mark.Kind.RECAP -> "recap"; Mark.Kind.CREDITS -> "credits"; else -> "intro" }
+        if (skips.byItself(m.kind) && passed.add(m)) { go(m.end); toast.say("Skipped the $what"); return }
+        controls.leap = if (at < since + 10) "Skip $what" else ""
+    }
+
+    /** Once the film has plenty in hand, the pictures round here are fetched, so the first look at them is instant. */
+    private val ahead = object : Runnable {
+        override fun run() {
+            val n = now ?: return
+            val p = player ?: return
+            if (p.bufferedPosition - p.currentPosition < 10_000 && !paused) { main.postDelayed(this, 5_000); return }
+            frames.ready(place(), n.parts.drop(maxOf(0, Parts.at(n.parts, place()) - 1)).take(6))
+        }
     }
 
     // Telling Silo.
@@ -447,7 +538,9 @@ class PlayerActivity : Activity() {
 
     private fun stop(n: Now, at: Double?, note: String) {
         val body = n.attempt.stop(at)
-        tells.execute { runCatching { counter.over(n.plan.session, body, n.person, n.proof, note) } }
+        val say = Runnable { runCatching { counter.over(n.plan.session, body, n.person, n.proof, note) } }
+        // The answer can come after everything here has been put away, and that film still has to be stopped.
+        if (tells.isShutdown) Thread({ say.run(); counter.close() }, "film over").start() else tells.execute(say)
     }
 
     /** Puts everything away and tells Silo where they got to. */
@@ -457,6 +550,7 @@ class PlayerActivity : Activity() {
         turn++
         main.removeCallbacks(tick)
         main.removeCallbacks(report)
+        main.removeCallbacks(ahead)
         player?.release()
         player = null
         if (n != null) stop(n, at, note + if (dropped > 0) ". $dropped frames missed" else "")
@@ -466,6 +560,9 @@ class PlayerActivity : Activity() {
         chosen = null
         captions = null
         lines.clear()
+        inside = null
+        controls.leap = ""
+        strip.close()
         panel.close()
         say()
     }
@@ -572,7 +669,7 @@ class PlayerActivity : Activity() {
 
     /** The controls come up, and go again once nobody needs them. */
     private fun wake() {
-        controls.show(true)
+        if (!panel.open && !strip.open) controls.show(true)
         main.removeCallbacks(settle)
         main.postDelayed(settle, 4_000)
         main.removeCallbacks(restful)
@@ -586,6 +683,7 @@ class PlayerActivity : Activity() {
     /** Shows where it would go, and goes once they stop. */
     private fun skip(forward: Boolean, repeats: Int) {
         val n = now ?: return
+        strip.close()
         controls.target = Skip.to(controls.target ?: place(), forward, repeats, n.plan.length)
         wake()
         main.removeCallbacks(land)
@@ -597,6 +695,7 @@ class PlayerActivity : Activity() {
         val n = now ?: return
         main.removeCallbacks(land)
         controls.target = null
+        frames.forget()
         declined = false
         lines.clear()
         controls.at(to, n.plan.length, 0.0)
@@ -606,7 +705,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun ended() {
-        if (next != null && !declined && untouched < ENOUGH) playNext() else leave()
+        if (next != null && !declined && goesOn) playNext() else leave()
     }
 
     private fun playNext() {
@@ -619,14 +718,31 @@ class PlayerActivity : Activity() {
         collect { counter.begin(e.id, n.person, null, n.proof).orEmpty() }
     }
 
+    // Its chapters.
+
+    private fun parts() {
+        val n = now ?: return
+        if (n.parts.isEmpty()) return wake()
+        panel.close()
+        val at = place()
+        strip.show(n.parts, n.called, Parts.at(n.parts, at), at)
+        folds()
+    }
+    private fun folds() { main.removeCallbacks(fold); main.postDelayed(fold, 20_000) }
+    private val fold = Runnable { strip.close() }
+
     // Sound and subtitles.
 
     private fun menu(at: String = "") {
         val n = now ?: return
+        strip.close()
         val all = listOfNotNull(
+            if (n.parts.isEmpty()) null else Choice("parts", n.called, n.parts[Parts.at(n.parts, place())].name),
             Choice("words", "Subtitles", chosen?.label ?: "Off"),
             if (n.film.sounds.size > 1) Choice("sound", "Sound", n.film.sounds.getOrNull(n.plan.sound)?.label.orEmpty()) else null,
+            if (n.film.versions.size > 1) Choice("version", "Version", n.film.versions.firstOrNull { it.file == n.film.file }?.label.orEmpty()) else null,
             next?.let { Choice("next", "Next episode", it.line) },
+            Choice("sleep", "Sleep timer", if (bedtime == 0L) "Off" else if (bedtime == LAST) END else ((bedtime - SystemClock.elapsedRealtime() + 59_999) / 60_000).let { if (it == 1L) "1 minute left" else "$it minutes left" }),
             Choice("start", "From the beginning"),
             Choice("silo", "Play it in Silo instead"))
         panel.show("menu", n.film.title, all, all.indexOfFirst { it.id == at }.coerceAtLeast(0))
@@ -636,6 +752,9 @@ class PlayerActivity : Activity() {
         val n = now ?: return
         when (panel.kind) {
             "menu" -> when (c.id) {
+                "parts" -> parts()
+                "version" -> panel.show("version", "Version", n.film.versions.map { Choice(it.file, it.label, on = it.file == n.film.file) }, n.film.versions.indexOfFirst { it.file == n.film.file })
+                "sleep" -> panel.show("sleep", "Sleep timer", listOf(Choice("0", "Off", on = bedtime == 0L), Choice("$LAST", END, on = bedtime == LAST)) + listOf(15, 30, 45, 60, 90).map { Choice("$it", "In $it minutes", on = false) })
                 "words" -> Words.offered(n.plan.words, Locale.getDefault().language).let { all -> panel.show("words", "Subtitles", listOf(Choice("", "Off", on = chosen == null)) + all.map { Choice(it.id, it.name, it.note, on = it.id == chosen?.id) }, all.indexOfFirst { it.id == chosen?.id } + 1) }
                 "sound" -> panel.show("sound", "Sound", n.film.sounds.map { Choice("${it.index}", it.label, on = it.index == n.plan.sound) }, n.plan.sound)
                 "next" -> playNext()
@@ -643,8 +762,34 @@ class PlayerActivity : Activity() {
                 "silo" -> giveUp("you asked for it")
             }
             "words" -> { panel.close(); wear(n, n.plan.words.firstOrNull { it.id == c.id }) }
+            "version" -> { panel.close(); if (c.id != n.film.file) version(n, c.id) }
+            "sleep" -> { panel.close(); sleep(c.id.toLong()) }
             "sound" -> { panel.close(); n.film.sounds.getOrNull(c.id.toInt())?.let { hear(n, it) } }
         }
+    }
+
+    /** Another cut of the same film, from the same place. */
+    private fun version(n: Now, file: String) {
+        val at = place()
+        val line = controls.line
+        end()
+        opening(n.film.title, line)
+        collect { counter.begin(n.film.id, n.person, at, n.proof, file).orEmpty() }
+    }
+
+    private fun sleep(minutes: Long) {
+        main.removeCallbacks(night)
+        bedtime = if (minutes <= 0) minutes else SystemClock.elapsedRealtime() + minutes * 60_000
+        if (minutes > 0) main.postDelayed(night, minutes * 60_000)
+        toast.say(if (minutes == 0L) "Sleep timer off" else if (minutes == LAST) "Stopping at the end of this" else "Stopping in $minutes minutes")
+    }
+    /** Paused, so the place is kept, and the TV is left to rest as it would with nothing on. */
+    private val night = Runnable {
+        bedtime = 0
+        if (now == null) return@Runnable
+        if (!paused) pause(true)
+        main.removeCallbacks(restful)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun wear(n: Now, w: Words?) {
@@ -686,22 +831,31 @@ class PlayerActivity : Activity() {
         if (once) { untouched = 0; if (!back) touched = true }
         when {
             back -> if (!down) when {
-                panel.kind == "words" || panel.kind == "sound" -> menu(panel.kind)
+                panel.open && panel.kind != "menu" -> menu(panel.kind)
                 panel.open -> panel.close()
-                controls.target != null -> { main.removeCallbacks(land); controls.target = null; wake() }
+                strip.open -> strip.close()
+                controls.target != null -> { main.removeCallbacks(land); controls.target = null; frames.forget(); wake() }
                 controls.next.isNotEmpty() -> { declined = true; controls.next = "" }
+                controls.leap.isNotEmpty() && (touched || !controls.up) -> { inside?.let(waved::add); controls.leap = "" }
                 // The title comes up by itself at the start, and that's when they see it's the wrong one. One press is enough then.
                 controls.up && !paused && touched -> controls.show(false)
                 else -> leave()
             }
             panel.open && dir != null -> if (down) { if (dir == Dir.UP || dir == Dir.DOWN) panel.move(dir) else if (once && dir == Dir.LEFT) { if (panel.kind == "menu") panel.close() else menu(panel.kind) } }
             panel.open && e.keyCode in OK -> if (once) panel.picked?.let(::picked)
+            strip.open && (dir != null || e.keyCode in OK) -> if (down) {
+                folds()
+                if (dir == Dir.LEFT || dir == Dir.RIGHT) strip.move(dir == Dir.RIGHT)
+                else if (once && dir == Dir.DOWN) strip.close()
+                else if (once && dir == null) strip.picked?.let { strip.close(); go(it.start); if (paused) pause(false) }
+            }
             dir == Dir.LEFT || dir == Dir.RIGHT -> if (down) skip(dir == Dir.RIGHT, e.repeatCount)
-            dir == Dir.UP -> if (once) wake()
+            dir == Dir.UP -> if (once) parts()
             dir == Dir.DOWN -> if (once) menu()
             e.keyCode in OK -> if (once) when {
                 controls.target != null -> land.run()
                 controls.next.isNotEmpty() && !paused -> playNext()
+                controls.leap.isNotEmpty() && !paused -> inside?.let { controls.leap = ""; go(it.end) }
                 else -> pause(!paused)
             }
             e.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || e.keyCode == KeyEvent.KEYCODE_SPACE -> if (once) pause(!paused)
@@ -768,14 +922,21 @@ class PlayerActivity : Activity() {
         private const val LINE = "line"
         private const val CHILD = "child"
         private const val AT = "at"
+        private const val NAME = "name"
+        private const val AVATAR = "avatar"
+        private const val PICTURE = "picture"
+        private const val LOGO = "logo"
         private const val PRESSED = "pressed"
         /** How often Silo hears where they've got to. */
         private const val EVERY = 10_000L
         /** After this many episodes with nobody touching the remote, the next one waits to be asked for. */
         private const val ENOUGH = 3
+        private const val LAST = -1L
+        private const val END = "At the end of this"
 
-        fun of(context: Context, asked: String, film: String, person: String, title: String, line: String, at: Double, child: Boolean): Intent = Intent(context, PlayerActivity::class.java)
-            .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, person).putExtra(TITLE, title).putExtra(LINE, line).putExtra(AT, at).putExtra(CHILD, child).putExtra(PRESSED, SystemClock.elapsedRealtime())
+        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String): Intent = Intent(context, PlayerActivity::class.java)
+            .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(AT, at).putExtra(CHILD, who.child)
+            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(PRESSED, SystemClock.elapsedRealtime())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }

@@ -16,6 +16,7 @@ import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.play.Talents
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.FutureTask
@@ -40,13 +41,16 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** Main thread. Silo is asked at once, while the player is still getting itself on screen. */
     fun open(card: Card, who: Profile, fresh: Boolean): Intent {
         val id = begin(card.target, who.id, if (fresh) 0.0 else null)
-        return PlayerActivity.of(context, id, card.target, who.id, card.title, card.meta, if (fresh) 0.0 else card.position, who.child)
+        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo)
     }
 
-    /** Asks for [film] on [person]'s behalf, and gives the name to collect the answer by. [at] null carries on from where they were. */
-    fun begin(film: String, person: String, at: Double?, proof: String? = null): String {
+    /** On a worker. The film's own lettering and the face of whoever is watching, which the home screen has already. */
+    fun look(person: String, logo: String): Pair<File?, File?> = Hub.art.lettering(logo) to silo.profiles.firstOrNull { it.id == person }?.let(Hub.art::faceFile)
+
+    /** Asks for [film] on [person]'s behalf, and gives the name to collect the answer by. [at] null carries on from where they were, and [file] empty is whichever Silo would choose. */
+    fun begin(film: String, person: String, at: Double?, proof: String? = null, file: String = ""): String {
         val id = UUID.randomUUID().toString()
-        val task = FutureTask { opening(id, film, person, at, proof) }
+        val task = FutureTask { opening(id, film, person, at, proof, file) }
         asked.clear()
         asked[id] = task
         Thread(task, "silo film").start()
@@ -58,10 +62,11 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         runCatching { t.get(40, TimeUnit.SECONDS) }.getOrElse { e -> JSONObject().put("failed", (e.cause ?: e).let { if (it is HttpFailure) "Silo answered ${it.code}" else "Silo isn't answering" }) }
     }
 
-    private fun opening(id: String, film: String, person: String, at: Double?, proof: String?): JSONObject {
+    private fun opening(id: String, film: String, person: String, at: Double?, proof: String?, file: String): JSONObject {
         val began = SystemClock.elapsedRealtime()
         val about = silo.call("/watch/${Uri.encode(film)}", person, null, proof = proof)
         val known = SystemClock.elapsedRealtime()
+        Film.choose(about, file)
         val f = Film.of(about) ?: return JSONObject().put("failed", "There's nothing there to play")
         val skills = Talents.of(context)
         fun start(home: String) = silo.call("/playback/start", person, skills.join(Attempt(id, home, person) { UUID.randomUUID().toString() }.start(f.file, at, null)), proof = proof)

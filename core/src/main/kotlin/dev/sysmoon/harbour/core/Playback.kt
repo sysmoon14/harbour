@@ -56,6 +56,13 @@ class Film(
     val series: String, val season: Int, val episode: Int, val sounds: List<Sound>,
     /** Where the credits begin, or 0 if nobody has said. */
     val credits: Double,
+    /** As the file has them. [Parts] says what to make of them. */
+    val chapters: List<Part>,
+    val marks: List<Mark>,
+    /** Whether Silo has little pictures of the whole film. */
+    val previews: Boolean,
+    /** This one and any others there are, such as a longer cut, or one in 4K. */
+    val versions: List<Version>,
     private val mode: String, private val language: String, private val forced: Boolean, private val last: Wish?,
 ) {
     /**
@@ -73,17 +80,28 @@ class Film(
         }
     }
 
+    /** What to offer, for a film this long. */
+    fun parts(length: Double): List<Part> = Parts.of(chapters, length, credits, previews)
+
+    /** What there is to skip at [place], with enough of it left to be worth it. Credits only if something comes after them. */
+    fun skippable(place: Double, length: Double): Mark? =
+        marks.firstOrNull { it.kind != Mark.Kind.PREVIEW && place >= it.start - .5 && place < it.end - 4 && (it.kind != Mark.Kind.CREDITS || it.end < length - 15) }
+
     companion object {
         /** The same description without the lists nothing here reads, which run to thousands of lines for some films. */
         fun slim(o: JSONObject): JSONObject = JSONObject(o.toString()).apply {
-            optJSONArray("versions")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { v -> listOf("chapters", "subtitle_tracks", "video_tracks", "marker_segments").forEach(v::remove) } }
+            val file = file(this)
+            optJSONArray("versions")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { v ->
+                listOf("subtitle_tracks", "video_tracks", "marker_segments").forEach(v::remove)
+                if (v.said("file_id") != file) v.remove("chapters")
+            } }
             listOf("overview", "subtitles", "episode_labels").forEach(::remove)
         }
 
         /** From Silo's own description of it. Null when there is nothing to play. */
-        fun of(o: JSONObject): Film? {
+        fun of(o: JSONObject, base: String = ""): Film? {
             val versions = o.optJSONArray("versions") ?: JSONArray()
-            val file = o.optJSONArray("playback_variants")?.optJSONObject(0)?.said("default_file_id").orEmpty().ifEmpty { versions.optJSONObject(0)?.said("file_id").orEmpty() }
+            val file = file(o)
             if (file.isEmpty()) return null
             val version = (0 until versions.length()).map(versions::getJSONObject).firstOrNull { it.said("file_id") == file }
             val episode = o.said("type") == "episode"
@@ -94,9 +112,17 @@ class Film(
                 listOf(number, if (episode) o.said("title") else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 "), file,
                 o.said("series_id"), o.optInt("season_number", -1), o.optInt("episode_number", -1),
                 version?.let(::sounds).orEmpty(), (version?.optJSONObject("credits") ?: o.optJSONObject("credits"))?.optDouble("start_seconds", 0.0) ?: 0.0,
+                version?.optJSONArray("chapters").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }.map { c -> Part(Parts.name(c.said("title")), c.optDouble("start_seconds", -1.0), c.optDouble("end_seconds", 0.0), c.said("thumbnail_url").let { if (it.isEmpty()) "" else Plan.address(base, it) }) },
+                Mark.Kind.values().mapNotNull { k -> val key = k.name.lowercase(); (version?.optJSONObject(key) ?: o.optJSONObject(key))?.let { m -> Mark(k, m.optDouble("start_seconds", 0.0), m.optDouble("end_seconds", 0.0)) }?.takeIf { it.end > it.start } },
+                version?.optBoolean("trickplay_available") == true, Version.of(versions),
                 o.said("effective_subtitle_mode"), o.said("effective_subtitle_language"), o.optBoolean("effective_show_forced_subtitles"),
                 last?.let { Wish(false, it.said("language"), it.optBoolean("forced"), it.optBoolean("hearing_impaired")) })
         }
+
+        /** Has [file] played instead of the one Silo would choose. */
+        fun choose(o: JSONObject, file: String) { if (file.isNotEmpty()) o.put("playback_variants", JSONArray().put(JSONObject().put("default_file_id", file))) }
+
+        private fun file(o: JSONObject) = o.optJSONArray("playback_variants")?.optJSONObject(0)?.said("default_file_id").orEmpty().ifEmpty { o.optJSONArray("versions")?.optJSONObject(0)?.said("file_id").orEmpty() }
 
         private fun sounds(version: JSONObject) = version.optJSONArray("audio_tracks").let { a ->
             List(a?.length() ?: 0) { i -> a!!.getJSONObject(i).let { Sound(i, it.said("codec"), it.optInt("channels"), it.said("language"), it.said("title").ifEmpty { it.said("embedded_title") }, it.optBoolean("default")) } }
@@ -105,6 +131,21 @@ class Film(
 }
 
 private fun JSONObject.said(key: String) = optString(key).takeIf { it != "null" }.orEmpty()
+
+/** One of the files a film comes in, and how to tell it from the others. */
+data class Version(val file: String, val label: String) {
+    companion object {
+        fun of(a: JSONArray): List<Version> {
+            // A film in two halves is one version, by its first.
+            val all = List(a.length()) { a.getJSONObject(it) }.filter { it.optInt("presentation_part_index") <= 1 }
+            val named = all.map { v ->
+                val size = v.said("resolution").let { if (it == "2160p") "4K" else it }
+                listOf(v.said("edition_raw").ifEmpty { v.said("edition_key").replace('_', ' ') }.replaceFirstChar { it.uppercase() }, size, if (v.optBoolean("hdr")) "HDR" else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+            }
+            return all.mapIndexed { i, v -> Version(v.said("file_id"), if (named[i].isNotEmpty() && named.count { it == named[i] } == 1) named[i] else listOf(named[i], "%.1f GB".format(v.optLong("file_size") / 1e9)).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")) }
+        }
+    }
+}
 
 /** How a film is to reach this TV, as Silo's server decided. */
 class Plan(

@@ -35,8 +35,8 @@ class Lines(context: Context) : Layer(context) {
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
     private val box = RectF()
 
-    /** Out of the way of the controls while they're up. */
-    fun raise(on: Boolean) = lift.to(if (on) 1f else 0f)
+    /** Out of the way of whatever is up: 1 clears the controls, and a little more the chapters. */
+    fun raise(by: Float) = lift.to(by)
 
     fun clear() { showing = emptyList(); if (blocks.isNotEmpty()) { blocks = emptyList(); invalidate() } }
 
