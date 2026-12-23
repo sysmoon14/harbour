@@ -31,16 +31,20 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import dev.sysmoon.harbour.HomeActivity
@@ -417,6 +421,9 @@ class PlayerActivity : Activity() {
     }
     private var dropped = 0
 
+    /** Where it's to begin, until it's known where there are whole pictures, and how near one has to be. Otherwise it gets there by way of the last one, which can be ten seconds of film. */
+    private var begin: Pair<Double, SeekParameters>? = null
+
     /** [back] has it begin a little before where they left it, to remind them. */
     private fun show(plan: Plan, back: Boolean = false) {
         val p = engine()
@@ -425,10 +432,12 @@ class PlayerActivity : Activity() {
         picker.choose(if (plan.hls) -1 else plan.sound, now?.film?.sounds?.size ?: 0, if (plan.hls) "" else chosen?.track.orEmpty())
         chosen?.let { if (!it.burnt && (it.track.isEmpty() || plan.hls)) fetch(it) }
         Tap.film = if (plan.hls) "" else plan.url
+        val from = (plan.start - if (back && !plan.hls && plan.start > 90) 5 else 0).coerceAtLeast(0.0)
+        begin = if (plan.hls || from == 0.0) null else from to if (back) SeekParameters(6_000_000, 4_000_000) else SeekParameters(5_000_000, 500_000)
         val mine = turn
         suit(plan.rate) {
             if (mine != turn || player !== p) return@suit
-            p.setMediaItem(MediaItem.Builder().setUri(plan.url).apply { if (plan.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build(), ((plan.start - if (back && !plan.hls && plan.start > 90) 5 else 0) * 1000).toLong())
+            p.setMediaItem(MediaItem.Builder().setUri(plan.url).apply { if (plan.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build(), (from * 1000).toLong())
             p.playWhenReady = !paused
             p.prepare()
         }
@@ -477,6 +486,11 @@ class PlayerActivity : Activity() {
             controls.quietly = false
             if (!opened || controls.up || paused) wake()
             main.postDelayed(ahead, 15_000)
+        }
+
+        override fun onTimelineChanged(all: Timeline, why: Int) {
+            if (player?.isCurrentMediaItemSeekable != true) return
+            begin?.let { (at, how) -> begin = null; if (!seen) seek(at, how) }
         }
 
         override fun onVideoSizeChanged(size: VideoSize) {
@@ -544,7 +558,7 @@ class PlayerActivity : Activity() {
         if (m == null || m in waved || !skips.offers(m.kind)) { inside = null; controls.leap = ""; return }
         if (m !== inside) { inside = m; since = at }
         val what = when (m.kind) { Mark.Kind.RECAP -> "recap"; Mark.Kind.CREDITS -> "credits"; else -> "intro" }
-        if (skips.byItself(m.kind) && passed.add(m)) { go(m.end); toast.say("Skipped the $what"); return }
+        if (skips.byItself(m.kind) && passed.add(m)) { go(m.end, CLOSE); toast.say("Skipped the $what"); return }
         controls.leapEnds = since + 10
         controls.leap = if (at < since + 10) "Skip $what" else ""
     }
@@ -722,8 +736,9 @@ class PlayerActivity : Activity() {
         val to = (place() - rewind).coerceAtLeast(0.0)
         if (rewind <= 0 || moved || controls.target != null || !n.plan.reaches(to)) return
         lines.clear()
-        // Near enough is still quicker than exact, but never so near to where they were that it was for nothing.
-        player?.run { setSeekParameters(SeekParameters(2_000_000, 0)); seekTo(((to - n.plan.offset) * 1000).toLong()); setSeekParameters(NEAR) }
+        // Near enough is still quicker than exact, but never so near to where they were that it was for nothing. The largest films
+        // take as long to fetch as to watch some of it again, so they go back to wherever there's a whole picture.
+        seek(to - n.plan.offset, if (Tap.whole > LARGE * n.plan.length) SeekParameters(8_000_000, 1_500_000) else SeekParameters(2_000_000, 0))
     }
 
     /** The controls come up, and go again once nobody needs them. */
@@ -750,8 +765,12 @@ class PlayerActivity : Activity() {
     }
     private val land = Runnable { controls.target?.let(::go) }
 
-    private fun go(to: Double) {
+    private fun seek(to: Double, how: SeekParameters) { player?.run { setSeekParameters(how); seekTo((to * 1000).toLong()) } }
+
+    /** [how] near is near enough. */
+    private fun go(to: Double, how: SeekParameters = NEAR) {
         val n = now ?: return
+        begin = null
         main.removeCallbacks(land)
         controls.target = null
         moved = true
@@ -759,7 +778,7 @@ class PlayerActivity : Activity() {
         declined = false
         lines.clear()
         controls.at(to, n.plan.length, 0.0)
-        if (n.plan.reaches(to)) player?.seekTo(((to - n.plan.offset) * 1000).toLong()) else other("seek_reanchor", to)
+        if (n.plan.reaches(to)) seek(to - n.plan.offset, how) else other("seek_reanchor", to)
         wake()
         main.postDelayed({ if (now === n) tell(n) }, 1_000)
     }
@@ -909,7 +928,7 @@ class PlayerActivity : Activity() {
                 folds()
                 if (dir == Dir.LEFT || dir == Dir.RIGHT) strip.move(dir == Dir.RIGHT)
                 else if (once && dir == Dir.DOWN) strip.close()
-                else if (once && dir == null) strip.picked?.let { strip.close(); go(it.start); if (paused) pause(false) }
+                else if (once && dir == null) strip.picked?.let { strip.close(); go(it.start, CLOSE); if (paused) pause(false) }
             }
             dir == Dir.LEFT || dir == Dir.RIGHT -> if (down) skip(dir == Dir.RIGHT, e.repeatCount)
             dir == Dir.UP -> if (once) parts()
@@ -917,7 +936,7 @@ class PlayerActivity : Activity() {
             e.keyCode in OK -> if (once) when {
                 controls.target != null -> land.run()
                 controls.next != null && !paused -> playNext()
-                controls.leap.isNotEmpty() && !paused -> inside?.let { controls.leap = ""; go(it.end) }
+                controls.leap.isNotEmpty() && !paused -> inside?.let { controls.leap = ""; go(it.end, CLOSE) }
                 // The first press shows what's on and how far along it is. The next, while that's up, pauses.
                 controls.up || paused -> pause(!paused)
                 else -> wake()
@@ -964,14 +983,25 @@ class PlayerActivity : Activity() {
         }
     }
 
+    /**
+     * Subtitles are read as they're shown, and only the ones chosen. Left to itself the player reads all of them as the film
+     * arrives, and where they are pictures it packs every one of every language away again: four seconds' work after a skip.
+     */
+    private class Machinery(context: Context) : DefaultRenderersFactory(context) {
+        override fun buildTextRenderers(context: Context, output: TextOutput, looper: Looper, mode: Int, out: ArrayList<Renderer>) {
+            super.buildTextRenderers(context, output, looper, mode, out)
+            @Suppress("DEPRECATION") out.filterIsInstance<TextRenderer>().forEach { it.experimentalSetLegacyDecodingEnabled(true) }
+        }
+    }
+
     companion object {
         /** Tests have one that only pretends. */
         internal var make: (Context, DefaultTrackSelector) -> ExoPlayer = { context, picker ->
-            ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            ExoPlayer.Builder(context, Machinery(context).setEnableDecoderFallback(true))
                 .setTrackSelector(picker)
                 // Enough for a few seconds of the largest films, and never most of the memory there is.
                 .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 60_000, 1_000, 3_000).setTargetBufferBytes(minOf(96L shl 20, Runtime.getRuntime().maxMemory() / 2).toInt()).build())
-                .setMediaSourceFactory(DefaultMediaSourceFactory(Tap.Factory))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(Tap.Factory, Mkv.Kinds()).apply { @Suppress("DEPRECATION") experimentalParseSubtitlesDuringExtraction(false) })
                 .setAudioAttributes(Talents.FILM, true)
                 .setHandleAudioBecomingNoisy(true)
                 // Near enough is quicker than exact.
@@ -979,7 +1009,12 @@ class PlayerActivity : Activity() {
                 .build()
         }
 
-        private val NEAR = SeekParameters(3_000_000, 3_000_000)
+        /** Whole pictures are up to ten seconds apart, and going to one is far quicker than going between them. */
+        private val NEAR = SeekParameters(5_000_000, 5_000_000)
+        /** For somewhere in particular. */
+        private val CLOSE = SeekParameters(2_000_000, 1_000_000)
+        /** In bytes a second. Nearly all that Wi-Fi can manage, on some TVs. */
+        private const val LARGE = 2_500_000
         private const val ASKED = "asked"
         private const val FILM = "film"
         private const val SERVER = "server"

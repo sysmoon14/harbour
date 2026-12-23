@@ -22,10 +22,23 @@ data class Words(
     /** Nothing here can show them, so the server has to put them in the picture. */
     val burnt get() = track.isEmpty() && url.isEmpty()
     val name: String get() = Tongues.name(language).ifEmpty { title.ifEmpty { "Subtitles ${index + 1}" } }
-    val note: String get() = listOf(if (forced) "Foreign parts only" else "", if (deaf) "With sounds described" else "").filter { it.isNotEmpty() }.joinToString("  \u00b7  ")
+    val note: String get() {
+        // Files often say which is which only in the name they give them: "English (SDH)", "English (Commentary)".
+        val tongue = Locale(Tongues.plain(language))
+        val said = title.split('(', ')', '[', ']', '|', ',', '/').flatMap { it.split(" - ") }.map { it.trim() }
+            .filter { t -> t.isNotEmpty() && t.length <= 32 && listOf(tongue.getDisplayLanguage(Locale.UK), tongue.getDisplayLanguage(tongue), language, name).none { it.equals(t, true) } && t.lowercase() !in DULL }
+        val (sounds, rest) = said.partition { it.lowercase() in DEAF }
+        val (parts, more) = rest.partition { it.equals("forced", true) }
+        return (listOf(if (forced || parts.isNotEmpty()) "Foreign parts only" else "", if (deaf || sounds.isNotEmpty()) "With sounds described" else "") + (if (Tongues.plain(language).isEmpty()) emptyList() else more))
+            .filter { it.isNotEmpty() }.distinct().joinToString("  \u00b7  ")
+    }
     val label: String get() = listOf(name, note).filter { it.isNotEmpty() }.joinToString("  \u00b7  ")
 
     companion object {
+        private val DEAF = setOf("sdh", "cc", "hi", "hearing impaired", "closed captions", "for the deaf and hard of hearing")
+        /** Said of nearly all of them, or of how they're kept. */
+        private val DULL = setOf("full", "regular", "normal", "default", "dialogue", "dialog", "subtitle", "subtitles", "full subtitles", "pgs", "sup", "srt", "subrip", "ass", "ssa", "vobsub", "utf-8", "text", "stripped")
+
         /** The ones there's any way to show, with those in [mine] first: a disc can have thirty, in no order at all. */
         fun offered(all: List<Words>, mine: String) = all.filter { !it.hopeless }.sortedBy { !Tongues.same(it.language, mine) }
     }

@@ -175,6 +175,20 @@ class PlaybackTest {
     }
 
 
+    @Test fun `subtitles say which is which when the file does`() {
+        fun note(language: String, title: String, forced: Boolean = false, deaf: Boolean = false) = Words("1", 1, "subrip", language, title, forced, deaf, "", "1", true, false).let { it.name to it.note }
+        assertEquals("English" to "", note("en", "English"))
+        assertEquals("English" to "With sounds described", note("eng", "English (SDH)"))
+        assertEquals("said twice", "English" to "With sounds described", note("en", "SDH", deaf = true))
+        assertEquals("English" to "Commentary", note("en", "English (Commentary)"))
+        assertEquals("English" to "Sing-Along", note("en", "English (Sing-Along)"))
+        assertEquals("Chinese" to "Mandarin Traditional", note("zh", "Chinese (Mandarin Traditional)"))
+        assertEquals("in its own words", "French" to "Foreign parts only  \u00b7  Canadien", note("fre", "Fran\u00e7ais - Canadien [Forced]"))
+        assertEquals("English" to "", note("en", "Full Subtitles | SRT")); assertEquals("English" to "", note("en", ""))
+        assertEquals("English" to "", note("en", "Brought to you by somebody with a great deal to say for themselves"))
+        assertEquals("nothing but its name", "Signs" to "", note("und", "Signs"))
+    }
+
     @Test fun `their own language first`() {
         fun w(i: Int, language: String, hopeless: Boolean = false) = Words("$i", i, "subrip", language, "", false, false, "", "$i", true, hopeless)
         val all = listOf(w(0, "cze"), w(1, "eng"), w(2, "fre"), w(3, "en-GB"), w(4, "en", hopeless = true))

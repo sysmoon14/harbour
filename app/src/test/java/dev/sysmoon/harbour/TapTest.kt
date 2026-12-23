@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.HttpDataSource.HttpDataSourceException
 import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import dev.sysmoon.harbour.play.Tap
@@ -84,6 +85,7 @@ class TapTest {
         val tap = Tap.Factory.createDataSource()
         assertEquals("all of it, though only a page was asked for", film.size.toLong(), tap.open(spec(0)))
         assertArrayEquals(film.copyOf(8_000), tap.take(8_000))
+        assertEquals(film.size.toLong(), Tap.whole)
         tap.close()
         // The list of where everything is, at the end, and then the film itself.
         assertEquals(90_000L, tap.open(spec(film.size - 90_000L)))
@@ -103,6 +105,23 @@ class TapTest {
         heard.clear(); Tap.film = "something else"
         tap.open(spec(0)); assertArrayEquals(film.copyOf(70_000), tap.take(70_000)); tap.close()
         assertEquals("only films are begun like that", listOf(""), asked())
+    }
+
+    @Test fun `taken a few bytes at a time it's still all there, and only fetched in handfuls`() {
+        var times = 0
+        val tap = Tap.Factory.createDataSource().apply { addTransferListener(object : TransferListener {
+            override fun onTransferInitializing(s: DataSource, d: DataSpec, n: Boolean) = Unit
+            override fun onTransferStart(s: DataSource, d: DataSpec, n: Boolean) = Unit
+            override fun onBytesTransferred(s: DataSource, d: DataSpec, n: Boolean, bytes: Int) { times++ }
+            override fun onTransferEnd(s: DataSource, d: DataSpec, n: Boolean) = Unit
+        }) }
+        fun nibble(from: Int, most: Int): ByteArray { val all = java.io.ByteArrayOutputStream(); val b = ByteArray(40_000); var k = 0
+            while (all.size() < most) { val r = tap.read(b, 0, if (++k % 900 == 0) b.size else 1 + k % 7); if (r < 0) break; all.write(b, 0, r) }; return all.toByteArray() }
+        assertEquals(film.size.toLong(), tap.open(spec(0))); val got = nibble(0, 200_000); assertArrayEquals("over the first page and into the next", film.copyOf(got.size), got); tap.close()
+        assertTrue("$times", times < 400)
+        tap.open(spec(film.size - 30_000L)); assertArrayEquals(film.copyOfRange(film.size - 30_000, film.size), nibble(0, 90_000)); assertEquals(C.RESULT_END_OF_INPUT, tap.read(ByteArray(3), 0, 3)); tap.close()
+        assertEquals(700L, tap.open(spec(900, 700))); assertArrayEquals(film.copyOfRange(900, 1_600), nibble(0, 5_000)); tap.close()
+        tap.open(spec(50_000)); tap.read(ByteArray(3), 0, 3); tap.close(); tap.open(spec(90_000)); assertArrayEquals("nothing left over from the last", film.copyOfRange(90_000, 90_005), nibble(0, 1).copyOf(1) + film.copyOfRange(90_001, 90_005)); tap.close()
     }
 
     @Test fun `leaving is at once, and there's a line waiting`() {

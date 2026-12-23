@@ -36,6 +36,10 @@ class Tap private constructor() : BaseDataSource(true) {
     private var left = UNKNOWN
     private var page = UNKNOWN
     private var going = false
+    /** What has come and not been taken. A film's index is read a few bytes at a time, and fetching it so took five times as long as it need. */
+    private val hand = ByteArray(HAND)
+    private var next = 0
+    private var held = 0
 
     override fun getUri(): Uri? = asked?.uri
 
@@ -81,23 +85,41 @@ class Tap private constructor() : BaseDataSource(true) {
         } catch (e: IOException) { throw lost(e, d, HttpDataSourceException.TYPE_OPEN) }
         // It'll be left before the end, and then something else wanted at once.
         if (page !in 0..PAGE) ready(d.uri.toString())
-        val whole = HttpUtil.getDocumentSize(range)
-        return if (code == 206 && whole != UNKNOWN) whole - at else page
+        val size = HttpUtil.getDocumentSize(range)
+        if (size > 0 && d.uri.toString() == film) whole = size
+        return if (code == 206 && size != UNKNOWN) size - at else page
     }
 
     override fun read(into: ByteArray, from: Int, most: Int): Int {
         if (most == 0) return 0
+        if (next == held) {
+            if (left == 0L) return C.RESULT_END_OF_INPUT
+            // Large pieces go straight through.
+            if (most >= HAND) return pull(into, from, if (left == UNKNOWN) most else minOf(most.toLong(), left).toInt()).also { if (it > 0) took(it) }
+            next = 0
+            held = pull(hand, 0, HAND).coerceAtLeast(0)
+            if (held == 0) return C.RESULT_END_OF_INPUT
+        }
+        val n = minOf(most, held - next).let { if (left == UNKNOWN) it else minOf(it.toLong(), left).toInt() }
+        if (n == 0) return C.RESULT_END_OF_INPUT
+        hand.copyInto(into, from, next, next + n)
+        next += n
+        took(n)
+        return n
+    }
+
+    private fun took(n: Int) { at += n; if (left != UNKNOWN) left -= n }
+
+    /** The next of what is being sent, or the end. */
+    private fun pull(into: ByteArray, from: Int, most: Int): Int {
         val d = asked ?: return C.RESULT_END_OF_INPUT
-        if (left == 0L) return C.RESULT_END_OF_INPUT
         // The end of the first page, and they do want the next.
         if (page == 0L) { hangUp(); ask(d, left); if (page == 0L) return C.RESULT_END_OF_INPUT }
         val n = try {
             stream!!.read(into, from, if (page == UNKNOWN) most else minOf(most.toLong(), page).toInt())
         } catch (e: IOException) { throw HttpDataSourceException.createForIOException(e, d, HttpDataSourceException.TYPE_READ) }
         if (n < 0) return C.RESULT_END_OF_INPUT
-        at += n
         if (page != UNKNOWN) page -= n
-        if (left != UNKNOWN) left -= n
         bytesTransferred(n)
         return n
     }
@@ -117,6 +139,8 @@ class Tap private constructor() : BaseDataSource(true) {
         stream = null
         line = null
         page = UNKNOWN
+        next = 0
+        held = 0
     }
 
     companion object {
@@ -124,8 +148,13 @@ class Tap private constructor() : BaseDataSource(true) {
         /** What a film is and what's in it nearly always fits in this. */
         private const val PAGE = 64L * 1024
         private const val FRESH = 20_000L
+        private const val HAND = 16 * 1024
         /** Where the film is. Anything else is fetched just as it's asked for. */
         @Volatile var film = ""
+            set(v) { field = v; whole = 0 }
+        /** How large it is, once that's known. */
+        @Volatile var whole = 0L
+            private set
         /** Lines open that nobody is using, as far as is known, and when there was last a new one. */
         private var spare = 0
         private var opened = 0L

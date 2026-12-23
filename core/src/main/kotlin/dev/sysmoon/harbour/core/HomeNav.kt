@@ -25,6 +25,8 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     private val hidden = BooleanArray(tabCount)
     private var room = false
     private var touched = false
+    /** What they've just been watching. It was put first, but if they hardly began it's going back to where it was. Until the next press. */
+    var held = ""
 
     /** Which of the tab's shelves is showing. */
     val shelf: Int get() = onRow[tab]
@@ -40,7 +42,7 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     /**
      * The same, knowing what is on them. The highlight goes wherever its card has gone: what has just been watched
      * comes back first in its row, or as that show's next episode. From the first place it doesn't move, because
-     * whatever is newest is there. [follow] is false when the highlight has already been moved along with its card.
+     * whatever is newest is there, unless that card is [held]. [follow] is false when the highlight has already been moved along with its card.
      */
     fun setRows(tab: Int, shelves: List<Row>, follow: Boolean = true) =
         lay(tab, shelves.map { r -> Line(r.id, r.cards.size, r.cards.map { it.id }, r.cards.map { it.silo?.series.orEmpty() }) }, follow)
@@ -50,9 +52,10 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         val before = rows[tab]
         rows[tab] = next.filter { it.count > 0 }
         if (follow) for (r in rows[tab]) {
-            val at = lastCard[tab][r.id]?.takeIf { it > 0 } ?: continue
+            val at = lastCard[tab][r.id] ?: 0
             val old = before.firstOrNull { it.id == r.id } ?: continue
             val card = old.cards.getOrNull(at) ?: continue
+            if (at == 0 && card != held) continue
             val show = old.shows[at]
             val to = r.cards.indexOf(card).let { if (it < 0 && show.isNotEmpty()) r.shows.indexOf(show) else it }
             if (to >= 0) lastCard[tab][r.id] = to
@@ -83,6 +86,7 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     /** True when the highlight moved. */
     fun move(dir: Dir): Boolean {
         touched = true
+        held = ""
         val before = focus
         val beforeTab = tab
         val beforeRow = shelf
@@ -101,6 +105,7 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         val beforeTab = tab
         val moved = onRow.any { it != 0 }
         touched = false
+        held = ""
         tab = 0
         lastCard.forEach { it.clear() }
         onRow.fill(0)

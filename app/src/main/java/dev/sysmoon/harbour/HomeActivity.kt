@@ -209,7 +209,7 @@ class HomeActivity : Activity() {
     override fun onStop() {
         Hub.forget(onData)
         // Out of sight, so it can take its place at the front of the row before they're back.
-        playing?.let(Hub.silo::started)
+        playing?.let { nav.held = it.id; Hub.silo.started(it) }
         playing = null
         Hub.house.unwatch()
         Hub.onHome = null

@@ -120,6 +120,17 @@ class HomeNavTest {
 
     private fun row(id: String, vararg cards: String) = Row(id, "", cards.map { c -> Card(c, CardKind.TITLE, c, "Silo", silo = SiloFacts(c, "episode", c.substringBefore('-', ""))) })
 
+    @Test fun `what was hardly begun goes back to where it was, and the highlight with it`() {
+        val n = HomeNav(4, 3)
+        n.setRows(0, listOf(row("carry", "film", "boats-4", "other"))); n.move(Dir.RIGHT); assertEquals(1, n.card)
+        n.held = "boats-4"
+        n.setRows(0, listOf(row("carry", "boats-4", "film", "other"))); assertEquals("first, as it plays", 0, n.card)
+        n.setRows(0, listOf(row("carry", "film", "boats-4", "other"))); assertEquals(1, n.card); assertEquals(Focus(Zone.RAIL, 1), n.focus)
+        // Watched for long enough, it stays first, and what comes next takes its place.
+        n.setRows(0, listOf(row("carry", "boats-4", "film", "other"))); n.setRows(0, listOf(row("carry", "boats-5", "film", "other"))); assertEquals(0, n.card)
+        n.held = "film"; n.setRows(0, listOf(row("carry", "film", "boats-5"))); n.move(Dir.UP); n.setRows(0, listOf(row("carry", "boats-5", "film"))); assertEquals("they've gone on to something else", 0, n.card)
+    }
+
     @Test fun `the highlight goes where its card goes`() {
         val n = HomeNav(4, 3)
         n.setRows(0, listOf(row("carry", "film", "boats-4", "other", "farm-2")))

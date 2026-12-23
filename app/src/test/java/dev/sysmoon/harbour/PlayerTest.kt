@@ -10,9 +10,11 @@ import android.view.ViewGroup
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.SiloFacts
@@ -55,6 +57,9 @@ private class PretendPlayer {
     val listeners = ArrayList<Player.Listener>()
     val played = ArrayList<Pair<String, Long>>()
     val sought = ArrayList<Long>()
+    /** How far before and after would do, for the last of those. */
+    var near = 0L to 0L
+    var knows = false
     var position = 0L
     var ahead = 0L
     var state = Player.STATE_IDLE
@@ -66,6 +71,8 @@ private class PretendPlayer {
         when (m.name) {
             "addListener" -> { listeners += args[0] as Player.Listener; null }
             "setMediaItem" -> { val at = args.getOrNull(1) as? Long ?: 0L; played += (args[0] as MediaItem).localConfiguration!!.uri.toString() to at; position = at; null }
+            "setSeekParameters" -> { (args[0] as SeekParameters).let { near = it.toleranceBeforeUs / 1000 to it.toleranceAfterUs / 1000 }; null }
+            "isCurrentMediaItemSeekable" -> knows
             "seekTo" -> { sought += args[0] as Long; position = args[0] as Long; null }
             "getMediaItemCount" -> if (played.isEmpty()) 0 else 1
             "getCurrentPosition" -> position
@@ -81,6 +88,8 @@ private class PretendPlayer {
     } as ExoPlayer
 
     fun become(next: Int) { state = next; listeners.toList().forEach { it.onPlaybackStateChanged(next) } }
+    /** It has read the film's index. */
+    fun index() { knows = true; listeners.toList().forEach { it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE) } }
     fun picture() { become(Player.STATE_READY); listeners.toList().forEach { it.onRenderedFirstFrame() } }
     fun fail(code: Int, cause: Throwable = RuntimeException("codec")) {
         state = Player.STATE_IDLE
@@ -306,7 +315,7 @@ class PlayerTest {
         watching()
         key(right, 3); assertEquals(91.0, controls.target!!, 1.0); assertTrue(p.sought.isEmpty())
         shot("player-skipping")
-        looper.idleFor(Duration.ofMillis(700)); assertEquals(listOf(91_000L), p.sought); assertNull(controls.target)
+        looper.idleFor(Duration.ofMillis(700)); assertEquals(listOf(91_000L), p.sought); assertNull(controls.target); assertEquals("quick, more than exact", 5_000L to 5_000L, p.near)
         key(left); key(ok); assertEquals("OK goes at once, and doesn't pause", 81_000L, p.sought.last()); assertTrue(p.going)
         key(right); key(back); looper.idleFor(Duration.ofSeconds(1)); assertEquals("thought better of it", 2, p.sought.size); assertFalse(a.isFinishing)
         stopIt(); key(KeyEvent.KEYCODE_MEDIA_PLAY); assertTrue(p.going)
@@ -324,9 +333,19 @@ class PlayerTest {
         key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); assertFalse(p.going); key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); assertTrue(p.going)
     }
 
+    @Test fun `carrying on begins at the nearest whole picture, once it's known where they are`() {
+        watching(); val at = p.played.last().second; assertTrue("not from the top: $at", at > 0)
+        // That one was showing a picture already.
+        p.index(); assertTrue(p.sought.isEmpty())
+        c.pause().stop().destroy()
+        players.clear(); open(); p.listeners.toList().forEach { it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE) }; assertTrue("nothing to go by yet", p.sought.isEmpty())
+        p.index(); assertEquals(listOf(at), p.sought); assertEquals(6_000L to 4_000L, p.near)
+        p.index(); assertEquals("once", 1, p.sought.size)
+    }
+
     @Test fun `after a pause it goes back a little, as much as this TV has been told`() {
         assertEquals(3, Hub.silo.player.rewind); watching()
-        p.position = 300_000; stopIt(); assertTrue(p.sought.isEmpty()); key(ok); assertEquals(listOf(297_000L), p.sought); assertTrue(p.going)
+        p.position = 300_000; stopIt(); assertTrue(p.sought.isEmpty()); key(ok); assertEquals(listOf(297_000L), p.sought); assertTrue(p.going); assertEquals("never after where they were", 2_000L to 0L, p.near)
         p.position = 300_000; key(KeyEvent.KEYCODE_MEDIA_PLAY); assertEquals("it was playing already", 1, p.sought.size)
         stopIt(); key(right); looper.idleFor(Duration.ofSeconds(1)); assertEquals(310_000L, p.sought.last()); key(ok); assertEquals("they chose where to be", 2, p.sought.size); assertTrue(p.going)
         p.position = 1_000; stopIt(); key(ok); assertEquals("not before it begins", 0L, p.sought.last())
@@ -384,7 +403,7 @@ class PlayerTest {
     @Test fun `the next episode offers itself, and plays`() {
         watching()
         until("known") { said("/episodes").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(5))
-        p.position = 1_410_000; looper.idleFor(Duration.ofSeconds(1)); assertEquals("as the credits begin", "The Next One", controls.next!!.name); assertEquals("Series 1, episode 5", controls.next!!.number); assertTrue(controls.nextIn in 85..90)
+        p.position = 1_410_000; until("offered") { looper.idleFor(Duration.ofMillis(300)); controls.next != null }; assertEquals("as the credits begin", "The Next One", controls.next!!.name); assertEquals("Series 1, episode 5", controls.next!!.number); assertTrue(controls.nextIn in 85..90)
         until("its picture") { drawn(); controls.ahead() != null }; shot("player-next")
         key(back); looper.idleFor(Duration.ofSeconds(1)); assertNull("they want the credits", controls.next); assertFalse(a.isFinishing)
         key(left); looper.idleFor(Duration.ofSeconds(2)); p.position = 1_480_000; looper.idleFor(Duration.ofSeconds(1)); assertNotNull(controls.next); assertTrue(controls.nextIn in 18..21); key(up); shot("player-next-controls");
@@ -465,7 +484,7 @@ class PlayerTest {
         rest(); shot("player-chapters")
         key(left, 2); assertEquals("The Long Way Round", strip.picked!!.name); key(right, 9); assertEquals("stops at the last", 1280.0, strip.picked!!.start, 0.0); shot("player-chapters-end")
         assertTrue("nothing has happened to the film", p.sought.isEmpty() && p.going)
-        key(left, 3); key(ok); assertFalse(strip.open); assertEquals(listOf(800_000L), p.sought); assertTrue(controls.up)
+        key(left, 3); key(ok); assertFalse(strip.open); assertEquals(listOf(800_000L), p.sought); assertEquals("they chose that one", 2_000L to 1_000L, p.near); assertTrue(controls.up)
         // Changed their mind, or walked off.
         key(up); key(back); assertFalse(strip.open || a.isFinishing); key(up); key(down); assertFalse(strip.open); assertFalse(panel.open)
         key(up); looper.idleFor(Duration.ofSeconds(21)); assertFalse(strip.open); assertEquals(1, p.sought.size)
