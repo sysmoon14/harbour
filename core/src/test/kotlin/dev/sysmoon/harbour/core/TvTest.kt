@@ -45,6 +45,8 @@ class TvTest {
         assertEquals("which one it is, on the card", listOf("", "On", "HDMI 4 \u00b7 On"), c.map { it.now })
         assertEquals("hw/4", c[2].target)
         assertEquals("kept for next time", c, Card.list(Card.json(c)))
+        fun name(s: String) = Sockets.cards(listOf(Socket("x", "HDMI 3", s, false))).single().title
+        assertEquals("the name without the TV's icon for it", listOf("Sky", "Home Theatre System", "HDMI 3", "Bang & Olufsen", "B&O"), listOf("Sky&UHD_DVD_PLAYER", "Home Theatre System&HOME_THEATRE", "&HDMI", "Bang & Olufsen", "B&O&TV").map(::name))
         assertEquals("found by either name", listOf("Game Console"), Finding.here("game", c).map { it.title })
     }
 }
