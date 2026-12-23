@@ -2,12 +2,14 @@ package dev.sysmoon.harbour
 
 import android.os.Looper
 import dev.sysmoon.harbour.setup.SetupActions
+import dev.sysmoon.harbour.setup.SetupPage
 import dev.sysmoon.harbour.setup.SetupServer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -68,7 +70,7 @@ class ConnectionsTest {
 
     private fun page(path: String, body: JSONObject? = null): Pair<Int, JSONObject> {
         val c = URL("http://127.0.0.1:${SetupServer.PORT}$path").openConnection() as HttpURLConnection
-        c.setRequestProperty("X-Key", key)
+        c.setRequestProperty("X-Key", key); c.readTimeout = 8_000
         if (body != null) { c.doOutput = true; c.outputStream.use { it.write(body.toString().toByteArray()) } }
         val code = c.responseCode
         return code to JSONObject((if (code < 400) c.inputStream else c.errorStream).use { it.readBytes().toString(Charsets.UTF_8) })
@@ -100,6 +102,48 @@ class ConnectionsTest {
         assertEquals("even the right PIN waits", 429, page("/api/unlock", JSONObject().put("pin", setup.pin)).first)
     }
 
+    @Test fun `the code on the TV goes straight in, and the page can be left on`() {
+        setup.stop()
+        val address = "http://10.0.0.9:${SetupServer.PORT}"
+        fun up() = runCatching { page("/api/state").first }.getOrNull()
+        SetupPage.show(true)
+        val link = SetupPage.link(address)
+        assertTrue("what lets you in comes after the #, which phones don't send", link.startsWith("$address/#")); key = link.substringAfter('#'); assertEquals(32, key.length)
+        until("straight in") { up() == 200 }
+        assertFalse("the way in is never in an answer", key in page("/api/state").second.toString())
+        // Left as it is, it goes when the screen does, and the next code is a new one.
+        SetupPage.show(false); until("closed") { up() == null }
+        SetupPage.show(true); until("a new way in") { up() == 401 }
+        key = SetupPage.link(address).substringAfter('#'); until("in") { up() == 200 }
+        // Turned on from the phone, it outlasts the screen, and Harbour itself.
+        fun ask(path: String, o: JSONObject): JSONObject { var a: Pair<Int, JSONObject>? = null; kotlin.concurrent.thread { a = page(path, o) }; until(path) { a != null }; assertEquals(200, a!!.first); return a!!.second }
+        assertTrue(ask("/api/keep", JSONObject().put("on", true)).getBoolean("kept"))
+        SetupPage.show(false); looper.idleFor(Duration.ofSeconds(5)); assertEquals(200, up())
+        SetupPage.javaClass.getDeclaredField("server").apply { isAccessible = true }.let { f -> (f.get(SetupPage) as SetupServer).stop(); f.set(SetupPage, null) }
+        until("Harbour has gone") { up() == null }
+        SetupPage.settle(); until("the phone needn't scan again") { up() == 200 }
+        // Turned off again from the phone, it answers first.
+        assertFalse(ask("/api/keep", JSONObject().put("on", false)).getBoolean("kept"))
+        until("closed for good") { up() == null }; assertNull(Hub.prefs.getString("setup.key", null))
+    }
+
+    @Test fun `a phone in the middle of asking is told when the page closes`() {
+        val waiting = List(8) { java.net.Socket("127.0.0.1", SetupServer.PORT).apply { soTimeout = 5_000 } }
+        Thread.sleep(100)
+        setup.stop()
+        for (s in waiting) s.use { assertEquals("closed, not left hanging", -1, runCatching { it.getInputStream().read() }.getOrElse { e -> if (e is java.net.SocketTimeoutException) 0 else -1 }) }
+    }
+
+    @Test fun `only someone already in may send something big`() {
+        val big = JSONObject().put("app", "app:x").put("picture", "A".repeat(300_000))
+        fun send(path: String) = runCatching { page(path, big).first }.getOrDefault(413)
+        assertEquals(413, send("/api/apps/upload"))
+        unlock()
+        assertEquals("nowhere else", 413, send("/api/room"))
+        var got = 0; kotlin.concurrent.thread { got = page("/api/apps/upload", big).first }
+        until("read, and then no such app") { got == 400 }
+    }
+
     @Test fun `home assistant from address to a lamp that answers`() {
         unlock()
         val url = house()
@@ -119,10 +163,10 @@ class ConnectionsTest {
         assertEquals("on at once, before any answer", "On", Hub.chips[1].value)
         until("the real state") { Hub.chips[1].value == "On, 100%" }
 
-        repeat(3) { Hub.house.turn(Hub.chips[1], -1) { throw AssertionError("failed") } }
+        repeat(3) { Hub.house.turn(Hub.chips[1], -1, {}) { throw AssertionError("failed") } }
         assertEquals("dims under your thumb", "On, 70%", Hub.chips[1].value)
         until("the lamp follows") { home.states["light.den_lamp"]!!.getJSONObject("a").optInt("brightness") == 178 }
-        repeat(4) { Hub.house.turn(Hub.chips[2], 1) { throw AssertionError("failed") } }
+        repeat(4) { Hub.house.turn(Hub.chips[2], 1, {}) { throw AssertionError("failed") } }
         assertEquals("22\u00b0", Hub.chips[2].big)
         until("the heating is told") { home.asked.any { it.startsWith("climate.set_temperature") } }
         assertEquals("once, with where you stopped", listOf("22"), home.asked.filter { it.startsWith("climate") }.map { JSONObject(it.substringAfter(' ')).get("temperature").toString().removeSuffix(".0") })

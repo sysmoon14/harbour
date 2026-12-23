@@ -102,7 +102,7 @@ class Scrim(context: Context) : Layer(context) {
     }
 }
 
-/** Who's watching, search and settings on the left; weather, date and time on the right. */
+/** Who's watching, search, settings and the screensaver on the left; weather, date and time on the right. */
 class TopBar(context: Context, private val pictures: Pictures) : Layer(context) {
     var profile: Profile? = null
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -115,7 +115,7 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
     /** A dot on the settings button: there is something new in there. */
     var news = false
         set(v) { if (field != v) { field = v; invalidate() } }
-    /** One of [WHO], [FIND] and [SETTINGS], or -1. */
+    /** One of [WHO], [FIND], [SETTINGS] and [REST], or -1. */
     var focused = -1
         set(v) { if (field != v) { field = v; invalidate() } }
 
@@ -134,6 +134,10 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
 
     init { Glass.watch(this) }
 
+    private val buttons = Glide(this, 1f, 190)
+    /** With the cards out of the way there is nothing to press. The time stays, for anyone glancing over. */
+    fun buttons(on: Boolean, ms: Int = 190) = buttons.to(if (on) 1f else 0f, ms)
+
     override fun dress() {
         val young = Kit.young
         more = if (young) 4f else 0f
@@ -149,6 +153,25 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
     }
 
     override fun paint(c: Canvas) {
+        val there = buttons.step()
+        if (there >= 1f) pressable(c)
+        else if (there > 0f) { val layer = c.saveLayerAlpha(80f, 30f, 1100f, 130f, (there * 255).toInt()); pressable(c); c.restoreToCount(layer) }
+        Kit.words(c, time, 1824f, 94f + more / 2f, clock)
+        var right = 1824f - clock.measureText(time) - 26f
+        Kit.words(c, day, right, 94f, date)
+        weather?.let {
+            right -= date.measureText(day) + 30f
+            Kit.words(c, it.words, right, 94f, date)
+            val left = right - date.measureText(it.words)
+            if (more == 0f) Icons.draw(c, it.icon, left - 42f, 67f, 32f, line)
+            else {
+                sky.color = if (it.icon in BRIGHT) Kit.SUN else Kit.TEXT
+                Icons.draw(c, it.icon, left - 50f, 60f, 40f, sky)
+            }
+        }
+    }
+
+    private fun pressable(c: Canvas) {
         val p = profile
         val who = p?.name ?: "Set up"
         val x0 = (if (p == null) 128f else 168f) + more * 1.5f
@@ -167,19 +190,6 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
             if (news && i + 1 == SETTINGS) c.drawCircle(x + wide - 12f, 60f - more, 8f, dot)
             x += wide + 18f
         }
-        Kit.words(c, time, 1824f, 94f + more / 2f, clock)
-        var right = 1824f - clock.measureText(time) - 26f
-        Kit.words(c, day, right, 94f, date)
-        weather?.let {
-            right -= date.measureText(day) + 30f
-            Kit.words(c, it.words, right, 94f, date)
-            val left = right - date.measureText(it.words)
-            if (more == 0f) Icons.draw(c, it.icon, left - 42f, 67f, 32f, line)
-            else {
-                sky.color = if (it.icon in BRIGHT) Kit.SUN else Kit.TEXT
-                Icons.draw(c, it.icon, left - 50f, 60f, 40f, sky)
-            }
-        }
     }
 
     private fun round(c: Canvas, l: Float, r: Float, on: Boolean) {
@@ -194,7 +204,9 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
         const val WHO = 0
         const val FIND = 1
         const val SETTINGS = 2
-        private val ICONS = listOf("find", "gear")
+        const val REST = 3
+        const val COUNT = 4
+        private val ICONS = listOf("find", "gear", "moon")
         private val BRIGHT = setOf("sun", "moon", "bolt")
     }
 }
@@ -205,7 +217,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     private val title = Kit.text(Kit.display, 92f, Kit.TEXT, -2.5f)
     private val meta = Kit.text(Kit.body, 30f, Kit.TEXT)
     private val hint = Kit.text(Kit.strong, 26f, Kit.GOLD)
-    private val dot = Kit.fill(Kit.TEXT)
+    private val dot = Kit.fill(Kit.GOLD)
     private var card: Card? = null
     private var lines = emptyList<String>()
     private val art = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -241,12 +253,6 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
         if (next?.id != card?.id) shownAt = SystemClock.uptimeMillis()
         card = next
         next?.let(::lay)
-        dot.color = when {
-            next == null -> Kit.TEXT
-            next.kind == CardKind.CHANNEL || next.source == "Ferry" -> Kit.GOLD
-            next.kind == CardKind.APP -> Kit.SEA
-            else -> Kit.TEXT
-        }
         invalidate()
     }
 
@@ -292,8 +298,9 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             else lines.asReversed().forEachIndexed { up, line -> Kit.words(c, line, if (young) 94f else 92f, y - up * title.textSize * 1.02f, title, 7f) }
             y -= lines.size * title.textSize * 1.02f - title.textSize * .2f + 14f
         }
+        if (it.tag.isEmpty()) return
         if (young) Icons.draw(c, "star", 92f, y - 28f, 36f, sun) else c.drawCircle(102f, y - 9f, 6f, dot)
-        Kit.words(c, it.source, if (young) 134f else 122f, y, source)
+        Kit.words(c, it.tag, if (young) 134f else 122f, y, source)
     }
 
     private companion object { const val WIDTH = 1080f }
@@ -643,7 +650,7 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
             animate().cancel()
             translationY = from * 84f * width / 1920f
             alpha = .15f
-            animate().translationY(0f).alpha(1f).setDuration(190).setInterpolator(EASE)
+            animate().translationY(0f).alpha(1f).setStartDelay(0).setDuration(190).setInterpolator(EASE)
         }
         invalidate()
     }

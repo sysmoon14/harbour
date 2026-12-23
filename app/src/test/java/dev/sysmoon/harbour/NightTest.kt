@@ -524,6 +524,8 @@ class NightTest {
         until("their rows") { library().firstOrNull()?.second == titles("kids") }
         return c to find(c.get().window.decorView, Backdrop::class.java)
     }
+    /** What is up was put there for a child. */
+    private val Backdrop.childs get() = shade != Shade.DARK
     private val Backdrop.shade get() = Backdrop::class.java.getDeclaredField("shade").apply { isAccessible = true }.get(this) as Shade
 
     @Test fun `behind a film is another picture of it, and never the card's own`() {
@@ -543,7 +545,7 @@ class NightTest {
         a.key(up, right); looper.idleFor(Duration.ofSeconds(1))
         until("Live TV has no pictures of its own") { behind.shade == Shade.SOFT }
         assertEquals(fetched, asked.count { it.path == "/wide.png" })
-        // And a grown-up has none of it.
+        // A grown-up's has no child's shading in it.
         a.key(left, up); Hub.silo.choose("ana"); looper.idle()
         until("the grown-ups' own") { !behind.childs }
         a.key(down, down, right, left); looper.idleFor(Duration.ofSeconds(4)); assertFalse(behind.childs)
@@ -569,7 +571,7 @@ class NightTest {
         until("a landscape") { behind.shade == Shade.SOFT }
         until("asked") { asked.any { "/admin/" in it.path } }
         repeat(6) { a.key(right); looper.idleFor(Duration.ofSeconds(4)); a.key(left); looper.idleFor(Duration.ofSeconds(4)); Thread.sleep(30) }
-        assertEquals(1, asked.count { "/admin/" in it.path }); assertEquals(Shade.SOFT, behind.shade)
+        assertEquals(asked.filter { "/admin/" in it.path }.joinToString { it.path }, 1, asked.count { "/admin/" in it.path }); assertEquals(Shade.SOFT, behind.shade)
         c.pause().stop().destroy()
     }
 
@@ -724,10 +726,10 @@ class NightTest {
         until("the house") { Hub.chips.size == 2 }
         val slow = java.util.concurrent.CountDownLatch(1)
         repeat(3) { Hub.hands.execute { slow.await() } }
-        Hub.house.turn(Hub.chips[0], -1) {}; looper.idleFor(Duration.ofMillis(200))
-        Hub.house.turn(Hub.chips[0], -1) {}
+        Hub.house.turn(Hub.chips[0], -1, {}) {}; looper.idleFor(Duration.ofMillis(200))
+        Hub.house.turn(Hub.chips[0], -1, {}) {}
         // Heating told at the same time has nothing to do with the lamp.
-        Hub.house.turn(Hub.chips[1], 1) {}
+        Hub.house.turn(Hub.chips[1], 1, {}) {}
         Hub.house.press(Hub.chips[0]) {}
         looper.idleFor(Duration.ofSeconds(1)); slow.countDown()
         until("told") { house.asked.count { it.startsWith("light.") } >= 2 && house.asked.any { it.startsWith("climate.") } }
@@ -755,19 +757,208 @@ class NightTest {
         assertEquals("On its schedule", Hub.chips[1].value.substringAfter(" \u00b7 "))
         a.key(down, right)
         shot(root, "n4-climate")
+        a.key(ok); shot(root, "n4-climate-options")
+        assertEquals("nothing is told for looking", 0, house.asked.count { it.startsWith("climate") })
         a.key(ok, right, right, right)
         shot(root, "n4-climate-turning")
         until("told once") { house.asked.any { it.startsWith("climate.set_temperature") } }
         assertEquals(17.5, JSONObject(house.asked.single { it.startsWith("climate") }.substringAfter(' ')).getDouble("temperature"), 0.0)
-        a.key(back); looper.idleFor(Duration.ofSeconds(2))
-        a.key(ok, holdMs = 700)
-        shot(root, "n4-climate-menu")
-        val menu = Hub.chips[1].menu.map { it.label }
-        a.key(*IntArray(menu.indexOfFirst { "oost" in it }) { right }, ok)
+        a.key(back); looper.idleFor(Duration.ofSeconds(2)); a.key(back)
+        a.key(ok, holdMs = 700); a.key(left)
+        until("holding goes straight to the temperature") { house.asked.count { it.startsWith("climate.set_temperature") } == 2 }
+        a.key(back, ok, down, ok)
         until("boosting") { house.asked.any { it.startsWith("climate.set_preset_mode") && "boost" in it } }
         until("and says so") { "oost" in Hub.chips[1].value }
         shot(root, "n4-climate-boost")
         c.pause().stop().destroy()
+    }
+
+    @Test fun `a plug dressed up as a light is found out, once`() {
+        house.plugs += "light.lamp"
+        val actions = SetupActions { true }
+        val c = home(); val a = c.get(); val root = a.window.decorView; val dock = find(root, Dock::class.java)
+        until("the house") { Hub.chips.size == 2 }
+        assertTrue("it says it can dim", Hub.chips[0].dial != null)
+        a.key(down); a.key(ok, holdMs = 700); a.key(left, left, left)
+        until("told") { house.asked.any { "brightness_pct" in it } }
+        until("it can't") { Hub.chips[0].dial == null }
+        assertEquals("On", Hub.chips[0].value); assertTrue("the panel stays", dock.up)
+        assertEquals("light.lamp", Hub.prefs.getString("ha.plain", ""))
+        shot(root, "p1-plug")
+        val before = house.asked.size
+        a.key(ok, holdMs = 700); looper.idleFor(Duration.ofSeconds(2)); a.key(left, right); looper.idleFor(Duration.ofSeconds(2)); Thread.sleep(100)
+        assertFalse("and it isn't offered again", house.asked.drop(before).any { "brightness_pct" in it })
+        // If Harbour got it wrong, the phone page puts it right.
+        assertEquals("[\"light.lamp\"]", actions.route("/api/state", JSONObject()).getJSONObject("house").getJSONArray("plain").toString())
+        assertEquals("[]", actions.route("/api/dims", JSONObject().put("light", "light.lamp").put("on", true)).getJSONObject("house").getJSONArray("plain").toString())
+        until("it dims") { Hub.chips.size == 2 && Hub.chips[0].dial != null }
+        actions.route("/api/dims", JSONObject().put("light", "switch.x,light.lamp").put("on", false)); assertEquals("", Hub.prefs.getString("ha.plain", ""))
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `a real light that dims is left alone`() {
+        val c = home(); val a = c.get()
+        until("the house") { Hub.chips.size == 2 }
+        a.key(down); a.key(ok, holdMs = 700); a.key(left, left, left)
+        until("dimmed") { house.asked.any { "brightness_pct" in it } }
+        looper.idleFor(Duration.ofSeconds(12)); Thread.sleep(200); looper.idleFor(Duration.ofSeconds(12))
+        assertTrue(Hub.chips[0].dial != null); assertEquals("", Hub.prefs.getString("ha.plain", ""))
+        c.pause().stop().destroy()
+    }
+
+    // Left alone.
+
+    /** Ana, with another picture to be had of the first thing on her row. */
+    private fun ana(): Pair<ActivityController<HomeActivity>, HomeActivity> {
+        people = people.replace(""""name":"Ana Lee",""", """"name":"Ana Lee","is_primary":true,""")
+        others["paddington"] = other("wide")
+        File(Hub.app.cacheDir, "behind").deleteRecursively()
+        Hub.silo.loadProfiles(); looper.idleFor(Duration.ofSeconds(1))
+        val c = home()
+        return c to c.get()
+    }
+    private fun behind(a: HomeActivity) = its<Any>(a, "director").let { d -> d.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(d) as String? }
+    private fun resting(a: HomeActivity) = find(a.window.decorView, dev.sysmoon.harbour.ui.Rest::class.java).let { it.visibility == View.VISIBLE && it.alpha == 1f }
+
+    @Test fun `everyone has pictures from what they're on, until it is turned off`() {
+        val (c, a) = ana(); val root = a.window.decorView; val back = find(root, Backdrop::class.java)
+        until("Paddington's") { behind(a) != null }
+        assertEquals("shaded as landscapes are", Shade.DARK, back.shade)
+        still(root, "p2-artwork")
+        a.key(right); until("an episode with no other picture") { behind(a) == null }
+        a.key(left); until("back") { behind(a) != null }
+        dev.sysmoon.harbour.bg.Habits.change(art = dev.sysmoon.harbour.core.Idling.Art.CHILD); looper.idle()
+        until("a grown-up's goes") { behind(a) == null }
+        a.key(right, left); looper.idleFor(Duration.ofSeconds(3)); assertNull(behind(a))
+        dev.sysmoon.harbour.bg.Habits.change(art = dev.sysmoon.harbour.core.Idling.Art.ALL); looper.idle()
+        until("and comes back without a press being needed") { behind(a) != null }
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `left alone the cards move aside, and then it rests`() {
+        val (c, a) = ana(); val root = a.window.decorView
+        until("something to look at") { behind(a) != null }
+        a.key(right, left); val cards = its<View>(a, "cards"); val words = its<View>(a, "words")
+        looper.idleFor(Duration.ofSeconds(9)); assertEquals(0f, cards.translationY)
+        looper.idleFor(Duration.ofSeconds(3))
+        assertTrue("sunk", cards.translationY > 200f); assertEquals(0f, words.alpha)
+        assertTrue("the picture stays, as there are no landscapes to show instead", behind(a) != null)
+        still(root, "p3-aside")
+        // OK can't start something nobody can see.
+        a.key(ok); looper.idleFor(Duration.ofSeconds(1))
+        assertNull(shadowOf(a).nextStartedActivity); assertEquals(0f, cards.translationY); assertEquals(1f, words.alpha)
+        assertFalse("and nobody is asked who they are", chooser(a).open)
+        looper.idleFor(Duration.ofSeconds(12)); assertTrue(cards.translationY > 200f)
+        a.key(back); assertEquals("nor does Back do anything more", 0, nav(a).card)
+        looper.idleFor(Duration.ofSeconds(12)); a.key(right); looper.idleFor(Duration.ofSeconds(1))
+        assertEquals("an arrow goes straight on", 1, nav(a).card); assertEquals(0f, cards.translationY)
+        looper.idleFor(Duration.ofSeconds(170)); assertFalse(resting(a))
+        looper.idleFor(Duration.ofSeconds(15)); assertTrue(resting(a))
+        a.key(right); looper.idleFor(Duration.ofSeconds(1))
+        assertFalse(resting(a)); assertEquals("who", chooser(a).kind); assertTrue(chooser(a).open); assertEquals("where they belong, when it clears", 0f, cards.translationY); assertEquals(1f, words.alpha)
+        looper.idleFor(Duration.ofSeconds(30)); assertEquals("not while it's asking", 0f, cards.translationY)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `either stage can be longer, or never`() {
+        val (c, a) = ana(); val actions = SetupActions { true }; val cards = its<View>(a, "cards")
+        until("something to look at") { behind(a) != null }
+        val state = actions.route("/api/habits", JSONObject().put("aside", 0).put("away", 10)); looper.idle()
+        assertEquals(0 to 10, state.getJSONObject("habits").let { it.getInt("aside") to it.getInt("away") })
+        looper.idleFor(Duration.ofMinutes(9)); assertEquals(0f, cards.translationY); assertFalse(resting(a))
+        looper.idleFor(Duration.ofMinutes(2)); assertTrue(resting(a))
+        a.key(back); a.key(back); until("the picture is back") { behind(a) != null }
+        actions.route("/api/habits", JSONObject().put("aside", 5).put("away", 0)); looper.idleFor(Duration.ofSeconds(8))
+        assertTrue("in force at once, with no press", cards.translationY > 200f)
+        actions.route("/api/habits", JSONObject().put("aside", 7).put("art", "NONSENSE")); assertEquals("only what is offered", 5, dev.sysmoon.harbour.bg.Habits.aside)
+        looper.idleFor(Duration.ofHours(1)); assertFalse(resting(a))
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `with nothing behind them the cards stay where they are`() {
+        val c = home(); val a = c.get()
+        looper.idleFor(Duration.ofSeconds(60)); assertEquals(0f, its<View>(a, "cards").translationY)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `the moon starts the screensaver`() {
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        a.key(up, up, right, right, right); shot(root, "p4-moon")
+        a.key(ok); looper.idleFor(Duration.ofSeconds(2)); assertTrue(resting(a))
+        a.key(ok); looper.idleFor(Duration.ofSeconds(1)); assertFalse(resting(a)); assertEquals("who", chooser(a).kind)
+        a.key(back, up, up, right, right, right)
+        // Held down, it keeps on repeating after the screensaver has started.
+        val t = android.os.SystemClock.uptimeMillis()
+        for (i in 0..20) a.dispatchKeyEvent(KeyEvent(t, t + i * 60, KeyEvent.ACTION_DOWN, ok, i))
+        a.dispatchKeyEvent(KeyEvent(t, t + 1300, KeyEvent.ACTION_UP, ok, 0)); looper.idleFor(Duration.ofSeconds(2))
+        assertTrue(resting(a))
+        a.key(back); a.key(back)
+        // From the settings, and from a phone.
+        a.key(KeyEvent.KEYCODE_MENU, down, down, ok); shot(root, "p4-idle"); assertEquals("idle", chooser(a).kind)
+        a.key(down, ok); assertEquals(20, dev.sysmoon.harbour.bg.Habits.aside); a.key(down, ok); assertEquals(5, dev.sysmoon.harbour.bg.Habits.away)
+        a.key(back); assertEquals("back to the list it came from", "settings", chooser(a).kind); a.key(ok, down, down, down, ok); looper.idleFor(Duration.ofSeconds(2))
+        assertTrue(resting(a)); a.key(back); a.key(back); looper.idleFor(Duration.ofSeconds(1)); assertFalse(resting(a))
+        SetupActions { true }.route("/api/rest", JSONObject()); looper.idleFor(Duration.ofSeconds(2)); assertTrue(resting(a))
+        c.pause().stop().destroy()
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) { SetupActions { true }.route("/api/rest", JSONObject()) }
+    }
+
+    // Apps.
+
+    private fun install(vararg names: String) {
+        val pm = shadowOf(Hub.app.packageManager)
+        for (n in names) {
+            val at = android.content.ComponentName("app.${n.lowercase()}", "app.${n.lowercase()}.Main")
+            pm.addOrUpdateActivity(android.content.pm.ActivityInfo().apply { packageName = at.packageName; name = at.className; nonLocalizedLabel = n; exported = true
+                applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = at.packageName; nonLocalizedLabel = n } })
+            pm.addIntentFilterForActivity(at, android.content.IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) })
+        }
+    }
+    private fun row() = Hub.cards(Hub.APPS).map { it.title }
+
+    @Test fun `each person has apps of their own`() {
+        // As it was when everyone shared one list.
+        Hub.prefs.edit().putString("apps.order", "app:app.netflix\napp:app.plex\napp:app.zoom").putString("apps.hidden", "app:app.zoom").commit()
+        Hub.apps.javaClass.getDeclaredField("who").apply { isAccessible = true }.set(Hub.apps, "nobody")
+        install("Netflix", "Plex", "Zoom")
+        Hub.apps.javaClass.getDeclaredField("loaded").apply { isAccessible = true }.set(Hub.apps, false)
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        Hub.apps.present(); Hub.apps.refresh()
+        until("apps") { row() == listOf("Netflix", "Plex", "Choose apps") }
+        looper.idleFor(Duration.ofSeconds(1))
+        a.key(up, right, right, right, down)
+        a.key(ok, holdMs = 700); a.key(down, ok)
+        assertEquals(listOf("Plex", "Choose apps"), row())
+        Hub.silo.choose("kids"); looper.idle()
+        assertEquals("theirs is still the one everyone had", listOf("Netflix", "Plex", "Choose apps"), row())
+        looper.idleFor(Duration.ofSeconds(1)); a.key(right, right, ok); shot(root, "p5-choose")
+        assertTrue(find(root, Chooser::class.java).let { ch -> Chooser::class.java.declaredFields.any { f -> f.isAccessible = true; (f.get(ch) as? String)?.contains("These are for Kids") == true } })
+        a.key(right, ok); assertEquals(listOf("Netflix", "Choose apps"), row()); a.key(back)
+        Hub.silo.choose("ana"); looper.idle(); assertEquals(listOf("Plex", "Choose apps"), row())
+        Hub.silo.choose("kids"); looper.idle(); assertEquals(listOf("Netflix", "Choose apps"), row())
+        assertEquals("app:app.zoom", Hub.prefs.getString("apps.hidden", ""))
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `an app can wear a picture of yours`() {
+        install("Netflix", "Plex")
+        Hub.apps.javaClass.getDeclaredField("loaded").apply { isAccessible = true }.set(Hub.apps, false); Hub.apps.refresh()
+        until("apps") { "Plex" in row() && "Netflix" in row() }
+        val actions = SetupActions { true }
+        fun plex() = Hub.cards(Hub.APPS).first { it.title == "Plex" }
+        val plain = plex().picture
+        val ours = java.util.Base64.getEncoder().encodeToString(paint(2, 400, 400))
+        actions.route("/api/apps/upload", JSONObject().put("app", "app:app.plex").put("picture", "data:image/png;base64,$ours"))
+        val worn = plex(); assertTrue(worn.art.startsWith("file:")); assertFalse(worn.picture == plain)
+        assertEquals("the shape of a card", 16f / 9, Hub.art.worn(worn.art).let { it.width.toFloat() / it.height }, .02f)
+        assertTrue(actions.route("/api/apps", JSONObject()).getJSONArray("apps").let { l -> List(l.length()) { l.getJSONObject(it) } }.first { it.getString("name") == "Plex" }.getBoolean("chosen"))
+        val kept = File(Hub.app.filesDir, "icons"); assertEquals(1, kept.list()!!.size)
+        fun refused(path: String, vararg o: Pair<String, String>) = org.junit.Assert.assertThrows(Exception::class.java) { actions.route(path, JSONObject(o.toMap())) }
+        refused("/api/apps/upload", "app" to "app:app.plex", "picture" to java.util.Base64.getEncoder().encodeToString("not a picture".toByteArray()))
+        assertEquals("nothing of it is left behind", 1, kept.list()!!.size); assertEquals(worn.art, plex().art)
+        refused("/api/apps/face", "app" to "app:app.plex", "face" to "file:../../shared_prefs/x"); refused("/api/apps/face", "app" to "app:app.plex", "face" to "pack:not.here/x@1"); refused("/api/apps/pack", "id" to "not.here"); refused("/api/apps/face", "app" to "app:app.gone")
+        actions.route("/api/apps/face", JSONObject().put("app", "app:app.plex")); looper.idle()
+        assertEquals("", plex().art); assertEquals(plain, plex().picture); until("the old picture is thrown away") { kept.list()!!.isEmpty() }
     }
 
     @Test fun `messages from automations`() {

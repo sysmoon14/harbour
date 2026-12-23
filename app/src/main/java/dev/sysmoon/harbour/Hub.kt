@@ -26,9 +26,11 @@ import dev.sysmoon.harbour.link.Apps
 import dev.sysmoon.harbour.link.Art
 import dev.sysmoon.harbour.link.FerryLink
 import dev.sysmoon.harbour.link.HouseLink
+import dev.sysmoon.harbour.link.IconPacks
 import dev.sysmoon.harbour.link.ImmichLink
 import dev.sysmoon.harbour.link.SiloLink
 import dev.sysmoon.harbour.link.Updates
+import dev.sysmoon.harbour.setup.SetupPage
 import java.io.File
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.ExecutorService
@@ -62,6 +64,7 @@ object Hub {
     lateinit var house: HouseLink private set
     lateinit var immich: ImmichLink private set
     lateinit var apps: Apps private set
+    lateinit var packs: IconPacks private set
     lateinit var art: Art private set
     lateinit var backdrops: Store private set
     lateinit var updates: Updates private set
@@ -86,6 +89,8 @@ object Hub {
     /** Who puts a notice on the screen: the service that can draw over any app, or else the home screen while it's showing. */
     var overlay: ((Post) -> Unit)? = null
     var onHome: ((Post) -> Unit)? = null
+    /** Shows the screensaver now, while the home screen is up. */
+    var onRest: (() -> Unit)? = null
     fun post(post: Post) { (overlay ?: onHome)?.invoke(post) }
     fun say(notice: Notice) = post(Post.Say(notice))
 
@@ -122,6 +127,7 @@ object Hub {
         ferry = FerryLink()
         house = HouseLink()
         immich = ImmichLink()
+        packs = IconPacks(context)
         apps = Apps(context)
         backdrops = Store(context, gate)
         updates = Updates(context)
@@ -131,8 +137,11 @@ object Hub {
         }, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_DREAMING_STARTED) })
         shelves[LIVE] = listOf(Row("ferry", "", FerryCards.links))
         // Last time's rows straight away; fresh ones replace them when they land.
-        for (tab in intArrayOf(LIVE, APPS)) restore(tab, "row$tab.json") { shelves[tab].isEmpty() || shelves[tab].singleOrNull()?.cards === FerryCards.links }
+        restore(LIVE, "row$LIVE.json") { shelves[LIVE].singleOrNull()?.cards === FerryCards.links }
+        apps.restore()
         silo.restore()
+        // Left on from last time.
+        SetupPage.settle()
         // Rows from before each person had their own.
         io.execute { for (old in listOf("row0.json", "row2.json")) File(app.filesDir, old).delete() }
     }

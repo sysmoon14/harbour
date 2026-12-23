@@ -16,6 +16,7 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.util.LruCache
@@ -24,6 +25,7 @@ import dev.sysmoon.harbour.core.AppRow
 import dev.sysmoon.harbour.core.Blur
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.Fit
 import dev.sysmoon.harbour.core.Marks
 import dev.sysmoon.harbour.core.Row
@@ -32,6 +34,7 @@ import dev.sysmoon.harbour.ui.Drawn
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Pictures
 import dev.sysmoon.harbour.ui.CardArt
+import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
@@ -54,7 +57,7 @@ class Art(context: Context) : Pictures {
 
     override fun card(card: Card): Drawn? = load(card.picture) {
         when (card.kind) {
-            CardKind.APP -> banner(card.target)?.let { Drawn(it, named = true) }
+            CardKind.APP -> (if (card.art.isEmpty()) null else runCatching { once(card.picture) { Drawn(fast(worn(card.art)), named = true) } }.getOrNull()) ?: banner(card.target)?.let { Drawn(it, named = true) }
             CardKind.CHANNEL -> once(card.picture) { Drawn(badge(card.logo), named = true) }
             // Lettering that wouldn't come this time may come the next, so without it a card isn't finished.
             else -> once(card.picture, keep = { it.named || card.logo.isEmpty() }) { title(card) }
@@ -238,6 +241,38 @@ class Art(context: Context) : Pictures {
         return fast(out)
     }
 
+    /** What an app wears in place of its own picture: one from an icon pack, or one of yours. Not on the main thread. */
+    fun worn(face: String): Bitmap {
+        Face.packed(face)?.let { p ->
+            val d = checkNotNull(Hub.packs.picture(p.pack, p.picture)) { "it isn't in the pack any more" }
+            val b = (d as? BitmapDrawable)?.bitmap ?: Bitmap.createBitmap(d.intrinsicWidth.let { if (it > 0) it.coerceAtMost(960) else 432 }, d.intrinsicHeight.let { if (it > 0) it.coerceAtMost(960) else 432 }, Bitmap.Config.ARGB_8888).also { d.setBounds(0, 0, it.width, it.height); d.draw(Canvas(it)) }
+            return plated(if (b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b)
+        }
+        return plated(software(Hub.apps.file(checkNotNull(Face.filed(face))), 960))
+    }
+
+    /** Any shape of picture made into a card: a banner fills it, and an icon sits in the middle of one it can be seen on. */
+    private fun plated(art: Bitmap): Bitmap {
+        val marks = checkNotNull(marks(art)) { "an empty picture" }
+        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val ink = Rect(marks.left, marks.top, marks.right, marks.bottom)
+        val corners = listOf(art.getPixel(0, 0), art.getPixel(art.width - 1, 0), art.getPixel(0, art.height - 1), art.getPixel(art.width - 1, art.height - 1))
+        val whole = corners.all { it ushr 24 > 250 }
+        if (marks.solid && marks.width >= marks.height * 1.5f || whole && corners.any { Face.apart(it, corners[0]) }) {
+            // A banner, or a photo. The corners of a rounded one are filled in, as the card rounds them again.
+            c.drawColor(0xFF1B2F4A.toInt())
+            val s = maxOf(W / marks.width.toFloat(), H / marks.height.toFloat())
+            c.drawBitmap(art, ink, RectF((W - marks.width * s) / 2, (H - marks.height * s) / 2, (W + marks.width * s) / 2, (H + marks.height * s) / 2), SMOOTH)
+            return out
+        }
+        // One plain colour to its edges: carry that on across the card, and nobody can see where it stops.
+        if (whole) c.drawColor(corners[0]) else c.drawColor(if (marks.dark && !marks.solid) 0xFFE4E9F0.toInt() else 0xFF1B2F4A.toInt())
+        val (w, h) = Marks.fit(marks.width, marks.height, W * .72f, H * if (whole) 1f / .86f else .7f)
+        c.drawBitmap(art, ink, RectF((W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2), SMOOTH)
+        return out
+    }
+
     companion object {
         /** Changes whenever cards are put together differently, so old ones aren't used again. */
         private const val MAKE = "1"
@@ -335,11 +370,18 @@ class Art(context: Context) : Pictures {
     }
 }
 
-/** Installed apps: the ones you chose, in your order. */
+/** Installed apps: the ones each person chose, in their order. What the apps look like is the same for everyone. */
 class Apps(private val context: Context) {
     private var loaded = false
+    /** Each wearing what the icon pack has for it, if there is one. */
     private var found = emptyList<Card>()
-    private var row = AppRow(words("apps.order"), words("apps.hidden").toSet())
+    /** Whose row this is. Empty until Silo says who there is. */
+    private var who = Hub.silo.profile?.id.orEmpty()
+    private var row = read()
+    /** The icon pack in use, or empty. */
+    val pack get() = Hub.prefs.getString("apps.pack", "").orEmpty()
+    /** Pictures chosen for single apps, by the app's card. */
+    private var faces = runCatching { JSONObject(Hub.prefs.getString("apps.faces", "{}").orEmpty()).let { o -> o.keys().asSequence().associateWith(o::getString) } }.getOrDefault(emptyMap())
     private val sockets = Inputs(context) { inputs = it; publish() }
     /** The TV's own sockets. A box plugged into a TV has none. */
     var inputs = emptyList<Card>()
@@ -363,6 +405,8 @@ class Apps(private val context: Context) {
         loaded = true
         Hub.background("Apps") {
             val pm = context.packageManager
+            Hub.packs.look()
+            val worn = pack
             val seen = HashSet<String>()
             val cards = listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
                 .flatMap { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(it), 0) }
@@ -371,14 +415,71 @@ class Apps(private val context: Context) {
                 .map {
                     val name = it.loadLabel(pm).toString()
                     Card("app:" + it.packageName, CardKind.APP, name, "App", hint = "OK opens it. Hold OK to move it or take it off.", big = name,
-                        target = android.content.ComponentName(it.packageName, it.name).flattenToShortString())
+                        target = android.content.ComponentName(it.packageName, it.name).flattenToShortString()).let { c -> if (worn.isEmpty()) c else c.copy(art = Hub.packs.face(worn, c)) }
                 }
-            Hub.main.post { found = cards; publish() }
+            Hub.main.post { if (worn == pack) { found = cards; publish() } }
         }
     }
 
+    // Whose row it is.
+
+    /** Main thread. Someone else is watching, so their apps are the ones to show. */
+    fun present() {
+        val now = Hub.silo.profile?.id.orEmpty()
+        if (now == who) return
+        who = now
+        row = read()
+        if (found.isEmpty()) restore() else publish()
+    }
+
+    /** Last time's row, until the apps have been looked up. */
+    fun restore() {
+        val mine = who
+        Hub.restore(Hub.APPS, if (Hub.prefs.contains("apps.order$own")) file() else "row${Hub.APPS}.json") { found.isEmpty() && who == mine }
+    }
+
+    private val own get() = if (who.isEmpty()) "" else ".$who"
+    private fun file() = if (who.isEmpty()) "row${Hub.APPS}.json" else "apps-${Integer.toHexString(who.hashCode())}-${who.filter(Char::isLetterOrDigit).take(24)}.json"
+    /** Until someone changes theirs, it is the one everybody used to share. */
+    private fun read() = (if (Hub.prefs.contains("apps.order$own")) own else "").let { AppRow(words("apps.order$it"), words("apps.hidden$it").toSet()) }
+
+    // What they look like.
+
+    private fun dressed(cards: List<Card>) = cards.map { c -> when (val f = faces[c.id]) { null -> c; else -> c.copy(art = if (f == PLAIN) Face.OWN else f) } }
+
+    /** Main thread. Every app takes its picture from [id], or its own if that is empty. Those you've chosen one by one stay as they are. */
+    fun wear(id: String) {
+        Hub.prefs.edit().putString("apps.pack", id).apply()
+        loaded = false
+        refresh()
+    }
+
+    /** Main thread. What [app] wears from now on: a [Face], or null to go with the rest. */
+    fun wear(app: String, face: String?) {
+        val old = faces[app]?.let(Face::filed)
+        faces = if (face == null) faces - app else faces + (app to face.ifEmpty { PLAIN })
+        Hub.prefs.edit().putString("apps.faces", JSONObject(faces).toString()).apply()
+        publish()
+        if (old != null && old != face?.let(Face::filed)) Hub.io.execute { file(old).delete() }
+    }
+    fun chosen(app: String) = faces[app]
+
+    private val dir = File(context.filesDir, "icons")
+    fun file(name: String) = File(dir, name)
+
+    /** A picture of yours for [app], kept on this TV. On a worker. Says what to wear. */
+    fun take(app: String, picture: ByteArray): String {
+        dir.mkdirs()
+        val name = app.removePrefix("app:").filter { it.isLetterOrDigit() || it == '.' } + "-" + System.currentTimeMillis()
+        val part = File(dir, "$name.new")
+        part.writeBytes(picture)
+        val ok = part.renameTo(file(name)) && runCatching { Hub.art.worn(Face.file(name)) }.onFailure { file(name).delete() }.isSuccess
+        check(ok) { "that isn't a picture this TV can read" }
+        return Face.file(name)
+    }
+
     /** Every installed app: the row as it stands, then the ones left off it. */
-    fun everything(): List<Card> = row.all(found, ::uses)
+    fun everything(): List<Card> = dressed(row.all(found, ::uses))
     fun shows(card: Card) = card.id !in row.hidden
 
     /** Keeps the row in this order from now on. */
@@ -386,27 +487,27 @@ class Apps(private val context: Context) {
     fun show(card: Card, on: Boolean) = keep(row.with(card.id, on, row.shown(found, ::uses).map { it.id }))
 
     fun used(card: Card) {
-        val key = "used:" + card.id
-        Hub.prefs.edit().putInt(key, uses(card.id) + 1).apply()
+        Hub.prefs.edit().putInt("used$own:" + card.id, uses(card.id) + 1).apply()
         loaded = false
     }
 
-    private fun uses(id: String) = Hub.prefs.getInt("used:$id", 0)
+    private fun uses(id: String) = Hub.prefs.getInt("used$own:$id", Hub.prefs.getInt("used:$id", 0))
 
     private fun keep(next: AppRow) {
         row = next
-        Hub.prefs.edit().putString("apps.order", next.order.joinToString("\n")).putString("apps.hidden", next.hidden.joinToString("\n")).apply()
+        Hub.prefs.edit().putString("apps.order$own", next.order.joinToString("\n")).putString("apps.hidden$own", next.hidden.joinToString("\n")).apply()
         publish()
     }
 
     private fun publish() {
         if (found.isEmpty()) return
-        val mine = Row("only", if (inputs.isEmpty()) "" else "Your apps", row.shown(found, ::uses) + CHOOSE)
-        Hub.lay(Hub.APPS, listOfNotNull(mine, if (inputs.isEmpty()) null else Row("inputs", "Inputs", inputs)), save = "row${Hub.APPS}.json")
+        val mine = Row("only", if (inputs.isEmpty()) "" else "Your apps", dressed(row.shown(found, ::uses)) + CHOOSE)
+        Hub.lay(Hub.APPS, listOfNotNull(mine, if (inputs.isEmpty()) null else Row("inputs", "Inputs", inputs)), save = file())
     }
     private fun words(key: String) = Hub.prefs.getString(key, "").orEmpty().split('\n').filter { it.isNotEmpty() }
 
     companion object {
+        private const val PLAIN = "own"
         /** Always last on the row. */
         val CHOOSE = Card("apps:choose", CardKind.LINK, "Choose apps", "Apps", "Pick which apps are on this row", "OK opens the list", big = "Choose apps", colour = 0xFF1B2F4A.toInt(), target = "harbour:apps")
     }

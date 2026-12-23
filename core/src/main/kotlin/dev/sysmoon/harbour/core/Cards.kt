@@ -17,7 +17,7 @@ data class Card(
     val source: String,
     val meta: String = "",
     val hint: String = "",
-    /** Address of the artwork, or empty for a plain coloured card. */
+    /** Address of the artwork, or empty for a plain coloured card. An app's says what it wears: see [Face]. */
     val art: String = "",
     /** Shown large on plain cards. */
     val big: String = "",
@@ -35,7 +35,10 @@ data class Card(
     val silo: SiloFacts? = null,
 ) {
     /** The same for as long as the picture is the same. Signed addresses change their query every time they are read. */
-    val picture: String get() = if (kind == CardKind.APP) "app:$target" else art.substringBefore('?') + "|" + logo.substringBefore('?')
+    val picture: String get() = if (kind == CardKind.APP) "app:$target" + (if (art.isEmpty()) "" else " $art") else art.substringBefore('?') + "|" + logo.substringBefore('?')
+
+    /** Worth saying above the title: which competition a match is in. Where a card comes from isn't. */
+    val tag: String get() = if (kind == CardKind.CHANNEL && source != "Ferry") source else ""
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("k", kind.name).put("t", title).put("s", source).put("m", meta).put("h", hint)
         .put("a", art).put("b", big).put("c", colour).put("p", progress.toDouble()).put("g", target).put("o", position).put("l", logo).put("n", now).put("f", silo?.toJson())

@@ -110,6 +110,16 @@ class Chooser(context: Context) : Layer(context) {
     /** The same choices with their ticks changed: the highlight stays where it is. */
     fun update(next: List<Choice>, hint: String = this.hint) { choices = next; this.hint = hint; invalidate() }
 
+    /** More choices have come. They go after what was there, or where they belong, and the highlight stays on what it was on. */
+    fun fill(next: List<Choice>) {
+        val on = picked?.id
+        choices = next
+        grid = Grid(next.size, shape.columns, next.indexOfFirst { it.id == on }.coerceAtLeast(0))
+        spot.snap(grid.at.toFloat())
+        scroll.snap(wanted())
+        invalidate()
+    }
+
     fun move(dir: Dir) {
         if (!grid.move(dir)) return
         // The gap in the number pad isn't somewhere to stop.
@@ -205,6 +215,11 @@ class Chooser(context: Context) : Layer(context) {
                 c.clipPath(corners)
                 c.drawBitmap(b, null, box, art)
                 c.restoreToCount(clip)
+            } else if (it.on == null) {
+                // Nothing to see yet, or ever: what it's called will do.
+                label.textAlign = Paint.Align.CENTER
+                label.color = Kit.TEXT
+                c.drawText(Kit.cut(it.label, label, Rail.W - 40f), box.centerX(), box.centerY() + 10f, label)
             }
             if (it.on != null) {
                 val tx = x + Rail.W - 34f

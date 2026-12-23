@@ -161,6 +161,26 @@ class ScreensTest {
     @Test fun setup() {
         val c = Robolectric.buildActivity(SetupActivity::class.java).setup()
         shot(c.get().window.decorView, "setup")
+        val view = SetupActivity::class.java.getDeclaredField("view").apply { isAccessible = true }.get(c.get()) as View
+        view.javaClass.getDeclaredMethod("at", String::class.java, String::class.java).apply { isAccessible = true }.invoke(view, "http://192.168.1.20:8770", "http://192.168.1.20:8770/#0123456789abcdef0123456789abcdef")
+        shot(c.get().window.decorView, "setup-code")
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `the button for the Home button goes where this TV keeps it`() {
+        val c = Robolectric.buildActivity(SetupActivity::class.java).setup(); val a = c.get()
+        val pm = shadowOf(a.packageManager)
+        fun press(vararg codes: Int) = codes.forEach { a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, it)); a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, it)) }
+        fun there(name: String, action: String) { val at = android.content.ComponentName(name.substringBefore('/'), name.substringAfter('/')); pm.addActivityIfNotPresent(at); pm.addIntentFilterForActivity(at, android.content.IntentFilter(action).apply { addCategory(android.content.Intent.CATEGORY_DEFAULT) }) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER); assertTrue("the first button keeps the page on", dev.sysmoon.harbour.setup.SetupPage.kept); assertNull(shadowOf(a).peekNextStartedActivity())
+        press(KeyEvent.KEYCODE_DPAD_CENTER); assertFalse(dev.sysmoon.harbour.setup.SetupPage.kept)
+        there("tv.stubs/tv.stubs.Stubs\$SettingsStub", android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        press(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("not the screen that only says it can't", android.provider.Settings.ACTION_SETTINGS, shadowOf(a).nextStartedActivity.action)
+        assertTrue(org.robolectric.shadows.ShadowToast.getTextOfLatestToast().contains("Accessibility"))
+        pm.removeActivity(android.content.ComponentName("tv.stubs", "tv.stubs.Stubs\$SettingsStub")); there("tv.settings/tv.settings.Accessibility", android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("straight there on a TV that has one", android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(a).nextStartedActivity.action)
         c.pause().stop().destroy()
     }
 

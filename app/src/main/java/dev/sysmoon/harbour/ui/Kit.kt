@@ -21,7 +21,6 @@ object Kit {
     const val TEXT = 0xFFF3F6FA.toInt()
     const val MUTED = 0xFFB4BFCE.toInt()
     const val GOLD = 0xFFF2C14E.toInt()
-    const val SEA = 0xFF4FB3E0.toInt()
     const val LIVE = 0xFFFF6B6F.toInt()
     const val CHIP = 0xFF14253B.toInt()
     const val LIT = 0xFFF3E3B4.toInt()
@@ -184,13 +183,16 @@ object Icons {
 class Glide(private val view: View, start: Float, private var ms: Int) {
     private var from = start
     private var started = 0L
+    private var gentle = false
     var target = start
         private set
     var value = start
         private set
 
-    fun to(next: Float, ms: Int = this.ms) {
+    /** [gentle] sets off slowly as well as arriving slowly: for something leaving, rather than answering a press. */
+    fun to(next: Float, ms: Int = this.ms, gentle: Boolean = false) {
         if (next == target) return
+        this.gentle = gentle
         this.ms = ms
         from = value
         target = next
@@ -210,7 +212,7 @@ class Glide(private val view: View, start: Float, private var ms: Int) {
         if (value == target) return value
         val t = ((AnimationUtils.currentAnimationTimeMillis() - started) / ms.toFloat()).coerceIn(0f, 1f)
         val rest = 1f - t
-        value = if (t >= 1f) target else from + (target - from) * (1f - rest * rest * rest)
+        value = if (t >= 1f) target else from + (target - from) * if (gentle) t * t * (3f - 2f * t) else 1f - rest * rest * rest
         if (value != target) view.postInvalidateOnAnimation()
         return value
     }

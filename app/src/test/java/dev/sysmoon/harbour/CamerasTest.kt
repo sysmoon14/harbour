@@ -241,7 +241,10 @@ class CamerasTest {
 
     @Test fun `the phone page is offered cameras and bells`() {
         val found = actions.route("/api/house", JSONObject().put("url", server.url).put("token", "ha-token"))
-        assertEquals("""[["camera.front","Front","den",true],["camera.bell","Bell","den",false]]""", found.getJSONArray("cameras").toString())
+        val cameras = found.getJSONArray("cameras").let { a -> List(a.length()) { a.getJSONObject(it) } }
+        assertEquals("the doorbell first, by its own name", listOf("camera.bell" to "Bell", "camera.front" to "Front"), cameras.map { it.getString("id") to it.getString("name") })
+        assertEquals(listOf(true to false, false to true), cameras.map { it.getBoolean("bell") to it.getBoolean("live") })
+        assertEquals("the same without giving the token again", found.toString(), actions.route("/api/house/look", JSONObject()).toString())
         assertEquals(listOf("Bell" to true, "Front" to false), found.getJSONArray("callers").let { a -> List(a.length()) { a.getJSONObject(it) } }.map { it.getString("name") to it.getBoolean("on") })
         assertEquals("""["camera.front","camera.back","camera.bell"]""", actions.route("/api/state", JSONObject()).getJSONObject("house").getJSONArray("cameras").toString())
     }

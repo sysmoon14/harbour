@@ -2,8 +2,9 @@ package dev.sysmoon.harbour.core
 
 /** Where the highlight is in the raised panel: rows of controls, then a row of cameras. */
 class PanelNav(private val columns: Int = COLUMNS) {
-    private var controls = 0
+    private var rows = emptyList<Int>()
     private var cameras = 0
+    private val controls get() = rows.sum()
     var at = 0
         private set
 
@@ -12,9 +13,13 @@ class PanelNav(private val columns: Int = COLUMNS) {
     val camera get() = if (at >= controls && cameras > 0) at - controls else -1
     val control get() = if (at < controls) at else -1
 
-    fun size(controls: Int, cameras: Int) {
+    /** So many controls, filling each row before the next. */
+    fun size(controls: Int, cameras: Int) = size(List((controls + columns - 1) / columns) { minOf(columns, controls - it * columns) }, cameras)
+
+    /** How many controls each row has. */
+    fun size(rows: List<Int>, cameras: Int) {
         val was = camera
-        this.controls = controls
+        this.rows = rows
         this.cameras = cameras
         at = if (was >= 0) controls + was.coerceAtMost(maxOf(0, cameras - 1)) else at
         at = at.coerceIn(0, maxOf(0, count - 1))
@@ -25,20 +30,17 @@ class PanelNav(private val columns: Int = COLUMNS) {
 
     /** False when there is nowhere to go that way. Up from the top row means leaving. */
     fun move(dir: Dir): Boolean {
-        val rows = (controls + columns - 1) / columns
-        val row = if (camera >= 0) rows else at / columns
-        val col = if (camera >= 0) camera else at % columns
-        fun enter(r: Int): Int? = when {
-            r in 0 until rows -> (r * columns + col).coerceAtMost(controls - 1)
-            r == rows && cameras > 0 -> controls + col.coerceAtMost(cameras - 1)
-            else -> null
-        }
-        val last = if (camera >= 0) cameras - 1 else minOf(columns - 1, controls - 1 - row * columns)
+        val all = if (cameras > 0) rows + cameras else rows
+        var row = 0
+        var first = 0
+        while (row < all.lastIndex && at >= first + all[row]) first += all[row++]
+        val col = at - first
         val next = when (dir) {
             Dir.LEFT -> if (col > 0) at - 1 else null
-            Dir.RIGHT -> if (col < last) at + 1 else null
-            Dir.UP -> enter(row - 1)
-            Dir.DOWN -> enter(row + 1)
+            Dir.RIGHT -> if (col < (all.getOrNull(row) ?: 0) - 1) at + 1 else null
+            // A shorter row takes its last.
+            Dir.UP -> if (row > 0) first - all[row - 1] + col.coerceAtMost(all[row - 1] - 1) else null
+            Dir.DOWN -> if (row < all.lastIndex) first + all[row] + col.coerceAtMost(all[row + 1] - 1) else null
         } ?: return false
         at = next
         return true

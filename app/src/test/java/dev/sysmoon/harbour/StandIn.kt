@@ -107,6 +107,8 @@ class PretendHouse(private val token: String = "ha-token") {
     val states = LinkedHashMap<String, JSONObject>()
     val asked = CopyOnWriteArrayList<String>()
     @Volatile var broken = false
+    /** Lights that are really plugs: they say they can dim, and only ever go on and off. */
+    val plugs = CopyOnWriteArrayList<String>()
     /** What every camera sees. */
     var picture: ByteArray? = null
     val listening get() = listeners.size
@@ -154,10 +156,10 @@ class PretendHouse(private val token: String = "ha-token") {
         val (domain, service) = x.path.removePrefix("/api/services/").split('/').takeIf { it.size == 2 } ?: return Answer(404, "")
         asked += "$domain.$service ${x.body}"
         val body = JSONObject(x.body)
-        val id = body.getString("entity_id")
+        val id = body.optString("entity_id")
         val a = states[id]?.getJSONObject("a") ?: JSONObject()
         when (service) {
-            "turn_on" -> put(id, "on", JSONObject(a.toString()).put("brightness", if (body.has("brightness_pct")) body.getInt("brightness_pct") * 255 / 100 else 255).toString())
+            "turn_on" -> put(id, "on", JSONObject(a.toString()).put("brightness", if (body.has("brightness_pct") && id !in plugs) body.getInt("brightness_pct") * 255 / 100 else 255).toString())
             "turn_off" -> put(id, "off", JSONObject(a.toString()).apply { remove("brightness") }.toString())
             "set_hvac_mode" -> put(id, body.getString("hvac_mode"), a.toString())
             "set_preset_mode" -> put(id, states[id]!!.getString("s"), JSONObject(a.toString()).put("preset_mode", body.getString("preset_mode")).toString())

@@ -4,7 +4,7 @@ import org.json.JSONArray
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** Choosing another picture of the same film or show, for behind a child's cards. */
+/** Choosing another picture of the same film or show, for behind the cards. */
 object Others {
     /** [small] is a preview to compare, and [big] the one to fill a screen with. */
     data class Choice(val small: String, val big: String)

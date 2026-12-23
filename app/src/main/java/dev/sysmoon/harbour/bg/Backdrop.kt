@@ -40,6 +40,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
     }
 
     val playing: Boolean get() = player?.showing == true
+    /** An aerial is playing, or about to. */
+    val busy: Boolean get() = player != null
 
     /** [frosted] is the same picture as seen through glass, and [shade] what it needs to be written on. */
     fun show(bitmap: Bitmap, frosted: Bitmap?, shade: Shade = Shade.DARK, ms: Int = SLOW) { still.show(bitmap, ms); Glass.behind(frosted); shaded(shade, ms) }
@@ -48,8 +50,6 @@ class Backdrop(context: Context) : FrameLayout(context) {
     private var shade = Shade.DARK
     private fun shaded(next: Shade, ms: Int) { if (next != shade) { shade = next; onShade(next, ms) } }
     var onShade: (Shade, Int) -> Unit = { _, _ -> }
-    /** What is up was put there for a child. */
-    val childs get() = shade != Shade.DARK
 
     /** Starts [file] behind the picture. [ended] runs once, whether it finished or failed. */
     fun play(file: File, ended: (failed: Boolean) -> Unit) {

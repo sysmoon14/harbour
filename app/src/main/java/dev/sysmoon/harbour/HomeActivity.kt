@@ -2,6 +2,7 @@ package dev.sysmoon.harbour
 
 import android.app.Activity
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.net.Uri
@@ -17,17 +18,22 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.Window
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import dev.sysmoon.harbour.bg.Backdrop
 import dev.sysmoon.harbour.bg.Director
+import dev.sysmoon.harbour.bg.Habits
+import dev.sysmoon.harbour.bg.Mode
 import dev.sysmoon.harbour.bg.NightJob
 import dev.sysmoon.harbour.core.AerialGuard
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.Finding
 import dev.sysmoon.harbour.core.HomeNav
+import dev.sysmoon.harbour.core.Idling
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Zone
@@ -60,6 +66,9 @@ class HomeActivity : Activity() {
     private lateinit var backdrop: Backdrop
     private lateinit var director: Director
     private lateinit var menu: FrameLayout
+    /** The cards, and the words that go with them: they leave in different ways. */
+    private lateinit var cards: Group
+    private lateinit var words: Group
     private lateinit var scrim: Scrim
     private lateinit var top: TopBar
     private lateinit var headline: Headline
@@ -72,12 +81,14 @@ class HomeActivity : Activity() {
     private lateinit var chooser: Chooser
     private lateinit var doorstep: Doorstep
 
-    private val nav = HomeNav(Hub.TABS.size, topCount = 3)
+    private val nav = HomeNav(Hub.TABS.size, topCount = TopBar.COUNT)
     private val shown = Array(Hub.TABS.size) { emptyList<Row>() }
     private var shownTab = -1
     private var shownRow = ""
     private var shownShelf = 0
     private var resting = false
+    /** The cards have moved out of the way of the picture. */
+    private var aside = false
     private var held = false
     private var pressing = false
     /** An app being moved along its row. */
@@ -86,6 +97,7 @@ class HomeActivity : Activity() {
     private val onData: () -> Unit = { takeData() }
     private val lateData = Runnable { takeData() }
     private val doze = Runnable { setResting(true) }
+    private val drift = Runnable { setAside(true) }
     private val tick = object : Runnable {
         override fun run() {
             clock()
@@ -117,7 +129,9 @@ class HomeActivity : Activity() {
         doorstep = Doorstep(this) {}.apply { alpha = 0f; visibility = View.INVISIBLE }
         menu = FrameLayout(this)
         scrim = Scrim(this)
-        listOf(scrim, top, headline, tabs, rail, dock).forEach(menu::addView)
+        cards = Group(this).apply { addView(rail) }
+        words = Group(this).apply { listOf(headline, tabs, dock).forEach(::addView) }
+        listOf(scrim, top, cards, words).forEach(menu::addView)
         val root = FrameLayout(this)
         listOf(backdrop, menu, browse, chooser, rest, toast).forEach(root::addView)
         val k = resources.displayMetrics.widthPixels / 1920f
@@ -140,9 +154,11 @@ class HomeActivity : Activity() {
         Hub.listen(onData)
         Hub.house.watch()
         Hub.onHome = { doorstep.post(it) }
+        Hub.onRest = { setResting(true) }
         Hub.updates.front = this
         Hub.art.retryFailed()
         if (resting) setResting(false)
+        if (aside) setAside(false)
         dozeLater()
         if (Hub.updates.carryOn(toast::say)) Hub.askWho = false
         // Back from listening, what was heard is on its way, and says whether this is the same person.
@@ -183,11 +199,13 @@ class HomeActivity : Activity() {
         Hub.forget(onData)
         Hub.house.unwatch()
         Hub.onHome = null
+        Hub.onRest = null
         if (Hub.updates.front === this) Hub.updates.front = null
         if (!Hub.errand || !getSystemService(PowerManager::class.java).isInteractive) Hub.askWho = true
         doorstep.away()
         Hub.main.removeCallbacks(tick)
         Hub.main.removeCallbacks(doze)
+        Hub.main.removeCallbacks(drift)
         Hub.main.removeCallbacks(lateData)
         super.onStop()
     }
@@ -197,12 +215,16 @@ class HomeActivity : Activity() {
         super.onNewIntent(intent)
         // On the way in from an app this can come first or second. Either way the question stands.
         if (resting) { setResting(false); return askWho() }
+        if (aside) setAside(false)
         if (Hub.askWho || chooser.open && chooser.kind in WHO) return
         chooser.close()
         browse.close()
         moving = false
         if (nav.reset()) draw()
     }
+
+    /** A button that has done its work on the way down, so letting go of it does nothing. */
+    private var swallowed = 0
 
     private var underBrowse = false
     private var underChooser = false
@@ -225,14 +247,23 @@ class HomeActivity : Activity() {
         if (down) {
             Hub.gate.onInput()
             director.press()
+            if (e.repeatCount == 0) swallowed = 0
+            // Still holding the button that started the screensaver, or the one that ended it.
+            else if (resting || e.keyCode == swallowed) return true
             if (resting) {
                 setResting(false)
                 askWho()
                 held = true
+                swallowed = e.keyCode
                 return true
             }
+            if (aside) {
+                setAside(false)
+                // An arrow goes straight on with what you were doing. OK or Back only brings the cards back: nobody means to play something they can't see.
+                if (direction(e.keyCode) == null) { held = true; swallowed = e.keyCode; dozeLater(); return true }
+            }
             dozeLater()
-        }
+        } else if (e.keyCode == swallowed) { swallowed = 0; pressing = false; held = false; return true }
         val dir = direction(e.keyCode)
         if (dir != null) {
             if (down && chooser.open) chooser.move(dir)
@@ -258,7 +289,7 @@ class HomeActivity : Activity() {
             }
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
                 if (!down) return true
-                if (chooser.open) { if (chooser.kind == "pin") whosWatching() else { chooser.close(); takeData(now = true) } }
+                if (chooser.open) { if (chooser.kind == "pin") whosWatching() else if (chooser.kind == "idle") settings(at = "idle") else { chooser.close(); takeData(now = true) } }
                 else if (browse.open) { if (browse.kind == Browse.Kind.SEARCH && !browse.typing) browse.letters() else browse.close() }
                 else if (moving) settle()
                 else if (dock.up) { if (!dock.back()) lower() }
@@ -319,6 +350,7 @@ class HomeActivity : Activity() {
             Zone.TOP -> when {
                 f.index == TopBar.FIND -> search()
                 f.index == TopBar.SETTINGS -> settings()
+                f.index == TopBar.REST -> setResting(true)
                 !Hub.silo.ready -> setUp()
                 else -> whosWatching()
             }
@@ -342,9 +374,9 @@ class HomeActivity : Activity() {
     /** Whether the update was known about when the list opened. If so it comes first; if not, nothing moves for it. */
     private var newFirst = false
 
-    private fun settings() {
+    private fun settings(at: String = "") {
         newFirst = Hub.updates.ready != null
-        chooser.show("settings", "Settings", Hub.updates.line, Chooser.Shape.LIST, settingsNow())
+        chooser.show("settings", "Settings", Hub.updates.line, Chooser.Shape.LIST, settingsNow(), settingsNow().indexOfFirst { it.id == at }.coerceAtLeast(0))
         // Asked again each time it is opened, so what it says is so.
         Hub.updates.look(now = true) { if (chooser.open && chooser.kind == "settings") chooser.update(settingsNow(), Hub.updates.line) }
     }
@@ -355,12 +387,32 @@ class HomeActivity : Activity() {
         val rest = listOf(
             Choice("tv", "TV settings", "Picture, sound, network"),
             Choice("phone", "Set up from your phone", "Rooms, Silo, photos"),
+            Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
             if (FrontDoor.ours(this)) Choice("other", "Use a different home screen") else Choice("ours", "Make Harbour the home screen"))
         return if (newFirst) listOf(version) + rest else rest + version
     }
 
+    private fun idling() = listOf(
+        Choice("art", "Pictures from what you're on", Habits.art.label),
+        Choice("aside", "Cards move aside after", Idling.seconds(Habits.aside)),
+        Choice("away", "Screensaver after", Idling.minutes(Habits.away)),
+        Choice("now", "Start the screensaver now"))
+
+    /** Each press goes on to the next choice, and is in force at once. */
+    private fun setIdle(what: String) {
+        when (what) {
+            "art" -> Habits.change(art = Idling.Art.entries.let { it[(Habits.art.ordinal + 1) % it.size] })
+            "aside" -> Habits.change(aside = Idling.after(Idling.ASIDE, Habits.aside))
+            "away" -> Habits.change(away = Idling.after(Idling.AWAY, Habits.away))
+            "now" -> return setResting(true)
+        }
+        chooser.update(idling())
+        dozeLater()
+    }
+
     /** What was picked in settings. */
     private fun set(what: String) {
+        if (what == "idle") return chooser.show("idle", "Backgrounds and screensaver", "OK changes one", Chooser.Shape.LIST, idling())
         if (what == "look") return Hub.updates.look(now = true) { ok ->
             toast.say(if (!ok) "GitHub isn't answering" else if (Hub.updates.ready == null) "This is the latest version" else "Harbour ${Hub.updates.ready!!.version} is ready")
             if (chooser.open && chooser.kind == "settings") chooser.update(settingsNow(), Hub.updates.line)
@@ -493,7 +545,23 @@ class HomeActivity : Activity() {
     // Choosing.
 
     private fun aboutApp(card: Card) = chooser.show("app", card.title, "", Chooser.Shape.LIST,
-        listOf(Choice("move", "Move"), Choice("off", "Take off this row"), Choice("choose", "Choose apps"), Choice("info", "App info")))
+        listOf(Choice("move", "Move"), Choice("off", "Take off this row"), Choice("face", "Change its picture"), Choice("choose", "Choose apps"), Choice("info", "App info")))
+
+    /** The app whose picture is being chosen. */
+    private var facing: Card? = null
+
+    private fun chooseFace(app: Card) {
+        facing = app
+        fun tiles(found: List<String>) = listOf(Choice(Face.OWN, "Its own picture", picture = { Hub.art.card(app.copy(art = Face.OWN))?.bitmap })) +
+            found.map { f -> Choice(f, Face.packed(f)?.picture.orEmpty().replace('_', ' '), picture = { Hub.art.card(app.copy(art = f))?.bitmap }) } +
+            Choice(PHONE, "From your phone", "Search the pack, or use a picture of yours")
+        chooser.show("face", "A picture for ${app.title}", if (Hub.packs.all.isEmpty()) "Install an icon pack and its pictures are here too" else "", Chooser.Shape.TILES, tiles(emptyList()))
+        if (Hub.packs.all.isEmpty()) return
+        Hub.quick.execute {
+            val found = Hub.packs.faces(app)
+            Hub.main.post { if (chooser.open && chooser.kind == "face" && facing === app) chooser.fill(tiles(found)) }
+        }
+    }
 
     private fun ticks() = everyApp.map { a -> Choice(a.id, a.title, on = Hub.apps.shows(a), picture = { Hub.art.card(a)?.bitmap }) }
     /** Kept in one order while the list is open, so ticking an app doesn't move it. */
@@ -502,7 +570,8 @@ class HomeActivity : Activity() {
     private fun chooseApps() {
         everyApp = Hub.apps.everything()
         if (everyApp.isEmpty()) return toast.say("Still finding your apps")
-        chooser.show("apps", "Choose apps", "OK adds or removes one. Back when you're done.", Chooser.Shape.TILES, ticks())
+        val whose = Hub.silo.profile?.name?.takeIf { Hub.silo.profiles.size > 1 }
+        chooser.show("apps", "Choose apps", (if (whose == null) "" else "These are for $whose. ") + "OK adds or removes one. Back when you're done.", Chooser.Shape.TILES, ticks())
     }
 
     private fun picked() {
@@ -516,6 +585,15 @@ class HomeActivity : Activity() {
             }
             "pin" -> digit(choice.id)
             "settings" -> set(choice.id)
+            "idle" -> setIdle(choice.id)
+            "face" -> {
+                val app = facing ?: return
+                chooser.close()
+                if (choice.id == PHONE) return setUp()
+                // Going with the pack, or with its own picture if there isn't one, is the usual way of things.
+                Hub.apps.wear(app.id, if (choice.id == Face.OWN && Hub.apps.pack.isEmpty()) null else choice.id)
+                takeData(now = true)
+            }
             "title" -> {
                 chooser.close()
                 about?.let { act(choice.id, it) }
@@ -532,6 +610,7 @@ class HomeActivity : Activity() {
                     "move" -> { moving = true; draw() }
                     "off" -> { Hub.apps.show(card, false); takeData(now = true); toast.say("${card.title} is off this row. Choose apps brings it back.") }
                     "choose" -> { takeData(); chooseApps() }
+                    "face" -> { takeData(); chooseFace(card) }
                     "info" -> ComponentName.unflattenFromString(card.target)?.packageName?.let { name ->
                         runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$name"))) }
                     }
@@ -652,9 +731,20 @@ class HomeActivity : Activity() {
         for (layer in listOf(top, headline, tabs, rail, dock, browse, chooser, rest, toast)) layer.dress()
         director.young = child
     }
+
+    /** What the settings say about backgrounds and being left alone. They can change from a phone while you watch. */
+    private fun habits() {
+        director.staged = Habits.aside > 0
+        director.mode = Mode.now()
+        director.follow = Habits.art.let { it == Idling.Art.ALL || it == Idling.Art.CHILD && Hub.silo.profile?.child == true }
+        val next = Habits.aside to Habits.away
+        if (next != timing) { timing = next; if (!resting) { if (aside && next.first == 0) setAside(false); dozeLater() } }
+    }
+    private var timing = Habits.aside to Habits.away
     private var dressed = false
 
     private fun draw() {
+        habits()
         dress()
         nav.setRoom(Hub.chips.isNotEmpty() || Hub.cameras.isNotEmpty())
         val gone = Hub.gone
@@ -673,7 +763,7 @@ class HomeActivity : Activity() {
         rail.show(cards, row?.title.orEmpty(), nav.card, f.zone == Zone.RAIL, jump = !same || row?.id != shownRow, from = if (same) (nav.shelf - shownShelf).sign else 0)
         // A row with a name needs room for it, so everything above moves up a little.
         val lift = if (row?.title.isNullOrEmpty()) 0f else -52f * resources.displayMetrics.widthPixels / 1920f
-        if (lift != raised) { raised = lift; for (v in arrayOf(headline, tabs)) v.animate().translationY(lift).setDuration(170).setInterpolator(EASE) }
+        if (lift != raised) { raised = lift; for (v in arrayOf(headline, tabs)) v.animate().translationY(lift).setStartDelay(0).setDuration(170).setInterpolator(EASE) }
         val card = cards.getOrNull(nav.card) ?: empty(nav.tab)
         headline.show(if (moving) card.copy(hint = "Left and right move it. OK when it's in place.") else card)
         director.about(card, cards.drop((nav.card - 1).coerceAtLeast(0)))
@@ -687,7 +777,8 @@ class HomeActivity : Activity() {
         if (dock.up != (f.zone == Zone.ROOM)) {
             dock.raise(!dock.up)
             val ms = if (dock.up) 130L else 200L
-            for (v in arrayOf(headline, tabs, rail)) v.animate().alpha(if (dock.up) 0f else 1f).setDuration(ms)
+            // Closing, they start back once the glass is on its way and most of its words have gone.
+            for (v in arrayOf(headline, tabs, rail)) v.animate().alpha(if (dock.up) 0f else 1f).setStartDelay(if (dock.up) 0L else 70L).setDuration(ms)
             top.animate().alpha(if (dock.up) .55f else 1f).setDuration(ms)
         }
         shownTab = nav.tab
@@ -713,7 +804,32 @@ class HomeActivity : Activity() {
 
     private fun dozeLater() {
         Hub.main.removeCallbacks(doze)
-        Hub.main.postDelayed(doze, 4 * 60_000)
+        Hub.main.removeCallbacks(drift)
+        if (Habits.away > 0) Hub.main.postDelayed(doze, Habits.away * 60_000L)
+        if (Habits.aside > 0) Hub.main.postDelayed(drift, Habits.aside * 1_000L)
+    }
+
+    /** Left alone for a few seconds, the cards sink almost out of sight and the picture has the screen. They come back quicker than they went. */
+    private fun setAside(on: Boolean) {
+        if (on == aside) return
+        if (on && (resting || chooser.open || browse.open || dock.up || moving || Hub.askWho)) return
+        // Nothing to see yet. There may be in a moment.
+        if (on && !director.scenic) { Hub.main.postDelayed(drift, 5_000); return }
+        aside = on
+        director.aside(on)
+        val ms = if (on) 900L else 190L
+        val how = if (on) DRIFT else EASE
+        cards.animate().translationY(if (on) SUNK * resources.displayMetrics.widthPixels / 1920f else 0f).alpha(if (on) .8f else 1f).setDuration(ms).setInterpolator(how)
+        words.animate().alpha(if (on) 0f else 1f).setDuration(if (on) 500L else ms).setInterpolator(how)
+        top.buttons(!on, if (on) 500 else 190)
+        scrim.animate().alpha(if (on) .3f else 1f).setDuration(ms).setInterpolator(how)
+    }
+
+    /** Back where they belong, with nobody looking. */
+    private fun standUp() {
+        aside = false
+        top.buttons(true)
+        for (v in arrayOf(cards, words, scrim)) { v.animate().cancel(); v.translationY = 0f; v.alpha = 1f }
     }
 
     private fun setResting(on: Boolean) {
@@ -723,6 +839,7 @@ class HomeActivity : Activity() {
         // Left alone this long, whoever ends it may be someone else, however they do it.
         if (!on) Hub.askWho = true
         if (on) { chooser.close(); browse.close(); if (moving) settle(); if (dock.up) lower() }
+        if (!on) standUp()
         director.rest(on)
         rest.visibility = View.VISIBLE
         rest.animate().alpha(if (on) 1f else 0f).setDuration(if (on) 1_200 else 140).withEndAction { if (!resting) rest.visibility = View.INVISIBLE }
@@ -756,7 +873,14 @@ class HomeActivity : Activity() {
         }
     }
 
+    /** Several layers that move or fade together. They don't overlap, so fading them needs no drawing of its own. */
+    private class Group(context: Context) : FrameLayout(context) { override fun hasOverlappingRendering() = false }
+
     private companion object {
+        /** How far the cards sink: enough of them is left to show they're there. */
+        const val SUNK = 238f
+        val DRIFT = AccelerateDecelerateInterpolator()
+        const val PHONE = "phone"
         const val SPEECH = 7
         const val FRONT = 8
         val WHO = setOf("who", "pin")

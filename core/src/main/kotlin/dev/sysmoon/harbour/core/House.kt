@@ -2,10 +2,13 @@ package dev.sysmoon.harbour.core
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-/** What pressing OK on a room control does. [hold] means it needs a long press. */
-data class HouseCall(val domain: String, val service: String, val hold: Boolean = false, val with: Map<String, String> = emptyMap())
+/** What pressing OK on a room control does. [hold] means it needs a long press. [house] ones are about the whole house, so they don't say which thing. */
+data class HouseCall(val domain: String, val service: String, val hold: Boolean = false, val with: Map<String, Any> = emptyMap(), val house: Boolean = false)
 
 /** Something left and right can change: how bright a light is, or how warm a room should be. */
 data class Dial(val now: Double, val min: Double, val max: Double, val step: Double)
@@ -22,13 +25,19 @@ data class Chip(
     val big: String = "",
     /** Why it is how it is, in Home Assistant's words. */
     val note: String = "",
-    /** What else it can do, behind a long press. */
+    /** Everything else it can do. OK opens these. */
     val menu: List<Chip> = emptyList(),
-)
+    /** Which group of a menu it is in. Each starts a new line. */
+    val part: Int = 0,
+) {
+    /** The same light, once it's known that it only goes on and off, whatever it says. */
+    fun plain() = copy(dial = null, value = value.substringBefore(','))
+}
 
 /** Turns Home Assistant states into the controls under the waterline. */
 object House {
-    fun chip(state: JSONObject, room: String): Chip {
+    /** [plain] is for a light that says it can dim and can't: often a smart plug dressed up as one. */
+    fun chip(state: JSONObject, room: String, plain: Boolean = false): Chip {
         val id = state.getString("entity_id")
         val domain = id.substringBefore('.')
         val s = state.optString("state", "unknown")
@@ -42,11 +51,12 @@ object House {
             "light" -> {
                 val pct = a.opt("brightness").let { (it as? Number)?.let { b -> (b.toFloat() / 255 * 100).roundToInt().coerceAtLeast(1) } }
                 val dims = a.optJSONArray("supported_color_modes")?.let { m -> (0 until m.length()).any { m.getString(it) !in setOf("onoff", "unknown") } } ?: (pct != null)
-                make(lightIcon(name), if (on && pct != null) "On, $pct%" else onOff(on), on, HouseCall("light", if (on) "turn_off" else "turn_on"),
-                    if (dims) Dial((if (on) pct ?: 100 else 0).toDouble(), 0.0, 100.0, 10.0) else null)
+                make(lightIcon(name), if (on && pct != null && dims && !plain) "On, $pct%" else onOff(on), on, HouseCall("light", if (on) "turn_off" else "turn_on"),
+                    if (dims && !plain) Dial((if (on) pct ?: 100 else 0).toDouble(), 0.0, 100.0, 10.0) else null)
             }
             "switch", "input_boolean", "fan" -> make(if (domain == "fan") "fan" else "power", onOff(on), on, HouseCall(domain, if (on) "turn_off" else "turn_on"))
             "climate" -> climate(id, name, s, a, gone)
+            "water_heater" -> hotWater(id, name, s, a, gone)
             // A garage door moves something heavy: it always needs a long press.
             "cover" -> make("garage", s.sentence(), s != "closed", HouseCall("cover", if (s == "closed") "open_cover" else "close_cover", hold = true))
             "scene" -> make("film", "Scene", false, HouseCall("scene", "turn_on"))
@@ -66,32 +76,71 @@ object House {
         val high = number(a.opt("target_temp_high"))
         val boost = text("preset_mode").takeIf { it.isNotEmpty() && it != "none" }
         val busy = text("hvac_action").takeIf { it in BUSY }
+        // A boost that can be asked for by the hour. Others only have it on or off.
+        val timed = a.has("boost_minutes") && a.has("zone_id")
         val how = when {
             s == "off" -> "Off"
-            boost != null -> boost.sentence()
+            boost != null -> listOf(boost.sentence(), clock(text("boost_until")).let { if (it.isEmpty()) "" else "until $it" }).filter { it.isNotEmpty() }.joinToString(" ")
             busy != null -> busy.sentence()
             s == "auto" -> "On its schedule"
             else -> ""
         }
         val menu = ArrayList<Chip>()
-        fun option(label: String, icon: String, on: Boolean, service: String, key: String, value: String) {
-            menu += Chip(id, label, icon, if (on) "Now" else "", on, HouseCall("climate", service, with = mapOf(key to value)))
-        }
+        fun option(label: String, icon: String, on: Boolean, part: Int, call: HouseCall) { menu += Chip(id, label, icon, if (on) "Now" else "", on, call, part = part) }
         val modes = a.list("hvac_modes")
         val presets = a.list("preset_modes")
         for (m in modes.sortedBy { MODES.keys.indexOf(it).let { i -> if (i < 0) 99 else i } }) if (m != "off") {
             val (label, icon) = MODES[m] ?: (m.sentence() to "heat")
-            option(if (m == "heat" && "auto" !in modes) "On" else label, icon, s == m && boost == null, "set_hvac_mode", "hvac_mode", m)
+            option(if (m == "heat" && "auto" !in modes) "On" else label, icon, s == m && boost == null, 1, HouseCall("climate", "set_hvac_mode", with = mapOf("hvac_mode" to m)))
         }
-        for (p in presets) if (p != "none") option(p.sentence(), "fire", p == boost, "set_preset_mode", "preset_mode", p)
-        if (boost != null && "none" in presets) option("Stop ${boost.replace('_', ' ')}", "stop", false, "set_preset_mode", "preset_mode", "none")
-        if ("off" in modes) option("Off", "power", s == "off", "set_hvac_mode", "hvac_mode", "off")
+        if ("off" in modes) option("Off", "power", s == "off", 1, HouseCall("climate", "set_hvac_mode", with = mapOf("hvac_mode" to "off")))
+        // While one is running, ending it is what you came for.
+        if (boost != null && "none" in presets) option("Stop ${boost.replace('_', ' ')}", "stop", false, 2,
+            if (timed) HouseCall("hearth", "cancel_boost") else HouseCall("climate", "set_preset_mode", with = mapOf("preset_mode" to "none")))
+        for (p in presets) when {
+            p == "none" -> Unit
+            p == "boost" && timed -> for (m in spells(n("boost_minutes", 60.0).toInt())) option("Boost ${spell(m)}", "fire", false, 2, HouseCall("hearth", "boost", with = mapOf("minutes" to m)))
+            else -> option(p.sentence(), "fire", p == boost, 2, HouseCall("climate", "set_preset_mode", with = mapOf("preset_mode" to p)))
+        }
         return Chip(id, name, "heat", listOf(if (now == null) "" else "$now\u00b0 now", how).filter { it.isNotEmpty() }.joinToString(" \u00b7 ").ifEmpty { s.sentence() },
             busy == "heating", null,
             if (s == "off" || want == null) null else Dial(want.toDouble(), n("min_temp", 5.0), n("max_temp", 30.0), n("target_temp_step", .5).coerceAtLeast(.1)),
             big = when { s == "off" -> ""; want != null -> "${number(want)}\u00b0"; low != null && high != null -> "$low\u2013$high\u00b0"; else -> "" },
             note = text("reason"), menu = if (menu.size > 1) menu else emptyList())
     }
+
+    /** A hot water tank. One looked after by Hearth can be boosted by the hour. */
+    private fun hotWater(id: String, name: String, s: String, a: JSONObject, gone: Boolean): Chip {
+        if (gone) return Chip(id, name, "drop", "Not responding", false, null)
+        val hearth = a.has("set_by_hearth")
+        val hot = if (hearth) a.optBoolean("heating") else s != "off"
+        val until = clock(a.optString("boost_until"))
+        val menu = ArrayList<Chip>()
+        fun option(label: String, icon: String, on: Boolean, call: HouseCall) { menu += Chip(id, label, icon, if (on) "Now" else "", on, call, part = 1) }
+        if (hearth) {
+            for (m in spells(60)) option("Boost ${spell(m)}", "fire", false, HouseCall("hearth", "boost_hot_water", with = mapOf("minutes" to m), house = true))
+            // Off by hand stays off, so there has to be a way back.
+            if (a.optString("off_by_hand_since").let { it.isNotEmpty() && it != "null" }) option("Let Hearth run it", "clock", false, HouseCall("hearth", "resume_hot_water", house = true))
+            else if (hot) option("Turn it off", "power", false, HouseCall("hearth", "stop_hot_water", house = true))
+        } else for (m in a.list("operation_list")) option(m.sentence(), if (m == "off") "power" else "drop", m == s, HouseCall("water_heater", "set_operation_mode", with = mapOf("operation_mode" to m)))
+        val now = number(a.opt("current_temperature"))
+        val how = when { hearth && until.isNotEmpty() -> "Boost until $until"; hearth -> if (hot) "Heating" else "Off"; else -> s.sentence() }
+        return Chip(id, if (hearth) "Hot water" else name, "drop", listOf(if (now == null) "" else "$now\u00b0 now", how).filter { it.isNotEmpty() }.joinToString(" \u00b7 "), hot, null,
+            note = a.optString("status").takeIf { it != "null" }.orEmpty(), menu = menu)
+    }
+
+    /** Half an hour, an hour and two, and whatever the house usually does. */
+    private fun spells(usual: Int) = listOf(30, 60, 120, usual).filter { it > 0 }.distinct().sorted()
+    private fun spell(minutes: Int) = if (minutes % 60 == 0) "${minutes / 60} hour" + (if (minutes == 60) "" else "s") else if (minutes > 60) "${minutes / 60} h ${minutes % 60} min" else "$minutes min"
+    /** A time from Home Assistant, by the clock on the wall. */
+    private fun clock(at: String): String = runCatching { OffsetDateTime.parse(at).atZoneSameInstant(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")) }.getOrDefault("")
+
+    /** All that [chip] can do, as tiles: its temperature, then its menu. */
+    fun options(chip: Chip): List<Chip> =
+        listOfNotNull(chip.dial?.let { Chip(chip.entity, "Temperature", "heat", "OK changes it", false, null, it, chip.big, part = 1) }) + chip.menu
+
+    /** Tiles as they are laid out: each part starts on a line of its own. */
+    fun lines(tiles: List<Chip>, columns: Int): List<List<Chip>> = tiles.groupBy { it.part }.values.flatMap { it.chunked(columns) }
 
     private fun JSONObject.list(key: String): List<String> = optJSONArray(key)?.let { l -> List(l.length()) { l.optString(it) } }.orEmpty()
     private val BUSY = setOf("heating", "cooling", "preheating", "drying", "defrosting")
@@ -102,7 +151,7 @@ object House {
     fun camera(state: JSONObject, room: String): Camera {
         val id = state.getString("entity_id")
         val a = state.optJSONObject("attributes") ?: JSONObject()
-        val name = shortName(a.optString("friendly_name", id.substringAfter('.').replace('_', ' ')), room).replace(Regex("(?i)\\s+(camera\\s+)?((main|sub) stream|snapshots( (fluent|clear))?|fluent|clear)$"), "")
+        val name = shortName(a.optString("friendly_name", id.substringAfter('.').replace('_', ' ')), room).let(Callers::plain)
         return Camera(id, name, Callers.live(a.optInt("supported_features")), state.optString("state") != "unavailable")
     }
 
@@ -114,6 +163,9 @@ object House {
         "close_cover" -> chip.copy(value = "Closing")
         else -> chip
     }
+
+    /** Whether a light asked for [asked]% is really one that only goes on and off: it says it's at full all the same. */
+    fun deaf(asked: Int, now: Chip): Boolean = asked in 1..90 && now.lit && (now.dial?.now ?: 0.0) >= 99
 
     /** [chip] with [option] from its menu just picked. */
     fun chosen(chip: Chip, option: Chip): Chip = chip.copy(value = option.label, menu = chip.menu.map { it.copy(lit = it.label == option.label, value = if (it.label == option.label) "Now" else "") })
@@ -152,7 +204,7 @@ object House {
         val now = checkNotNull(chip.dial).now
         val data = JSONObject().put("entity_id", chip.entity)
         return when {
-            !chip.entity.startsWith("light.") -> HouseCall("climate", "set_temperature") to data.put("temperature", now)
+            !chip.entity.startsWith("light.") -> HouseCall(chip.entity.substringBefore('.'), "set_temperature") to data.put("temperature", now)
             now > 0 -> HouseCall("light", "turn_on") to data.put("brightness_pct", now.roundToInt())
             else -> HouseCall("light", "turn_off") to data
         }
@@ -179,8 +231,27 @@ object House {
     const val AREAS_TEMPLATE = "{% for a in areas() %}{{ [a, area_name(a)] | tojson }}\n{% endfor %}"
 
     /** Everything that could be a control, a line each. Two parts, because Home Assistant limits how long an answer can be. */
-    fun choicesTemplates() = listOf(listOf("light", "climate", "cover", "switch", "fan", "scene", "script", "input_boolean", "binary_sensor"), listOf("sensor")).map { domains ->
-        domains.joinToString("") { "{% for s in (states.$it | rejectattr('entity_id', 'is_hidden_entity') | list)[:1800] %}{{ [s.entity_id, s.name, area_id(s.entity_id)] | tojson }}\n{% endfor %}" }
+    fun choicesTemplates() = listOf(listOf("light", "climate", "water_heater", "cover", "switch", "fan", "scene", "script", "input_boolean", "binary_sensor"), listOf("sensor")).map { domains ->
+        domains.joinToString("") {
+            // Whether a light says it can dim, so that set-up can offer to say otherwise.
+            val dims = if (it == "light") ", (s.attributes.supported_color_modes | default([], true) | reject('in', ['onoff', 'unknown']) | list | count) > 0" else ""
+            "{% for s in (states.$it | rejectattr('entity_id', 'is_hidden_entity') | list)[:1800] %}{{ [s.entity_id, s.name, area_id(s.entity_id)$dims] | tojson }}\n{% endfor %}"
+        }
+    }
+
+    /**
+     * Heating often belongs to no room in Home Assistant, but is named after one. [areas] is id and name, and [items] is
+     * what [choicesTemplates] found: the same, with rooms filled in where the name says which.
+     */
+    fun placed(items: List<JSONArray>, areas: List<Pair<String, String>>): List<JSONArray> {
+        // The longest name first: "Hall Cupboard" isn't in the Hall.
+        val rooms = areas.sortedByDescending { it.second.length }
+        return items.map { i ->
+            if (!i.isNull(2) && i.optString(2).isNotEmpty()) return@map i
+            val name = i.getString(1)
+            val room = rooms.firstOrNull { (_, r) -> r.isNotEmpty() && (name.equals(r, true) || name.startsWith("$r ", true)) } ?: return@map i
+            JSONArray(i.toString()).put(2, room.first)
+        }
     }
 
     /** One JSON list from a template that writes a list on each line. */

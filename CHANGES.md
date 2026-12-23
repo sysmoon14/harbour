@@ -1,10 +1,38 @@
 # Changes
 
-## 0.7.0: A screen for children
+## 0.7.0: Pictures from what you're on, and a screen for children
+
+Backgrounds
+
+* Stop on a film or show and the background becomes a picture from it, never the one on its card. Nothing changes while you are still moving along. Each picture is found once, while nobody is pressing anything, and kept on the TV. It needs Harbour to be signed in to Silo as an administrator; nothing in Silo is changed. It can be for everyone, only for a child, or off.
+* Left alone for 10 seconds, the cards move out of the way of the aerials and landscapes. After 3 minutes the screensaver starts. Both times can be changed, and the moon at the top of the home screen starts the screensaver now.
+
+A screen for children
 
 * When whoever is watching has a child's profile in Silo, Harbour dresses for them. Everything is where it always is, but rounder, brighter and with fewer words.
-* Stop on a film or show and the background becomes a picture from it, never the one on its card. Nothing changes while they are still moving along. Each picture is found once, while nobody is pressing anything, and kept on the TV. It needs Harbour to be signed in to Silo as an administrator; nothing in Silo is changed.
-* Everything else has a drawn landscape behind it: Live TV, Apps, and any title without a second picture. There are five. A treehouse and a coral reef are for the day, a lake at dusk and the northern lights are for the evening, and another planet is for any time. They come with Harbour, so there is nothing to download. Grown-ups' screens are exactly as they were.
+* Behind Live TV, Apps and any title without a second picture is a drawn landscape. There are five. A treehouse and a coral reef are for the day, a lake at dusk and the northern lights are for the evening, and another planet is for any time. They come with Harbour, so there is nothing to download.
+
+Apps
+
+* Each person has their own row of apps.
+* Apps can wear an icon pack, and any one of them can have a different picture from the pack or one of your own.
+
+Lights, heating and cameras
+
+* OK on heating opens everything it can do, with boosts by the half hour, hour or two hours if yours can. Hot water can be a control too.
+* A light that only goes on and off is no longer offered dimming, even if it says it can.
+* The controls put themselves away smoothly.
+* One person walking past a camera is one interruption, not one for each part of its view.
+
+Set-up
+
+* Point your phone's camera at the code on the TV and you're in. The page can be left on after the TV leaves its set-up screen, so you can watch what you change happen.
+* The page saves as you go, puts doorbells first, shows each camera once, and explains what happens when someone is outside.
+* The button for the accessibility settings works on TVs that keep them somewhere else.
+
+And
+
+* The line above each title that said Silo or Ferry has gone. A match still says which competition it is.
 * After a restart or an update, cards could stay blank until you pressed something. They fill in by themselves now.
 * "Who's watching?" could be skipped if the TV opened a second copy of the home screen. There is only ever one now, and an unanswered question is asked again.
 

@@ -113,6 +113,7 @@ class SiloLink(private val context: Context) {
         val rows = who?.let { kept[it.id] }
         Hub.lay(Hub.CARRY_ON, rows?.carry.orEmpty(), save = null)
         Hub.lay(Hub.LIBRARY, rows?.library.orEmpty(), save = null)
+        Hub.apps.present()
         Hub.ferry.tick()
         Hub.changed()
         if (who != null && rows == null) restore()
@@ -257,7 +258,7 @@ class SiloLink(private val context: Context) {
     fun loadProfiles() {
         readProfiles()
         at = 0
-        Hub.main.post { Hub.changed(); refresh() }
+        Hub.main.post { Hub.apps.present(); Hub.changed(); refresh() }
     }
 
     private fun readProfiles() {

@@ -1,0 +1,48 @@
+package dev.sysmoon.harbour.setup
+
+import dev.sysmoon.harbour.Hub
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.util.UUID
+
+/**
+ * Keeps the page for your phone: there while the set-up screen is showing, and for as long after that as you leave it on,
+ * so that you can go back to the home screen and watch what you change happen. Main thread.
+ */
+object SetupPage {
+    private var server: SetupServer? = null
+    private var showing = false
+    private val stop = Runnable { settle() }
+
+    /** Left on until it is turned off, even if the TV restarts. */
+    val kept get() = Hub.prefs.getBoolean(KEPT, false)
+    val pin get() = server?.pin.orEmpty()
+    /** Goes straight in, so it is only ever drawn as a code on the TV. Phones keep what follows the # to themselves. */
+    fun link(address: String) = server?.let { "$address/#${it.key}" }.orEmpty()
+
+    fun show(on: Boolean) { showing = on; settle() }
+
+    fun keep(on: Boolean) {
+        // A phone that is already in stays in, and is let in again after a restart. Turned off, that way in is gone for good.
+        Hub.prefs.edit().putBoolean(KEPT, on).apply { if (on) putString(KEY, server?.key ?: fresh()) else remove(KEY) }.apply()
+        Hub.main.removeCallbacks(stop)
+        // If the phone turned it off, it is still waiting to hear that it worked.
+        if (on || showing) settle() else Hub.main.postDelayed(stop, 600)
+    }
+
+    fun settle() {
+        val want = showing || kept
+        if (want == (server != null)) return
+        if (want) server = SetupServer(Hub.app, Hub.prefs.getString(KEY, null) ?: fresh()).also { it.start() }
+        else { server?.stop(); server = null }
+    }
+
+    private fun fresh() = UUID.randomUUID().toString().replace("-", "")
+
+    /** On a worker. Where a phone in the house can find this TV, or null if it isn't on the network. */
+    fun address(): String? = NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { it.inetAddresses.toList() }
+        .filterIsInstance<Inet4Address>().firstOrNull { it.isSiteLocalAddress }?.let { "http://${it.hostAddress}:${SetupServer.PORT}" }
+
+    private const val KEPT = "setup.kept"
+    private const val KEY = "setup.key"
+}

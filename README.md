@@ -16,11 +16,13 @@ adb shell am start -n dev.sysmoon.harbour/.HomeActivity
 
 The first install can also be the `harbour.apk` from this page's releases. After that Harbour updates itself.
 
-Press OK on "Connect Silo". The TV shows an address and a PIN. Open the address on your phone to connect Home Assistant, Silo, Ferry and Immich. That page exists only while the TV shows the set-up screen.
+Press OK on "Connect Silo". The TV shows a code: point your phone's camera at it and you're in, ready to connect Home Assistant, Silo, Ferry and Immich. There is an address and a PIN to type instead if you'd rather.
+
+The page saves each change as you make it. It closes when the TV leaves the set-up screen, unless you turn on **Keep the page on**, there or on the phone. Then you can go back to the home screen and watch your changes appear. It stays on, even through a restart, until you turn it off, and anyone who has scanned the code can use it until then.
 
 ### The Home button
 
-Harbour uses an accessibility service to answer the Home button. It is asked for button presses only and cannot read the screen. Turn it on in the TV's accessibility settings, or run the command shown on the phone page, which keeps any other accessibility apps you use.
+Harbour uses an accessibility service to answer the Home button. It is asked for button presses only and cannot read the screen. Turn it on from the set-up screen, which opens the TV's accessibility settings, or run the command shown on the phone page, which keeps any other accessibility apps you use. Some TVs have no such screen to open; on those it opens the TV's main settings and says where to look.
 
 * Tap Home: Harbour.
 * Hold Home: this TV's controls and cameras, over whatever is playing. While someone is at the door, it opens that camera instead.
@@ -37,7 +39,7 @@ Your old launcher stays installed. To go back to it, choose **Use a different ho
 
 ## Settings and updates
 
-The gear at the top, or the remote's menu button (a Shield keeps that one for itself): the TV's own settings, set-up from your phone, the home screen, and updates.
+The gear at the top, or the remote's menu button (a Shield keeps that one for itself): the TV's own settings, set-up from your phone, backgrounds and the screensaver, the home screen, and updates.
 
 Harbour looks for a new version when it opens, a few times a day at most. A gold dot on the gear means there is one, and **Update** is then first in the list. OK fetches it and Android asks before putting it on. The first time, it opens the switch in Android's settings that lets Harbour install apps: turn it on, press Back, and the update carries on. Nothing is fetched until you choose it, and Android refuses any build that isn't signed with the same key.
 
@@ -49,7 +51,7 @@ Harbour asks each time you come home from another app, wake the TV or end the re
 
 Every row and search is asked for as that person, so Silo decides what they may see and Harbour shows nothing else. Changing person changes the rows at once, and one person's rows are never shown to another.
 
-A profile marked as a child's in Silo gets a child's screen: the same layout, with big round lettering and white-framed cards. Behind them is another picture from the film or show they have stopped on, or else a drawn landscape. It says what's left of a film in whole words and shows the OK button rather than describing it. Everyone else's screen is unchanged.
+A profile marked as a child's in Silo gets a child's screen: the same layout, with big round lettering and white-framed cards. Behind everything but a film or show is a drawn landscape. It says what's left of a film in whole words and shows the OK button rather than describing it.
 
 The phone page can also give a child's profile only Silo: no Live TV, no Apps, and neither in search. It goes by the profiles marked as a child's in Silo. Put a PIN on the grown-ups' profiles too, or a child can simply choose one of those.
 
@@ -78,7 +80,8 @@ Press OK on your name at the top of the home screen to change profile.
 They peek from the bottom of the home screen in one line. Press down to raise them; up or Back puts them away. Holding Home raises the same panel over a film or live TV.
 
 * OK turns a light on or off. Hold OK to dim it with left and right.
-* OK on heating lets left and right change the temperature. Hold OK for what else that thermostat can do, such as following its schedule, a boost, or off.
+* Some lights say they can dim and can't, such as a smart plug made into a light. Harbour notices the first time you try, and doesn't offer it again. You can also say so on the phone page: tap **Dims** beside the light.
+* OK on heating opens everything it can do: the temperature, following its schedule, off, and boosts. With the Hearth integration you choose how long to boost for, and hot water can be a control too. Hold OK to go straight to the temperature.
 * Garage doors and blinds need OK held down.
 
 Choose up to eight on the phone page, from any room. This TV's room comes first, and the search box finds the rest, including things with no room. Your choices stay when you change the TV's room. The arrow beside each one moves it up.
@@ -87,12 +90,20 @@ The controls follow Home Assistant as things change, wherever they were changed 
 
 ## Cameras and the doorbell
 
-Choose up to eight cameras on the phone page. They sit under the controls. OK opens one full screen; left and right change camera.
+Choose up to eight cameras on the phone page, where doorbells come first. They sit under the controls. OK opens one full screen; left and right change camera. Home Assistant often lists a camera two or three times, with a bigger and a smaller picture: the page shows each once, and has a button for the others.
 
 * Pictures appear first, and video takes over when Home Assistant has started it, which can take a few seconds. If there is no video, the pictures carry on.
 * A camera that can only take still pictures usually runs on a battery. It isn't woken until you open it or its bell rings, and then for a minute at most. Until then its tile keeps the last picture, with when it was taken.
 
-When the doorbell rings, its picture appears in the corner for 20 seconds. It never takes a button press, and what you're watching carries on. A TV that is off stays off. Doorbells start switched on and people seen by cameras start switched off; each TV has its own choices on the phone page. Over other apps this needs the Home button service. Without it, the picture appears only on the home screen.
+### Someone outside
+
+When the doorbell rings, or a camera sees a person, its picture appears in the corner for 20 seconds. It never takes a button press, and what you're watching carries on. Hold Home while it's there to see it full screen. A TV that is off stays off.
+
+* The cameras do the spotting, and Home Assistant passes it on as a "person" sensor. Harbour doesn't look at the pictures itself.
+* The phone page lists them by camera. A camera may have one sensor for everything it sees and others for parts of the view, such as a doorstep. Tick only the parts you care about to be interrupted less.
+* One camera interrupts at most once every two minutes, however many of its sensors notice. A bell always gets through.
+* Doorbells start switched on and people start switched off. Each TV has its own choices. **Show me what it looks like** puts one on the TV without anyone going outside.
+* Over other apps this needs the Home button service. Without it, the picture appears only on the home screen.
 
 ## Notifications from Home Assistant
 
@@ -126,10 +137,16 @@ Under them, **Popular now** has what plenty of people are probably watching: big
 
 ## Your apps
 
-* Hold OK on an app to move it, take it off the row, or see its Android settings.
+* Hold OK on an app to move it, take it off the row, change its picture, or see its Android settings.
 * **Choose apps**, at the end of the row, lists everything installed. Tick the ones you want.
 
-The most used come first until you change something. After that the order is yours, and an app you install later joins the end.
+Each person has their own row, and choosing apps for one changes nobody else's. Until someone changes theirs, it is the row the TV had before. The most used come first until you change something. After that the order is yours, and an app you install later joins the end.
+
+### Their pictures
+
+Harbour can use an icon pack: any app that shares its icons the way other launchers expect, such as Projectivy's. Choose one under **App pictures** on the phone page and every app it knows changes. An app it doesn't know keeps its own picture.
+
+For a single app, choose another picture from the pack, on the TV or on your phone, or send a picture of your own from the phone. That app then keeps it whichever pack you use. Pictures are for the whole TV, not for one person.
 
 ## The TV's inputs
 
@@ -139,13 +156,23 @@ The TV's HDMI inputs are a row under your apps, in the TV's own order, with the 
 
 Film and series lettering comes from Silo and channel badges from Ferry. Black lettering is turned white so it shows, and a black badge gets a light plate. Where there is no picture the name is shown.
 
+## Left alone
+
+1. While you're choosing, stopping on a film or show puts another picture from it behind the cards.
+2. After 10 seconds the cards sink to the bottom and the words fade, leaving an aerial view or a landscape. An arrow brings them back and carries on from where you were. OK and Back only bring them back, so nothing starts that you couldn't see.
+3. After 3 minutes the screensaver starts. Any button ends it, and Harbour asks who's watching. The moon at the top of the home screen starts it straight away.
+
+The gear at the top, then **Backgrounds and screensaver**, changes both times and whether films and shows bring their own pictures: for everyone, only for a child, or for nobody. So does the phone page.
+
+Android has a screensaver of its own as well, for when any app is left alone. If that one is a different app and starts sooner, it is the one you see. To make it Harbour, see below.
+
 ## Your photos as the screensaver
 
 Connect Immich on the phone page and pick what may be shown: On this day, Favourites, albums and people. Works with Immich 2, 3 and 4.
 
 Make the API key in Immich under Account settings, API keys, with only these permissions: `asset.read`, `asset.view`, `album.read`, `person.read`, `memory.read`. Harbour cannot change or delete anything with it, and sends it only to the address you typed.
 
-* Photos appear when the home screen has been left alone for four minutes, and in the TV's own screensaver. They give way to a landscape when the menus come back. The time, date and temperature outside sit beside them.
+* Photos appear in Harbour's screensaver, and in the TV's own if you make that one Harbour too. They give way to a landscape when the menus come back. The time, date and temperature outside sit beside them.
 * The TV keeps 60 screen-sized copies, replaced every day, so nothing waits for the server. A photo removed in Immich is off the TV by the next day. Unpicking an album takes its photos off at once.
 * Archived and locked photos are never asked for. Videos are skipped.
 * Before Immich 3.2, an album search leaves out photos that other people added to a shared album.
@@ -180,7 +207,8 @@ Only the TV's own command line may use these. Other apps can't, and saved keys a
 
 * A button press is arithmetic and one redraw. Nothing on that path touches a disk or a network.
 * Backgrounds are shown only from files already on the TV. New ones download while the remote has been still for a few seconds and Harbour is on screen, or overnight. A button press pauses them; opening an app stops them.
-* Aerials play on their own video layer behind the menus, and are let go before another app opens.
+* A film's picture is looked for once, in the background, and kept. The background only starts to change half a second after you stop moving, and stays as it was if the picture isn't ready.
+* Aerials play on their own video layer behind the menus, wait until the cards have moved aside, and are let go before another app opens.
 * If aerials slow the menus on a TV, Harbour goes back to photos there by itself.
 * The phone page shows the measured time from press to picture.
 
@@ -192,7 +220,7 @@ Backgrounds use at most 700 MB, or a tenth of the free space if that is less.
 |---|---|---|
 | Your photos | Your Immich server | Yours; kept in the app's private storage |
 | A child's scenes | Drawn for Harbour, in `art/scenes` | Part of this project |
-| A child's films and shows | Pictures Silo finds for each title, fetched from TMDB | Their makers'; kept in the app's private storage |
+| Films and shows | Other pictures Silo finds for each title, fetched from TMDB. Harbour has to be signed in to Silo as an administrator to be told of them, and changes nothing there | Their makers'; kept in the app's private storage |
 | Landscapes | Wikimedia Commons, featured landscapes | Free licences; the credit is shown on the resting screen |
 | Aerials | [AerialCommunity](https://github.com/glouel/AerialCommunity), by Joshua Michaels and Hal Bergman | Given for use with the Aerial screensaver project |
 | Aerials | [AerialShots](https://github.com/RobinFrcd/AerialShots), by Robin Fourcade | Given for use with the Aerial screensaver project |

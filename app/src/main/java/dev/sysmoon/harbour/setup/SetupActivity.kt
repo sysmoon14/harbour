@@ -7,20 +7,22 @@ import android.graphics.Canvas
 import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent
+import android.widget.Toast
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.RemoteService
+import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.Qr
 import dev.sysmoon.harbour.core.SceneKind
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Layer
-import java.net.Inet4Address
-import java.net.NetworkInterface
+import dev.sysmoon.harbour.ui.OK
+import dev.sysmoon.harbour.ui.direction
 
-/** Shows the address and PIN for the phone page, and what is connected so far. */
+/** A code that takes your phone straight to the set-up page, and what is connected so far. */
 class SetupActivity : Activity() {
-    private var server: SetupServer? = null
     private lateinit var view: SetupView
     private val poll = object : Runnable {
-        override fun run() { view.invalidate(); Hub.main.postDelayed(this, 1_000) }
+        override fun run() { view.invalidate(); find(); Hub.main.postDelayed(this, 1_000) }
     }
 
     override fun onCreate(state: Bundle?) {
@@ -34,65 +36,125 @@ class SetupActivity : Activity() {
         super.onStart()
         // Lets backgrounds and photos start arriving while you are still choosing.
         Hub.gate.hold("setup")
-        server = SetupServer(this).also { it.start(); view.pin = it.pin }
-        Hub.io.execute {
-            val ip = NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().firstOrNull { it.isSiteLocalAddress }
-            Hub.main.post { view.address = if (ip == null) "Connect this TV to your network first" else "http://${ip.hostAddress}:${SetupServer.PORT}" }
-        }
+        SetupPage.show(true)
+        view.pin = SetupPage.pin
         poll.run()
+    }
+
+    /** Looked for until it is there: this may be the first thing anyone does with a new TV. */
+    private fun find() {
+        if (view.address.isNotEmpty()) return
+        Hub.io.execute { val at = runCatching { SetupPage.address() }.getOrNull() ?: return@execute; Hub.main.post { view.at(at, SetupPage.link(at)) } }
     }
 
     override fun onStop() {
         Hub.main.removeCallbacks(poll)
-        server?.stop()
-        server = null
+        SetupPage.show(false)
+        // The code has a new way in next time, unless the page stays on.
+        view.at("", "")
         Hub.gate.release("setup")
         // Left for somewhere other than home, so coming home later is coming home.
         if (Hub.onHome == null) Hub.askWho = true
         super.onStop()
     }
 
+    override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
+        val dir = direction(code) ?: return if (code in OK) true else super.onKeyDown(code, e)
+        if (dir == Dir.UP) view.row = 0 else if (dir == Dir.DOWN && !RemoteService.running) view.row = 1
+        return true
+    }
+
     override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
-        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            return true
-        }
-        return super.onKeyUp(code, e)
+        if (code !in OK) return super.onKeyUp(code, e)
+        if (view.row == 1 && !RemoteService.running) accessibility() else { SetupPage.keep(!SetupPage.kept); view.invalidate() }
+        return true
+    }
+
+    /** Some TVs answer to the name of this screen with one that only says they haven't got it. Theirs is inside the TV's own settings. */
+    private fun accessibility() {
+        val straight = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        val there = straight.resolveActivity(packageManager)
+        if (there != null && "stub" !in there.flattenToString().lowercase() && runCatching { startActivity(straight) }.isSuccess) return
+        if (runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }.isSuccess) Toast.makeText(this, "Device Preferences, then Accessibility, then Harbour", Toast.LENGTH_LONG).show()
     }
 }
 
 private class SetupView(context: Context) : Layer(context) {
     var pin = ""
     var address = ""
-    private val title = Kit.text(Kit.display, 84f, Kit.TEXT, -2f)
+        private set
+    private var code: Qr? = null
+    /** 0 for keeping the page on, 1 for the Home button. */
+    var row = 0
+        set(v) { field = v; invalidate() }
+
+    fun at(address: String, link: String) {
+        this.address = address
+        code = if (link.isEmpty()) null else Qr.of(link)
+        invalidate()
+    }
+
+    private val title = Kit.text(Kit.display, 72f, Kit.TEXT, -2f)
     /** The plain face, with no joined letters: people copy this by eye. */
-    private val big = Kit.text(Kit.strong, 58f, Kit.GOLD)
+    private val big = Kit.text(Kit.strong, 42f, Kit.GOLD)
     private val words = Kit.text(Kit.body, 32f, Kit.TEXT)
     private val quiet = Kit.text(Kit.body, 28f, Kit.MUTED)
     private val name = Kit.text(Kit.strong, 32f, Kit.TEXT)
     private val on = Kit.fill(Kit.GOLD)
     private val off = Kit.fill(0xFF2A3B54.toInt())
+    private val plate = Kit.fill(0xFF14253B.toInt())
+    private val paper = Kit.fill(0xFFFFFFFF.toInt())
+    private val dark = Kit.fill(Kit.INK).apply { isAntiAlias = false }
 
     override fun paint(c: Canvas) {
         c.drawColor(Kit.INK)
-        c.drawText("Set up from your phone", 96f, 210f, title)
-        c.drawText("Open this address in your phone's browser", 96f, 330f, words)
-        c.drawText(address, 96f, 415f, big)
-        c.drawText("Then enter this PIN", 96f, 530f, words)
-        c.drawText(pin, 96f, 615f, big)
+        c.drawText("Set up from your phone", 92f, 168f, title)
+        code?.let { q ->
+            c.drawRoundRect(96f, 232f, 526f, 662f, 28f, 28f, paper)
+            // Whole dots on the screen, or a camera sees stripes.
+            val dot = kotlin.math.floor(430f * k / (q.size + 8)) / k
+            val from = (430f - dot * q.size) / 2f
+            for (y in 0 until q.size) for (x in 0 until q.size) if (q[x, y]) c.drawRect(96f + from + x * dot, 232f + from + y * dot, 96f + from + (x + 1) * dot, 232f + from + (y + 1) * dot, dark)
+        }
+        if (address.isEmpty()) c.drawText("Connect this TV to your network first. Your phone finds it there.", 96f, 270f, words)
+        else {
+            c.drawText("Point your phone's camera at this.", 576f, 270f, words)
+            c.drawText("It goes straight in. Your phone needs", 576f, 318f, quiet)
+            c.drawText("to be on the same Wi-Fi.", 576f, 356f, quiet)
+            c.drawText("Or type this in its browser", 576f, 462f, quiet)
+            c.drawText(address, 576f, 516f, big)
+            c.drawText("and then this PIN", 576f, 586f, quiet)
+            c.drawText(pin, 576f, 640f, big)
+        }
         val rows = listOf(
             Triple("Home Assistant", Hub.house.ready, if (Hub.house.ready) Hub.house.room else "Lights, heating and doors"),
             Triple("Silo", Hub.silo.ready, if (Hub.silo.ready) Hub.silo.profiles.joinToString(", ") { it.name } else "Films and shows"),
             Triple("Ferry", !Hub.prefs.getString("ferry.token", "").isNullOrEmpty(), "Live TV favourites"),
             Triple("Immich", Hub.immich.ready, if (Hub.immich.ready) "${Hub.backdrops.ready.count { it.kind == SceneKind.OWN }} photos for the screensaver" else "Your photos as the screensaver"),
-            Triple("Home button", RemoteService.running, if (RemoteService.running) "Tap for home, hold for the room" else "OK opens accessibility settings"),
+            Triple("Home button", RemoteService.running, if (RemoteService.running) "Tap for home, hold for the room" else "Not on yet"),
         )
         rows.forEachIndexed { i, (label, ready, note) ->
-            val y = 330f + i * 130f
-            c.drawCircle(1212f, y - 10f, 12f, if (ready) on else off)
-            c.drawText(label, 1250f, y, name)
-            c.drawText(note, 1250f, y + 44f, quiet)
+            val y = 270f + i * 112f
+            c.drawCircle(1272f, y - 10f, 12f, if (ready) on else off)
+            c.drawText(label, 1310f, y, name)
+            c.drawText(Kit.cut(note, quiet, 540f), 1310f, y + 42f, quiet)
         }
-        c.drawText("The page closes when you leave this screen.", 96f, 980f, quiet)
+        if (RemoteService.running && row == 1) row = 0
+        button(c, 0, "Keep the page on after you leave this screen", if (SetupPage.kept) "On" else "Off")
+        if (!RemoteService.running) button(c, 1, "Turn on the Home button", "In the TV's accessibility settings")
+        val y = if (RemoteService.running) 880f else 984f
+        c.drawText(if (SetupPage.kept) "Go back to the home screen and watch your changes appear. Turn this off when you've finished." else "The page closes when you leave this screen.", 96f, y, quiet)
+    }
+
+    private fun button(c: Canvas, i: Int, label: String, note: String) {
+        val y = 730f + i * 104f
+        val lit = row == i
+        c.drawRoundRect(96f, y, 1176f, y + 84f, 24f, 24f, if (lit) on else plate)
+        name.color = if (lit) Kit.INK else Kit.TEXT
+        quiet.color = if (lit) Kit.INK else Kit.MUTED
+        c.drawText(label, 130f, y + 54f, name)
+        c.drawText(note, 1142f - quiet.measureText(note), y + 53f, quiet)
+        name.color = Kit.TEXT
+        quiet.color = Kit.MUTED
     }
 }

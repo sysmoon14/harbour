@@ -18,7 +18,7 @@ import java.net.SocketTimeoutException
  */
 object Courier {
     @JvmField var PORT = 8771
-    private val COPIED = listOf("ha.url", "ha.token", "ha.cameras", "ha.callers", "immich.url", "immich.key", "immich.picks", "bg.mode", "bg.idle")
+    private val COPIED = listOf("ha.url", "ha.token", "ha.cameras", "ha.callers", "immich.url", "immich.key", "immich.picks", "bg.mode", "bg.idle", "bg.art", "ha.plain")
 
     @Volatile var status = "Nothing copied yet"
         private set

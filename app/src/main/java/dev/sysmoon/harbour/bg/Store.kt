@@ -11,6 +11,7 @@ import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Aerials
 import dev.sysmoon.harbour.core.Commons
+import dev.sysmoon.harbour.core.Idling
 import dev.sysmoon.harbour.core.Immich
 import dev.sysmoon.harbour.core.Kept
 import dev.sysmoon.harbour.core.QuietGate
@@ -219,6 +220,19 @@ class Store(private val context: Context, private val gate: QuietGate) {
             "https://raw.githubusercontent.com/glouel/AerialCommunity/master/entries.json" to "Joshua Michaels and Hal Bergman",
             "https://raw.githubusercontent.com/RobinFrcd/AerialShots/master/entries.json" to "Robin Fourcade",
         )
+    }
+}
+
+/** What happens as the home screen is left alone, and whether films and shows bring their own background. */
+object Habits {
+    val art get() = Idling.Art.entries.firstOrNull { it.name == Hub.prefs.getString("bg.art", null) } ?: Idling.Art.ALL
+    val aside get() = Hub.prefs.getInt("idle.aside", Idling.ASIDE_USUAL)
+    val away get() = Hub.prefs.getInt("idle.away", Idling.AWAY_USUAL)
+
+    /** Main thread. Shows on the home screen straight away. */
+    fun change(art: Idling.Art = this.art, aside: Int = this.aside, away: Int = this.away) {
+        Hub.prefs.edit().putString("bg.art", art.name).putInt("idle.aside", aside).putInt("idle.away", away).apply()
+        Hub.changed()
     }
 }
 

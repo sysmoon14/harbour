@@ -1,13 +1,19 @@
 package dev.sysmoon.harbour.setup
 
+import android.graphics.Bitmap
 import android.os.Build
+import android.os.Looper
+import android.util.Base64
 import dev.sysmoon.harbour.BuildConfig
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.RemoteService
+import dev.sysmoon.harbour.bg.Habits
 import dev.sysmoon.harbour.bg.Idle
 import dev.sysmoon.harbour.bg.Mode
 import dev.sysmoon.harbour.core.Caller
+import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.House
+import dev.sysmoon.harbour.core.Idling
 import dev.sysmoon.harbour.core.Notice
 import dev.sysmoon.harbour.core.SceneKind
 import dev.sysmoon.harbour.link.FrontDoor
@@ -15,6 +21,9 @@ import dev.sysmoon.harbour.link.ImmichLink
 import dev.sysmoon.harbour.link.SiloLink
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /** Everything set-up can do, for the phone page and the command line alike. Saved tokens never come back out. */
 class SetupActions(private val closed: () -> Boolean) {
@@ -37,6 +46,8 @@ class SetupActions(private val closed: () -> Boolean) {
                 Hub.main.post { Hub.house.restart() }
                 return found
             }
+            // With the token this TV already has, so the rest of the page can fill itself in.
+            "/api/house/look" -> return Hub.house.choices()
             "/api/room" -> {
                 val chips = o.getJSONArray("chips").let { a -> List(a.length()) { a.getString(it) } }.filter { House.ENTITY.matches(it) }.take(House.MAX_CHIPS)
                 Hub.prefs.edit().putString("ha.room", o.getString("room")).putString("ha.chips", chips.joinToString(",")).apply()
@@ -49,6 +60,9 @@ class SetupActions(private val closed: () -> Boolean) {
                 e.apply()
                 Hub.main.post { Hub.house.restart() }
             }
+            "/api/dims" -> o.getString("light").takeIf { it.startsWith("light.") && House.ENTITY.matches(it) }?.let { light -> onMain { Hub.house.dims(light, o.getBoolean("on")) } }
+            // Just as it would look, but nobody has to go outside.
+            "/api/callers/test" -> Caller.of(o)?.let { c -> onMain { Hub.say(Notice.of(c)) } }
             // Empty means none at all.
             "/api/weather" -> o.getString("entity").takeIf { it.isEmpty() || it.startsWith("weather.") && House.ENTITY.matches(it) }?.let {
                 Hub.prefs.edit().putString("ha.weather", it).apply()
@@ -73,7 +87,41 @@ class SetupActions(private val closed: () -> Boolean) {
             }
             "/api/profile" -> o.getString("id").let { id -> Hub.main.post { Hub.silo.choose(id) } }
             "/api/ferry" -> { Hub.ferry.pair(o.getString("pin").trim()); Hub.main.post { Hub.ferry.refresh() } }
-            "/api/backgrounds" -> Hub.prefs.edit().putString("bg.mode", Mode.valueOf(o.getString("mode")).name).putBoolean("bg.slow", false).apply().also { Hub.backdrops.askAgain() }
+            "/api/backgrounds" -> Hub.prefs.edit().putString("bg.mode", Mode.valueOf(o.getString("mode")).name).putBoolean("bg.slow", false).apply().also { Hub.backdrops.askAgain(); Hub.main.post(Hub::changed) }
+            // What the home screen does by itself.
+            "/api/habits" -> onMain {
+                Habits.change(
+                    art = Idling.Art.entries.firstOrNull { it.name == o.optString("art") } ?: Habits.art,
+                    aside = o.optInt("aside", -1).takeIf { it in Idling.ASIDE } ?: Habits.aside,
+                    away = o.optInt("away", -1).takeIf { it in Idling.AWAY } ?: Habits.away)
+            }
+            "/api/rest" -> { check(Hub.onRest != null) { "the TV isn't on Harbour's home screen" }; Hub.main.post { Hub.onRest?.invoke() } }
+            "/api/keep" -> onMain { SetupPage.keep(o.getBoolean("on")) }
+            "/api/apps" -> return onMain { Hub.apps.everything().sortedBy { it.title.lowercase() } }.let { all -> JSONObject().put("apps", JSONArray(all.map { JSONObject().put("id", it.id).put("name", it.title).put("chosen", Hub.apps.chosen(it.id) != null) })) }
+            "/api/apps/pack" -> {
+                val id = o.getString("id")
+                require(id.isEmpty() || Hub.packs.all.any { it.id == id }) { "that pack isn't on this TV" }
+                onMain { Hub.apps.wear(id) }
+            }
+            // Pictures for one app, small, each with the name that chooses it.
+            "/api/apps/pictures" -> {
+                val app = app(o)
+                return JSONObject().put("pictures", JSONArray(Hub.packs.faces(app, o.optString("find").take(60)).mapNotNull { f ->
+                    runCatching { JSONObject().put("face", f).put("name", Face.packed(f)?.picture.orEmpty().replace('_', ' ')).put("picture", small(Hub.art.worn(f))) }.getOrNull()
+                }))
+            }
+            // Empty for the app's own picture, and nothing at all to go with the rest.
+            "/api/apps/face" -> {
+                val app = app(o)
+                val face = if (o.has("face")) o.getString("face") else null
+                require(face.isNullOrEmpty() || Face.packed(face)?.let { p -> Hub.packs.all.any { it.id == p.pack } } == true) { "that picture isn't on this TV" }
+                onMain { Hub.apps.wear(app.id, face) }
+            }
+            "/api/apps/upload" -> {
+                val app = app(o)
+                val face = Hub.apps.take(app.id, Base64.decode(o.getString("picture").substringAfter(','), Base64.DEFAULT))
+                onMain { Hub.apps.wear(app.id, face) }
+            }
             "/api/updates" -> {
                 if (o.has("early")) Hub.prefs.edit().putBoolean("update.early", o.getBoolean("early")).apply()
                 Hub.main.post { Hub.updates.look(now = true) }
@@ -90,22 +138,36 @@ class SetupActions(private val closed: () -> Boolean) {
         return state()
     }
 
+    private fun app(o: JSONObject) = o.getString("app").let { id -> checkNotNull(onMain { Hub.apps.everything().firstOrNull { it.id == id } }) { "that app isn't on this TV" } }
+    private fun small(b: Bitmap) = ByteArrayOutputStream().also { Bitmap.createScaledBitmap(b, 192, 108, true).compress(Bitmap.CompressFormat.JPEG, 82, it) }.let { "data:image/jpeg;base64," + Base64.encodeToString(it.toByteArray(), Base64.NO_WRAP) }
+
+    /** On the main thread, which is where the rows live, and done by the time this returns: the answer says what is so now. */
+    private fun <T> onMain(ask: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return ask()
+        return FutureTask(ask).also { Hub.main.post(it) }.get(10, TimeUnit.SECONDS)
+    }
+
     /** Off the TV first, so nothing you just unpicked can still appear. */
     private fun changePhotos() {
         Hub.backdrops.changeOwn()
         Hub.backdrops.refill(closed)
     }
 
+    private fun choices(all: List<Pair<Any, String>>) = JSONArray(all.map { (id, label) -> JSONObject().put("id", id).put("label", label) })
+
     private fun state(): JSONObject {
         val scenes = Hub.backdrops.ready
         val c = code
         return JSONObject()
             .put("tv", Build.MODEL)
-            .put("home", RemoteService.running)
+            .put("home", RemoteService.running).put("kept", SetupPage.kept)
+            .put("habits", JSONObject().put("art", Habits.art.name).put("arts", choices(Idling.Art.entries.map { it.name to it.label })).put("aside", Habits.aside).put("asides", choices(Idling.ASIDE.map { it to Idling.seconds(it) }))
+                .put("away", Habits.away).put("aways", choices(Idling.AWAY.map { it to Idling.minutes(it) })))
+            .put("icons", JSONObject().put("pack", Hub.apps.pack).put("packs", choices(Hub.packs.all.map { it.id to it.label })))
             .put("version", BuildConfig.VERSION_NAME).put("newer", Hub.updates.ready?.version).put("early", Hub.updates.early).put("front", FrontDoor.ours(Hub.app))
             .put("house", JSONObject().put("url", Hub.prefs.getString("ha.url", "")).put("token", !Hub.prefs.getString("ha.token", "").isNullOrEmpty()).put("room", Hub.house.room).put("chips", JSONArray(Hub.house.ids)).put("most", House.MAX_CHIPS)
                 .put("cameras", JSONArray(Hub.house.cameras)).put("mostCameras", House.MAX_CAMERAS).put("callers", JSONArray(Hub.house.callers.map { it.json() }))
-                .put("weather", Hub.prefs.getString("ha.weather", "")).put("told", Hub.house.told).put("action", Hub.house.action).put("line", Hub.house.note))
+                .put("plain", JSONArray(Hub.house.plain)).put("weather", Hub.prefs.getString("ha.weather", "")).put("told", Hub.house.told).put("action", Hub.house.action).put("line", Hub.house.note))
             .put("silo", JSONObject().put("url", Hub.prefs.getString("silo.url", "")).put("ready", Hub.silo.ready).put("code", c?.shown).put("link", c?.link).put("last", Hub.prefs.getString("silo.last", ""))
                 .put("ask", Hub.prefs.getBoolean("who.ask", true)).put("only", Hub.prefs.getBoolean("child.only", false)).put("rows", JSONArray(Hub.shelves[Hub.LIBRARY].map { "${it.title} (${it.cards.size})" })).put("carry", Hub.cards(Hub.CARRY_ON).size)
                 .put("profile", Hub.silo.profile?.id).put("profiles", JSONArray().apply { Hub.silo.profiles.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("pin", it.pin).put("child", it.child)) } }))

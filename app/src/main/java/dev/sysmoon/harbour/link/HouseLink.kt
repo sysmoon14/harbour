@@ -35,6 +35,9 @@ class HouseLink {
     val room get() = Hub.prefs.getString("ha.room", "").orEmpty()
     val ids get() = Hub.prefs.getString("ha.chips", "").orEmpty().split(',').filter { it.isNotEmpty() }
     val cameras get() = Hub.prefs.getString("ha.cameras", "").orEmpty().split(',').filter { it.isNotEmpty() }
+    /** Lights that say they can dim, and can't. */
+    @Volatile var plain = emptySet<String>()
+        private set
     val callers get() = runCatching { Caller.list(Hub.prefs.getString("ha.callers", "").orEmpty()) }.getOrDefault(emptyList())
     /** True when this TV should hear about the door, or messages, even with nobody looking at its controls. */
     var guarding = false
@@ -81,8 +84,17 @@ class HouseLink {
 
     init { settled() }
 
+    /** Whether [light] is offered dimming, whatever it says it can do. Main thread. */
+    fun dims(light: String, yes: Boolean) {
+        Hub.prefs.edit().putString("ha.plain", (if (yes) plain - light else plain + light).joinToString(",")).apply()
+        restart()
+    }
+
     /** Reads what the settings say, once, so asking later costs nothing. */
-    private fun settled() { guarding = callers.any { it.on } || told }
+    private fun settled() {
+        guarding = callers.any { it.on } || told
+        plain = Hub.prefs.getString("ha.plain", "").orEmpty().split(',').filterTo(HashSet()) { it.isNotEmpty() }
+    }
 
     fun restart() {
         end()
@@ -163,7 +175,7 @@ class HouseLink {
                 if (m.optString("type") == "result") { replies.remove(m.optInt("id"))?.complete(m); continue }
                 if (m.optInt("id") != 1 || m.optString("type") != "event") continue
                 val changed = states.take(m.getJSONObject("event"))
-                val chips = order.mapNotNull { id -> states[id]?.let { House.chip(it, room) } }
+                val chips = order.mapNotNull { id -> states[id]?.let { House.chip(it, room, plain = id in plain) } }
                 val seen = (looks + doors).distinct().mapNotNull { id -> states[id]?.let { House.camera(it, room) } }
                 val sky = states[outside]?.let(Weather::of)
                 val news = changed.flatMap { (id, before) -> watched[id].orEmpty().filter { doorkeeper.news(it, checkNotNull(states[id]), before) } }
@@ -329,22 +341,24 @@ class HouseLink {
         val call = option.call ?: return
         expect(House.chosen(chip, option), firm = false, forMs = 6_000)
         turned.remove(chip.entity)
-        ask(chip.entity, call, JSONObject(call.with).put("entity_id", chip.entity), failed) {}
+        ask(chip.entity, call, JSONObject(call.with).apply { if (!call.house) put("entity_id", chip.entity) }, failed) {}
     }
 
     /** Levels not told yet, and the things being told one now. */
     private val turned = LinkedHashMap<String, Chip>()
     private val telling = HashSet<String>()
     private var failure: () -> Unit = {}
+    private var onlyOnOff: () -> Unit = {}
     private val flush = Runnable { sendTurned() }
 
-    /** Dims or warms by [steps]. The screen keeps up with every press; Home Assistant hears the latest when it's ready for it. */
-    fun turn(chip: Chip, steps: Int, failed: () -> Unit) {
+    /** Dims or warms by [steps]. The screen keeps up with every press; Home Assistant hears the latest when it's ready for it. [plain] runs if it turns out not to dim after all. */
+    fun turn(chip: Chip, steps: Int, plain: () -> Unit, failed: () -> Unit) {
         val next = House.turned(chip, steps)
         if (next == chip) return
         expect(next, firm = true, forMs = 6_000)
         turned[chip.entity] = next
         failure = failed
+        onlyOnOff = plain
         if (chip.entity in telling) return
         Hub.main.removeCallbacks(flush)
         // A light follows your thumb. Heating is told once, when you've stopped: some of it is a cloud service that counts.
@@ -357,7 +371,25 @@ class HouseLink {
         turned.remove(chip.entity)
         telling += chip.entity
         val (call, data) = House.setting(chip)
-        ask(chip.entity, call, data, failure) { telling -= chip.entity; turned[chip.entity]?.let(::sendTurned) }
+        ask(chip.entity, call, data, failure) { telling -= chip.entity; turned[chip.entity]?.let(::sendTurned) ?: learn(chip) }
+    }
+
+    /** Asked to dim, a smart plug dressed up as a light stays at full. Once it has had time to answer, that is that: it isn't offered again. */
+    private fun learn(asked: Chip) {
+        if (!asked.entity.startsWith("light.")) return
+        val mine = run
+        Hub.main.postDelayed({
+            // Changed again since, or not heard from: nothing to go on.
+            if (mine != run || asked.entity in telling || asked.entity in turned || ours[asked.entity]?.chip?.dial != asked.dial) return@postDelayed
+            val now = real.firstOrNull { it.entity == asked.entity } ?: return@postDelayed
+            if (!House.deaf(asked.dial?.now?.toInt() ?: 0, now)) return@postDelayed
+            plain = plain + asked.entity
+            Hub.prefs.edit().putString("ha.plain", plain.joinToString(",")).apply()
+            real = real.map { if (it.entity == asked.entity) it.plain() else it }
+            ours.remove(asked.entity)
+            show()
+            onlyOnOff()
+        }, 4_000)
     }
 
     /** What each thing has still to be told, in the order it was asked. Different things don't wait for each other: a script can take its time. */
@@ -379,17 +411,21 @@ class HouseLink {
         if (line.size == 1) line.first().invoke()
     }
 
+    /** For set-up: the same again, with the address and token already here. */
+    fun choices(): JSONObject = choices(url, token)
+
     /** For set-up: checks the address and token, and lists the rooms and everything that could be a control. */
     fun choices(url: String, token: String): JSONObject {
         fun ask(template: String) = House.lines(Net.text("$url/api/template", mapOf("Authorization" to "Bearer $token"), JSONObject().put("template", template)))
         val rooms = ask(House.AREAS_TEMPLATE)
-        val items = House.choicesTemplates().flatMap(::ask)
+        val items = House.placed(House.choicesTemplates().flatMap(::ask), rooms.map { it.getString(0) to it.getString(1) })
         val skies = Weather.choices(Net.text("$url/api/template", mapOf("Authorization" to "Bearer $token"), JSONObject().put("template", Weather.TEMPLATE)))
         val byRoom = items.groupBy({ it.optString(2) }, { it.getString(0) })
-        val (cameras, sensors) = Callers.templates.map(::ask)
+        val (views, sensors) = Callers.templates.map(::ask)
+        val found = Callers.suggest(sensors, views)
         return JSONObject().put("items", JSONArray(items)).put("weather", JSONArray(skies.map { JSONArray(listOf(it.first, it.second)) }))
-            .put("cameras", JSONArray(cameras.map { JSONArray(listOf(it.getString(0), it.getString(1), it.optString(2), Callers.live(it.optInt(3)))) }))
-            .put("callers", JSONArray(Callers.suggest(sensors, cameras).map { it.json() })).put("areas", JSONArray(rooms.map { a ->
+            .put("cameras", JSONArray(Callers.looks(views, found, cameras).map { JSONObject().put("id", it.entity).put("name", it.name).put("live", it.live).put("bell", it.bell).put("spare", it.spare) }))
+            .put("callers", JSONArray(found.map { it.json() })).put("areas", JSONArray(rooms.map { a ->
             JSONObject().put("id", a.getString(0)).put("name", a.getString(1)).put("suggested", JSONArray(House.defaults(byRoom[a.getString(0)].orEmpty())))
         }))
     }

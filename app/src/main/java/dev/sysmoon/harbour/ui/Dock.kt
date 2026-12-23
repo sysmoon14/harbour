@@ -7,7 +7,9 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RenderNode
 import android.graphics.Shader
+import android.os.Build
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Camera
 import dev.sysmoon.harbour.core.Chip
@@ -37,7 +39,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
 
     /** The light or heating that left and right are changing. */
     private var turning: String? = null
-    /** The heating whose menu is open. Its choices are shown as tiles in place of the controls. */
+    /** The heating whose menu is open. What it can do is shown as tiles in place of the controls. */
     private var choosing: String? = null
     private var message = ""
     private val quiet = Runnable { message = ""; invalidate() }
@@ -48,8 +50,9 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
     var closed: () -> Unit = {}
     private val gone = Runnable { closed() }
 
-    private class Tile(val chip: Chip, val wide: Float, val label: String, val value: String)
+    private class Tile(val chip: Chip, val x: Float, val y: Float, val wide: Float, val label: String, val value: String)
     private var tiles = emptyList<Tile>()
+    private var rows = 0
 
     /** One camera's place in the row. The shader is made once per picture, not once per frame. */
     private class View(val name: String, val live: Boolean) { var from: Bitmap? = null; var taken = ""; val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
@@ -96,7 +99,6 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
 
     private val there get() = all.isNotEmpty() || cameras.isNotEmpty()
     private val showCameras get() = cameras.isNotEmpty() && choosing == null
-    private val rows get() = (tiles.size + PanelNav.COLUMNS - 1) / PanelNav.COLUMNS
     /** How much of the 1080 grid the card needs, from its top edge to the foot of the screen. */
     val tall: Float get() = card() + FOOT
     private fun card(): Float = if (!there) 200f else HEAD + rows * (H + GAP) - (if (showCameras) 0f else GAP) + (if (showCameras) VIEW else 0f) + PAD
@@ -104,10 +106,11 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
     fun raise(on: Boolean) {
         if (on == up) return
         up = on
-        turning = null
-        choosing = null
-        message = ""
+        // On its way out it stays as it was, menu and all: a card that rearranges itself while it closes looks broken.
         if (on) {
+            turning = null
+            choosing = null
+            message = ""
             nav.reset()
             lay()
             lid.snap(card())
@@ -118,8 +121,9 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         if (on) { watch(); for (c in cameras) if (!c.live) Hub.house.pictures.recall(c.entity) { invalidate() } } else stills.stop()
         removeCallbacks(warm)
         removeCallbacks(gone)
-        open.to(if (on) 1f else 0f)
-        if (!on) postDelayed(gone, OPEN_MS + 30L)
+        leaving = !on
+        if (on) open.to(1f, OPEN_MS) else open.to(0f, CLOSE_MS, gentle = !lone)
+        if (!on) postDelayed(gone, CLOSE_MS + 30L)
         invalidate()
     }
 
@@ -144,7 +148,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
             if (up) watch()
         }
         said = if (!there) listOf(nothing) else House.brief(chips) + if (looks.size == 1) listOf("1 camera") else if (looks.size > 1) listOf("${looks.size} cameras") else emptyList()
-        if (all.none { it.entity == choosing && it.menu.isNotEmpty() }) choosing = null
+        if (up && all.none { it.entity == choosing && it.menu.isNotEmpty() }) choosing = null
         lay()
         if (chip()?.entity != turning) turning = null
         invalidate()
@@ -153,25 +157,25 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
 
     /** The tiles to draw: the room's controls, or one control's menu. */
     private fun lay() {
-        val menu = all.firstOrNull { it.entity == choosing }?.menu
-        val chips = menu ?: all
-        nav.size(chips.size, if (menu == null) cameras.size else 0)
-        tiles = chips.mapIndexed { i, c ->
-            val wide = across(i, chips)
-            val room = wide - 86f - (if (c.big.isEmpty()) 22f else large.measureText(c.big) + 44f)
-            Tile(c, wide, Kit.cut(c.label, label, room), Kit.cut(c.value, value, room))
+        val from = chosen
+        val lines = if (from == null) all.chunked(PanelNav.COLUMNS) else House.lines(House.options(from), PanelNav.COLUMNS)
+        nav.size(lines.map { it.size }, if (from == null) cameras.size else 0)
+        rows = lines.size
+        tiles = lines.flatMapIndexed { row, line ->
+            line.mapIndexed { i, c ->
+                // Heating has more to say, so at the end of a short row it takes the space left over.
+                val wide = if (from == null && row == lines.lastIndex && i == line.lastIndex && i < PanelNav.COLUMNS - 1 && c.big.isNotEmpty()) 2 * W + GAP else W
+                val room = wide - 86f - (if (c.big.isEmpty()) 22f else large.measureText(c.big) + 44f)
+                Tile(c, PAD + i * (W + GAP), HEAD + row * (H + GAP), wide, Kit.cut(c.label, label, room), Kit.cut(c.value, value, room))
+            }
         }
         aim()
         lid.to(card())
     }
 
-    /** Heating has more to say, so at the end of a short row it takes the space left over. */
-    private fun across(i: Int, chips: List<Chip>): Float {
-        val spare = PanelNav.COLUMNS - 1 - i % PanelNav.COLUMNS
-        return if (choosing == null && i == chips.lastIndex && spare > 0 && chips[i].big.isNotEmpty()) W + minOf(spare, 1) * (W + GAP) else W
-    }
-
     private fun chip() = tiles.getOrNull(nav.control)?.chip
+    /** The control whose menu is open. */
+    private val chosen get() = choosing?.let { c -> all.firstOrNull { it.entity == c } }
 
     private fun aim() {
         if (nav.camera >= 0) first = railStart(first, nav.camera, PanelNav.COLUMNS)
@@ -187,7 +191,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
     /** False when the press was for leaving: up, from the top row. */
     fun move(dir: Dir): Boolean {
         if (turning != null) {
-            chip()?.let { Hub.house.turn(it, if (dir == Dir.RIGHT || dir == Dir.UP) 1 else -1, ::noAnswer) }
+            (chosen ?: chip())?.let { c -> Hub.house.turn(c, if (dir == Dir.RIGHT || dir == Dir.UP) 1 else -1, { turning = null; say("${c.label} only goes on and off") }, ::noAnswer) }
             return true
         }
         val moved = nav.move(dir)
@@ -202,12 +206,13 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         val call = chip.call
         val from = choosing
         when {
-            from != null -> if (!long) {
-                all.firstOrNull { it.entity == from }?.let { Hub.house.pick(it, chip, ::noAnswer) }
+            turning != null -> if (!long) turning = null
+            from != null -> if (chip.dial != null) turning = from else if (!long) {
+                chosen?.let { Hub.house.pick(it, chip, ::noAnswer) }
                 leaveMenu(from)
             }
-            turning != null -> if (!long) turning = null
-            chip.menu.isNotEmpty() && (long || chip.dial == null) -> { choosing = chip.entity; message = ""; nav.reset(); lay() }
+            // Everything heating can do is one press away. Holding goes straight to its temperature, as it does to a light's brightness.
+            chip.menu.isNotEmpty() && (!long || chip.dial == null) -> { choosing = chip.entity; message = ""; nav.reset(); lay() }
             chip.dial != null && (long || call == null) -> turning = chip.entity
             call == null -> say("${chip.label}: ${chip.value}")
             call.hold && !long -> say("Hold OK to ${if (call.service == "open_cover") "open" else "close"} it")
@@ -227,11 +232,12 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
     /** True when there was something to back out of short of closing. */
     fun back(): Boolean {
         val from = choosing
-        val any = turning != null || from != null
-        turning = null
-        if (from != null) leaveMenu(from)
+        // Done with the temperature is not done with the rest of the menu.
+        if (turning != null) { turning = null; invalidate(); return true }
+        if (from == null) return false
+        leaveMenu(from)
         invalidate()
-        return any
+        return true
     }
 
     private fun noAnswer() = say("Home Assistant didn't answer")
@@ -245,15 +251,15 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
 
     private fun help(): String {
         if (message.isNotEmpty()) return message
-        if (choosing != null) return "OK chooses. Back leaves it as it is."
+        if (turning != null) return "Left and right change it. OK when you're done."
+        chosen?.let { return it.note.ifEmpty { if (chip()?.dial != null) "OK changes the temperature" else "OK chooses. Back leaves it as it is." } }
         if (nav.camera >= 0) return "OK opens it full screen"
         val chip = chip() ?: return ""
         val call = chip.call
         return when {
-            turning != null -> "Left and right change it. OK when you're done."
             call?.hold == true -> "Hold OK to ${if (call.service == "open_cover") "open" else "close"} it"
             chip.dial != null && call != null -> "OK turns it ${if (chip.lit) "off" else "on"}. Hold OK to dim."
-            chip.menu.isNotEmpty() -> chip.note + (if (chip.note.isEmpty()) "" else "  \u00b7  ") + if (chip.dial == null) "OK for more" else "OK changes it. Hold OK for more."
+            chip.menu.isNotEmpty() -> chip.note + (if (chip.note.isEmpty()) "" else "  \u00b7  ") + "OK for " + (if (chip.menu.any { "Boost" in it.label }) "boost and more" else "more") + if (chip.dial == null) "" else ". Hold OK for the temperature."
             chip.dial != null -> "OK to change the temperature"
             call?.domain == "scene" || call?.domain == "script" -> "OK runs it"
             call != null -> "OK turns it ${if (chip.lit) "off" else "on"}"
@@ -266,19 +272,50 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         c.translate(0f, height / k - 1080f)
         val p = open.step()
         val high = lid.step()
-        if (p <= 0f) { if (!lone) pill(c); return }
+        if (p <= 0f) { if (!lone) { glass(c); pill(c, 1f) }; return }
         val top = 1080f - FOOT - high
         // The line grows into the card. Over other apps the card rises from below instead.
         val l: Float; val t: Float; val r: Float; val b: Float
         if (lone) { val away = (1f - p) * (high + FOOT + 10f); l = LEFT; r = RIGHT; t = top + away; b = 1080f - FOOT + away }
         else { l = mix(PILL_L, LEFT, p); r = mix(PILL_L + pillWide(), RIGHT, p); t = mix(PILL_T, top, p); b = mix(PILL_T + PILL_H, 1080f - FOOT, p) }
         Glass.pane(c, l, t, r, b, if (lone) ROUND else mix(PILL_H / 2f, ROUND, p), lone)
-        // What is inside is in its place from the start, and uncovered as the glass opens.
-        val clip = c.save()
-        if (p < 1f || lid.value != lid.target) c.clipRect(l + 3f, t + 3f, r - 3f, b - 3f)
-        c.translate(LEFT, if (lone) t else mix(t, top, .35f + .65f * p))
-        inside(c)
-        c.restoreToCount(clip)
+        // What is inside is in its place from the start, and uncovered as the glass opens. Closing, it has gone before the glass gets small.
+        val seen = if (lone) 1f else ((p - THIN) / (1f - THIN)).coerceIn(0f, 1f)
+        if (seen > 0f) {
+            val clip = c.save()
+            if (p < 1f || lid.value != lid.target) c.clipRect(l + 3f, t + 3f, r - 3f, b - 3f)
+            c.translate(LEFT, if (lone) t else mix(t, top, .35f + .65f * p))
+            contents(c, seen)
+            c.restoreToCount(clip)
+        }
+        // The line's words arrive as the glass gets down to its size, not after.
+        if (!lone && p < THIN) pill(c, 1f - p / THIN)
+    }
+
+    private var leaving = false
+    /** The card's contents, drawn once. Fading or moving them then costs next to nothing, however many words and pictures there are. */
+    private val kept = if (Build.VERSION.SDK_INT >= 29) RenderNode("card").apply { setHasOverlappingRendering(false) } else null
+
+    private fun contents(c: Canvas, seen: Float) {
+        val wide = RIGHT - LEFT
+        if (Build.VERSION.SDK_INT < 29 || kept == null || !c.isHardwareAccelerated) {
+            if (seen >= 1f) return inside(c)
+            c.saveLayerAlpha(0f, 0f, wide, 1080f, (255 * seen).toInt())
+            inside(c)
+            return c.restore()
+        }
+        // On its way out nothing in it can change, so it isn't drawn again.
+        if (!leaving || !kept.hasDisplayList()) {
+            // At the TV's own scale, or its letters would be drawn small and stretched.
+            kept.setPosition(0, 0, (wide * k).toInt() + 1, (1080f * k).toInt())
+            val on = kept.beginRecording()
+            try { on.scale(k, k); inside(on) } finally { kept.endRecording() }
+        }
+        kept.alpha = seen
+        c.save()
+        c.scale(1f / k, 1f / k)
+        c.drawRenderNode(kept)
+        c.restore()
     }
 
     private fun mix(a: Float, b: Float, p: Float) = a + (b - a) * p
@@ -289,8 +326,11 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         return (w + if (there) 40f else 4f).coerceAtMost(RIGHT - PILL_L)
     }
 
-    private fun pill(c: Canvas) {
-        Glass.pane(c, PILL_L, PILL_T, PILL_L + pillWide(), PILL_T + PILL_H, PILL_H / 2f)
+    private fun glass(c: Canvas) = Glass.pane(c, PILL_L, PILL_T, PILL_L + pillWide(), PILL_T + PILL_H, PILL_H / 2f)
+
+    private fun pill(c: Canvas, seen: Float) {
+        val a = (255 * seen).toInt()
+        for (p in arrayOf(small, words, below, arrow)) p.alpha = a
         var x = PILL_L + 32f
         if (name.isNotEmpty()) { c.drawText(name, x, PILL_T + 44f, small); x += small.measureText(name) + 28f }
         for (s in said) { c.drawText(s, x, PILL_T + 43f, words); x += words.measureText(s) + 28f }
@@ -301,11 +341,12 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
             Icons.draw(c, "down", 1794f, PILL_T + 20f, 30f, arrow)
             arrow.color = Kit.TEXT
         }
+        for (p in arrayOf(small, words, below, arrow)) p.alpha = 255
     }
 
     /** The card's contents, from its top left corner. */
     private fun inside(c: Canvas) {
-        val heading = all.firstOrNull { it.entity == choosing }?.label ?: name.ifEmpty { "Home" }
+        val heading = chosen?.label ?: name.ifEmpty { "Home" }
         c.drawText(heading, PAD, 60f, title)
         if (!there) { value.color = Kit.MUTED; c.drawText(note, PAD, 130f, value); return }
         hint.color = if (message.isNotEmpty() || turning != null) Kit.gold else Kit.MUTED
@@ -316,8 +357,8 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
 
     private fun tile(c: Canvas, i: Int, tile: Tile) {
         val chip = tile.chip
-        val x = PAD + i % PanelNav.COLUMNS * (W + GAP)
-        val y = HEAD + i / PanelNav.COLUMNS * (H + GAP)
+        val x = tile.x
+        val y = tile.y
         val w = tile.wide
         plate.color = if (chip.lit) Kit.LIT else TILE
         c.drawRoundRect(x, y, x + w, y + H, 24f, 24f, plate)
@@ -397,6 +438,9 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
 
     private companion object {
         const val OPEN_MS = 210
+        const val CLOSE_MS = 280
+        /** How far closed the card is when its contents have gone and the line's words begin to show. */
+        const val THIN = .42f
         const val STRANGE = "\u0000"
         const val PILL_L = 96f
         const val PILL_T = 990f

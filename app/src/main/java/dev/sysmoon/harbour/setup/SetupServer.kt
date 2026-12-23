@@ -10,21 +10,23 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
- * The page you open on your phone, so nothing is typed with a remote. It exists
- * only while the setup screen is showing, and needs the PIN on that screen.
- * Saved tokens are never sent back to the page.
+ * The page you open on your phone, so nothing is typed with a remote. [SetupPage]
+ * says when it exists. It needs the code on the set-up screen, which has [key] in
+ * it, or the PIN there. Saved tokens are never sent back to the page.
  */
-class SetupServer(private val context: Context) {
+class SetupServer(private val context: Context, val key: String = UUID.randomUUID().toString()) {
     val pin = "%04d".format(SecureRandom().nextInt(10_000))
-    private val key = UUID.randomUUID().toString()
     private var wrong = 0
     private var lockedUntil = 0L
     @Volatile private var socket: ServerSocket? = null
     private val actions = SetupActions { socket?.isClosed != false }
-    private val workers = Executors.newFixedThreadPool(3)
+    /** Phones open a connection or two they may never use, so there are a few to spare. */
+    private val workers = Executors.newFixedThreadPool(6)
+    private val open = ConcurrentHashMap.newKeySet<Socket>()
 
     fun start() {
         workers.execute {
@@ -32,7 +34,10 @@ class SetupServer(private val context: Context) {
             socket = s
             while (!s.isClosed) {
                 val c = runCatching { s.accept() }.getOrNull() ?: break
-                workers.execute { runCatching { c.use(::serve) } }
+                open += c
+                val taken = runCatching { workers.execute { try { serve(c) } catch (e: Exception) { } finally { shut(c) } } }.isSuccess
+                // Closed as this one arrived. It is told so now, and not left waiting.
+                if (!taken || s.isClosed) shut(c)
             }
         }
     }
@@ -40,7 +45,10 @@ class SetupServer(private val context: Context) {
     fun stop() {
         runCatching { socket?.close() }
         workers.shutdownNow()
+        open.forEach(::shut)
     }
+
+    private fun shut(c: Socket) { open -= c; runCatching { c.close() } }
 
     private fun serve(c: Socket) {
         c.soTimeout = 10_000
@@ -57,7 +65,8 @@ class SetupServer(private val context: Context) {
                 "x-key" -> given = value
             }
         }
-        if (length !in 0..MAX_BODY) return reply(c, 413, "text/plain", "Too long".toByteArray())
+        // Only someone who is already in may send a picture.
+        if (length !in 0..if (given == key && path == "/api/apps/upload") MAX_PICTURE else MAX_BODY) return reply(c, 413, "text/plain", "Too long".toByteArray())
         val body = ByteArray(length)
         var at = 0
         while (at < length) { val n = input.read(body, at, length - at); if (n < 0) return; at += n }
@@ -104,5 +113,6 @@ class SetupServer(private val context: Context) {
     companion object {
         @JvmField var PORT = 8770
         private const val MAX_BODY = 64 * 1024
+        private const val MAX_PICTURE = 4 * 1024 * 1024
     }
 }

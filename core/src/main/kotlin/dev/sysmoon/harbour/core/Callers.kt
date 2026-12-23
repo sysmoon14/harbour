@@ -73,6 +73,26 @@ object Callers {
         val name = s.getString(1).replace(Regex("(?i)\\s+(person|visitor)(\\s+(occupancy|detected|detection))?$"), "")
         Caller(id, name, ring, near?.getString(0).orEmpty(), full?.getString(0).orEmpty(), on = ring)
     }.sortedBy { !it.ring }
+
+    /** A camera to choose. [spare] ones are other pictures from a camera already on the list. */
+    data class Look(val entity: String, val name: String, val live: Boolean, val bell: Boolean, val spare: Boolean)
+
+    /**
+     * The cameras as you'd think of them. Home Assistant often has two or three for one camera, a big picture and a
+     * small one, or its own and a recorder's: the one you've [chosen], or the plainest, stands for them all. Doorbells come first.
+     */
+    fun looks(cameras: List<JSONArray>, callers: List<Caller>, chosen: Collection<String>): List<Look> {
+        val bells = callers.filter { it.ring }.map { it.camera }.toSet()
+        val doors = cameras.filter { it.getString(0) in bells }.map { it.optString(4) }.filter { it.isNotEmpty() }.toSet()
+        fun bell(c: JSONArray) = c.getString(0) in bells || c.optString(4) in doors
+        return cameras.groupBy { plain(it.getString(1)).lowercase() }.values.flatMap { same ->
+            val first = same.minWith(compareBy({ it.getString(0) !in chosen }, { !live(it.optInt(3)) }, { it.getString(0).length }, { it.getString(0) }))
+            (listOf(first) + same.filter { it !== first }.sortedBy { it.getString(0) }).map { Look(it.getString(0), if (it === first) plain(it.getString(1)) else it.getString(1), live(it.optInt(3)), bell(it), it !== first && it.getString(0) !in chosen) }
+        }.sortedWith(compareBy({ it.spare }, { !it.bell }, { it.name.lowercase() }))
+    }
+
+    /** A camera's name without the words that say which of its pictures this is. */
+    fun plain(name: String): String = name.replace(Regex("(?i)\\s+(camera\\s+)?((main|sub) stream|snapshots( (fluent|clear))?|fluent|clear)$"), "").replace(Regex("(?i)(?<=\\S)\\s+camera$"), "")
 }
 
 /**
@@ -94,8 +114,10 @@ class Doorkeeper(private val now: () -> Long) {
         val saw = before != null && before !in GONE
         if (!saw && (!c.ring || abs(now() - at) > FRESH_MS)) return false
         val quiet = if (c.ring) 8_000 else 120_000
-        val was = last[c.sensor]
-        if (!c.ring || was == null || now() - was >= quiet) last[c.sensor] = now()
+        // One person walks through several areas of the same camera's view. That is still one person.
+        val who = if (c.ring || c.camera.isEmpty()) c.sensor else c.camera
+        val was = last[who]
+        if (!c.ring || was == null || now() - was >= quiet) last[who] = now()
         return was == null || now() - was >= quiet
     }
 

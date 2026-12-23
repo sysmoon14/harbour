@@ -19,15 +19,18 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Pictures for behind a child's cards: from the film or show they are on, but never the picture on its card.
+ * Pictures for behind the cards: from the film or show the highlight is on, but never the picture on its card.
  *
- * Silo can find other pictures for most titles. The first that looks different is fetched, shaded ready to be written
- * on and kept at the size of the screen. That happens once for each title, and only while nobody is pressing anything.
- * From then on it only has to be read back.
+ * Silo can find other pictures for most titles. The first that looks different is fetched and kept at the size of the
+ * screen, for a child already shaded to be written on. That happens once for each title, and only while nobody is
+ * pressing anything. From then on it only has to be read back.
  */
 class Scenery(private val dir: File, private val gate: QuietGate) {
     /** Told, on the main thread, when a title's picture has come, or there turns out not to be one. */
     var landed: (key: String) -> Unit = {}
+    /** A child's are kept apart: they have navy in them. */
+    @Volatile var young = false
+        set(v) { field = v; synchronized(queue) { queue.clear(); seen.clear() } }
     @Volatile private var running = false
     /** Only an administrator's sign-in is told what other pictures there are. Asked again when Harbour next starts. */
     @Volatile private var refused = false
@@ -44,8 +47,8 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
 
     /** On a worker. What there is for [key], [none] if there is nothing to be had, or null if that isn't known yet. */
     fun open(key: String, none: Found): Found? {
-        val file = file(key)
-        if (!file.exists()) return if (refused || key in failed || missing(file).exists()) none else null
+        val file = file(key, young)
+        if (!file.exists()) return if (refused || key in failed || missing(key).exists()) none else null
         return try {
             file.setLastModified(System.currentTimeMillis())
             Found(ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)), runCatching { BitmapFactory.decodeFile(glass(file).path) }.getOrNull())
@@ -76,10 +79,11 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
                 queue.remove(first.key); seen += first.key
                 first.key to first.value
             }
-            val file = file(key)
-            if (file.exists() || missing(file).let { it.exists() && System.currentTimeMillis() - it.lastModified() < AGAIN_MS }) continue
+            val child = young
+            val file = file(key, child)
+            if (file.exists() || missing(key).let { it.exists() && System.currentTimeMillis() - it.lastModified() < AGAIN_MS }) continue
             try {
-                if (!make(card, file)) { synchronized(queue) { seen -= key }; continue }
+                if (!(child && shaded(key, file)) && !make(card, key, file, child)) { synchronized(queue) { seen -= key }; continue }
             } catch (e: Exception) {
                 if (e is HttpFailure && (e.code == 401 || e.code == 403)) refused = true
                 failed += key
@@ -89,8 +93,23 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         }
     }
 
+    /** A grown-up's copy only wants shading to do for a child. False if there isn't one. */
+    private fun shaded(key: String, file: File): Boolean {
+        val plain = file(key, child = false)
+        if (!plain.exists() || !gate.awaitQuiet { !running }) return false
+        keep(ImageDecoder.decodeBitmap(ImageDecoder.createSource(plain)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }, file, child = true)
+        return true
+    }
+
+    private fun keep(from: Bitmap, file: File, child: Boolean) {
+        val picture = if (child) from.copy(Bitmap.Config.ARGB_8888, true) else from
+        if (child) Canvas(picture).let { c -> c.scale(picture.width / 1920f, picture.height / 1080f); Scrim.DEEP.forEach { it.draw(c) } }
+        save(Art.frosted(picture), glass(file))
+        save(picture, file)
+    }
+
     /** False if it was stopped part way. */
-    private fun make(card: Card, file: File): Boolean {
+    private fun make(card: Card, key: String, file: File, child: Boolean): Boolean {
         val stop = { !running }
         if (!gate.awaitQuiet(stop)) return false
         dir.mkdirs()
@@ -110,16 +129,14 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         }
         // One that couldn't be looked at might have done, so this isn't settled.
         check(best != null || unseen == 0) { "$unseen pictures couldn't be fetched" }
-        if (best == null) { missing(file).writeBytes(ByteArray(0)); missing(file).setLastModified(System.currentTimeMillis()); return true }
+        if (best == null) { missing(key).writeBytes(ByteArray(0)); missing(key).setLastModified(System.currentTimeMillis()); return true }
         val raw = File(dir, CHOSEN + "raw")
         try {
             if (!Net.download(best.big, raw, 12L * 1024 * 1024) { gate.awaitQuiet(stop) }) { check(stop()) { "too big, or cut short" }; return false }
             val screen = Hub.app.resources.displayMetrics
-            val picture = Art.decode(raw, screen.widthPixels, screen.heightPixels, hardware = false).copy(Bitmap.Config.ARGB_8888, true)
-            Canvas(picture).let { c -> c.scale(picture.width / 1920f, picture.height / 1080f); Scrim.DEEP.forEach { it.draw(c) } }
+            val picture = Art.decode(raw, screen.widthPixels, screen.heightPixels, hardware = false)
             if (!gate.awaitQuiet(stop)) return false
-            save(Art.frosted(picture), glass(file))
-            save(picture, file)
+            keep(picture, file, child)
         } finally { raw.delete(); File(raw.path + ".part").delete() }
         dir.listFiles { f -> f.extension == "jpg" }?.let { l -> if (l.size > MOST) l.sortedBy { it.lastModified() }.take(MOST / 4).forEach { it.delete(); glass(it).delete() } }
         return true
@@ -138,9 +155,11 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         part.renameTo(to)
     }
 
-    private fun file(key: String) = File(dir, CHOSEN + MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) } + ".jpg")
+    private fun name(key: String) = MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun file(key: String, child: Boolean) = File(dir, CHOSEN + (if (child) "" else "g-") + name(key) + ".jpg")
     private fun glass(file: File) = File(file.path.removeSuffix("jpg") + "glass")
-    private fun missing(file: File) = File(file.path.removeSuffix("jpg") + "none")
+    /** There are no other pictures of it for anyone. */
+    private fun missing(key: String) = File(dir, CHOSEN + name(key) + ".none")
 
     private companion object {
         /** Goes up when the choosing changes, so that every title is chosen for again. */
