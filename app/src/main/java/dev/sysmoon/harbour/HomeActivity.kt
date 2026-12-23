@@ -141,6 +141,7 @@ class HomeActivity : Activity() {
         Hub.art.retryFailed()
         if (resting) setResting(false)
         dozeLater()
+        if (Hub.updates.carryOn(toast::say)) Hub.askWho = false
         // Back from listening, what was heard is on its way, and says whether this is the same person.
         if (!speaking) askWho()
         takeData(now = true)

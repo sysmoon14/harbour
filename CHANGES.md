@@ -1,5 +1,9 @@
 # Changes
 
+## 0.6.1: A smoother first update
+
+* The first time you update, Harbour takes you straight to the switch in Android's settings that allows it, and carries on with the update when you come back.
+
 ## 0.6.0: Inputs, TV settings and updates
 
 * The TV's HDMI inputs are a row under your apps. OK switches to one. They use the names you gave them on the TV, and search finds them.

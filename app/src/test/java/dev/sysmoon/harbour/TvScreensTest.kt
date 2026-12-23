@@ -70,6 +70,7 @@ class TvScreensTest {
             else -> Answer(404)
         } }
         Updates.BASE = github.url
+        allow(true)
         Hub.askWho = false
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").commit()
         for ((name, v) in listOf("ready" to null, "at" to 0L, "busy" to false)) Hub.updates.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(Hub.updates, v)
@@ -78,6 +79,9 @@ class TvScreensTest {
 
     @After fun stop() { if (::c.isInitialized) c.pause().stop().destroy(); github.close(); Hub.prefs.edit().clear().commit() }
 
+    /** Android's "install unknown apps" switch for Harbour. */
+    private fun allow(on: Boolean) = shadowOf(RuntimeApp.app.packageManager).setCanRequestPackageInstalls(on)
+    private fun swap(updates: Updates) = Hub.javaClass.getDeclaredField("updates").apply { isAccessible = true }.set(null, updates)
     private fun home() { c = Robolectric.buildActivity(HomeActivity::class.java).setup(); installer = a.packageManager.packageInstaller; looper.idleFor(Duration.ofSeconds(1)) }
     private fun until(what: String, ok: () -> Boolean) {
         repeat(PATIENCE) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
@@ -206,16 +210,69 @@ class TvScreensTest {
         Hub.prefs.edit().putString("update.was", "0.0.1").commit()
         Updates.Answer().onReceive(a, Intent().putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_SUCCESS))
         val before = Hub.updates
-        Hub.javaClass.getDeclaredField("updates").apply { isAccessible = true }.set(null, Updates(RuntimeApp.app))
+        swap(Updates(RuntimeApp.app))
         assertEquals("Harbour is now ${BuildConfig.VERSION_NAME}", Hub.updates.news())
         assertEquals(HomeActivity::class.java.name, started()!!.component!!.className)
         assertNull("only that once", started())
-        Hub.javaClass.getDeclaredField("updates").apply { isAccessible = true }.set(null, before)
+        swap(before)
         // Off watching something: never in front of that.
         c.pause().stop()
         Updates.Answer().onReceive(a, pending)
         assertNull(shadowOf(RuntimeApp.app).nextStartedActivity)
         assertNotNull("still there to choose", Hub.updates.ready)
+        c.restart().start().resume()
+    }
+
+    @Test fun `the first time, Android's switch comes first and the update carries on after it`() {
+        allow(false)
+        releases = "[${release("99.1.0")}]"
+        File(RuntimeApp.app.cacheDir, "update").deleteRecursively()
+        home()
+        until("it is found") { Hub.updates.ready != null }
+        fun update() { key(menu); choose("update"); looper.idle() }
+        fun away() { c.pause().stop() }
+        fun again() { c.restart().start().resume(); looper.idleFor(Duration.ofSeconds(1)) }
+
+        // Straight to the switch, with nothing fetched for a build that couldn't go on.
+        update()
+        sent()!!.let { assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, it.action); assertEquals("package:dev.sysmoon.harbour", it.dataString) }
+        assertTrue("coming back isn't coming home", Hub.errand)
+        assertFalse(File(a.cacheDir, "update").exists())
+        // Left as it was: that's a no.
+        away(); again()
+        assertFalse(handedOver()); assertFalse(Hub.prefs.contains("update.asked"))
+
+        // Turned on, and long forgotten by the time anyone comes home.
+        update(); away(); allow(true)
+        Hub.prefs.edit().putLong("update.asked", System.currentTimeMillis() - 6 * 60_000).commit()
+        again()
+        assertFalse(handedOver())
+
+        // Turned on. Android closes Harbour for that, so it's a new one that comes back.
+        allow(false); update(); away(); allow(true)
+        val before = Hub.updates
+        c.destroy(); swap(Updates(RuntimeApp.app))
+        val asked = Hub.prefs.getLong("update.asked", 0L)
+        assertTrue("nobody has come home", Hub.updates.carryOn {})
+        assertFalse("said once", Hub.updates.carryOn {})
+        until("that one has gone") { Hub.updates.ready != null && Thread.getAllStackTraces().keys.none { it.name == "update" } }
+        installer = RuntimeApp.app.packageManager.packageInstaller
+        fun clear() { installer.mySessions.forEach { installer.abandonSession(it.sessionId) }; assertFalse(handedOver()) }
+        clear()
+        swap(Updates(RuntimeApp.app)); Hub.prefs.edit().putLong("update.asked", asked).commit()
+        home()
+        until("Android has it") { handedOver() }
+        until("nothing more to come") { Thread.getAllStackTraces().keys.none { it.name == "update" } }
+        looper.idle()
+        c.pause().stop().destroy(); swap(before); home()
+
+        // A TV without that screen: Android's installer asks for itself.
+        allow(false)
+        until("it is found again") { Hub.updates.ready != null }
+        c.pause().stop(); clear()
+        Hub.updates.install {}
+        until("Android has it") { handedOver() }
+        assertFalse(Hub.prefs.contains("update.asked"))
         c.restart().start().resume()
     }
 

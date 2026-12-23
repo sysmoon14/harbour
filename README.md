@@ -39,7 +39,7 @@ Your old launcher stays installed. To go back to it, choose **Use a different ho
 
 The gear at the top, or the remote's menu button (a Shield keeps that one for itself): the TV's own settings, set-up from your phone, the home screen, and updates.
 
-Harbour looks for a new version when it opens, a few times a day at most. A gold dot on the gear means there is one, and **Update** is then first in the list. OK fetches it and Android asks before putting it on. The first time, Android also asks you to allow Harbour to install apps. Nothing is fetched until you choose it, and Android refuses any build that isn't signed with the same key.
+Harbour looks for a new version when it opens, a few times a day at most. A gold dot on the gear means there is one, and **Update** is then first in the list. OK fetches it and Android asks before putting it on. The first time, it opens the switch in Android's settings that lets Harbour install apps: turn it on, press Back, and the update carries on. Nothing is fetched until you choose it, and Android refuses any build that isn't signed with the same key.
 
 A TV can be the one that tries new versions: turn on **Get new versions here first** under Updates on the phone page.
 

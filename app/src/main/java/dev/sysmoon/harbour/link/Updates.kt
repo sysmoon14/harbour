@@ -6,9 +6,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import dev.sysmoon.harbour.BuildConfig
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Release
@@ -66,10 +69,10 @@ class Updates(private val context: Context) {
     }
     private var welcomed = false
 
-    /** Fetches it and hands it to Android, which asks before putting it on. */
+    /** Fetches it and hands it to Android, which asks before putting it on. The first time, Android has to be told Harbour may. */
     fun install(say: (String) -> Unit) {
         val r = ready ?: return
-        if (busy) return
+        if (busy || !may() && permit()) return
         busy = true
         answer = say
         say("Fetching Harbour ${r.version}")
@@ -77,6 +80,37 @@ class Updates(private val context: Context) {
             val sent = runCatching { hand(fetch(r)) }.onFailure { Log.w("Harbour", "Update: ${it.message}") }.isSuccess
             Hub.main.post { if (!sent) { busy = false; say("The update couldn't be fetched. Try again later.") } }
         }, "update").start()
+    }
+
+    private fun may() = context.packageManager.canRequestPackageInstalls()
+
+    /** Opens the switch in Android's settings. Android closes Harbour when it is turned on, so what we were doing is written down. */
+    private fun permit(): Boolean {
+        val home = front ?: return false
+        Hub.errand = true
+        if (runCatching { home.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }.isFailure) {
+            // Android's installer asks for itself, less neatly.
+            Hub.errand = false
+            return false
+        }
+        asking = true
+        Hub.prefs.edit().putLong(ASKED, System.currentTimeMillis()).apply()
+        Toast.makeText(context, "Turn on Harbour, then press Back", Toast.LENGTH_LONG).show()
+        return true
+    }
+    private var asking = false
+
+    /** The home screen is back. If that is from the switch, and it's on, the update carries on. True if Harbour was closed in between, so nobody has come home. */
+    fun carryOn(say: (String) -> Unit): Boolean {
+        val asked = Hub.prefs.getLong(ASKED, 0L)
+        if (asked == 0L) return false
+        Hub.prefs.edit().remove(ASKED).apply()
+        val closed = !asking
+        asking = false
+        if (System.currentTimeMillis() - asked !in 0..PATIENCE || !may()) return false
+        if (ready != null) install(say)
+        else look(now = true) { ok -> if (ready != null) install(say) else if (!ok) say("GitHub isn't answering. The update is still in settings.") }
+        return closed
     }
 
     private fun fetch(r: Release): File {
@@ -155,6 +189,9 @@ class Updates(private val context: Context) {
 
     companion object {
         private const val BACK = "update.back"
+        private const val ASKED = "update.asked"
+        /** Long enough to find a switch. After that it's someone coming home. */
+        private const val PATIENCE = 5 * 60_000L
         private const val EVERY = 6 * 3600_000L
         private const val SOON = 10 * 60_000L
         @JvmField var BASE = "https://api.github.com"
