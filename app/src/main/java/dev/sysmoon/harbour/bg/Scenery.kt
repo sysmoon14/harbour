@@ -15,6 +15,7 @@ import dev.sysmoon.harbour.link.Art
 import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.Net
 import dev.sysmoon.harbour.ui.Scrim
+import dev.sysmoon.harbour.ui.Shade
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -52,9 +53,20 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         if (!file.exists()) return if (refused || key in failed || missing(key).exists()) none else null
         return try {
             file.setLastModified(System.currentTimeMillis())
-            Found(ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)), runCatching { BitmapFactory.decodeFile(glass(file).path) }.getOrNull())
+            Found(ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)), runCatching { BitmapFactory.decodeFile(glass(file).path) ?: again(file) }.getOrNull())
         } catch (e: Exception) { file.delete(); null }
     }
+
+    /** Where its picture is, if there is one. */
+    fun kept(key: String) = file(key, young)
+
+    /** Glass isn't made as it was when this one was kept, so its glass is made again. */
+    private fun again(file: File): Bitmap {
+        File(file.path.removeSuffix("jpg") + "glass").delete()
+        val small = Art.decode(file, 384, 216, hardware = false)
+        return frosted(small, young).also { b -> Hub.io.execute { runCatching { save(b, glass(file)) } } }
+    }
+    private fun frosted(picture: Bitmap, child: Boolean) = Art.frosted(picture, if (child) Shade.NONE else Shade.DARK)
 
     fun start() { running = true; failed.clear(); synchronized(queue) { seen.clear() } }
     fun stop() { running = false }
@@ -105,7 +117,7 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
     private fun keep(from: Bitmap, file: File, child: Boolean) {
         val picture = if (child) from.copy(Bitmap.Config.ARGB_8888, true) else from
         if (child) Canvas(picture).let { c -> c.scale(picture.width / 1920f, picture.height / 1080f); Scrim.DEEP.forEach { it.draw(c) } }
-        save(Art.frosted(picture), glass(file))
+        save(frosted(picture, child), glass(file))
         save(picture, file)
     }
 
@@ -180,7 +192,7 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
 
     private fun name(key: String) = MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
     private fun file(key: String, child: Boolean) = File(dir, CHOSEN + (if (child) "" else "g-") + name(key) + ".jpg")
-    private fun glass(file: File) = File(file.path.removeSuffix("jpg") + "glass")
+    private fun glass(file: File) = File(file.path.removeSuffix("jpg") + "glass2")
     /** There are no other pictures of it for anyone. */
     private fun missing(key: String) = File(dir, CHOSEN + name(key) + ".none")
 

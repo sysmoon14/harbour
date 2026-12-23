@@ -80,11 +80,6 @@ class Scrim(context: Context) : Layer(context) {
     private val black = Glide(this, 1f, 900)
     private val wash = Glide(this, 0f, 900)
 
-    private val dark = listOf(
-        Fall(0f, 1080f, true, listOf(0xE604080F, 0xAA04080F, 0x1F04080F, 0x0004080F), listOf(0f, .34f, .68f, 1f)),
-        Fall(460f, 1080f, false, listOf(0x0004080F, 0xD204080F, 0xF004080F), listOf(0f, .58f, 1f)),
-        // For the weather and the time, over a bright sky.
-        Fall(0f, 210f, false, listOf(0x9904080F, 0x6604080F, 0x0004080F), listOf(0f, .5f, 1f)))
     private val navy = listOf(
         Fall(0f, 1080f, true, listOf(0x6B081454, 0x3D081454, 0x00081454), listOf(0f, .28f, .56f)),
         Fall(580f, 1080f, false, listOf(0x00081454, 0x47081454, 0x80081454), listOf(0f, .44f, 1f)),
@@ -93,11 +88,16 @@ class Scrim(context: Context) : Layer(context) {
     override fun paint(c: Canvas) {
         val b = black.step()
         val w = wash.step()
-        if (b > 0f) dark.forEach { it.draw(c, b) }
+        if (b > 0f) DARK.forEach { it.draw(c, b) }
         if (w > 0f) navy.forEach { it.draw(c, w) }
     }
 
     internal companion object {
+        val DARK by lazy { listOf(
+            Fall(0f, 1080f, true, listOf(0xE604080F, 0xAA04080F, 0x1F04080F, 0x0004080F), listOf(0f, .34f, .68f, 1f)),
+            Fall(460f, 1080f, false, listOf(0x0004080F, 0xD204080F, 0xF004080F), listOf(0f, .58f, 1f)),
+            // For the weather and the time, over a bright sky.
+            Fall(0f, 210f, false, listOf(0x9904080F, 0x6604080F, 0x0004080F), listOf(0f, .5f, 1f))) }
         /** For a photograph with a child's words on it, which could be any colour. */
         val DEEP by lazy { listOf(
             Fall(0f, 1080f, true, listOf(0xB8081454, 0x80081454, 0x00081454), listOf(0f, .24f, .54f)),

@@ -33,6 +33,7 @@ class PlaybackTest {
         assertEquals(listOf("4K", "Dolby Vision", "Atmos"), p.quality(null))
         fun heard(audio: String, s: Sound? = null) = plan(answer().also { it.getJSONObject("playback_plan").run { getJSONObject("claims").put("audio", JSONObject(audio)); getJSONObject("effective_recipe").put("audio_channels", 8) } }).quality(s).last()
         val atmos = Sound(0, "truehd", 8, "en", atmos = true)
+        assertEquals(listOf("Atmos", "5.1", "Commentary", "English"), listOf(atmos, Sound(1, "ac3", 6, "en"), Sound(2, "aac", 2, "en", "Commentary"), Sound(3, "aac", 0, "en")).map { it.brief })
         assertEquals("the file says so, and it's sent as it is", "Atmos", heard("""{"passthrough":true}""", s = atmos)); assertEquals("not once it has been unpacked", "7.1", heard("""{"passthrough":false}""", s = atmos)); assertEquals("7.1", heard("{}"))
         assertEquals("https://node.example/x?t=1", plan(answer(url = "https://node.example/x?t=1")).url)
         assertTrue(plan(answer(delivery = "server_remux_hls")).hls)
@@ -149,6 +150,8 @@ class PlaybackTest {
         fun ep(n: Int, more: String = "", files: String = """[{"file_id":"$n"}]""") = """{"content_id":"e$n","season_number":2,"episode_number":$n,"title":"Part $n","files":$files$more}"""
         val season = JSONObject("""{"items":[${ep(6)},${ep(4, ""","episode_number_end":5""")},${ep(7)},${ep(5)},${ep(8, files = "[]")}]}""")
         assertEquals("that file held two of them", "e6", Following.of(season, 4)?.id); assertEquals("Series 2, episode 7 \u00b7 Part 7", Following.of(season, 6)?.line)
+        val pictured = JSONObject("""{"items":[{"content_id":"a","season_number":1,"episode_number":1,"title":"","still_url":"/art/a.jpg?w=1","files":[{}]}]}""")
+        Following.of(pictured, 0, "http://silo:1")!!.let { assertEquals("http://silo:1/art/a.jpg?w=1", it.picture); assertEquals("without a name its number does", "Series 1, episode 1", it.line) }
         assertNull("listed, but not here to watch", Following.of(season, 7)); assertNull(Following.of(JSONObject(), 1)); assertEquals("e4", Following.of(season, 0)?.id)
         val seasons = JSONObject("""{"items":[{"season_number":0,"is_specials":true},{"season_number":3},{"season_number":2},{"season_number":5}]}""")
         assertEquals(3, Following.season(seasons, 2)); assertEquals(5, Following.season(seasons, 3)); assertNull(Following.season(seasons, 5))
@@ -185,6 +188,7 @@ class PlaybackTest {
         assertEquals("held for a while", 160.0, Skip.to(100.0, true, 90, 7200.0), 0.0)
         assertEquals("not before the start", 0.0, Skip.to(4.0, false, 0, 7200.0), 0.0)
         assertEquals("nor past the end", 7195.0, Skip.to(7190.0, true, 90, 7200.0), 0.0)
+        assertEquals("and what's round it", listOf(null, 5.0, 15.0, 25.0, 35.0), Skip.round(15.0, 10.0, 7200.0, 2)); assertEquals(listOf(7180.0, 7190.0, 7200.0, null, null), Skip.round(7200.0, 10.0, 7200.0, 2))
         assertEquals("a length nobody knows", 160.0, Skip.to(100.0, true, 90, 0.0), 0.0)
         assertEquals("2:03", Skip.clock(123.9)); assertEquals("1:02:03", Skip.clock(3723.0)); assertEquals("0:00", Skip.clock(-3.0))
         assertEquals("as the credits begin", 1410.0, Skip.offer(1410.0, 1500.0), 0.0)

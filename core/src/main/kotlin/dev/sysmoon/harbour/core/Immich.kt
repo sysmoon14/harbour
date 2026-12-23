@@ -153,14 +153,63 @@ object Blur {
         }
     }
 
-    /** Stronger colours, the way thick glass has them. */
-    fun enrich(pixels: IntArray, by: Float) {
-        for (i in pixels.indices) {
-            val p = pixels[i]
-            val r = p shr 16 and 0xFF; val g = p shr 8 and 0xFF; val b = p and 0xFF
-            val grey = .3f * r + .59f * g + .11f * b
-            fun more(v: Int) = (grey + (v - grey) * by).toInt().coerceIn(0, 255)
-            pixels[i] = 0xFF000000.toInt() or (more(r) shl 16) or (more(g) shl 8) or more(b)
+    /**
+     * A stamp of a picture as thick glass shows it: soft, [rich]er in colour, with [by] of the glass's own [colour] in it and a little
+     * light, [lift], over that. Comes back [up] times the size, or its corners would show once stretched to the screen.
+     *
+     * It's all done in fractions and only rounded at the end, with a speck of chance, because a smooth dark picture otherwise has
+     * steps in it that can be seen across a room.
+     */
+    fun frost(pixels: IntArray, w: Int, h: Int, up: Int, rich: Float, colour: Int, by: Float, lift: Float): IntArray {
+        val planes = Array(3) { c -> FloatArray(w * h) { (pixels[it] shr (16 - 8 * c) and 0xFF).toFloat() }.also { soft(it, w, h, 3) } }
+        val (r, g, b) = planes
+        for (i in r.indices) {
+            val grey = .3f * r[i] + .59f * g[i] + .11f * b[i]
+            for ((c, p) in planes.withIndex()) {
+                val v = (grey + (p[i] - grey) * rich).coerceIn(0f, 255f) * (1f - by) + (colour shr (16 - 8 * c) and 0xFF) * by
+                p[i] = v + (255f - v) * lift
+            }
+        }
+        val out = IntArray(w * up * h * up) { 0xFF000000.toInt() }
+        val chance = java.util.Random(7)
+        for ((c, p) in planes.withIndex()) {
+            val large = stretch(p, w, h, up)
+            soft(large, w * up, h * up, 4)
+            for (i in out.indices) out[i] = out[i] or ((large[i] + chance.nextFloat()).toInt().coerceIn(0, 255) shl (16 - 8 * c))
+        }
+        return out
+    }
+
+    private fun stretch(from: FloatArray, w: Int, h: Int, up: Int): FloatArray {
+        val out = FloatArray(w * up * h * up)
+        for (y in 0 until h * up) {
+            val fy = ((y + .5f) / up - .5f).coerceIn(0f, h - 1f); val y0 = fy.toInt(); val y1 = minOf(y0 + 1, h - 1); val dy = fy - y0
+            for (x in 0 until w * up) {
+                val fx = ((x + .5f) / up - .5f).coerceIn(0f, w - 1f); val x0 = fx.toInt(); val x1 = minOf(x0 + 1, w - 1); val dx = fx - x0
+                val top = from[y0 * w + x0] * (1 - dx) + from[y0 * w + x1] * dx
+                val foot = from[y1 * w + x0] * (1 - dx) + from[y1 * w + x1] * dx
+                out[y * w * up + x] = top * (1 - dy) + foot * dy
+            }
+        }
+        return out
+    }
+
+    private fun soft(p: FloatArray, w: Int, h: Int, radius: Int) {
+        val other = FloatArray(p.size)
+        repeat(3) { along(p, other, w, h, radius); along(other, p, h, w, radius) }
+    }
+
+    /** As [pass], for one colour. */
+    private fun along(from: FloatArray, to: FloatArray, w: Int, h: Int, radius: Int) {
+        val each = 1f / (radius * 2 + 1)
+        for (y in 0 until h) {
+            val row = y * w
+            var sum = 0f
+            for (x in -radius..radius) sum += from[row + x.coerceIn(0, w - 1)]
+            for (x in 0 until w) {
+                to[x * h + y] = sum * each
+                sum += from[row + minOf(x + radius + 1, w - 1)] - from[row + maxOf(x - radius, 0)]
+            }
         }
     }
 

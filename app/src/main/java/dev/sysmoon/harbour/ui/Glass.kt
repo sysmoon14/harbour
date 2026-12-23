@@ -14,8 +14,8 @@ import java.util.WeakHashMap
 
 /**
  * Frosted glass. The blur is made once for each background, a stamp at a time,
- * on a worker; drawing it is one stretched picture and two thin lines. Nothing
- * is blurred while anything moves.
+ * on a worker, with the glass's own colour already in it; drawing it is one stretched
+ * picture, a little light and a thin edge. Nothing is blurred while anything moves.
  *
  * Draw on the 1920 by 1080 grid: what shows through lines up with what is
  * behind only if places on the canvas are places on the screen.
@@ -27,16 +27,17 @@ object Glass {
 
     private val through = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val frost = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f }
     private val tint = Kit.fill(0)
-    private val sheenOver = LinearGradient(0f, 0f, 1f, 1f, intArrayOf(0x33FFFFFF, 0x12FFFFFF, 0x1CFFFFFF), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
-    private val edgeOver = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0x8CFFFFFF.toInt(), 0x2EFFFFFF, 0x1FFFFFFF), floatArrayOf(0f, .35f, 1f), Shader.TileMode.CLAMP)
+    /** A breath of light under the top edge, and the edge itself, as if lit from above. */
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f }
+    private val glowOver = LinearGradient(0f, 0f, 0f, .5f, 0x0FFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+    private val edgeOver = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0x75FFFFFF, 0x2BFFFFFF, 0x17FFFFFF, 0x2EFFFFFF), floatArrayOf(0f, .25f, .75f, 1f), Shader.TileMode.CLAMP)
     private val fit = Matrix()
     private val box = RectF()
     private val rim = Kit.stroke(0xEBFFFFFF.toInt(), 4f)
 
-    init { sheen.shader = sheenOver; edge.shader = edgeOver }
+    init { glow.shader = glowOver; edge.shader = edgeOver }
 
     /** Main thread. The background as glass shows it, or null when there is none. */
     fun behind(picture: Bitmap?) {
@@ -60,27 +61,32 @@ object Glass {
     /** Redraws [view] whenever what is behind the glass changes. */
     fun watch(view: View) { watching += view }
 
-    /** A pane. [lone] is for one floating over another app, where what's behind can't be known. */
-    fun pane(c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float, lone: Boolean = false) {
+    /**
+     * A pane. [lone] is for one floating over a film or another app, where what's behind can't be known. [raised] ones have a
+     * soft shadow, which needs room round them to fall on.
+     */
+    fun pane(c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float, lone: Boolean = false, raised: Boolean = true) {
         box.set(l, t, r, b)
         // Over another app it stays as it is: what's there isn't a child's screen.
         if (Kit.young && !lone) return thick(c, radius)
-        if (!lone && !aerial && stamp != null) {
-            c.drawRoundRect(box, radius, radius, through)
-            tint.color = 0x700B1828
-        } else tint.color = if (lone) 0xF20C1726.toInt() else 0xB30C1726.toInt()
-        c.drawRoundRect(box, radius, radius, tint)
+        val clear = !lone && !aerial && stamp != null
+        val body = if (clear) through else tint
+        if (!clear) tint.color = if (lone) 0xDB0B1420.toInt() else 0xC70B1420.toInt()
+        if (raised) body.setShadowLayer(30f, 0f, 8f, 0x66000000) else body.clearShadowLayer()
+        c.drawRoundRect(box, radius, radius, body)
         fit.setScale(r - l, b - t)
         fit.postTranslate(l, t)
-        sheenOver.setLocalMatrix(fit)
-        c.drawRoundRect(box, radius, radius, sheen)
+        glowOver.setLocalMatrix(fit)
+        c.drawRoundRect(box, radius, radius, glow)
         edgeOver.setLocalMatrix(fit)
-        box.inset(1f, 1f)
-        c.drawRoundRect(box, radius - 1f, radius - 1f, edge)
+        box.inset(.75f, .75f)
+        c.drawRoundRect(box, radius - .75f, radius - .75f, edge)
     }
 
     /** For a child: the same glass, with a chunky white rim. A big pane is darker, as there's more to read on it. */
     private fun thick(c: Canvas, radius: Float) {
+        through.clearShadowLayer()
+        tint.clearShadowLayer()
         if (stamp != null) c.drawRoundRect(box, radius, radius, through)
         tint.color = if (stamp == null) 0xE60A1A5C.toInt() else if (box.height() > 150f) 0xB8061454.toInt() else 0x6B061454
         c.drawRoundRect(box, radius, radius, tint)
@@ -91,6 +97,6 @@ object Glass {
     /** The whole screen frosted over, for choosing something. */
     fun screen(c: Canvas) {
         if (stamp != null) c.drawRect(0f, 0f, 1920f, 1080f, frost) else c.drawColor(if (Kit.young) Kit.NAVY else 0xFF0B1626.toInt())
-        c.drawColor(if (Kit.young) 0xA6061454.toInt() else 0xB8081220.toInt())
+        c.drawColor(if (Kit.young) 0xA6061454.toInt() else 0x6B080F1A)
     }
 }

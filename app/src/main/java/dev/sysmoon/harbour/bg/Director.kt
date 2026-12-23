@@ -200,6 +200,15 @@ class Director(private val view: Backdrop, private val store: Store, private val
         settle()
     }
 
+    /** For a film that's about to open: files that may hold a picture for it, the best first, and that picture if it's up already. */
+    fun behind(card: Card): Pair<List<File>, Bitmap?> {
+        val key = scenery.key(card)
+        val own = listOfNotNull(key?.let(scenery::kept))
+        if (up != null) return own to view.picture.takeIf { up == key }
+        // A landscape will do, but not a photo of yours, nor somebody else's film.
+        return own + listOfNotNull(still?.takeIf { it.kind == SceneKind.PHOTO }?.let(store::file)) to null
+    }
+
     private fun ownTurn() = resting && Idle.now() != Idle.HOME && store.ready.any { it.kind == SceneKind.OWN }
 
     /** This TV struggled with an aerial: back to stills, for good. */
@@ -270,7 +279,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
             val file = store.file(scene)
             val picture: Bitmap = try { if (own) Art.frame(file, w, h) else Art.decode(file, w, h) } catch (e: Exception) { store.drop(scene); return@execute }
             // Your own photos only ever show with the menus away, so there is no glass to see them through.
-            val frosted = if (own) null else runCatching { Art.frosted(file) }.getOrNull()
+            val frosted = if (own) null else runCatching { Art.frosted(file, Shade.DARK) }.getOrNull()
             Hub.main.post {
                 // Woken while it was being decoded: your photos stay off the menus.
                 if (own && !resting || young && !own) return@post

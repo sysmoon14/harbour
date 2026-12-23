@@ -95,6 +95,14 @@ object Kit {
         return s.take(n).trimEnd() + "\u2026"
     }
 
+    /** [s] in lines that fit [width], [most] of them, the last cut short if it must be. */
+    fun wrap(s: String, p: Paint, width: Float, most: Int): List<String> {
+        if (s.isEmpty()) return emptyList()
+        val out = arrayListOf("")
+        for (w in s.split(' ')) { val next = if (out.last().isEmpty()) w else out.last() + " " + w; if (out.last().isNotEmpty() && p.measureText(next) > width) out += w else out[out.lastIndex] = next }
+        return (if (out.size > most) out.take(most - 1) + out.drop(most - 1).joinToString(" ") else out).map { cut(it, p, width) }
+    }
+
     fun fill(colour: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour }
 
     fun stroke(colour: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -151,6 +159,12 @@ object Icons {
         "dot" to "M12 9a3 3 0 1 0 0.01 0z",
         "gear" to "M10.19 5.24 L10.42 2.53 L13.58 2.53 L13.81 5.24 L15.50 5.94 L17.57 4.18 L19.82 6.43 L18.06 8.50 L18.76 10.19 L21.47 10.42 L21.47 13.58 L18.76 13.81 L18.06 15.50 L19.82 17.57 L17.57 19.82 L15.50 18.06 L13.81 18.76 L13.58 21.47 L10.42 21.47 L10.19 18.76 L8.50 18.06 L6.43 19.82 L4.18 17.57 L5.94 15.50 L5.24 13.81 L2.53 13.58 L2.53 10.42 L5.24 10.19 L5.94 8.50 L4.18 6.43 L6.43 4.18 L8.50 5.94z M12 8.800a3.200 3.200 0 1 0 0.010 0z",
         "star" to "M12 3.4l2.500 5.400 5.900 0.700 -4.400 4 1.200 5.800 -5.200 -2.900 -5.200 2.900 1.200 -5.800 -4.400 -4 5.900 -0.700z",
+        "parts" to "M5.500 5h13a2.500 2.500 0 0 1 2.500 2.500v9a2.500 2.500 0 0 1 -2.500 2.500h-13a2.500 2.500 0 0 1 -2.500 -2.500v-9a2.500 2.500 0 0 1 2.500 -2.500z M9 5v14 M15 5v14",
+        "words" to "M5.500 5h13a2.500 2.500 0 0 1 2.500 2.500v9a2.500 2.500 0 0 1 -2.500 2.500h-13a2.500 2.500 0 0 1 -2.500 -2.500v-9a2.500 2.500 0 0 1 2.500 -2.500z M7 14.500h5 M14.500 14.500h2.500 M7 11h2.500 M12 11h5",
+        "sound" to "M4 9.500v5h3.500l4.500 4v-13l-4.500 4z M15.500 9a4.500 4.500 0 0 1 0 6 M18 6.500a8 8 0 0 1 0 11",
+        "version" to "M4 9h11v11h-11z M9 9v-5h11v11h-5",
+        "next" to "M6 5l9 7l-9 7z M18.500 5v14",
+        "more" to "M5 10.800a1.200 1.200 0 1 0 0.010 0z M12 10.800a1.200 1.200 0 1 0 0.010 0z M19 10.800a1.200 1.200 0 1 0 0.010 0z",
         "plug" to "M4 7.500h16v5.500l-3 3.500H7l-3 -3.500z M8.500 12h7",
     )
     private val cache = HashMap<String, Path>()

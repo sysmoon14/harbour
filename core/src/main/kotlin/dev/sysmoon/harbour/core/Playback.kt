@@ -7,6 +7,8 @@ import java.util.Locale
 /** A choice of sound in a film. [index] is its place among the file's sound, which is how Silo knows it. */
 data class Sound(val index: Int, val codec: String, val channels: Int, val language: String, val title: String = "", val preset: Boolean = false, val atmos: Boolean = false) {
     val label: String get() = listOf(Tongues.name(language).ifEmpty { title.ifEmpty { "Track ${index + 1}" } }, shape).filter { it.isNotEmpty() }.joinToString("  \u00b7  ") + if (aside) "  \u00b7  $title" else ""
+    /** In a word, for when there's only room for one. */
+    val brief: String get() = if (aside) title else if (atmos) "Atmos" else shape.ifEmpty { Tongues.name(language) }
     private val shape get() = when (channels) { 0 -> ""; 1 -> "Mono"; 2 -> "Stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> "$channels channels" }
     /** Someone talking over the film, rather than the film. */
     val aside get() = title.contains("comment", true) || title.contains("descri", true)
@@ -265,16 +267,19 @@ class Attempt(val id: String, private val installation: String, private val pers
 
 /** The episode after this one, out of a season's list. */
 object Following {
-    data class Episode(val id: String, val line: String)
+    /** [name] may not be known, and [number] says which it is without it. */
+    data class Episode(val id: String, val name: String, val number: String, val picture: String = "") {
+        val line get() = listOf(number, name).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+    }
 
     /** The first in [season] after number [after] that is there to be watched. */
-    fun of(season: JSONObject, after: Int): Episode? {
+    fun of(season: JSONObject, after: Int, base: String = ""): Episode? {
         val a = season.optJSONArray("items") ?: return null
         val all = List(a.length()) { a.getJSONObject(it) }
         // One file can hold two episodes. Having seen it, both have been seen.
         val seen = all.firstOrNull { it.optInt("episode_number") == after }?.optInt("episode_number_end", after)?.coerceAtLeast(after) ?: after
         return all.filter { it.optInt("episode_number") > seen && (it.optJSONArray("files")?.length() ?: 0) > 0 }.minByOrNull { it.optInt("episode_number") }
-            ?.let { Episode(it.getString("content_id"), "Series ${it.optInt("season_number")}, episode ${it.optInt("episode_number")}" + it.said("title").let { t -> if (t.isEmpty()) "" else " \u00b7 $t" }) }
+            ?.let { Episode(it.getString("content_id"), it.said("title"), "Series ${it.optInt("season_number")}, episode ${it.optInt("episode_number")}", it.said("still_url").let { p -> if (p.isEmpty()) "" else Plan.address(base, p) }) }
     }
 
     /** The season after [season], leaving out specials. */

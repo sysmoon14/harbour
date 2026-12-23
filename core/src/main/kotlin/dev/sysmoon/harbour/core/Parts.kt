@@ -77,7 +77,7 @@ class Skips(private val intro: String = "ask", private val recap: Boolean = fals
 }
 
 /** Little pictures of the whole film, many to a sheet, for seeing where a skip would land. */
-class Previews(private val every: Double, val w: Int, val h: Int, private val across: Int, private val down: Int, private val count: Int, val sheets: List<String>) {
+class Previews(val every: Double, val w: Int, val h: Int, private val across: Int, private val down: Int, private val count: Int, val sheets: List<String>) {
     /** One picture: [n] is its place in the film, and the rest is where to cut it from. */
     data class Spot(val n: Int, val sheet: Int, val x: Int, val y: Int)
 

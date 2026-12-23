@@ -41,6 +41,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
         addView(still, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
+    /** The picture that is up, or is on its way up. */
+    val picture: Bitmap? get() = still.now
     val playing: Boolean get() = player?.showing == true
     /** An aerial is playing, or about to. */
     val busy: Boolean get() = player != null
@@ -85,7 +87,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
     }
 
     private class Still(context: Context) : View(context) {
-        private var now: Bitmap? = null
+        var now: Bitmap? = null
+            private set
         private var before: Bitmap? = null
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val mix = Glide(this, 1f, 900)

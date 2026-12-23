@@ -278,7 +278,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         val l: Float; val t: Float; val r: Float; val b: Float
         if (lone) { val away = (1f - p) * (high + FOOT + 10f); l = LEFT; r = RIGHT; t = top + away; b = 1080f - FOOT + away }
         else { l = mix(PILL_L, LEFT, p); r = mix(PILL_L + pillWide(), RIGHT, p); t = mix(PILL_T, top, p); b = mix(PILL_T + PILL_H, 1080f - FOOT, p) }
-        Glass.pane(c, l, t, r, b, if (lone) ROUND else mix(PILL_H / 2f, ROUND, p), lone)
+        Glass.pane(c, l, t, r, b, if (lone) ROUND else mix(PILL_H / 2f, ROUND, p), lone, raised = !lone)
         // What is inside is in its place from the start, and uncovered as the glass opens. Closing, it has gone before the glass gets small.
         val seen = if (lone) 1f else ((p - THIN) / (1f - THIN)).coerceIn(0f, 1f)
         if (seen > 0f) {

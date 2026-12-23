@@ -19,6 +19,7 @@ import java.security.MessageDigest
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /**
  * Little pictures out of the film, for its parts and for seeing where a skip would land. Asked for on the main
@@ -44,7 +45,7 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
     private var tries = 0
 
     // The place being skipped over right now. Only the latest matters, so holding the button never builds a queue.
-    @Volatile private var wanted: Previews.Spot? = null
+    @Volatile private var wanted = emptyList<Previews.Spot>()
     private var cutting = false
     private var last: Bitmap? = null
 
@@ -64,7 +65,7 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
         previews = null
         fetching = false
         later = null
-        wanted = null
+        wanted = emptyList()
         last = null
         cutting = false
         queue.clear()
@@ -89,12 +90,20 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
         for (s in listOf(here, here + 1)) p.sheets.getOrNull(s)?.let { url -> queue.offerLast(Runnable { if (mine == turn) runCatching { save(url) } }) }
     }
 
-    /** The film at [place], or the last one there was while that's on its way: it changes too fast to flash. */
-    fun at(place: Double): Bitmap? {
-        val spot = list()?.at(place) ?: return last
-        kept.get("p${spot.n}")?.let { last = it; return it }
-        if (spot != wanted) { wanted = spot; if (!cutting) cut() }
-        return last
+    /** How far apart these pictures are, or 0 if that isn't known yet. */
+    val every get() = previews?.every ?: 0.0
+
+    /** The film at each of [places], and null for any on their way. The middle one is where a skip would land: the last there was does for it meanwhile, as it changes too fast to flash. */
+    fun round(places: List<Double?>): List<Bitmap?> {
+        val p = list() ?: return List(places.size) { null }
+        val spots = places.map { it?.let(p::at) }
+        val middle = spots.size / 2
+        val all = spots.mapTo(ArrayList()) { s -> s?.let { kept.get("p${it.n}") } }
+        val missing = spots.indices.sortedBy { abs(it - middle) }.mapNotNull { i -> spots[i].takeIf { all[i] == null } }.distinct()
+        if (missing.isNotEmpty() && missing != wanted) { wanted = missing; if (!cutting) cut() }
+        all[middle]?.let { last = it }
+        all[middle] = last
+        return all
     }
 
     /** A new skip begins, somewhere else in the film. */
@@ -105,15 +114,18 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
         val mine = turn
         cutting = true
         hand.execute {
-            val spot = wanted
+            // Chosen now and not when this was asked for, as they may have gone on since.
+            val spot = wanted.firstOrNull { kept.get("p${it.n}") == null }
             val b = if (spot == null || mine != turn) null else runCatching { piece(p, spot) }.onFailure { trouble(it, mine) }.getOrNull()
             // The next one along is where they'll be in a moment.
             if (spot != null && b != null) p.sheets.getOrNull(spot.sheet + 1)?.let { url -> queue.offerLast(Runnable { if (mine == turn) runCatching { save(url) } }) }
             main.post {
                 if (mine != turn) return@post
                 cutting = false
-                if (b != null && spot != null) { kept.put("p${spot.n}", b); last = b; landed() }
-                if (b != null && wanted != spot) cut() else wanted = null
+                if (b == null || spot == null) { wanted = emptyList(); return@post }
+                kept.put("p${spot.n}", b)
+                landed()
+                cut()
             }
         }
     }
@@ -211,6 +223,6 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
         }
         const val MOST = 240
         /** As large as they're ever drawn. */
-        const val WIDE = 346
+        const val WIDE = 530
     }
 }

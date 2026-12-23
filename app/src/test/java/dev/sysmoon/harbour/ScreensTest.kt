@@ -56,7 +56,7 @@ class ScreensTest {
     private fun scene(root: View) {
         val file = System.getenv("HARBOUR_SCENE") ?: return
         fun find(v: View): Backdrop? = v as? Backdrop ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
-        val b = BitmapFactory.decodeFile(file); find(root)!!.show(b, Art.frosted(b))
+        val b = BitmapFactory.decodeFile(file); find(root)!!.show(b, Art.frosted(b, dev.sysmoon.harbour.ui.Shade.DARK))
     }
 
     private fun <T : View> find(v: View, type: Class<T>): T = seek(v, type)!!

@@ -128,7 +128,7 @@ class SecondVersionTest {
     private fun shot(view: View, name: String) {
         System.getenv("HARBOUR_SCENE")?.let { f ->
             fun find(v: View): Backdrop? = v as? Backdrop ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
-            val b = BitmapFactory.decodeFile(f); find(view)!!.show(b, Art.frosted(b))
+            val b = BitmapFactory.decodeFile(f); find(view)!!.show(b, Art.frosted(b, dev.sysmoon.harbour.ui.Shade.DARK))
         }
         view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
         view.layout(0, 0, 1920, 1080)

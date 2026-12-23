@@ -123,7 +123,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
         // The glass is drawn where it is on the screen, so what shows through is what's behind.
         c.save()
         c.translate(-LEFT, -TOP)
-        Glass.pane(c, LEFT, TOP, LEFT + W, TOP + tall, 40f, lone)
+        Glass.pane(c, LEFT, TOP, LEFT + W, TOP + tall, 40f, lone, raised = false)
         c.restore()
         if (n.pictured) {
             if (picture != null) c.drawRoundRect(SIDE, SIDE, SIDE + PW, SIDE + PH, 26f, 26f, image) else {

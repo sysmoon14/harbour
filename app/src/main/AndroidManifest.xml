@@ -70,7 +70,8 @@
             android:launchMode="singleTask"
             android:process=":player"
             android:screenOrientation="landscape"
-            android:taskAffinity="dev.sysmoon.harbour.player" />
+            android:taskAffinity="dev.sysmoon.harbour.player"
+            android:theme="@style/Harbour.Film" />
         <provider android:name=".play.Booth" android:authorities="dev.sysmoon.harbour.player" android:exported="false" />
 
         <activity android:name=".setup.SetupActivity" android:exported="false" android:screenOrientation="landscape" />

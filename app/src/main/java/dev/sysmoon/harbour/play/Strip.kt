@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Shader
 import android.os.SystemClock
 import dev.sysmoon.harbour.core.Part
@@ -41,8 +42,8 @@ class Still {
 
 /** The parts of the film as a row of pictures along the bottom, with the film still going behind. */
 class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(context) {
-    /** The name in lines that fit, and the picture. */
-    private class Tile(val lines: List<String>) { val still = Still(); var since = 0L }
+    /** The name as much of it as fits, and the picture. */
+    private class Tile(val name: String) { val still = Still(); var since = 0L }
 
     var open = false
         private set
@@ -60,29 +61,33 @@ class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(co
     private val spot = Glide(this, 0f, 130)
     private val scroll = Glide(this, 0f, 150)
     private val head = Kit.text(Kit.display, 40f, Kit.TEXT, -.5f)
-    private val name = Kit.text(Kit.strong, 25f, Kit.TEXT)
-    private val time = Kit.text(Kit.strong, 23f, Kit.TEXT)
-    private val foot = Paint().apply { shader = LinearGradient(0f, 540f, 0f, 1080f, intArrayOf(0x0004080F, 0xD904080F.toInt(), 0xF204080F.toInt()), floatArrayOf(0f, .4f, 1f), Shader.TileMode.CLAMP) }
+    private val name = Kit.text(Kit.strong, 30f, Kit.TEXT)
+    private val time = Kit.text(Kit.body, 26f, Kit.TEXT)
+    private val foot = Paint().apply { shader = LinearGradient(0f, 480f, 0f, 1080f, intArrayOf(0x0004080F, 0xA604080F.toInt(), 0xE604080F.toInt()), floatArrayOf(0f, .36f, 1f), Shader.TileMode.CLAMP) }
     private val blank = Kit.fill(0xFF1B2F4A.toInt())
-    private val plate = Kit.fill(0xC704080F.toInt())
+    /** For words on a picture. */
+    private val under = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, H - 160f, 0f, H, 0x0004080F, 0xE004080F.toInt(), Shader.TileMode.CLAMP) }
+    private val shape = Path()
     private val track = Kit.fill(0x66FFFFFF)
     private val gone = Kit.fill(Kit.gold)
     private val ring = Kit.stroke(Kit.gold, 6f)
     /** A child's have a chunky white frame, as on their home screen. */
     private val frame = Kit.stroke(Kit.TEXT, 7f)
     private var round = R
+        set(v) { field = v; shape.rewind(); shape.addRoundRect(0f, 0f, W, H, v, v, Path.Direction.CW) }
+    init { round = R }
 
     override fun dress() {
         gone.color = Kit.gold
         ring.color = Kit.gold
         ring.strokeWidth = if (Kit.young) 9f else 6f
-        round = if (Kit.young) 30f else R
-        tiles = parts.map { Tile(lines(it.name)) }
+        round = if (Kit.young) 34f else R
+        tiles = parts.map(::tile)
         invalidate()
     }
 
     fun show(parts: List<Part>, title: String, here: Int, place: Double) {
-        if (this.parts !== parts) { this.parts = parts; tiles = parts.map { Tile(lines(it.name)) } }
+        if (this.parts !== parts) { this.parts = parts; tiles = parts.map(::tile) }
         this.title = title
         this.here = here
         this.place = place
@@ -119,10 +124,10 @@ class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(co
     override fun paint(c: Canvas) {
         val a = shown.step()
         if (a <= 0f) return
-        val all = if (a < 1f) c.saveLayerAlpha(0f, 540f, 1920f, 1080f, (255 * a).toInt()) else c.save()
-        c.drawRect(0f, 540f, 1920f, 1080f, foot)
+        val all = if (a < 1f) c.saveLayerAlpha(0f, 480f, 1920f, 1080f, (255 * a).toInt()) else c.save()
+        c.drawRect(0f, 480f, 1920f, 1080f, foot)
         c.translate(0f, (1f - a) * 50f)
-        c.drawText(title, 96f, TOP - 32f, head)
+        c.drawText(title, 96f, TOP - 40f, head)
         val x0 = 96f - scroll.step()
         val s = spot.step()
         for (i in parts.indices) if (i != at) tile(c, i, x0 + i * STEP, (1f - abs(i - s)).coerceIn(0f, 1f))
@@ -139,38 +144,40 @@ class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(co
         if (b == null) t.since = 0L else if (t.since == 0L) t.since = SystemClock.uptimeMillis()
         c.save()
         c.translate(x, TOP)
-        if (lift > 0f) (1f + .06f * lift).let { c.scale(it, it, W / 2f, H / 2f) }
+        if (lift > 0f) (1f + .03f * lift).let { c.scale(it, it, W / 2f, H / 2f) }
         val seen = if (b == null) 0f else ((SystemClock.uptimeMillis() - t.since) / 140f).coerceIn(0f, 1f)
         if (seen < 1f) c.drawRoundRect(0f, 0f, W, H, round, round, blank)
         if (b != null) { t.still.draw(c, b, W, H, round, seen); if (seen < 1f) postInvalidateOnAnimation() }
-        if (Kit.young) c.drawRoundRect(3f, 3f, W - 3f, H - 3f, round - 3f, round - 3f, frame)
+        c.drawRoundRect(0f, 0f, W, H, round, round, under)
+        val edge = if (Kit.young) 30f else 24f
+        val low = H - if (Kit.young) 34f else 30f
         val said = Skip.clock(p.start)
-        val wide = time.measureText(said) + 24f
-        val edge = if (Kit.young) 18f else 12f
-        c.drawRoundRect(edge, H - edge - 38f, edge + wide, H - edge - 2f, 10f, 10f, plate)
-        c.drawText(said, edge + 12f, H - edge - 12f, time)
+        // A scene without a name has its time where the name would be.
+        c.drawText(said, if (t.name.isEmpty()) edge else W - edge - time.measureText(said), low, time)
+        c.drawText(t.name, edge, low, name)
         if (i == here) {
-            c.drawRoundRect(14f, H + 12f, W - 14f, H + 18f, 3f, 3f, track)
-            c.drawRoundRect(14f, H + 12f, 14f + (W - 28f) * ((place - p.start) / (p.end - p.start)).coerceIn(.02, 1.0).toFloat(), H + 18f, 3f, 3f, gone)
+            c.save()
+            c.clipPath(shape)
+            // Clear of the white edge a child's have.
+            val on = H - if (Kit.young) 15f else 9f
+            c.drawRect(0f, on, W, H, track)
+            c.drawRect(0f, on, W * ((place - p.start) / (p.end - p.start)).coerceIn(.02, 1.0).toFloat(), H, gone)
+            c.restore()
         }
+        if (Kit.young) c.drawRoundRect(3f, 3f, W - 3f, H - 3f, round - 3f, round - 3f, frame)
         if (lift > 0f) { ring.alpha = (255 * lift).toInt(); c.drawRoundRect(-3f, -3f, W + 3f, H + 3f, round + 3f, round + 3f, ring) }
         c.restore()
-        t.lines.forEachIndexed { n, l -> c.drawText(l, x + 6f, TOP + H + 52f + n * 32f, name) }
     }
 
-    private fun lines(s: String): List<String> {
-        if (s.isEmpty()) return emptyList()
-        val out = arrayListOf("")
-        for (w in s.split(' ')) { val next = if (out.last().isEmpty()) w else out.last() + " " + w; if (out.last().isNotEmpty() && name.measureText(next) > W - 12f) out += w else out[out.lastIndex] = next }
-        return if (out.size > 2) listOf(out[0], Kit.cut(out.drop(1).joinToString(" "), name, W - 12f)) else out.map { Kit.cut(it, name, W - 12f) }
-    }
+    private fun tile(p: Part) = Tile(Kit.cut(p.name, name, W - 78f - time.measureText(Skip.clock(p.start))))
 
     private companion object {
-        const val W = 326f
-        const val H = 184f
-        const val R = 16f
+        const val W = 500f
+        const val H = 281f
+        const val R = 20f
         const val STEP = W + 24f
-        const val TOP = 770f
-        const val SHOWN = 5
+        const val TOP = 712f
+        /** Nearly four fit across, so there is always some of the next one to be seen. */
+        const val SHOWN = 3
     }
 }

@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import dev.sysmoon.harbour.core.Toy
 import dev.sysmoon.harbour.core.Toys
 import dev.sysmoon.harbour.link.Art
+import dev.sysmoon.harbour.ui.Shade
 
 /** The scenes drawn for a child's screen. They come with the app, so there is nothing to download and nothing to wait for. */
 class Toybox(context: Context) {
@@ -20,7 +21,7 @@ class Toybox(context: Context) {
             if (info.size.width != w || info.size.height != h) d.setTargetSize(w, h)
         }
         val small = assets.open(file).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 }) }
-        return picture to runCatching { small?.let(Art::frosted) }.getOrNull()
+        return picture to runCatching { small?.let { Art.frosted(it, Shade.SOFT) } }.getOrNull()
     }
 
     private companion object { const val BOX = "scenes" }

@@ -24,6 +24,7 @@ import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.play.Strip
 import dev.sysmoon.harbour.setup.SetupActions
 import dev.sysmoon.harbour.ui.Chooser
+import dev.sysmoon.harbour.ui.Curtain
 import dev.sysmoon.harbour.ui.Kit
 import org.json.JSONObject
 import org.junit.After
@@ -31,6 +32,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -156,7 +158,7 @@ class PlayerTest {
             path.endsWith("/replan") -> Answer(200, decision(JSONObject(x.body).getJSONObject("selected_tracks").getJSONObject("audio").getInt("index")))
             path.endsWith("/progress") -> Answer(progress, "{}")
             path == "/playback/s1" -> Answer(200, "{}")
-            path == "/catalog/series/show/seasons/1/episodes" -> Answer(200, """{"items":[{"content_id":"e4","season_number":1,"episode_number":4,"title":"The One","files":[{}]},{"content_id":"e5","season_number":1,"episode_number":5,"title":"The Next One","files":[{}]}]}""")
+            path == "/catalog/series/show/seasons/1/episodes" -> Answer(200, """{"items":[{"content_id":"e4","season_number":1,"episode_number":4,"title":"The One","files":[{}]},{"content_id":"e5","season_number":1,"episode_number":5,"title":"The Next One","still_url":"/api/v2/still/7.jpg?sig=1","files":[{}]}]}""")
             path == "/catalog/series/show/seasons" -> Answer(200, """{"items":[{"season_number":1}]}""")
             path.endsWith(".vtt") -> Answer(200, "WEBVTT\n\n00:00.000 --> 20:00.000\nHello there,\nit's snowing\n")
             path.startsWith("/subtitle-prefs/") || path.startsWith("/audio-prefs/") -> Answer(204, "")
@@ -200,7 +202,7 @@ class PlayerTest {
         c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Hub.silo.profile!!, fresh)).setup()
         until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }
     }
-    private fun watching() { open(); p.picture(); looper.idleFor(Duration.ofMillis(400)) }
+    private fun watching() { open(); p.picture(); looper.idleFor(Duration.ofMillis(400)); assertFalse("the film speaks for itself", controls.up || curtain.up) }
 
     private fun key(code: Int, times: Int = 1) = repeat(times) {
         val t = android.os.SystemClock.uptimeMillis()
@@ -209,6 +211,7 @@ class PlayerTest {
     private val ok = KeyEvent.KEYCODE_DPAD_CENTER; private val left = KeyEvent.KEYCODE_DPAD_LEFT; private val right = KeyEvent.KEYCODE_DPAD_RIGHT
     private val up = KeyEvent.KEYCODE_DPAD_UP; private val down = KeyEvent.KEYCODE_DPAD_DOWN; private val back = KeyEvent.KEYCODE_BACK
     private fun <T : View> find(type: Class<T>, v: View = a.window.decorView): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(type, g.getChildAt(it)) } }
+    private fun glimpse(at: Double) = controls.round(listOf(null, null, at, null, null))[2]
     private val panel get() = find(Panel::class.java)!!
     private val controls get() = find(Controls::class.java)!!
     private fun choose(id: String) { key(up, 9); repeat(9) { if (panel.picked?.id == id) return key(ok); key(down) }; throw AssertionError("no $id in the list") }
@@ -224,10 +227,17 @@ class PlayerTest {
     }
     /** Drawn without keeping it, as the pictures are only asked for by being looked at. */
     private fun drawn() {
-        val canvas = Canvas(sheet).apply { drawColor(0xFF000000.toInt()) }
+        val canvas = Canvas(sheet); film(canvas)
         val stage = controls.parent as ViewGroup
-        (0 until stage.childCount).map(stage::getChildAt).filter { it is dev.sysmoon.harbour.ui.Layer }.forEach { canvas.saveLayerAlpha(0f, 0f, 1920f, 1080f, (it.alpha * 255).toInt()); it.draw(canvas); canvas.restore() }
+        (0 until stage.childCount).map(stage::getChildAt).filter { it is dev.sysmoon.harbour.ui.Layer && it.visibility == View.VISIBLE }.forEach { canvas.saveLayerAlpha(0f, 0f, 1920f, 1080f, (it.alpha * 255).toInt()); it.draw(canvas); canvas.restore() }
     }
+    /** Something bright to have it all on: hills, a sky and a sun. */
+    private fun film(c: Canvas) {
+        c.drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 0f, 1080f, intArrayOf(0xFF3E6C9E.toInt(), 0xFFE9B489.toInt(), 0xFF5A6B4A.toInt()), floatArrayOf(0f, .55f, 1f), android.graphics.Shader.TileMode.CLAMP) })
+        c.drawCircle(1380f, 420f, 90f, ink(0xFFFFE9C4.toInt()))
+        c.drawOval(-300f, 620f, 1300f, 1500f, ink(0xFF39543C.toInt())); c.drawOval(800f, 700f, 2400f, 1600f, ink(0xFF27402F.toInt()))
+    }
+    private val curtain get() = find(Curtain::class.java)!!
     private val sheet by lazy { Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888) }
 
     @Test fun `off until it's asked for, and then OK plays it here`() {
@@ -259,8 +269,8 @@ class PlayerTest {
         assertEquals("p1", said("/playback/start").single().headers["x-profile-id"]); assertEquals("p1", start.getString("profile_id")); assertFalse("Silo knows where", start.has("start_position"))
         assertTrue(start.getJSONArray("client_features").length() > 0 && start.has("client_capabilities") && start.has("client_playback_context"))
         assertEquals("${silo.url}/api/v2/stream/s1?n=1" to 61_000L, p.played.single()); assertTrue(p.going)
-        shot("player-opening")
-        p.picture(); shot("player-controls")
+        assertTrue(curtain.up); assertEquals("Some Show", curtain.title); assertFalse(controls.up); shot("player-opening")
+        p.picture(); assertFalse(curtain.up); looper.idleFor(Duration.ofMillis(400)); assertEquals(View.GONE, curtain.visibility); assertFalse(controls.up); key(ok); shot("player-controls")
         looper.idleFor(Duration.ofSeconds(5)); assertFalse("out of the way", controls.up)
         until("Silo hears about it") { said("/progress").isNotEmpty() }
         JSONObject(said("/progress")[0].body).let { assertEquals(61.0, it.getDouble("position"), 1.0); assertFalse(it.getBoolean("is_paused")); assertEquals("home-1", it.getString("installation_id")) }
@@ -314,7 +324,7 @@ class PlayerTest {
     }
 
     @Test fun `how good it is`() {
-        looks = """"dolby_vision":true,"hdr10":true"""; watching(); assertEquals(listOf("4K", "Dolby Vision", "5.1"), controls.quality); shot("player-quality")
+        looks = """"dolby_vision":true,"hdr10":true"""; watching(); assertEquals(listOf("4K", "Dolby Vision", "5.1"), controls.quality); key(ok); shot("player-quality")
         // Made smaller on its way here, so that's what is said.
         looks = ""; tall = 1080; delivery = "server_transcode_hls"; burnt = true; key(down); choose("words"); choose("file:42:subtitle:2"); until("sent again") { p.played.size == 2 }
         assertEquals(listOf("1080p", "5.1"), controls.quality)
@@ -349,7 +359,7 @@ class PlayerTest {
         until("off for the show") { said("/subtitle-prefs/show").size == 3 }; assertEquals("off", JSONObject(said("/subtitle-prefs/show").last().body).getString("subtitle_mode"))
         // The other sound.
         p.picture(); key(down); choose("sound"); choose("1"); until("the commentary") { p.played.size == 4 }
-        assertEquals(1, JSONObject(said("/replan").last().body).getJSONObject("selected_tracks").getJSONObject("audio").getInt("index")); assertTrue("Commentary" in note("sound"))
+        assertEquals(1, JSONObject(said("/replan").last().body).getJSONObject("selected_tracks").getJSONObject("audio").getInt("index")); assertEquals("Commentary", note("sound"))
     }
 
     @Test fun `subtitles they always have are there from the start`() {
@@ -361,10 +371,10 @@ class PlayerTest {
     @Test fun `the next episode offers itself, and plays`() {
         watching()
         until("known") { said("/episodes").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(5))
-        p.position = 1_410_000; looper.idleFor(Duration.ofSeconds(1)); assertEquals("as the credits begin", "Series 1, episode 5 \u00b7 The Next One", controls.next)
-        shot("player-next")
-        key(back); looper.idleFor(Duration.ofSeconds(1)); assertEquals("they want the credits", "", controls.next); assertFalse(a.isFinishing)
-        key(left); looper.idleFor(Duration.ofSeconds(2)); p.position = 1_480_000; looper.idleFor(Duration.ofSeconds(1)); assertTrue(controls.next.isNotEmpty()); assertTrue(controls.nextIn in 18..21)
+        p.position = 1_410_000; looper.idleFor(Duration.ofSeconds(1)); assertEquals("as the credits begin", "The Next One", controls.next!!.name); assertEquals("Series 1, episode 5", controls.next!!.number); assertTrue(controls.nextIn in 85..90)
+        until("its picture") { drawn(); controls.ahead() != null }; shot("player-next")
+        key(back); looper.idleFor(Duration.ofSeconds(1)); assertNull("they want the credits", controls.next); assertFalse(a.isFinishing)
+        key(left); looper.idleFor(Duration.ofSeconds(2)); p.position = 1_480_000; looper.idleFor(Duration.ofSeconds(1)); assertNotNull(controls.next); assertTrue(controls.nextIn in 18..21); key(up); shot("player-next-controls");
         p.position = 1_500_000; p.become(Player.STATE_ENDED)
         until("the next one") { players.size == 2 && p.played.isNotEmpty() }
         until("the last one is over") { said("/playback/s1", "DELETE").isNotEmpty() }
@@ -425,7 +435,7 @@ class PlayerTest {
         val tasks = shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.app.ActivityManager::class.java))
         fun behind(activities: Int) = tasks.setAppTasks(listOf(org.robolectric.shadows.ShadowAppTask.newInstance().also { shadowOf(it).setTaskInfo(android.app.ActivityManager.RecentTaskInfo().apply { baseActivity = home; numActivities = activities }) }))
         fun started() = generateSequence { shadowOf(a).nextStartedActivity }.mapNotNull { it.component?.className }.toList()
-        watching(); assertTrue("the title is still up, and one press is still enough", controls.up); behind(1); key(back); assertTrue(a.isFinishing)
+        watching(); behind(1); key(back); assertTrue("one press is enough", a.isFinishing)
         assertEquals("it's right behind", emptyList<String>(), started())
         c.pause().stop().destroy()
         watching(); key(up); key(back); assertFalse("asked for, so they go first", controls.up || a.isFinishing); behind(0); key(back); assertTrue(a.isFinishing)
@@ -434,7 +444,7 @@ class PlayerTest {
 
     @Test fun `up shows the chapters, and OK goes to one`() {
         about = chapters; watching()
-        assertTrue(controls.hint, "Up for chapters" in controls.hint); assertEquals(9, controls.parts.size)
+        assertEquals("Chapters", controls.above); assertEquals("Subtitles, sound and more", controls.below); key(ok); assertEquals(9, controls.parts.size)
         shot("player-notches")
         p.position = 500_000; key(up); assertTrue(strip.open); assertFalse("one thing at a time", controls.up)
         assertEquals("opens on the one that's on", 480.0, strip.picked!!.start, 0.0)
@@ -447,28 +457,31 @@ class PlayerTest {
         key(up); key(back); assertFalse(strip.open || a.isFinishing); key(up); key(down); assertFalse(strip.open); assertFalse(panel.open)
         key(up); looper.idleFor(Duration.ofSeconds(21)); assertFalse(strip.open); assertEquals(1, p.sought.size)
         // From the menu, and out of a pause.
-        p.position = 170_000; stopIt(); assertEquals("The Long Way Round", note("parts")); key(down); choose("parts"); assertTrue(strip.open); assertFalse(panel.open)
+        p.position = 170_000; stopIt(); key(down); choose("parts"); assertTrue(strip.open); assertFalse(panel.open)
         key(right); key(ok); assertEquals(320_000L, p.sought.last()); assertTrue("they want to see it", p.going)
         assertEquals("the pictures are only fetched once", 1, said("/still/3.jpg").size)
+        // What's seldom wanted is one step further in.
+        key(down); choose("more"); assertEquals(listOf("start", "silo"), listOf(panel.picked!!.id).plus(run { key(down); panel.picked!!.id })); shot("player-more"); key(back); assertEquals("menu", panel.kind); assertEquals("more", panel.picked!!.id); key(down); choose("more"); choose("start"); assertEquals(0L, p.sought.last())
     }
 
     @Test fun `a film with no chapters is cut into scenes, with pictures out of the film`() {
         about = ""","trickplay_available":true"""; watching()
-        assertTrue("Up for scenes" in controls.hint); assertTrue("they aren't real, so the bar doesn't show them", controls.parts.isEmpty()); assertEquals("nothing fetched yet", 0, said("/trickplay").size)
+        assertEquals("Scenes", controls.above); assertTrue("they aren't real, so the bar doesn't show them", controls.parts.isEmpty()); assertEquals("nothing fetched yet", 0, said("/trickplay").size)
         key(up); assertEquals(0.0, strip.picked!!.start, 0.0); until("the pictures") { drawn(); said("/sheet/0.jpg").isNotEmpty() }; rest(); shot("player-scenes")
         assertEquals(1, said("/trickplay").size); key(right, 4); assertEquals("every two minutes, for a short one", 480.0, strip.picked!!.start, 0.0); key(ok); assertEquals(480_000L, p.sought.single())
     }
 
     @Test fun `nothing to choose between, so up is only the controls`() {
         watching(); looper.idleFor(Duration.ofSeconds(5)); assertFalse(controls.up)
-        key(up); assertFalse(strip.open); assertTrue(controls.up); assertTrue(controls.hint.startsWith("Down for sound")); key(right); shot("player-no-pictures"); assertEquals(0, said("/trickplay").size)
+        key(up); assertFalse(strip.open); assertTrue(controls.up); assertEquals("", controls.above); key(right); shot("player-no-pictures"); assertEquals(0, said("/trickplay").size)
     }
 
     @Test fun `skipping shows what's there`() {
-        about = chapters; watching(); key(right, 2); assertNull("not until it's here", controls.glimpse(81.0))
-        until("here") { controls.target = 81.0; drawn(); controls.glimpse(81.0) != null }
-        until("the right one") { controls.target = 81.0; drawn(); controls.glimpse(81.0)!!.copy(Bitmap.Config.ARGB_8888, false).getPixel(20, 20).let { c -> val w = shade(8); listOf(16, 8, 0).all { Math.abs((c shr it and 255) - (w shr it and 255)) < 12 } } }
-        controls.target = 81.0; shot("player-glimpse"); controls.target = 1_480.0; shot("player-glimpse-end")
+        about = chapters; watching(); key(right, 2); assertNull("not until it's here", glimpse(81.0))
+        until("here") { controls.target = 81.0; drawn(); glimpse(81.0) != null }
+        until("the right one") { controls.target = 81.0; drawn(); glimpse(81.0)!!.copy(Bitmap.Config.ARGB_8888, false).getPixel(20, 20).let { c -> val w = shade(8); listOf(16, 8, 0).all { Math.abs((c shr it and 255) - (w shr it and 255)) < 12 } } }
+        looper.idleFor(Duration.ofSeconds(1)); controls.target = 81.0; shot("player-glimpse"); until("both ends") { controls.target = 1_480.0; drawn(); said("/sheet/1.jpg").isNotEmpty() }; rest(300); shot("player-glimpse-end")
+        until("nothing before the beginning, or after the end") { controls.round(listOf(null, null, 5.0, 15.0, 25.0)).map { it != null } == listOf(false, false, true, true, true) }
         // Paused for so long that the addresses have run out: asked for again, and only then.
         expired = true; File(RuntimeEnvironment.getApplication().cacheDir, "film").deleteRecursively()
         until("a new list") { controls.target = 1_000.0; drawn(); said("/trickplay").size == 2 }
@@ -483,7 +496,7 @@ class PlayerTest {
     @Test fun `its own lettering, and whose it is`() {
         val named = Card("m", CardKind.TITLE, "Some Show", "Silo", "Series 1, episode 4", target = "e4", position = 61.0, logo = "${silo.url}/api/v2/art/logo.png?sig=1", silo = SiloFacts("e4", "episode", "show", "in_progress"))
         open(card = named); assertEquals("Nell", controls.who!!.name)
-        until("both") { controls.logo != null && controls.face != null }; p.picture(); shot("player-logo"); assertFalse(controls.hold)
+        until("both") { controls.logo != null && controls.face != null }; assertSame(controls.logo, curtain.logo); assertSame(controls.face, curtain.face); shot("player-opening-logo"); p.picture(); looper.idleFor(Duration.ofMillis(400)); key(ok); shot("player-logo"); assertFalse(controls.hold)
         // The next one is the same show, and the same person.
         until("known") { said("/episodes").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1)); key(KeyEvent.KEYCODE_MEDIA_NEXT); until("next") { players.size == 2 }; assertNotNull(controls.logo); assertEquals("Nell", controls.who!!.name)
         // A film with none, and it's the name after all.
@@ -495,14 +508,14 @@ class PlayerTest {
     @Test fun `a child's chapters`() {
         about = chapters
         c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Profile("p1", "Nell", false, "\uD83E\uDD8A", child = true), false)).setup()
-        until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }; p.picture(); looper.idleFor(Duration.ofMillis(400)); shot("player-child")
+        until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }; shot("player-child-opening"); p.picture(); looper.idleFor(Duration.ofMillis(400)); key(ok); shot("player-child"); key(down); shot("player-child-menu"); key(back)
         key(up); until("the pictures") { drawn(); said("/still/0.jpg").isNotEmpty() }; rest(); shot("player-child-chapters"); assertTrue(Kit.young)
     }
 
     @Test fun `skip the intro`() {
         about = ""","intro":{"start_seconds":100,"end_seconds":160},"recap":{"start_seconds":70,"end_seconds":98}"""; watching(); assertEquals("", controls.leap)
         p.position = 72_000; looper.idleFor(Duration.ofSeconds(1)); assertEquals("Skip recap", controls.leap)
-        p.position = 101_000; looper.idleFor(Duration.ofSeconds(1)); assertEquals("Skip intro", controls.leap); shot("player-intro")
+        p.position = 101_000; looper.idleFor(Duration.ofSeconds(1)); assertEquals("Skip intro", controls.leap); assertEquals(111.0, controls.leapEnds, 1.0); shot("player-intro")
         p.position = 113_000; looper.idleFor(Duration.ofSeconds(1)); assertEquals("OK is for pausing again", "", controls.leap)
         key(right); looper.idleFor(Duration.ofSeconds(1)); assertEquals("they're looking for the end of it", "Skip intro", controls.leap)
         key(ok); assertEquals(160_000L, p.sought.last()); assertTrue(p.going); looper.idleFor(Duration.ofSeconds(1)); assertEquals("", controls.leap)
@@ -524,7 +537,7 @@ class PlayerTest {
     }
 
     @Test fun `stopping for the night`() {
-        watching(); assertEquals("Off", note("sleep")); key(down); choose("sleep"); shot("player-sleep"); choose("15"); assertEquals("15 minutes left", note("sleep"))
+        watching(); assertEquals("Off", note("sleep")); key(down); choose("sleep"); shot("player-sleep"); choose("15"); assertEquals("15 min left", note("sleep"))
         looper.idleFor(Duration.ofMinutes(14)); assertTrue(p.going); looper.idleFor(Duration.ofMinutes(2)); assertFalse(p.going); assertFalse(a.isFinishing)
         assertEquals("the TV may rest", 0, a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); assertEquals("Off", note("sleep"))
         assertTrue("still said", controls.up); key(ok); assertTrue(p.going); until("known") { said("/episodes").isNotEmpty() }; key(down); choose("sleep"); choose("-1"); looper.idleFor(Duration.ofSeconds(1)); p.become(Player.STATE_ENDED); assertTrue("not on to the next", a.isFinishing)

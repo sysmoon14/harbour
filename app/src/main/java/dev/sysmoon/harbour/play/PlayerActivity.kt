@@ -22,6 +22,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.media3.common.C
@@ -51,6 +52,7 @@ import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Film
 import dev.sysmoon.harbour.core.Following
 import dev.sysmoon.harbour.core.Mark
+import dev.sysmoon.harbour.core.Part
 import dev.sysmoon.harbour.core.Parts
 import dev.sysmoon.harbour.core.Plan
 import dev.sysmoon.harbour.core.Previews
@@ -63,6 +65,7 @@ import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.Net
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.ui.Choice
+import dev.sysmoon.harbour.ui.Curtain
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.OK
 import dev.sysmoon.harbour.ui.Toast
@@ -103,6 +106,7 @@ class PlayerActivity : Activity() {
     private lateinit var stage: FrameLayout
     private lateinit var video: SurfaceView
     private lateinit var lines: Lines
+    private lateinit var curtain: Curtain
     private lateinit var controls: Controls
     private lateinit var strip: Strip
     private lateinit var panel: Panel
@@ -117,6 +121,8 @@ class PlayerActivity : Activity() {
     private var chosen: Words? = null
     private var captions: Captions? = null
     private var next: Following.Episode? = null
+    /** A picture from [next], fetched as a chapter's is. */
+    private var teaser: Part? = null
     private var declined = false
     /** Each new way of showing the film. An answer to an older question is let go. */
     private var turn = 0
@@ -130,8 +136,9 @@ class PlayerActivity : Activity() {
     private var untouched = 0
     private var pressed = 0L
     private var steps = ""
-    /** Whether they've pressed anything since this one began. */
+    /** Whether they've pressed anything since this one began, and when it was there to be seen. */
     private var touched = false
+    private var began = 0L
     // Something to skip: which, since where in the film, and what has been skipped by itself or waved away.
     private var skips = Skips()
     private var inside: Mark? = null
@@ -150,15 +157,18 @@ class PlayerActivity : Activity() {
         Kit.dress(intent.getBooleanExtra(CHILD, false))
         video = SurfaceView(this)
         lines = Lines(this)
+        curtain = Curtain(this)
         controls = Controls(this)
         frames = Frames(File(cacheDir, "film")) { controls.invalidate(); strip.invalidate() }
         strip = Strip(this, frames::of)
-        controls.glimpse = frames::at
+        controls.round = frames::round
+        controls.each = { frames.every }
+        controls.ahead = { teaser?.let(frames::of) }
         panel = Panel(this)
         toast = Toast(this)
         stage = FrameLayout(this).apply {
             setBackgroundColor(0xFF000000.toInt())
-            listOf(video, lines, controls, strip, panel, toast).forEach(::addView)
+            listOf(video, lines, curtain, controls, strip, panel, toast).forEach(::addView)
             isFocusable = true
             isFocusableInTouchMode = true
             defaultFocusHighlightEnabled = false
@@ -166,10 +176,14 @@ class PlayerActivity : Activity() {
         setContentView(stage)
         stage.requestFocus()
         stage.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        fun rise() = lines.raise(if (strip.open) 1.35f else if (controls.up) 1f else 0f)
+        fun rise() {
+            lines.raise(if (strip.open) 1.2f else if (controls.up) 1f else 0f)
+            curtain.bare = strip.open || controls.up || panel.open
+            controls.quietly = curtain.up && !curtain.bare
+        }
         controls.onUp = { rise() }
         // One thing at a time to look at.
-        panel.onOpen = { if (it) controls.show(false) else if (paused) wake() }
+        panel.onOpen = { if (it) controls.show(false) else if (paused) wake(); rise() }
         strip.onOpen = { if (it) controls.show(false) else { main.removeCallbacks(fold); if (paused) wake() }; rise() }
         session = MediaSession(this, "Harbour").apply {
             setCallback(object : MediaSession.Callback() {
@@ -184,6 +198,15 @@ class PlayerActivity : Activity() {
             isActive = true
         }
         asked(intent)
+        // What's on the screen stays there until there's a picture to put in its place, if that's soon.
+        val by = SystemClock.uptimeMillis() + 400
+        stage.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if ((!curtain.settled || curtain.hold) && SystemClock.uptimeMillis() < by) return false
+                stage.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
     }
 
     /** Another film was chosen while this one was still about. */
@@ -219,14 +242,18 @@ class PlayerActivity : Activity() {
         controls.face = null
         controls.who = who.takeIf { it.name.isNotEmpty() }
         controls.hold = logo.isNotEmpty()
+        curtain.logo = null
+        curtain.face = null
+        curtain.who = controls.who
+        curtain.hold = controls.hold
         if (logo.isEmpty() && who.picture.isEmpty()) return
         Thread({
             fun read(path: String?) = path?.let { p -> runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(p))) }.getOrNull() }
             val (l, f) = runCatching { counter.look(person, logo) }.getOrNull()?.let { read(it.first) to read(it.second) } ?: (null to null)
-            main.post { if (of === intent && !gone) { controls.logo = l; controls.face = f; controls.hold = false } }
+            main.post { if (of === intent && !gone) { controls.logo = l; controls.face = f; controls.hold = false; curtain.logo = l; curtain.face = f; curtain.hold = false } }
         }, "film look").start()
         // It may have to be fetched, and by then they'd want to know what's on.
-        main.postDelayed({ if (of === intent) controls.hold = false }, 1_200)
+        main.postDelayed({ if (of === intent) { controls.hold = false; curtain.hold = false } }, 1_200)
     }
 
     override fun onStart() {
@@ -277,14 +304,18 @@ class PlayerActivity : Activity() {
         touched = false
         controls.title = title
         controls.line = line
-        controls.next = ""
+        controls.next = null
         controls.leap = ""
         controls.target = null
         controls.parts = emptyList()
-        controls.hint = ""
+        controls.above = ""
+        controls.below = ""
         controls.waiting = true
         controls.at(0.0, 0.0, 0.0)
-        controls.show(true)
+        controls.show(false)
+        curtain.title = title
+        curtain.show(intent.getStringArrayExtra(BEHIND).orEmpty().map(::File), solid = true)
+        controls.quietly = true
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         engine()
     }
@@ -321,10 +352,12 @@ class PlayerActivity : Activity() {
         seen = false
         declined = false
         next = null
+        teaser = null
         controls.title = n.film.title
         controls.line = n.film.line
         controls.parts = if (n.own) n.parts else emptyList()
-        controls.hint = (if (n.parts.isEmpty()) "Down" else "Up for ${n.called.lowercase()}, down") + " for sound, subtitles and more"
+        controls.above = if (n.parts.isEmpty()) "" else n.called
+        controls.below = "Subtitles, sound and more"
         inside = null
         passed.clear()
         waved.clear()
@@ -338,7 +371,7 @@ class PlayerActivity : Activity() {
         if (chosen?.burnt == true && n.plan.burnt != chosen?.id) other("track_change", n.plan.start + n.plan.offset) else show(n.plan, back = pressed > 0)
         if (n.film.series.isNotEmpty()) asks.execute {
             val e = runCatching { following(n) }.onFailure { Log.w("Harbour", "What comes next: ${it.message}") }.getOrNull()
-            main.post { if (now === n) next = e }
+            main.post { if (now === n) { next = e; teaser = e?.picture?.takeIf { it.isNotEmpty() }?.let { Part("", 0.0, 0.0, it) } } }
         }
         // Few films have anything to skip, and then there's nothing to ask.
         if (n.film.marks.any { it.kind != Mark.Kind.PREVIEW }) asks.execute {
@@ -351,9 +384,9 @@ class PlayerActivity : Activity() {
 
     private fun following(n: Now): Following.Episode? {
         val f = n.film
-        fun season(s: Int) = counter.ask("/catalog/series/${Uri.encode(f.series)}/seasons/$s/episodes", "GET", null, n.person, n.proof)
-        return Following.of(season(f.season), f.episode)
-            ?: Following.season(counter.ask("/catalog/series/${Uri.encode(f.series)}/seasons", "GET", null, n.person, n.proof), f.season)?.let { Following.of(season(it), 0) }
+        fun season(s: Int) = counter.ask("/catalog/series/${Uri.encode(f.series)}/seasons/$s/episodes?still_width=${Frames.WIDE}", "GET", null, n.person, n.proof)
+        return Following.of(season(f.season), f.episode, n.base)
+            ?: Following.season(counter.ask("/catalog/series/${Uri.encode(f.series)}/seasons", "GET", null, n.person, n.proof), f.season)?.let { Following.of(season(it), 0, n.base) }
     }
 
     /** The same film, or another, from [at]. */
@@ -436,7 +469,12 @@ class PlayerActivity : Activity() {
             }
             Log.i("Harbour", "Film: $note ($steps). ${n.plan.way}, ${n.plan.why}: ${n.plan.picture}")
             pressed = 0
-            wake()
+            began = SystemClock.uptimeMillis()
+            // The film speaks for itself, unless this is coming back to one.
+            val opened = curtain.up
+            curtain.lift()
+            controls.quietly = false
+            if (!opened || controls.up || paused) wake()
             main.postDelayed(ahead, 15_000)
         }
 
@@ -493,20 +531,20 @@ class PlayerActivity : Activity() {
     private fun offer(n: Now, at: Double) {
         val e = next
         val from = Skip.offer(n.film.credits, n.plan.length)
-        if (e == null || declined || n.plan.length <= 0 || at < from || controls.target != null || strip.open) { controls.next = ""; return }
-        controls.next = e.line
-        val rest = (n.plan.length - at).toInt()
-        controls.nextIn = if (goesOn && rest <= 30) rest else -1
+        if (e == null || declined || n.plan.length <= 0 || at < from || controls.target != null || strip.open) { controls.next = null; return }
+        controls.next = e
+        controls.nextIn = if (goesOn) (n.plan.length - at).toInt() else -1
     }
     private val goesOn get() = untouched < ENOUGH && bedtime != LAST
 
     /** Offers to skip the intro as it begins, for a few seconds, and again if they skip about inside it. Or just does, if that's what they've told Silo they like. */
     private fun leaps(n: Now, at: Double) {
-        val m = if (!seen || controls.waiting || controls.target != null || strip.open || panel.open || controls.next.isNotEmpty()) null else n.film.skippable(at, n.plan.length)
+        val m = if (!seen || controls.waiting || controls.target != null || strip.open || panel.open || controls.next != null) null else n.film.skippable(at, n.plan.length)
         if (m == null || m in waved || !skips.offers(m.kind)) { inside = null; controls.leap = ""; return }
         if (m !== inside) { inside = m; since = at }
         val what = when (m.kind) { Mark.Kind.RECAP -> "recap"; Mark.Kind.CREDITS -> "credits"; else -> "intro" }
         if (skips.byItself(m.kind) && passed.add(m)) { go(m.end); toast.say("Skipped the $what"); return }
+        controls.leapEnds = since + 10
         controls.leap = if (at < since + 10) "Skip $what" else ""
     }
 
@@ -516,7 +554,7 @@ class PlayerActivity : Activity() {
             val n = now ?: return
             val p = player ?: return
             if (p.bufferedPosition - p.currentPosition < 10_000 && !paused) { main.postDelayed(this, 5_000); return }
-            frames.ready(place(), n.parts.drop(maxOf(0, Parts.at(n.parts, place()) - 1)).take(6))
+            frames.ready(place(), listOfNotNull(teaser) + n.parts.drop(maxOf(0, Parts.at(n.parts, place()) - 1)).take(6))
         }
     }
 
@@ -756,15 +794,14 @@ class PlayerActivity : Activity() {
         val n = now ?: return
         strip.close()
         val all = listOfNotNull(
-            if (n.parts.isEmpty()) null else Choice("parts", n.called, n.parts[Parts.at(n.parts, place())].name),
-            Choice("words", "Subtitles", chosen?.label ?: "Off"),
-            if (n.film.sounds.size > 1) Choice("sound", "Sound", n.film.sounds.getOrNull(n.plan.sound)?.label.orEmpty()) else null,
+            if (n.parts.isEmpty()) null else Choice("parts", n.called),
+            Choice("words", "Subtitles", chosen?.name ?: "Off"),
+            if (n.film.sounds.size > 1) Choice("sound", "Sound", n.film.sounds.getOrNull(n.plan.sound)?.brief.orEmpty()) else null,
             if (n.film.versions.size > 1) Choice("version", "Version", n.film.versions.firstOrNull { it.file == n.film.file }?.label.orEmpty()) else null,
-            next?.let { Choice("next", "Next episode", it.line) },
-            Choice("sleep", "Sleep timer", if (bedtime == 0L) "Off" else if (bedtime == LAST) END else ((bedtime - SystemClock.elapsedRealtime() + 59_999) / 60_000).let { if (it == 1L) "1 minute left" else "$it minutes left" }),
-            Choice("start", "From the beginning"),
-            Choice("silo", "Play it in Silo instead"))
-        panel.show("menu", n.film.title, all, all.indexOfFirst { it.id == at }.coerceAtLeast(0))
+            next?.let { Choice("next", "Next episode", it.name) },
+            Choice("sleep", "Sleep timer", if (bedtime == 0L) "Off" else if (bedtime == LAST) "Last one" else "${(bedtime - SystemClock.elapsedRealtime() + 59_999) / 60_000} min left"),
+            Choice("more", "More"))
+        panel.show("menu", "", all, all.indexOfFirst { it.id == at }.coerceAtLeast(0))
     }
 
     private fun picked(c: Choice) {
@@ -777,6 +814,9 @@ class PlayerActivity : Activity() {
                 "words" -> Words.offered(n.plan.words, Locale.getDefault().language).let { all -> panel.show("words", "Subtitles", listOf(Choice("", "Off", on = chosen == null)) + all.map { Choice(it.id, it.name, it.note, on = it.id == chosen?.id) }, all.indexOfFirst { it.id == chosen?.id } + 1) }
                 "sound" -> panel.show("sound", "Sound", n.film.sounds.map { Choice("${it.index}", it.label, on = it.index == n.plan.sound) }, n.plan.sound)
                 "next" -> playNext()
+                "more" -> panel.show("more", "More", listOf(Choice("start", "From the beginning"), Choice("silo", "Play it in Silo instead")))
+            }
+            "more" -> when (c.id) {
                 "start" -> { panel.close(); go(0.0) }
                 "silo" -> giveUp("you asked for it")
             }
@@ -854,9 +894,9 @@ class PlayerActivity : Activity() {
                 panel.open -> panel.close()
                 strip.open -> strip.close()
                 controls.target != null -> { main.removeCallbacks(land); controls.target = null; frames.forget(); wake() }
-                controls.next.isNotEmpty() -> { declined = true; controls.next = "" }
-                controls.leap.isNotEmpty() && (touched || !controls.up) -> { inside?.let(waved::add); controls.leap = "" }
-                // The title comes up by itself at the start, and that's when they see it's the wrong one. One press is enough then.
+                controls.next != null -> { declined = true; controls.next = null }
+                // In the first few seconds they've seen it's the wrong one. One press is enough then.
+                controls.leap.isNotEmpty() && (touched || SystemClock.uptimeMillis() - began > 5_000) -> { inside?.let(waved::add); controls.leap = "" }
                 controls.up && !paused && touched -> controls.show(false)
                 else -> leave()
             }
@@ -873,7 +913,7 @@ class PlayerActivity : Activity() {
             dir == Dir.DOWN -> if (once) menu()
             e.keyCode in OK -> if (once) when {
                 controls.target != null -> land.run()
-                controls.next.isNotEmpty() && !paused -> playNext()
+                controls.next != null && !paused -> playNext()
                 controls.leap.isNotEmpty() && !paused -> inside?.let { controls.leap = ""; go(it.end) }
                 // The first press shows what's on and how far along it is. The next, while that's up, pauses.
                 controls.up || paused -> pause(!paused)
@@ -950,6 +990,7 @@ class PlayerActivity : Activity() {
         private const val LOGO = "logo"
         private const val PRESSED = "pressed"
         private const val REWIND = "rewind"
+        private const val BEHIND = "behind"
         /** How often Silo hears where they've got to. */
         private const val EVERY = 10_000L
         /** After this many episodes with nobody touching the remote, the next one waits to be asked for. */
@@ -957,9 +998,9 @@ class PlayerActivity : Activity() {
         private const val LAST = -1L
         private const val END = "At the end of this"
 
-        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int): Intent = Intent(context, PlayerActivity::class.java)
+        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int, behind: List<File>): Intent = Intent(context, PlayerActivity::class.java)
             .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(AT, at).putExtra(CHILD, who.child)
-            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(PRESSED, SystemClock.elapsedRealtime())
+            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(PRESSED, SystemClock.elapsedRealtime())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }

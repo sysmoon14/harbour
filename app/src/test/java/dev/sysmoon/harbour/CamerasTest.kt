@@ -109,7 +109,7 @@ class CamerasTest {
     @Test fun `cameras under the controls, one opens full screen, and the battery one is left asleep`() {
         val c = Robolectric.buildActivity(HomeActivity::class.java).setup()
         val root = c.get().window.decorView
-        System.getenv("HARBOUR_SCENE")?.let { val b = BitmapFactory.decodeFile(it); find(root, Backdrop::class.java)!!.show(b, Art.frosted(b)) }
+        System.getenv("HARBOUR_SCENE")?.let { val b = BitmapFactory.decodeFile(it); find(root, Backdrop::class.java)!!.show(b, Art.frosted(b, dev.sysmoon.harbour.ui.Shade.DARK)) }
         until("cameras") { Hub.cameras.map { it.name } == listOf("Front", "Back", "Bell") }
         assertEquals("nothing is fetched until someone looks", 0, house.asked.size)
         looper.idleFor(Duration.ofSeconds(1))

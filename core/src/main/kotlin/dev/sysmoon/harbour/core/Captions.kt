@@ -71,6 +71,9 @@ object Skip {
     fun to(from: Double, forward: Boolean, repeats: Int, length: Double): Double =
         (from + if (forward) step(repeats) else -step(repeats)).coerceIn(0.0, if (length > 0) maxOf(length - 5, 0.0) else Double.MAX_VALUE)
 
+    /** [at] and the places either side of it, [side] each way and [each] apart. Null beyond the ends of the film. */
+    fun round(at: Double, each: Double, length: Double, side: Int): List<Double?> = (-side..side).map { n -> (at + n * each).takeIf { it >= 0 && (length <= 0 || it <= length) } }
+
     /** 1:02:03, or 2:03 for less than an hour. */
     fun clock(seconds: Double): String = seconds.toLong().coerceAtLeast(0).let { s -> if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
 

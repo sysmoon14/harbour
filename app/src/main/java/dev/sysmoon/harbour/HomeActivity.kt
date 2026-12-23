@@ -41,9 +41,11 @@ import dev.sysmoon.harbour.core.Zone
 import dev.sysmoon.harbour.link.Apps
 import dev.sysmoon.harbour.link.FrontDoor
 import dev.sysmoon.harbour.link.Inputs
+import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.setup.SetupActivity
 import dev.sysmoon.harbour.ui.Browse
 import dev.sysmoon.harbour.ui.Choice
+import dev.sysmoon.harbour.ui.Curtain
 import dev.sysmoon.harbour.ui.Chooser
 import dev.sysmoon.harbour.ui.Dock
 import dev.sysmoon.harbour.ui.Doorstep
@@ -71,6 +73,8 @@ class HomeActivity : Activity() {
     private lateinit var cards: Group
     private lateinit var words: Group
     private lateinit var scrim: Scrim
+    /** Darkens the picture when everything dims. */
+    private lateinit var veil: View
     private lateinit var top: TopBar
     private lateinit var headline: Headline
     private lateinit var tabs: Tabs
@@ -81,6 +85,7 @@ class HomeActivity : Activity() {
     private lateinit var toast: Toast
     private lateinit var chooser: Chooser
     private lateinit var doorstep: Doorstep
+    private lateinit var curtain: Curtain
 
     private val nav = HomeNav(Hub.TABS.size, topCount = TopBar.COUNT)
     private val shown = Array(Hub.TABS.size) { emptyList<Row>() }
@@ -132,9 +137,11 @@ class HomeActivity : Activity() {
         scrim = Scrim(this)
         cards = Group(this).apply { addView(rail) }
         words = Group(this).apply { listOf(headline, tabs, dock).forEach(::addView) }
-        listOf(scrim, top, cards, words).forEach(menu::addView)
+        veil = View(this).apply { setBackgroundColor(0xFF020409.toInt()); alpha = 0f }
+        listOf(scrim, veil, top, cards, words).forEach(menu::addView)
         val root = FrameLayout(this)
-        listOf(backdrop, menu, browse, chooser, rest, toast).forEach(root::addView)
+        curtain = Curtain(this)
+        listOf(backdrop, menu, browse, chooser, curtain, rest, toast).forEach(root::addView)
         val k = resources.displayMetrics.widthPixels / 1920f
         root.addView(doorstep, FrameLayout.LayoutParams((Doorstep.W * k).toInt(), (Doorstep.H * k).toInt(), Gravity.TOP or Gravity.END).apply { topMargin = (Doorstep.TOP * k).toInt(); rightMargin = (Doorstep.RIGHT * k).toInt() })
         root.isFocusable = true
@@ -176,6 +183,7 @@ class HomeActivity : Activity() {
         super.onResume()
         Hub.errand = false
         speaking = false
+        if (curtain.visibility != View.GONE) uncover()
         // Here and not in onStart: Home can come before the next app has covered this screen, which pauses it without ever stopping it.
         Hub.silo.cameHome()
         Hub.gate.hold("home")
@@ -724,7 +732,7 @@ class HomeActivity : Activity() {
                 CardKind.TITLE -> {
                     val who = checkNotNull(Hub.silo.profile)
                     if (card.target.isEmpty()) startActivity(Hub.silo.page(card))
-                    else if (Hub.silo.player.on && !Hub.silo.locked) { Hub.errand = true; startActivity(Hub.silo.player.open(card, who, fresh)) }
+                    else if (Hub.silo.player.on && !Hub.silo.locked) { Hub.errand = true; film(card, who, fresh) }
                     else check(Hub.silo.play(card, who))
                 }
                 CardKind.CHANNEL, CardKind.LINK -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(card.target)).setPackage("dev.sysmoon.ferry"))
@@ -738,6 +746,26 @@ class HomeActivity : Activity() {
         }.isSuccess
         if (!ok) { toast.say("${card.title} wouldn't open"); director.start() } else if (card.kind == CardKind.TITLE && card.target.isNotEmpty()) playing = card
     }
+
+    /** Harbour's own player takes a moment to come up, so the film's picture and name do now, just as it will have them. */
+    private fun film(card: Card, who: Profile, fresh: Boolean) {
+        val (files, ready) = director.behind(card)
+        startActivity(Hub.silo.player.open(card, who, fresh, files))
+        curtain.title = card.title
+        curtain.logo = Hub.art.lettering(card)
+        curtain.hold = curtain.logo == null && Hub.art.coming(card)
+        curtain.who = who
+        curtain.face = Hub.art.face(who)
+        curtain.show(files, ready)
+        for (v in arrayOf(menu, browse, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
+    }
+
+    private fun uncover() {
+        curtain.away()
+        for (v in arrayOf(menu, browse, chooser)) { v.animate().cancel(); v.alpha = 1f }
+        cover()
+    }
+
     /** What has been sent off to play. */
     private var playing: Card? = null
 
@@ -778,7 +806,7 @@ class HomeActivity : Activity() {
         if (child == dressed && child == Kit.young) return
         dressed = child
         Kit.dress(child)
-        for (layer in listOf(top, headline, tabs, rail, dock, browse, chooser, rest, toast)) layer.dress()
+        for (layer in listOf(top, headline, tabs, rail, dock, browse, chooser, curtain, rest, toast)) layer.dress()
         director.young = child
     }
 
@@ -820,6 +848,8 @@ class HomeActivity : Activity() {
         // The neighbours' lettering and the next row's pictures, so they are there before you are.
         for (i in nav.card - 2..nav.card + 3) cards.getOrNull(i)?.let(Hub.art::lettering)
         for (r in intArrayOf(nav.shelf + 1, nav.shelf + 2)) rows.getOrNull(r)?.cards?.take(Rail.SHOWN)?.forEach(Hub.art::card)
+        // Its lettering landed after OK was pressed.
+        if (curtain.up && curtain.hold) playing?.let(Hub.art::lettering)?.let { curtain.logo = it; curtain.hold = false }
         if (chooser.open) chooser.invalidate()
         if (browse.open) browse.invalidate()
         dock.show(Hub.house.room, Hub.chips, Hub.cameras, Hub.house.note)
@@ -863,7 +893,7 @@ class HomeActivity : Activity() {
         if (Habits.aside > 0) Hub.main.postDelayed(drift, Habits.aside * 1_000L)
     }
 
-    /** Left alone for a few seconds, everything dims where it is and the picture behind brightens. It comes back quicker than it went. */
+    /** Left alone for a few seconds, everything dims where it is, the picture too, as if the lights had gone down. It comes back quicker than it went. */
     private fun setAside(on: Boolean) {
         if (on == aside) return
         if (on && (resting || chooser.open || browse.open || dock.up || moving || Hub.askWho)) return
@@ -874,15 +904,18 @@ class HomeActivity : Activity() {
         val ms = if (on) 900L else 190L
         val how = if (on) DRIFT else EASE
         for ((v, dim) in dims) v.animate().alpha(if (on) dim else 1f).setDuration(ms).setInterpolator(how)
+        veil.animate().alpha(if (on) .5f else 0f).setDuration(ms).setInterpolator(how)
     }
 
     /** What each layer keeps of itself: the time can still be read across the room, and the highlight found. */
-    private val dims by lazy { listOf(cards to .62f, words to .6f, top to .8f, scrim to .72f) }
+    private val dims by lazy { listOf(cards to .4f, words to .42f, top to .7f) }
 
     /** As it was, with nobody looking. */
     private fun standUp() {
         aside = false
         for ((v, _) in dims) { v.animate().cancel(); v.alpha = 1f }
+        veil.animate().cancel()
+        veil.alpha = 0f
     }
 
     private fun setResting(on: Boolean) {

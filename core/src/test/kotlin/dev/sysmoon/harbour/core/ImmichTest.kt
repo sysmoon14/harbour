@@ -78,6 +78,12 @@ class ImmichTest {
         assertTrue(flat.all { it == 0xFF324B64.toInt() })
         val dot = IntArray(64 * 36).also { it[18 * 64 + 32] = 0xFFFFFFFF.toInt() }
         Blur.soften(dot, 64, 36, 3, 1f)
+        // Glass: four times the size, its own colour in it, and smooth from end to end.
+        val glass = Blur.frost(IntArray(96 * 54) { 0xFF808080.toInt() }, 96, 54, 4, 1.5f, 0xFF000000.toInt(), .5f, 0f)
+        assertEquals(384 * 216, glass.size); assertTrue(glass.all { it ushr 24 == 255 && (it and 255) in 63..65 })
+        val slope = Blur.frost(IntArray(96 * 54) { val v = 10 + it % 96 / 8; 0xFF000000.toInt() or (v shl 16) or (v shl 8) or v }, 96, 54, 4, 1f, 0, 0f, 0f)
+        fun column(x: Int) = (0 until 216).map { slope[it * 384 + x] and 255 }
+        assertTrue("one shade gives way to the next a speck at a time", column(180).toSet().size > 1 && column(180).average() in 14.5..16.5); assertTrue(column(300).average() > column(180).average() + .8)
         fun g(x: Int, y: Int) = dot[y * 64 + x] and 0xFF
         assertEquals(g(30, 18), g(34, 18)); assertEquals(g(32, 16), g(32, 20)); assertEquals(0, g(5, 5))
     }

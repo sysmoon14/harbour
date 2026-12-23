@@ -189,7 +189,7 @@ class NightTest {
     @Before fun clearGlass() = dev.sysmoon.harbour.ui.Glass.behind(null)
 
     private fun shot(view: View, name: String) {
-        System.getenv("HARBOUR_SCENE")?.let { f -> val b = BitmapFactory.decodeFile(f); find(view, Backdrop::class.java).show(b, Art.frosted(b)) }
+        System.getenv("HARBOUR_SCENE")?.let { f -> val b = BitmapFactory.decodeFile(f); find(view, Backdrop::class.java).show(b, Art.frosted(b, dev.sysmoon.harbour.ui.Shade.DARK)) }
         view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
         view.layout(0, 0, 1920, 1080)
         val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
@@ -898,10 +898,20 @@ class NightTest {
         c.pause().stop().destroy()
     }
 
-    /** How bright the cards, words, top line and shading are. */
-    private fun dims(a: HomeActivity) = listOf("cards", "words", "top", "scrim").map { its<View>(a, it).alpha }
+    /** How bright the cards, words, top line and picture are. */
+    private fun dims(a: HomeActivity) = listOf("cards", "words", "top").map { its<View>(a, it).alpha } + (1f - its<View>(a, "veil").alpha)
     private val lit = listOf(1f, 1f, 1f, 1f)
-    private fun dimmed(a: HomeActivity) = dims(a).all { it in .4f..<.9f }
+    private fun dimmed(a: HomeActivity) = dims(a).all { it in .35f..<.75f }
+
+    @Test fun `glass is about as dark as what's round it`() {
+        fun seen(shade: dev.sysmoon.harbour.ui.Shade, x: Int, y: Int): Float {
+            val glass = dev.sysmoon.harbour.link.Art.frosted(Bitmap.createBitmap(192, 108, Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }, shade)
+            return android.graphics.Color.luminance(glass.getPixel(x * glass.width / 1920, y * glass.height / 1080))
+        }
+        val dark = dev.sysmoon.harbour.ui.Shade.DARK
+        assertTrue("under the cards", seen(dark, 300, 950) < .12f); assertTrue("and behind the menus", seen(dark, 200, 80) < .2f); assertTrue("but out in the open it's lighter", seen(dark, 1700, 420) > .3f)
+        assertTrue("a child's has only a wash", seen(dev.sysmoon.harbour.ui.Shade.SOFT, 300, 950) > .6f)
+    }
 
     @Test fun `left alone everything dims where it is, and then it rests`() {
         val (c, a) = ana(); val root = a.window.decorView

@@ -32,6 +32,8 @@ import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Timings
 import dev.sysmoon.harbour.ui.Drawn
 import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Scrim
+import dev.sysmoon.harbour.ui.Shade
 import dev.sysmoon.harbour.ui.Pictures
 import dev.sysmoon.harbour.ui.CardArt
 import org.json.JSONObject
@@ -317,23 +319,20 @@ class Art(context: Context) : Pictures {
         }
 
         /** A background as it looks through frosted glass: a stamp of it, softened and a little richer. It is stretched back over the screen when drawn. */
-        fun frosted(file: File): Bitmap = frosted(decode(file, FROST_W * 2, FROST_H * 2, hardware = false))
+        fun frosted(file: File, shade: Shade): Bitmap = frosted(decode(file, FROST_W * 2, FROST_H * 2, hardware = false), shade)
 
-        fun frosted(from: Bitmap): Bitmap {
-            val stamp = Bitmap.createScaledBitmap(from, FROST_W, FROST_H, true)
+        /**
+         * [shade] is what's drawn over it on the screen. Under [Shade.DARK] the glass has most of that in it, or it would be
+         * brighter than all that's round it and look like milk. Its own colour goes in here too, so that drawing it is one picture and no more.
+         */
+        fun frosted(from: Bitmap, shade: Shade): Bitmap {
+            val stamp = Bitmap.createScaledBitmap(from, FROST_W, FROST_H, true).let { if (it.config == Bitmap.Config.HARDWARE || !it.isMutable) it.copy(Bitmap.Config.ARGB_8888, true) else it }
+            val dark = shade == Shade.DARK
+            if (dark) Canvas(stamp).let { c -> c.scale(FROST_W / 1920f, FROST_H / 1080f); Scrim.DARK.forEach { it.draw(c, .55f) } }
             val pixels = IntArray(FROST_W * FROST_H)
-            (if (stamp.config == Bitmap.Config.HARDWARE) stamp.copy(Bitmap.Config.ARGB_8888, false) else stamp).getPixels(pixels, 0, FROST_W, 0, 0, FROST_W, FROST_H)
-            Blur.soften(pixels, FROST_W, FROST_H, 3, .86f)
-            Blur.enrich(pixels, 1.45f)
-            // Stretched straight to the screen, a stamp shows its corners. Once more at a middling size and it doesn't.
-            val w = FROST_W * 4
-            val h = FROST_H * 4
-            val out = Bitmap.createScaledBitmap(Bitmap.createBitmap(pixels, FROST_W, FROST_H, Bitmap.Config.ARGB_8888), w, h, true).copy(Bitmap.Config.ARGB_8888, true)
-            val more = IntArray(w * h)
-            out.getPixels(more, 0, w, 0, 0, w, h)
-            Blur.soften(more, w, h, 4, 1f)
-            out.setPixels(more, 0, w, 0, 0, w, h)
-            return out
+            stamp.getPixels(pixels, 0, FROST_W, 0, 0, FROST_W, FROST_H)
+            val glass = if (dark) Blur.frost(pixels, FROST_W, FROST_H, 4, 1.5f, 0xFF0A1322.toInt(), .29f, .045f) else Blur.frost(pixels, FROST_W, FROST_H, 4, 1.45f, 0, .14f, 0f)
+            return Bitmap.createBitmap(glass, FROST_W * 4, FROST_H * 4, Bitmap.Config.ARGB_8888)
         }
 
         private const val FROST_W = 96

@@ -76,7 +76,7 @@ class Lines(context: Context) : Layer(context) {
 
     override fun paint(c: Canvas) {
         val up = lift.step()
-        var foot = FOOT - up * 240f
+        var foot = FOOT - up * 330f
         // The last said goes lowest, and anything else said at the same time stands on top of it.
         for (b in blocks.asReversed()) {
             val cue = b.picture
@@ -104,7 +104,7 @@ class Lines(context: Context) : Layer(context) {
         fun part(anchor: Int) = when (anchor) { Cue.ANCHOR_TYPE_MIDDLE -> .5f; Cue.ANCHOR_TYPE_END -> 1f; else -> 0f }
         val x = (1920f - w) / 2f + (if (q.position == Cue.DIMEN_UNSET) .5f else q.position) * w - wide * (if (q.position == Cue.DIMEN_UNSET) .5f else part(q.positionAnchor))
         var y = (1080f - h) / 2f + (if (q.line == Cue.DIMEN_UNSET) .95f else q.line) * h - tall * (if (q.line == Cue.DIMEN_UNSET) 1f else part(q.lineAnchor))
-        if (y > 540f) y -= up * 220f
+        if (y > 540f) y -= up * 310f
         box.set(x, y, x + wide, y + tall)
         c.drawBitmap(b, null, box, smooth)
     }

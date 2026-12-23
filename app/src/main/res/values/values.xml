@@ -9,4 +9,8 @@
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:windowDisablePreview">false</item>
     </style>
+    <!-- The home screen stays until the player has something to put in its place. -->
+    <style name="Harbour.Film">
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>
