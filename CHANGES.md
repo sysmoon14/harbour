@@ -1,5 +1,17 @@
 # Changes
 
+## 0.8.0: Films in Harbour itself, to try
+
+Films and shows from Silo can play in Harbour instead of being handed over to Silo's app, so nobody is asked who's watching and nothing flashes past on the way. It is a trial and starts switched off: turn it on from the gear at the top, under **Play films in Harbour (trial)**, on each TV you want it on.
+
+* Press up while something plays for its chapters, as a row of pictures. Left and right go along them and OK jumps there. A film without good chapters is divided into even scenes.
+* The controls show the film's own logo instead of its name, and who is watching.
+* Skipping shows a picture of where you'll land.
+* Intros, recaps and credits can be skipped, by a button or by themselves, whichever that profile has chosen in Silo.
+* Down has chapters, subtitles, sound, the next episode, a sleep timer, and which version to play if there are several.
+* Your place, what you've watched, and your choice of sound and subtitles are all kept in Silo, as before.
+* If something won't play, it goes to Silo's app by itself. **Play it in Silo instead**, at the end of the same list, does that whenever you like.
+
 ## 0.7.1: More of your photos
 
 * The TV keeps up to 300 of your photos instead of 60, and each day the ones that have been shown make way for others. A TV with little space to spare keeps fewer.

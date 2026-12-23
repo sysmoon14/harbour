@@ -1,6 +1,6 @@
 # Harbour
 
-A small home screen for Android TV. It brings together what's next in Silo and its collections, live TV in Ferry, your apps, and this room's lights, heating and cameras from Home Assistant. Silo and Ferry stay as their own apps; Harbour opens the right thing in them.
+A small home screen for Android TV. It brings together what's next in Silo and its collections, live TV in Ferry, your apps, and this room's lights, heating and cameras from Home Assistant. Silo and Ferry stay as their own apps; Harbour opens the right thing in them. It can also play Silo's films itself, as a trial.
 
 This is a test version. It works on Android 9 and later.
 
@@ -70,6 +70,14 @@ The magnifying glass at the top, or the remote's search button. Results come as 
 Choosing a film opens Silo, finds its SiloCast receiver on this TV, and asks it to play on your profile from your exact position. Your sign-in approves that one hand-off. If Silo doesn't answer, Harbour opens the film with Silo's ordinary link, on whichever profile the TV is using. The phone page says which of the two happened last.
 
 **If Silo stops to ask who's watching:** it can't be told who you are until a profile is open, so Harbour can't answer for you. In Silo's settings on that TV, under General, set **Profile Selection** to **Automatic**. It's a setting for that TV only, and needs doing once.
+
+**Or play it in Harbour (trial).** Turn on **Play films in Harbour (trial)** from the gear at the top, and films and shows play in Harbour's own player, always on the profile you chose, with no hand-off. Silo still decides what may be watched and how it is sent, and keeps your place. Anything that won't play goes to Silo's app by itself.
+
+* OK pauses, and left and right skip, with a picture of where you'll land.
+* Up opens the chapters, or even scenes where a film has no good ones.
+* Down has subtitles, sound, the next episode, a sleep timer, other versions, and playing it in Silo's app instead.
+
+It leaves out Silo's picture quality and zoom, sound delay, subtitle styles and timing, finding subtitles online, and being controlled from Silo's phone app.
 
 Press OK on your name at the top of the home screen to change profile.
 
@@ -210,6 +218,7 @@ Only the TV's own command line may use these. Other apps can't, and saved keys a
 * A button press is arithmetic and one redraw. Nothing on that path touches a disk or a network.
 * Backgrounds are shown only from files already on the TV. New ones download while the remote has been still for a few seconds and Harbour is on screen, or overnight. A button press pauses them; opening an app stops them.
 * A film's picture is looked for once, in the background, and kept. It has to be at least 1920 by 1080, and Harbour measures how sharp it really is, as a small picture that has been stretched can say it is any size. If the first isn't sharp it looks at a few more and keeps the best. The background only starts to change half a second after you stop moving, and stays as it was if the picture isn't ready.
+* The film player starts asking Silo how to play something while its screen is still opening. Chapter pictures are fetched once the film is well under way, or when you ask for them.
 * Aerials play on their own video layer behind the menus, wait until the menus have dimmed, and are let go before another app opens.
 * If aerials slow the menus on a TV, Harbour goes back to photos there by itself.
 * The phone page shows the measured time from press to picture.
