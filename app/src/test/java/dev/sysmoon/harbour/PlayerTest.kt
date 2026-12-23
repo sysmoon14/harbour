@@ -333,6 +333,30 @@ class PlayerTest {
         key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); assertFalse(p.going); key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); assertTrue(p.going)
     }
 
+    @Test fun `the TV stays on while a film does, and each press doesn't ask it again`() {
+        watching()
+        val keep = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        fun on() = a.window.attributes.flags and keep != 0
+        assertTrue(on())
+        // Android lays everything out again each time it's told, so it's only told what's new.
+        val told = a.window.callback; var times = 0
+        a.window.callback = object : android.view.Window.Callback by told { override fun onWindowAttributesChanged(w: android.view.WindowManager.LayoutParams?) { times++; told.onWindowAttributesChanged(w) } }
+        key(ok); key(right); key(back); key(ok); assertFalse(p.going); assertEquals(0, times)
+        looper.idleFor(Duration.ofMinutes(11)); assertFalse("left paused, it may rest", on()); assertEquals(1, times)
+        key(ok); assertTrue(on()); assertEquals(2, times)
+        a.window.callback = told
+    }
+
+    @Test fun `the controls are drawn once before they're wanted, and not so anyone would see`() {
+        open(); looper.idleFor(Duration.ofMillis(400))
+        val before = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888); val after = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        controls.rehearse()
+        for (b in listOf(before, after)) { b.eraseColor(0xFF808080.toInt()); controls.draw(Canvas(b)) }
+        assertFalse(controls.up)
+        var most = 0; for (y in 0 until 1080 step 6) for (x in 0 until 1920 step 6) most = maxOf(most, kotlin.math.abs((before.getPixel(x, y) and 255) - (after.getPixel(x, y) and 255)))
+        assertTrue("it can be seen, by $most", most <= 1)
+    }
+
     @Test fun `carrying on begins at the nearest whole picture, once it's known where they are`() {
         watching(); val at = p.played.last().second; assertTrue("not from the top: $at", at > 0)
         // That one was showing a picture already.
@@ -406,7 +430,8 @@ class PlayerTest {
         p.position = 1_410_000; until("offered") { looper.idleFor(Duration.ofMillis(300)); controls.next != null }; assertEquals("as the credits begin", "The Next One", controls.next!!.name); assertEquals("Series 1, episode 5", controls.next!!.number); assertTrue(controls.nextIn in 85..90)
         until("its picture") { drawn(); controls.ahead() != null }; shot("player-next")
         key(back); looper.idleFor(Duration.ofSeconds(1)); assertNull("they want the credits", controls.next); assertFalse(a.isFinishing)
-        key(left); looper.idleFor(Duration.ofSeconds(2)); p.position = 1_480_000; looper.idleFor(Duration.ofSeconds(1)); assertNotNull(controls.next); assertTrue(controls.nextIn in 18..21); key(up); shot("player-next-controls");
+        key(left); looper.idleFor(Duration.ofSeconds(2)); p.position = 1_480_000; looper.idleFor(Duration.ofSeconds(1)); assertNotNull(controls.next); assertTrue(controls.nextIn in 18..21); key(up); shot("player-next-controls")
+        p.position = 1_499_900; looper.idleFor(Duration.ofSeconds(1)); assertEquals("never nought, and still waiting", 1, controls.nextIn)
         p.position = 1_500_000; p.become(Player.STATE_ENDED)
         until("the next one") { players.size == 2 && p.played.isNotEmpty() }
         until("the last one is over") { said("/playback/s1", "DELETE").isNotEmpty() }
