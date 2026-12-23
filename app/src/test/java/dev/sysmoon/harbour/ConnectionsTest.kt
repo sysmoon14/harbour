@@ -127,6 +127,20 @@ class ConnectionsTest {
         until("closed for good") { up() == null }; assertNull(Hub.prefs.getString("setup.key", null))
     }
 
+    @Test fun `the page comes up even if the last one is slow to let go`() {
+        setup.stop()
+        fun up() = runCatching { page("/api/state").first }.getOrNull()
+        var last: java.net.ServerSocket? = null
+        until("let go") { last = runCatching { java.net.ServerSocket(SetupServer.PORT) }.getOrNull(); last != null }
+        setup = SetupServer(Hub.app).also { it.start() }
+        Thread.sleep(300); last!!.close()
+        until("up") { up() == 401 }
+        // Opened and closed in one breath, over and over, it is never left with nobody to close it.
+        repeat(20) { setup.stop(); setup = SetupServer(Hub.app).also { s -> s.start() } }
+        until("up again") { up() == 401 }
+        setup.stop(); until("gone") { up() == null }
+    }
+
     @Test fun `a phone in the middle of asking is told when the page closes`() {
         val waiting = List(8) { java.net.Socket("127.0.0.1", SetupServer.PORT).apply { soTimeout = 5_000 } }
         Thread.sleep(100)

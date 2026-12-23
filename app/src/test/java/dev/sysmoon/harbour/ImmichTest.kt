@@ -166,7 +166,7 @@ class ImmichTest {
         assertEquals(15, shown.size)
         fun tomorrow() { calls.clear(); Hub.prefs.edit().putLong("bg.drawn.OWN", 1).commit(); Hub.backdrops.askAgain(); Hub.backdrops.refill({ false }) }
         tomorrow(); until("the new ones") { own().none { it in shown } && own().size == 300 }
-        assertEquals("the rest are not fetched again", 15, calls.count { "/thumbnail" in it }); assertEquals(300, files().size)
+        assertEquals("the rest are not fetched again", 15, calls.count { "/thumbnail" in it }); until("their files have gone too") { files().size == 300 }
         assertEquals(15, (own() - before).size)
         // Most of the album is deleted, so it is off the TV too.
         many = 100; tomorrow(); until("only what is left") { own().size in 1..100 && files().size == own().size }

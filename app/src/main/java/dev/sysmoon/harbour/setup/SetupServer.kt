@@ -5,6 +5,7 @@ import android.util.Log
 import dev.sysmoon.harbour.link.HttpFailure
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.ServerSocket
 import java.net.Socket
@@ -23,6 +24,7 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
     private var wrong = 0
     private var lockedUntil = 0L
     @Volatile private var socket: ServerSocket? = null
+    @Volatile private var stopped = false
     private val actions = SetupActions { socket?.isClosed != false }
     /** Phones open a connection or two they may never use, so there are a few to spare. */
     private val workers = Executors.newFixedThreadPool(6)
@@ -30,8 +32,7 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
 
     fun start() {
         workers.execute {
-            val s = runCatching { ServerSocket(PORT) }.getOrElse { Log.w("Harbour", "Setup page: ${it.message}"); return@execute }
-            socket = s
+            val s = listen() ?: return@execute
             while (!s.isClosed) {
                 val c = runCatching { s.accept() }.getOrNull() ?: break
                 open += c
@@ -42,7 +43,21 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
         }
     }
 
+    /** The page that was here a moment ago may still be letting go of the port, so one refusal isn't the end of it. */
+    private fun listen(): ServerSocket? {
+        var trouble: Exception? = null
+        for (n in 1..50) {
+            if (stopped) return null
+            // Stopped in the middle of this, nobody else would close it.
+            try { return ServerSocket(PORT).also { socket = it; if (stopped) it.close() } } catch (e: IOException) { trouble = e }
+            try { Thread.sleep(100) } catch (e: InterruptedException) { return null }
+        }
+        Log.w("Harbour", "Setup page: ${trouble?.message}")
+        return null
+    }
+
     fun stop() {
+        stopped = true
         runCatching { socket?.close() }
         workers.shutdownNow()
         open.forEach(::shut)
