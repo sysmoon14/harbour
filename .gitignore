@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.apk
+.idea/
+dist/
+# The signing key stays out of the repository. GitHub Actions has it as a secret.
+keystore/
+*.keystore
+*.jks

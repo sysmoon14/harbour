@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harbour set-up</title>
+<style>
+:root{color-scheme:dark;--ink:#060b14;--card:#0e1b2e;--line:#22344e;--text:#f3f6fa;--mute:#b4bfce;--gold:#f2c14e;--red:#ff8f8f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--text);font:17px/1.5 system-ui,sans-serif;padding:24px 18px 60px}
+main{max-width:560px;margin:auto}
+h1{font-size:28px;line-height:1.2;margin:0 0 4px}h2{font-size:20px;margin:0}
+p{margin:6px 0 0;color:var(--mute)}
+section{background:var(--card);border-radius:18px;padding:20px;margin-top:16px}
+section>header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.tag{font-size:14px;font-weight:600;color:var(--mute)}.tag.on{color:var(--gold)}
+label{display:block;margin-top:14px;font-weight:600;font-size:15px}
+input,select{width:100%;margin-top:6px;padding:12px 14px;font:inherit;color:inherit;background:var(--ink);border:1px solid var(--line);border-radius:12px;min-height:48px}
+button{font:inherit;font-weight:600;min-height:48px;padding:10px 20px;border:0;border-radius:12px;background:var(--gold);color:var(--ink);margin-top:16px}
+button:disabled{opacity:.5}.plain{background:none;color:var(--text);border:1px solid var(--line)}
+h3{font-size:15px;margin:18px 0 4px}.pick small{margin-left:auto;font-size:14px;color:var(--mute)}.pick span{overflow-wrap:anywhere}.pick small{text-align:right}.row{display:flex;gap:10px;align-items:center}.row .pick{flex:1;min-width:0}.up{margin:0;padding:0;width:44px;min-height:44px;flex:none}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.pick{display:flex;gap:12px;align-items:center;font-weight:400;margin-top:0;min-height:44px}.pick input{flex:none;width:22px;height:22px;min-height:0;margin:0;accent-color:var(--gold)}
+.err{color:var(--red)}.code{font-size:34px;font-weight:700;color:var(--gold);letter-spacing:2px;margin-top:8px}
+a{color:var(--gold)}pre{white-space:pre-wrap;word-break:break-all;background:var(--ink);padding:12px;border-radius:12px;font-size:13px;margin:10px 0 0}
+[hidden]{display:none!important}
+</style>
+<main>
+<h1 id="title">Harbour</h1>
+<form id="lock"><p>Enter the PIN shown on the TV.</p><label>PIN<input id="pin" inputmode="numeric" autocomplete="off" maxlength="4" required></label><button>Continue</button><p class="err" role="alert"></p></form>
+<div id="all" hidden>
+<section><header><h2>Home Assistant</h2><span class="tag" id="t-house"></span></header>
+<form id="house"><label>Address<input id="ha-url" type="url" placeholder="http://homeassistant.local:8123" required></label><label>Long-lived access token<input id="ha-token" type="password" autocomplete="off"></label><p>Make one in Home Assistant: your name, Security, Long-lived access tokens.</p><button>Connect</button><p class="err" role="alert"></p></form>
+<form id="room" hidden><label>This TV's room<select id="area"></select></label><label>Find a control<input id="find" type="search" placeholder="Lamp, garage, kitchen heating" autocapitalize="none" autocomplete="off"></label><div id="chips"></div><p id="count"></p><button>Save controls</button><p class="err" role="alert"></p></form>
+<label id="sky-l" hidden>Weather by the clock<select id="sky"></select></label></section>
+<section><header><h2>Cameras and doorbell</h2><span class="tag" id="t-cams"></span></header><p id="cams-first">Press Connect under Home Assistant to choose these.</p>
+<form id="cams" hidden><div id="cameras"></div><p id="cam-count"></p><h3>Show in the corner of this TV</h3><p>A small picture for 20 seconds, whatever you're watching. Holding Home opens it full screen. Over other apps this needs the Home button service, further down this page.</p><div id="callers"></div><button>Save cameras</button><p class="err" role="alert"></p></form></section>
+<section><header><h2>Notifications</h2><span class="tag" id="t-notes"></span></header><p>Messages from your Home Assistant automations, in the corner of this TV. Turning this on adds the TV to Home Assistant's devices.</p>
+<label class="pick" style="margin-top:14px"><input type="checkbox" id="told"><span>Show notifications on this TV</span></label><p class="err" id="told-x" role="alert"></p>
+<div id="told-on" hidden><p>In an automation, use this action. While the TV is off it can't be reached, so turn on "Continue on error" for that step.</p><pre id="action"></pre><button id="try" class="plain" type="button">Show one now</button></div></section>
+<section><header><h2>Silo</h2><span class="tag" id="t-silo"></span></header>
+<form id="silo"><label>Server address<input id="silo-url" type="url" placeholder="http://192.168.1.10:8096" required></label><button>Sign in</button><p class="err" role="alert"></p></form>
+<p>If Silo asks who's watching each time, open Silo's settings on this TV and set Profile Selection to Automatic. Harbour then picks the profile for you.</p>
+<div id="approve" hidden><p>Approve this code in Silo on your phone:</p><div class="code" id="code"></div><p><a id="link" target="_blank" rel="noopener">Open the approval page</a></p></div>
+<label class="pick" id="ask-l" style="margin-top:14px" hidden><input type="checkbox" id="ask"><span>Ask who's watching when you come home or wake the TV</span></label>
+<label class="pick" id="only-l" style="margin-top:14px" hidden><input type="checkbox" id="only"><span>Show only Silo on a child's profile, without Live TV or Apps</span></label>
+<label id="who" hidden>Who's watching now<select id="profile"></select></label><p id="last"></p></section>
+<section><header><h2>Ferry</h2><span class="tag" id="t-ferry"></span></header>
+<form id="ferry"><label>PIN from Ferry's settings screen<input id="ferry-pin" inputmode="numeric" autocomplete="off" required></label><button>Pair</button><p class="err" role="alert"></p></form></section>
+<section><header><h2>Immich photos</h2><span class="tag" id="t-immich"></span></header>
+<form id="immich"><label>Address<input id="im-url" placeholder="http://192.168.1.10:2283" autocapitalize="none" autocomplete="off" required></label><label>API key<input id="im-key" type="password" autocomplete="off"></label><p>Make one in Immich: Account settings, API keys. It only needs these permissions: asset.read, asset.view, album.read, person.read, memory.read.</p><button>Connect</button><p class="err" role="alert"></p></form>
+<form id="photos" hidden><p class="err" id="missing"></p><div id="picks"></div><p id="picked"></p><button>Save photos</button><p class="err" role="alert"></p></form>
+<label id="idle-l" hidden>Screensaver shows<select id="idle"></select></label><p id="im"></p><button id="forget" class="plain" type="button" hidden>Remove Immich from this TV</button>
+<div id="saver"><p>To use Harbour as this TV's screensaver in every app, pick it in the TV's screen saver settings. If it isn't listed there, send this from a computer:</p>
+<pre>adb shell 'settings put secure screensaver_components dev.sysmoon.harbour/.bg.Screensaver; settings put secure screensaver_enabled 1'</pre></div></section>
+<section><header><h2>Backgrounds</h2></header><label>Show<select id="mode"></select></label><p id="bg"></p></section>
+<section><header><h2>Home button</h2><span class="tag" id="t-home"></span></header><p>Turn on Harbour in the TV's accessibility settings, or send this from a computer. It keeps any other accessibility apps you use.</p>
+<pre>adb shell 'S=dev.sysmoon.harbour/.RemoteService; C=$(settings get secure enabled_accessibility_services); case "$C" in *$S*) ;; null|"") settings put secure enabled_accessibility_services $S ;; *) settings put secure enabled_accessibility_services "$C:$S" ;; esac; settings put secure accessibility_enabled 1'</pre></section>
+<section><header><h2>Updates</h2><span class="tag" id="t-new"></span></header><p id="version"></p><label class="pick" style="margin-top:14px"><input type="checkbox" id="early"><span>Get new versions here first, to try them out before the other TVs</span></label></section>
+<section><header><h2>Speed</h2></header><p id="speed"></p></section>
+</div></main>
+<script>
+const $=i=>document.getElementById(i);let key='',areas=[],items=[],mine=null,views=[],callers=[],state=null;
+const KIND={light:'Light',climate:'Heating',cover:'Door or blind',switch:'Switch',fan:'Fan',scene:'Scene',script:'Script',input_boolean:'Toggle',binary_sensor:'Sensor',sensor:'Reading'};
+async function call(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Key':key,...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error||'Something went wrong');return j}
+function form(id,work){$(id).addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button'),x=e.target.querySelector('.err');x.textContent='';b.disabled=true;try{await work()}catch(f){x.textContent=f instanceof TypeError?'The TV has left the setup screen. Open it again.':f.message}b.disabled=false})}
+function tag(id,on,yes){$(id).textContent=on?yes:'Not connected';$(id).className='tag'+(on?' on':'')}
+function options(sel,list,value){sel.replaceChildren(...list.map(([v,t])=>{const o=new Option(t,v);o.selected=v===value;return o}))}
+function show(s){state=s;$('title').textContent='Harbour on '+s.tv;
+tag('t-house',s.house.chips.length>0,s.house.room);tag('t-silo',s.silo.ready,'Connected');const n=s.house.cameras.length,on=s.house.callers.filter(c=>c.on).length;$('t-cams').textContent=n+on?[n?n+(n>1?' cameras':' camera'):'',on?on+(on>1?' alerts':' alert'):''].filter(Boolean).join(', '):'None yet';$('t-cams').className='tag'+(n+on?' on':'');tag('t-ferry',s.ferry,'Paired');tag('t-home',s.home,'On');if(!s.home)$('t-home').textContent='Off';
+if(!$('ha-url').value)$('ha-url').value=s.house.url;$('ha-token').placeholder=s.house.token?'Saved. Leave empty to keep it.':'';if(!$('silo-url').value)$('silo-url').value=s.silo.url;
+$('approve').hidden=!s.silo.code;if(s.silo.code){$('code').textContent=s.silo.code;if(/^https?:/.test(s.silo.link||''))$('link').href=s.silo.link;else $('link').hidden=true}
+$('who').hidden=!s.silo.profiles.length;if(document.activeElement!==$('profile'))options($('profile'),s.silo.profiles.map(p=>[p.id,p.name+(p.pin?' (has a PIN)':'')]),s.silo.profile);
+$('version').textContent='This TV has Harbour '+s.version+'.'+(s.newer?' '+s.newer+' is ready: on the TV, open settings and choose Update.':'');$('t-new').textContent=s.newer?s.newer+' is ready':'';$('t-new').className='tag'+(s.newer?' on':'');$('early').checked=s.early;
+$('last').textContent=s.silo.last;$('ask-l').hidden=s.silo.profiles.length<2;$('ask').checked=s.silo.ask;$('only-l').hidden=!s.silo.profiles.some(p=>p.child);$('only').checked=s.silo.only;
+$('told').checked=s.house.told;$('told').disabled=!s.house.token;$('told-on').hidden=!s.house.told;$('t-notes').textContent=s.house.told?'On':'Off';$('t-notes').className='tag'+(s.house.told?' on':'');
+$('action').textContent='action: '+s.house.action+'\ndata:\n  title: Washing machine\n  message: Finished';
+if(document.activeElement!==$('mode'))options($('mode'),s.backgrounds.modes.map(m=>[m.id,m.label]),s.backgrounds.mode);
+$('bg').textContent=s.backgrounds.photos+' photos and '+s.backgrounds.aerials+' aerials are on this TV.'+(s.backgrounds.note?' Last problem: '+s.backgrounds.note+'.':'')+(s.backgrounds.slow?' Aerials are off because they slowed the menus here. Choose again to retry.':'');
+const im=s.immich;tag('t-immich',im.key&&im.picks.length>0,im.photos+' photos');if(!$('im-url').value)$('im-url').value=im.url;$('im-key').placeholder=im.key?'Saved. Leave empty to keep it.':'';
+$('forget').hidden=!im.key;$('idle-l').hidden=!im.picks.length;if(document.activeElement!==$('idle'))options($('idle'),im.modes.map(m=>[m.id,m.label]),im.mode);
+$('im').textContent=im.note?'Last problem: '+im.note+'.':im.picks.length?im.photos+' photos are on this TV. A new set arrives every day.':'';
+$('speed').textContent=s.speed.count<20?'Move around the home screen for a bit, then look here.':'Half of presses are drawn within '+Math.round(s.speed.typical)+' ms and 95% within '+Math.round(s.speed.slow)+' ms.'}
+function chips(){const here=$('area').value,a=areas.find(x=>x.id===here);if(!a)return;
+if(!mine){if(state.house.chips.length)mine=[...state.house.chips];else{mine=[...a.suggested];mine.fresh=true}}
+const most=state.house.most,known=new Map(items.map(i=>[i[0],i])),room=new Map(areas.map(x=>[x.id,x.name])),where=i=>room.get(i[2])||'No room',words=$('find').value.toLowerCase().split(/\s+/).filter(Boolean);
+const row=(i,n)=>{const l=document.createElement('label'),c=document.createElement('input'),t=document.createElement('span'),d=document.createElement('div');l.className='pick';d.className='row';c.type='checkbox';c.value=i[0];c.checked=n>=0;c.disabled=n<0&&mine.length>=most;t.textContent=i[1];l.append(c,t,Object.assign(document.createElement('small'),{textContent:where(i)+', '+KIND[i[0].split('.')[0]].toLowerCase()}));d.append(l);
+if(n>0){const u=Object.assign(document.createElement('button'),{type:'button',className:'plain up',textContent:'\u2191'});u.dataset.up=i[0];u.setAttribute('aria-label','Move '+i[1]+' up');d.append(u)}return d};
+const head=t=>Object.assign(document.createElement('h3'),{textContent:t}),said=t=>Object.assign(document.createElement('p'),{textContent:t});
+const found=items.filter(i=>!mine.includes(i[0])&&(words.length?words.every(w=>(i[1]+' '+where(i)+' '+KIND[i[0].split('.')[0]]+' '+i[0]).toLowerCase().includes(w)):i[2]===here)).sort((x,y)=>(y[2]===here)-(x[2]===here)||!x[2]-!y[2]||where(x).localeCompare(where(y)));
+$('chips').replaceChildren(head('On this TV'),...(mine.length?mine.map((e,n)=>row(known.get(e)||[e,e,null],n)):[said('Nothing yet')]),head(words.length?'Found':a.name),...found.slice(0,40).map(i=>row(i,-1)),...(found.length>40?[said((found.length-40).toLocaleString('en-GB')+' more. Type more to narrow it down.')]:!found.length?[said('Nothing here')]:[]),...(words.length?[]:[said('Type above to find anything else in the house.')]));
+$('count').textContent=mine.length+' of '+most+' chosen'}
+function cams(){$('cams-first').hidden=true;$('cams').hidden=false;const have=new Set(state.house.cameras);
+const pick=(v,t,n,on)=>{const l=document.createElement('label'),i=document.createElement('input'),x=document.createElement('span');l.className='pick';i.type='checkbox';i.value=v;i.checked=on;x.textContent=t;l.append(i,x,Object.assign(document.createElement('small'),{textContent:n}));return l};
+const at=c=>have.has(c[0])?state.house.cameras.indexOf(c[0]):99,order=[...views].sort((a,b)=>at(a)-at(b)||a[1].localeCompare(b[1]));
+$('cameras').replaceChildren(...(order.length?order.map(c=>pick(c[0],c[1],c[3]?'video':'still pictures',have.has(c[0]))):[Object.assign(document.createElement('p'),{textContent:'Home Assistant has no cameras.'})]));
+$('callers').replaceChildren(...(callers.length?callers.flatMap(c=>{const row=pick(c.sensor,c.name,c.ring?'doorbell':'person seen',c.on);if(!c.ring)return[row];
+const l=document.createElement('label'),s=document.createElement('select');l.append('Holding Home for '+c.name+' opens',s);s.dataset.sensor=c.sensor;options(s,views.map(v=>[v[0],v[1]]),c.full);return[row,l]}):[Object.assign(document.createElement('p'),{textContent:'No doorbells or person sensors found.'})]));camCount()}
+function camCount(){const n=$('cameras').querySelectorAll(':checked').length,m=state.house.mostCameras;$('cam-count').textContent=n+' of '+m+' chosen';$('cameras').querySelectorAll('input:not(:checked)').forEach(i=>i.disabled=n>=m)}
+function picks(f){const mine=state.immich.picks,add=(head,list)=>list.length?[...(head?[Object.assign(document.createElement('h3'),{textContent:head})]:[]),...list.map(([v,t,n])=>{const l=document.createElement('label'),i=document.createElement('input'),x=document.createElement('span');l.className='pick';i.type='checkbox';i.value=v;i.checked=mine.includes(v);x.textContent=t;l.append(i,x);if(n)l.append(Object.assign(document.createElement('small'),{textContent:n.toLocaleString('en-GB')}));return l})]:[];
+$('picks').replaceChildren(...add('',[['today','On this day'],['favourites','Favourites']]),...add('Albums',f.albums.map(a=>['album:'+a.id,a.name,a.count])),...add('People',f.people.map(p=>['person:'+p.id,p.name])));
+$('missing').textContent=f.missing.length?'This key is missing: '+f.missing.join(', ')+'. Add it in Immich, then connect again.':'';$('photos').hidden=false;picked()}
+function picked(){const n=$('picks').querySelectorAll(':checked').length,m=state.immich.most;$('picked').textContent=n+' of '+m+' chosen';$('picks').querySelectorAll('input:not(:checked)').forEach(i=>i.disabled=n>=m)}
+form('lock',async()=>{key=(await call('/api/unlock',{pin:$('pin').value.trim()})).key;$('lock').hidden=true;$('all').hidden=false;show(await call('/api/state'));setInterval(async()=>{try{show(await call('/api/state'))}catch{}},3000)});
+form('house',async()=>{const f=await call('/api/house',{url:$('ha-url').value,token:$('ha-token').value});items=f.items;views=f.cameras;$('sky-l').hidden=!f.weather.length;options($('sky'),[['','None'],...f.weather.map(w=>[w[0],w[1]+' ('+w[0].slice(8).replaceAll('_',' ')+')'])],state.house.weather||f.weather[0]?.[0]);callers=f.callers.map(c=>state.house.callers.find(x=>x.sensor===c.sensor)||c);cams();mine=null;areas=f.areas.sort((a,b)=>a.name.localeCompare(b.name));options($('area'),areas.map(a=>[a.id,a.name]),(areas.find(a=>a.name===state.house.room)||areas[0]||{}).id);$('room').hidden=false;chips()});
+form('room',async()=>show(await call('/api/room',{room:areas.find(a=>a.id===$('area').value).name,chips:mine})));
+form('cams',async()=>{const on=[...$('callers').querySelectorAll(':checked')].map(i=>i.value),full=s=>$('callers').querySelector('select[data-sensor="'+s+'"]')?.value;
+callers=callers.map(c=>({...c,on:on.includes(c.sensor),full:full(c.sensor)||c.full}));const now=[...$('cameras').querySelectorAll(':checked')].map(i=>i.value);
+show(await call('/api/cameras',{cameras:[...state.house.cameras.filter(c=>now.includes(c)),...now.filter(c=>!state.house.cameras.includes(c))],callers}))});
+$('cameras').addEventListener('change',camCount);
+form('silo',async()=>show(await call('/api/silo',{url:$('silo-url').value})));
+form('ferry',async()=>show(await call('/api/ferry',{pin:$('ferry-pin').value})));
+form('immich',async()=>{const f=await call('/api/immich',{url:$('im-url').value,key:$('im-key').value});$('im-key').value='';show(await call('/api/state'));picks(f)});
+form('photos',async()=>show(await call('/api/photos',{picks:[...$('picks').querySelectorAll(':checked')].map(i=>i.value)})));
+$('picks').addEventListener('change',picked);$('idle').addEventListener('change',async e=>show(await call('/api/idle',{mode:e.target.value})));
+$('forget').addEventListener('click',async()=>{if(!confirm('Remove the photos and the key from this TV? Nothing changes in Immich.'))return;$('photos').hidden=true;$('im-url').value='';show(await call('/api/immich/forget',{}))});
+$('area').addEventListener('change',()=>{if(mine.fresh)mine=null;chips()});$('find').addEventListener('input',chips);
+$('chips').addEventListener('change',e=>{const v=e.target.value;mine=e.target.checked?[...mine,v]:mine.filter(x=>x!==v);chips();document.querySelector('#chips input[value="'+v+'"]')?.focus({preventScroll:true})});
+$('chips').addEventListener('click',e=>{const v=e.target.dataset.up;if(!v)return;const i=mine.indexOf(v);mine=[...mine];mine.splice(i-1,0,...mine.splice(i,1));chips();(document.querySelector('[data-up="'+v+'"]')||document.querySelector('#chips input[value="'+v+'"]')).focus({preventScroll:true})});
+$('profile').addEventListener('change',async e=>show(await call('/api/profile',{id:e.target.value})));
+$('sky').addEventListener('change',async e=>show(await call('/api/weather',{entity:e.target.value})));
+$('ask').addEventListener('change',async e=>show(await call('/api/people',{ask:e.target.checked})));
+$('only').addEventListener('change',async e=>show(await call('/api/people',{only:e.target.checked})));
+$('early').addEventListener('change',async e=>show(await call('/api/updates',{early:e.target.checked})));
+$('told').addEventListener('change',async e=>{const b=e.target,x=$('told-x');x.textContent='';b.disabled=true;try{show(await call('/api/notices',{on:b.checked}))}catch(f){x.textContent=f.message;b.checked=!b.checked}b.disabled=false});
+$('try').addEventListener('click',()=>call('/api/notices/test',{}));
+$('mode').addEventListener('change',async e=>show(await call('/api/backgrounds',{mode:e.target.value})));
+</script>
+</html>

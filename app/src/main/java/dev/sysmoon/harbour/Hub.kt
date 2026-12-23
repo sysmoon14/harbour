@@ -1,0 +1,186 @@
+package dev.sysmoon.harbour
+
+import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.StrictMode
+import android.os.SystemClock
+import android.util.Log
+import dev.sysmoon.harbour.bg.Store
+import dev.sysmoon.harbour.core.Camera
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.Chip
+import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.Notice
+import dev.sysmoon.harbour.core.Post
+import dev.sysmoon.harbour.core.QuietGate
+import dev.sysmoon.harbour.core.Row
+import dev.sysmoon.harbour.core.Timings
+import dev.sysmoon.harbour.link.Apps
+import dev.sysmoon.harbour.link.Art
+import dev.sysmoon.harbour.link.FerryLink
+import dev.sysmoon.harbour.link.HouseLink
+import dev.sysmoon.harbour.link.ImmichLink
+import dev.sysmoon.harbour.link.SiloLink
+import dev.sysmoon.harbour.link.Updates
+import java.io.File
+import java.util.concurrent.BlockingQueue
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+
+class HarbourApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        if (BuildConfig.DEBUG) {
+            StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.Builder().detectNetwork().detectDiskWrites().penaltyLog().build())
+        }
+        Hub.start(this)
+    }
+}
+
+/** What the screens show, and the workers that keep it fresh. State here is touched on the main thread only. */
+object Hub {
+    const val CARRY_ON = 0
+    const val LIVE = 1
+    const val LIBRARY = 2
+    const val APPS = 3
+    val TABS = listOf("Carry on", "Live TV", "Films & shows", "Apps")
+
+    lateinit var app: Context private set
+    lateinit var prefs: SharedPreferences private set
+    lateinit var silo: SiloLink private set
+    lateinit var ferry: FerryLink private set
+    lateinit var house: HouseLink private set
+    lateinit var immich: ImmichLink private set
+    lateinit var apps: Apps private set
+    lateinit var art: Art private set
+    lateinit var backdrops: Store private set
+    lateinit var updates: Updates private set
+
+    val main = Handler(Looper.getMainLooper())
+    val gate = QuietGate(quietMs = 2_500) { SystemClock.uptimeMillis() }
+    /** Button press to finished frame, in milliseconds. */
+    val presses = Timings()
+
+    /** Each tab's rows of cards, top to bottom. */
+    val shelves = Array(TABS.size) { emptyList<Row>() }
+    private val others = setOf(LIVE, APPS)
+    /** Tabs the person watching doesn't have: everything but Silo, on a child's profile, if you've chosen that. Until a PIN is entered it could be anyone. */
+    val gone: Set<Int> get() = if (prefs.getBoolean("child.only", false) && silo.young) others else emptySet()
+    fun cards(tab: Int): List<Card> = shelves[tab].flatMap { it.cards }
+    var chips = emptyList<Chip>()
+        private set
+    var cameras = emptyList<Camera>()
+        set(next) { if (field != next) { field = next; changed() } }
+    private val listeners = LinkedHashSet<() -> Unit>()
+
+    /** Who puts a notice on the screen: the service that can draw over any app, or else the home screen while it's showing. */
+    var overlay: ((Post) -> Unit)? = null
+    var onHome: ((Post) -> Unit)? = null
+    fun post(post: Post) { (overlay ?: onHome)?.invoke(post) }
+    fun say(notice: Notice) = post(Post.Say(notice))
+
+    /** Nobody has said who is watching since the TV last left the home screen, or went to sleep. */
+    var askWho = true
+    /** Off to a screen of Harbour's own, so coming back isn't coming home. */
+    var errand = false
+
+    /** Two low-priority threads for everything the screen can wait for. */
+    val io: ExecutorService = pool(2, "io")
+    /**
+     * Pictures, newest wanted first, so the card in front of you never waits for one you've gone past. These
+     * aren't "background" to Android: that would share a sliver of the processor, and cards would sit empty.
+     */
+    val pictures: ExecutorService = pool(3, "pictures", Process.THREAD_PRIORITY_DEFAULT + 4, object : LinkedBlockingDeque<Runnable>() {
+        override fun offer(e: Runnable) = offerFirst(e)
+    })
+    /** Light switches and the like, so a press never waits behind a row of films. */
+    val hands: ExecutorService = pool(3, "house", Process.THREAD_PRIORITY_DEFAULT)
+    /** Answers while you type, so it never waits behind a queue of pictures. */
+    val quick: ExecutorService = pool(1, "search")
+    /** One more for the background store, so a long download never holds up a row. */
+    val slow: ExecutorService = pool(1, "backdrops")
+
+    fun start(context: Context) {
+        app = context
+        prefs = context.getSharedPreferences("harbour", Context.MODE_PRIVATE)
+        art = Art(context)
+        silo = SiloLink(context)
+        ferry = FerryLink()
+        house = HouseLink()
+        immich = ImmichLink()
+        apps = Apps(context)
+        backdrops = Store(context, gate)
+        updates = Updates(context)
+        // Asleep, or left long enough for a screensaver: whoever picks up the remote next may be someone else.
+        context.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { askWho = true }
+        }, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_DREAMING_STARTED) })
+        shelves[LIVE] = listOf(Row("ferry", "", FerryCards.links))
+        // Last time's rows straight away; fresh ones replace them when they land.
+        for (tab in intArrayOf(LIVE, APPS)) restore(tab, "row$tab.json") { shelves[tab].isEmpty() || shelves[tab].singleOrNull()?.cards === FerryCards.links }
+        silo.restore()
+        // Rows from before each person had their own.
+        io.execute { for (old in listOf("row0.json", "row2.json")) File(app.filesDir, old).delete() }
+    }
+
+    /** Puts back what was last on [tab], if [still] nothing newer has arrived by the time it is read. */
+    fun restore(tab: Int, file: String, still: () -> Boolean) = io.execute {
+        val saved = runCatching { Row.list(File(app.filesDir, file).readText()) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@execute
+        main.post { if (still()) lay(tab, saved, save = null) }
+    }
+
+    fun listen(on: () -> Unit) { listeners += on }
+    fun forget(on: () -> Unit) { listeners -= on }
+    fun changed() = listeners.toList().forEach { it() }
+
+    /** One row with no name of its own. */
+    fun put(tab: Int, cards: List<Card>, save: Boolean = true) = lay(tab, if (cards.isEmpty()) emptyList() else listOf(Row("only", "", cards)), if (save) "row$tab.json" else null)
+
+    fun lay(tab: Int, rows: List<Row>, save: String?) {
+        if (shelves[tab] == rows) return
+        shelves[tab] = rows
+        changed()
+        if (save != null) keep(save, rows)
+    }
+
+    /** For next time, to show straight away. */
+    fun keep(tab: Int, rows: List<Row>) = keep("row$tab.json", rows)
+    private fun keep(file: String, rows: List<Row>) = io.execute { runCatching { File(app.filesDir, file).writeText(Row.json(rows)) } }
+
+    fun put(next: List<Chip>) {
+        if (chips == next) return
+        chips = next
+        changed()
+    }
+
+    /** Called when the home screen appears. Everything here returns at once. */
+    fun refresh() {
+        apps.refresh()
+        silo.refresh()
+        ferry.refresh(home = true)
+        updates.look()
+    }
+
+    /** Runs [work] on a worker and logs what goes wrong; the screen keeps its last good rows. */
+    fun background(what: String, work: () -> Unit) = io.execute {
+        try { work() } catch (e: Exception) { Log.w("Harbour", "$what: ${e.message}") }
+    }
+
+    private fun pool(threads: Int, name: String, priority: Int = Process.THREAD_PRIORITY_BACKGROUND, queue: BlockingQueue<Runnable> = LinkedBlockingQueue()): ExecutorService =
+        ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS, queue) { work ->
+            Thread({ Process.setThreadPriority(priority); work.run() }, name).apply {
+                // Nothing in the background is worth losing the home screen for.
+                setUncaughtExceptionHandler { _, e -> Log.e("Harbour", "$name failed", e) }
+            }
+        }.apply { allowCoreThreadTimeOut(true) }
+}

@@ -1,0 +1,193 @@
+package dev.sysmoon.harbour
+
+import java.io.Closeable
+import java.io.OutputStream
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/** Starts each test later than the last press of the one before: the clock restarts, but the app remembers. */
+object Later {
+    private var runs = 0
+
+    /** Test classes run side by side, so each process has its own doors. */
+    init {
+        val worker = System.getProperty("org.gradle.test.worker", "0").toInt() % 100
+        dev.sysmoon.harbour.setup.SetupServer.PORT = 21_000 + worker * 2
+        dev.sysmoon.harbour.setup.Courier.PORT = 21_001 + worker * 2
+        // Nothing here asks the real GitHub anything.
+        dev.sysmoon.harbour.link.Updates.BASE = "http://127.0.0.1:9"
+    }
+    fun start(looper: org.robolectric.shadows.ShadowLooper) = looper.idleFor(java.time.Duration.ofHours(3L * ++runs))
+}
+
+class Asked(val method: String, val path: String, val query: String, val headers: Map<String, String>, val body: String)
+
+/** What a stand-in answers: text, a file, somewhere else to go, or a stream that stays open. */
+class Answer(val code: Int, val text: String = "", val file: ByteArray? = null, val location: String? = null, val stream: ((OutputStream) -> Unit)? = null, val talk: ((Talk) -> Unit)? = null)
+
+/** A very small HTTP server for tests. */
+class StandIn(port: Int = 0, private val on: (Asked) -> Answer) : Closeable {
+    private val socket = ServerSocket(port, 20, InetAddress.getByName("127.0.0.1"))
+    val url = "http://127.0.0.1:${socket.localPort}"
+
+    init {
+        thread(isDaemon = true) {
+            while (true) {
+                val c = runCatching { socket.accept() }.getOrNull() ?: break
+                thread(isDaemon = true) {
+                    runCatching {
+                        c.use {
+                            val input = c.getInputStream().buffered()
+                            fun line(): String { val b = StringBuilder(); while (true) { val n = input.read(); if (n < 0 || n == 10) return b.toString().trimEnd('\r'); b.append(n.toChar()) } }
+                            val (method, path) = line().split(' ')
+                            val headers = generateSequence { line().takeIf { it.isNotEmpty() } }.associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
+                            val body = ByteArray(headers["content-length"]?.toInt() ?: 0)
+                            var at = 0
+                            while (at < body.size) at += input.read(body, at, body.size - at)
+                            val a = on(Asked(method, path.substringBefore('?'), path.substringAfter('?', ""), headers, String(body)))
+                            val out = c.getOutputStream()
+                            if (a.talk != null) {
+                                val accept = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1").digest((headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()))
+                                out.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: upgrade\r\nSec-WebSocket-Accept: $accept\r\n\r\n".toByteArray())
+                                out.flush()
+                                a.talk.invoke(Talk(java.io.DataInputStream(input), out))
+                                return@runCatching
+                            }
+                            val bytes = a.file ?: a.text.toByteArray()
+                            out.write("HTTP/1.1 ${a.code} X\r\nConnection: close\r\n${a.location?.let { "Location: $it\r\n" }.orEmpty()}${if (a.stream == null) "Content-Length: ${bytes.size}\r\n" else ""}\r\n".toByteArray())
+                            out.write(bytes)
+                            out.flush()
+                            a.stream?.invoke(out)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun close() = socket.close()
+}
+
+/** The server's end of a WebSocket. */
+class Talk(private val from: java.io.DataInputStream, private val to: OutputStream) {
+    fun hear(): JSONObject {
+        from.readUnsignedByte()
+        val size = from.readUnsignedByte()
+        check(size and 0x80 != 0) { "a client always masks" }
+        val n = if (size and 127 == 126) from.readUnsignedShort() else size and 127
+        val mask = ByteArray(4).also(from::readFully)
+        return JSONObject(String(ByteArray(n).also(from::readFully).also { b -> b.indices.forEach { b[it] = (b[it].toInt() xor mask[it and 3].toInt()).toByte() } }))
+    }
+
+    @Synchronized fun say(o: JSONObject) {
+        val b = o.toString().toByteArray()
+        to.write(0x81)
+        if (b.size < 126) to.write(b.size) else { to.write(126); to.write(b.size shr 8); to.write(b.size and 255) }
+        to.write(b)
+        to.flush()
+    }
+}
+
+/**
+ * Home Assistant, as far as Harbour can tell. The messages are the real ones'
+ * shapes, and like the real one it only tells you about what you asked to hear.
+ */
+class PretendHouse(private val token: String = "ha-token") {
+    private class Listener(val talk: Talk, val id: Int, val entities: Set<String>)
+    private val listeners = CopyOnWriteArrayList<Listener>()
+    val states = LinkedHashMap<String, JSONObject>()
+    val asked = CopyOnWriteArrayList<String>()
+    @Volatile var broken = false
+    /** What every camera sees. */
+    var picture: ByteArray? = null
+    val listening get() = listeners.size
+    /** Registrations by webhook, and who is hearing messages on them. */
+    val registered = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
+    private val readers = CopyOnWriteArrayList<Listener>()
+    fun reading() = readers.size
+    /** What its notify action does. */
+    fun notify(message: String, title: String? = null, data: String = "{}") = readers.forEach { l -> l.talk.say(JSONObject().put("id", l.id).put("type", "event").put("event", JSONObject().put("message", message).put("title", title).put("data", JSONObject(data)))) }
+
+    fun put(id: String, state: String, attributes: String = "{}") = synchronized(states) {
+        val now = System.currentTimeMillis() / 1000.0
+        val before = states[id]
+        val a = JSONObject(attributes)
+        states[id] = JSONObject().put("s", state).put("a", a).put("c", "ctx").put("lc", now)
+        val event = if (before == null) JSONObject().put("a", JSONObject().put(id, states[id])) else {
+            val old = before.getJSONObject("a")
+            val more = JSONObject().put("c", "ctx")
+            if (before.getString("s") != state) more.put("s", state).put("lc", now) else more.put("lu", now)
+            val added = JSONObject().also { d -> a.keys().forEach { k -> if (old.opt(k)?.toString() != a.get(k).toString()) d.put(k, a.get(k)) } }
+            if (added.length() > 0) more.put("a", added)
+            val diff = JSONObject().put("+", more)
+            val lost = old.keys().asSequence().filterNot(a::has).toList()
+            if (lost.isNotEmpty()) diff.put("-", JSONObject().put("a", JSONArray(lost)))
+            JSONObject().put("c", JSONObject().put(id, diff))
+        }
+        listeners.filter { id in it.entities }.forEach { l -> runCatching { l.talk.say(JSONObject().put("id", l.id).put("type", "event").put("event", event)) } }
+    }
+
+    fun answer(x: Asked): Answer {
+        if (broken) return Answer(502, "")
+        if (x.path == "/api/websocket") return Answer(101, talk = ::converse)
+        if (x.headers["authorization"] != "Bearer $token") return Answer(401, "")
+        if (x.path == "/api/template") return Answer(200, when {
+            "states.camera" in x.body -> """["camera.front", "Front", "den", 2, "d1"]${"\n"}["camera.bell", "Bell", "den", 0, "d2"]"""
+            "visitor" in x.body -> """["binary_sensor.bell_visitor", "Bell Visitor", "den", "", "d2"]${"\n"}["binary_sensor.front_person", "Front Person", "den", "", "d1"]"""
+            "states.weather" in x.body -> if ("weather.home" in states) """["weather.home", "Home"]${"\n"}["weather.festive", "Festive"]""" else ""
+            "areas()" in x.body -> """["den", "Den"]${"\n"}["hall", "Hall"]${"\n"}"""
+            "states.light" in x.body -> """["light.den_lamp", "Den Lamp", "den"]${"\n"}["cover.garage", "Garage", "den"]${"\n"}["light.hall", "Nell\u0027s Hall Light", "hall"]${"\n"}["switch.pump", "Pump", null]${"\n"}"""
+            else -> """["sensor.t", "Outside", "hall"]${"\n"}"""
+        })
+        if (x.path.startsWith("/api/camera_proxy/")) { asked += "still ${x.path.substringAfterLast('/')} ${x.query}"; return Answer(if (picture == null) 500 else 200, file = picture) }
+        if (x.path == "/api/mobile_app/registrations") { val hook = "hook-${registered.size + 1}"; registered[hook] = JSONObject(x.body); return Answer(201, """{"webhook_id":"$hook","cloudhook_url":null,"remote_ui_url":null,"secret":null}""") }
+        if (x.path == "/washing.jpg") return Answer(200, file = picture)
+        val (domain, service) = x.path.removePrefix("/api/services/").split('/').takeIf { it.size == 2 } ?: return Answer(404, "")
+        asked += "$domain.$service ${x.body}"
+        val body = JSONObject(x.body)
+        val id = body.getString("entity_id")
+        val a = states[id]?.getJSONObject("a") ?: JSONObject()
+        when (service) {
+            "turn_on" -> put(id, "on", JSONObject(a.toString()).put("brightness", if (body.has("brightness_pct")) body.getInt("brightness_pct") * 255 / 100 else 255).toString())
+            "turn_off" -> put(id, "off", JSONObject(a.toString()).apply { remove("brightness") }.toString())
+            "set_hvac_mode" -> put(id, body.getString("hvac_mode"), a.toString())
+            "set_preset_mode" -> put(id, states[id]!!.getString("s"), JSONObject(a.toString()).put("preset_mode", body.getString("preset_mode")).toString())
+            "set_temperature" -> put(id, "heat", JSONObject(a.toString()).put("temperature", body.getDouble("temperature")).toString())
+        }
+        return Answer(200, "[]")
+    }
+
+    private fun converse(t: Talk) {
+        t.say(JSONObject().put("type", "auth_required").put("ha_version", "2026.12.2"))
+        if (t.hear().optString("access_token") != token) return t.say(JSONObject().put("type", "auth_invalid").put("message", "Invalid access token"))
+        t.say(JSONObject().put("type", "auth_ok").put("ha_version", "2026.12.2"))
+        var mine: Listener? = null
+        var reader: Listener? = null
+        try {
+            while (true) {
+                val m = t.hear()
+                val id = m.getInt("id")
+                when (m.getString("type")) {
+                    "camera/stream" -> { asked += "stream ${m.getString("entity_id")}"; t.say(JSONObject().put("id", id).put("type", "result").put("success", false).put("error", JSONObject().put("code", "start_stream_failed").put("message", "no stream here"))) }
+                    "mobile_app/push_notification_channel" -> {
+                        val known = registered.containsKey(m.getString("webhook_id"))
+                        t.say(JSONObject().put("id", id).put("type", "result").put("success", known).also { if (!known) it.put("error", JSONObject().put("code", "not_found").put("message", "Webhook ID not found")) else it.put("result", JSONObject.NULL) })
+                        if (known) reader = Listener(t, id, emptySet()).also { readers += it }
+                    }
+                    "subscribe_entities" -> synchronized(states) {
+                        val ids = m.getJSONArray("entity_ids").let { a -> List(a.length()) { a.getString(it) } }.toSet()
+                        t.say(JSONObject().put("id", id).put("type", "result").put("success", true).put("result", JSONObject.NULL))
+                        t.say(JSONObject().put("id", id).put("type", "event").put("event", JSONObject().put("a", JSONObject().also { all -> ids.forEach { e -> states[e]?.let { all.put(e, it) } } })))
+                        mine = Listener(t, id, ids).also { listeners += it }
+                    }
+                }
+            }
+        } finally { mine?.let { listeners -= it }; reader?.let { readers -= it } }
+    }
+}

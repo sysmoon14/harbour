@@ -1,0 +1,57 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.application")
+    kotlin("android")
+}
+
+android {
+    namespace = "dev.sysmoon.harbour"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "dev.sysmoon.harbour"
+        minSdk = 28
+        targetSdk = 35
+        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 8
+        versionName = System.getenv("HARBOUR_VERSION") ?: "0.6.0"
+    }
+
+    // One fixed key, so every build installs over the last. It isn't in the repository: without it, builds use your own debug key.
+    val key = rootProject.file("keystore/harbour-sideload.keystore")
+    signingConfigs {
+        create("sideload") {
+            storeFile = key
+            storePassword = "android"
+            keyAlias = "harbour"
+            keyPassword = "android"
+        }
+    }
+
+    buildTypes {
+        debug { if (key.exists()) signingConfig = signingConfigs.getByName("sideload") }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName(if (key.exists()) "sideload" else "debug")
+        }
+    }
+
+    buildFeatures { buildConfig = true }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    testOptions.unitTests.isIncludeAndroidResources = true
+    testOptions.unitTests.all { it.maxParallelForks = 2 }
+    packaging.resources.excludes += setOf("META-INF/versions/**", "META-INF/*.kotlin_module", "kotlin/**", "DebugProbesKt.bin", "META-INF/LICENSE.md", "org/bouncycastle/**/*.properties")
+}
+
+kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
+dependencies {
+    implementation(project(":core"))
+    // Plays Home Assistant's camera streams, which Android's own player can't.
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+}

@@ -1,0 +1,207 @@
+package dev.sysmoon.harbour
+
+import android.os.Looper
+import dev.sysmoon.harbour.setup.SetupActions
+import dev.sysmoon.harbour.setup.SetupServer
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Set-up from the phone page through to rows and chips, against stand-ins for Home Assistant, Silo and Ferry. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [30], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class ConnectionsTest {
+    private val looper = shadowOf(Looper.getMainLooper())
+    private val calls = CopyOnWriteArrayList<String>()
+    private val home = PretendHouse().apply {
+        put("light.den_lamp", "off", """{"friendly_name":"Den Lamp","supported_color_modes":["brightness"]}""")
+        put("cover.garage", "closed", """{"friendly_name":"Garage"}""")
+        put("climate.den", "heat", """{"friendly_name":"Den Heating","current_temperature":19.5,"temperature":20,"min_temp":5,"max_temp":30,"target_temp_step":0.5}""")
+        put("light.hall", "off", """{"friendly_name":"Hall"}""")
+    }
+    private var approved = false
+    private var goodToken = "access-1"
+    private val servers = ArrayList<StandIn>()
+    private lateinit var setup: SetupServer
+    private var key = ""
+
+    private fun serve(port: Int = 0, on: (Asked) -> Answer) = StandIn(port) { a ->
+        calls += "${a.method} ${a.path} ${a.headers["x-profile-id"] ?: "-"} ${a.body}"
+        on(a)
+    }.also { servers += it }.url
+
+    private fun house() = serve(on = home::answer)
+
+    private fun silo() = serve { x ->
+        val auth = x.headers["authorization"]
+        when (val path = x.path.removePrefix("/api/v2")) {
+            "/system/identity" -> Answer(200, """{"server_id":"srv-1"}""")
+            "/auth/device/start" -> Answer(200, """{"device_code":"dev","user_code":"ABCD-1234","verification_uri":"http://silo/link","interval":1,"expires_in":60}""")
+            "/auth/device/poll" -> Answer(200, if (approved) """{"status":"approved","tokens":{"access_token":"access-1","refresh_token":"refresh-1","expires_in":60}}""" else """{"status":"pending","poll_after":1}""")
+            "/auth/refresh" -> if ("refresh-1" in x.body) { goodToken = "access-2"; Answer(200, """{"access_token":"access-2","refresh_token":"refresh-2","expires_in":60}""") } else Answer(401, "")
+            else -> when {
+                auth != "Bearer $goodToken" -> Answer(401, "")
+                path == "/profiles" -> Answer(200, """{"items":[{"id":"p1","name":"Nell","has_pin":false},{"id":"p2","name":"Kids","has_pin":false}]}""")
+                path == "/home/sections" -> Answer(200, """{"sections":[{"id":"c","section_type":"continue_watching","title":"Continue","items":[{"content_id":"m1","type":"movie","title":"For ${x.headers["x-profile-id"]}","position_seconds":60,"duration_seconds":600}]},
+                    {"id":"r","section_type":"recently_added","title":"New","items":[]}]}""")
+                path == "/home/sections/r/items" -> Answer(200, """{"items":[{"content_id":"m2","type":"movie","title":"New film"}]}""")
+                else -> Answer(404, "")
+            }
+        }
+    }
+
+    private fun page(path: String, body: JSONObject? = null): Pair<Int, JSONObject> {
+        val c = URL("http://127.0.0.1:${SetupServer.PORT}$path").openConnection() as HttpURLConnection
+        c.setRequestProperty("X-Key", key)
+        if (body != null) { c.doOutput = true; c.outputStream.use { it.write(body.toString().toByteArray()) } }
+        val code = c.responseCode
+        return code to JSONObject((if (code < 400) c.inputStream else c.errorStream).use { it.readBytes().toString(Charsets.UTF_8) })
+    }
+
+    /** Real network threads and the paused main thread, taking turns. */
+    private fun until(what: String, ok: () -> Boolean) {
+        repeat(400) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
+        throw AssertionError("Never happened: $what\n" + calls.joinToString("\n"))
+    }
+
+    @Before fun open() {
+        Later.start(looper)
+        // Tests never fetch real backgrounds.
+        Hub.prefs.edit().putString("bg.mode", "PLAIN").commit()
+        setup = SetupServer(Hub.app).also { it.start() }
+        until("page up") { runCatching { page("/api/state").first == 401 }.getOrDefault(false) }
+    }
+
+    @After fun close() { setup.stop(); servers.forEach(StandIn::close) }
+
+    private fun unlock() { key = page("/api/unlock", JSONObject().put("pin", setup.pin)).second.getString("key") }
+
+    @Test fun `nothing works without the PIN, and guessing is shut down`() {
+        assertEquals(401, page("/api/state").first)
+        assertEquals(401, page("/api/house", JSONObject().put("url", "http://x").put("token", "t")).first)
+        val bad = if (setup.pin == "0000") "1111" else "0000"
+        repeat(5) { assertEquals(401, page("/api/unlock", JSONObject().put("pin", bad)).first) }
+        assertEquals("even the right PIN waits", 429, page("/api/unlock", JSONObject().put("pin", setup.pin)).first)
+    }
+
+    @Test fun `home assistant from address to a lamp that answers`() {
+        unlock()
+        val url = house()
+        assertTrue("refused" in page("/api/house", JSONObject().put("url", url).put("token", "wrong")).second.getString("error"))
+        val found = page("/api/house", JSONObject().put("url", "$url/").put("token", "ha-token")).second
+        assertEquals("""["light.den_lamp","cover.garage"]""", found.getJSONArray("areas").getJSONObject(0).getJSONArray("suggested").toString())
+        assertEquals("every room, and things in none", listOf("Den Lamp", "Garage", "Nell's Hall Light", "Pump", "Outside"), found.getJSONArray("items").let { a -> List(a.length()) { a.getJSONArray(it).getString(1) } })
+        val screen = Robolectric.buildActivity(HomeActivity::class.java).setup()
+        val state = page("/api/room", JSONObject().put("room", "Den").put("chips", JSONArray(listOf("cover.garage", "light.den_lamp", "climate.den")))).second
+        assertFalse("the token never goes back to the page", "ha-token" in state.toString())
+        until("chips, in the order chosen") { Hub.chips.map { it.label to it.value } == listOf("Garage" to "Closed", "Lamp" to "Off", "Heating" to "19.5\u00b0 now") }
+
+        home.put("light.hall", "on"); home.put("cover.garage", "open", """{"friendly_name":"Garage"}""")
+        until("someone else opened it") { Hub.chips[0].value == "Open" }
+
+        Hub.house.press(Hub.chips[1]) { throw AssertionError("failed") }
+        assertEquals("on at once, before any answer", "On", Hub.chips[1].value)
+        until("the real state") { Hub.chips[1].value == "On, 100%" }
+
+        repeat(3) { Hub.house.turn(Hub.chips[1], -1) { throw AssertionError("failed") } }
+        assertEquals("dims under your thumb", "On, 70%", Hub.chips[1].value)
+        until("the lamp follows") { home.states["light.den_lamp"]!!.getJSONObject("a").optInt("brightness") == 178 }
+        repeat(4) { Hub.house.turn(Hub.chips[2], 1) { throw AssertionError("failed") } }
+        assertEquals("22\u00b0", Hub.chips[2].big)
+        until("the heating is told") { home.asked.any { it.startsWith("climate.set_temperature") } }
+        assertEquals("once, with where you stopped", listOf("22"), home.asked.filter { it.startsWith("climate") }.map { JSONObject(it.substringAfter(' ')).get("temperature").toString().removeSuffix(".0") })
+        until("everything settles on what the house says") { looper.idleFor(Duration.ofSeconds(1)); Hub.chips.map { it.value } == listOf("Open", "On, 70%", "19.5\u00b0 now") && Hub.chips[2].big == "22\u00b0" }
+
+        home.broken = true
+        var said = false
+        Hub.house.press(Hub.chips[1]) { said = true }
+        assertEquals("Off", Hub.chips[1].value)
+        until("it goes back when nobody answers") { said && Hub.chips[1].value == "On, 70%" }
+        screen.pause().stop().destroy()
+    }
+
+    @Test fun `a refused token is not tried over and over`() {
+        val url = house()
+        Hub.prefs.edit().putString("ha.url", url).putString("ha.token", "old").putString("ha.chips", "light.den_lamp").commit()
+        Hub.house.restart()
+        Hub.house.watch()
+        until("it says so") { "refused" in Hub.house.note }
+        looper.idleFor(Duration.ofMinutes(5)); Thread.sleep(300)
+        assertEquals(1, calls.count { "/api/websocket" in it })
+        // From the phone page, and nothing more to press.
+        SetupActions { true }.route("/api/house", JSONObject().put("url", url).put("token", "ha-token"))
+        until("the new one works") { Hub.chips.size == 1 }
+        assertTrue("hears nothing it didn't ask for", home.listening == 1)
+        Hub.house.unwatch(); looper.idleFor(Duration.ofSeconds(61))
+        until("lets go when nobody's looking") { home.put("light.den_lamp", "off"); home.listening == 0 }
+        Hub.prefs.edit().remove("ha.url").remove("ha.token").remove("ha.chips").commit(); Hub.house.restart()
+    }
+
+    @Test fun `silo sign-in, rows, a new token, and changing profile`() {
+        unlock()
+        assertEquals("ABCD-1234", page("/api/silo", JSONObject().put("url", silo())).second.getJSONObject("silo").getString("code"))
+        approved = true
+        until("signed in") { Hub.silo.ready && Hub.silo.profiles.size == 2 }
+        until("rows") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p1" && Hub.cards(Hub.LIBRARY).singleOrNull()?.title == "New film" }
+        goodToken = "expired"
+        page("/api/profile", JSONObject().put("id", "p2"))
+        until("the other profile's rows, after renewing") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p2" }
+        assertEquals("the refresh token is used once", 1, calls.count { it.startsWith("POST /api/v2/auth/refresh") })
+        val shown = page("/api/state").second.toString()
+        assertFalse("access-" in shown || "refresh-" in shown)
+    }
+
+    @Test fun `ferry pairs and its favourites come first`() {
+        var old = true
+        serve(8765) { x ->
+            when (x.path) {
+                "/api/pair" -> if ("4321" in x.body) Answer(200, """{"token":"f"}""") else Answer(403, "")
+                "/api/favourites" -> if (x.headers["authorization"] == "Bearer f") Answer(200, """[{"id":"1","name":"BBC One","tvgId":"BBCOne.uk"}]""") else Answer(401, "")
+                "/api/favourites/now" -> if (old) Answer(404, "") else System.currentTimeMillis().let { Answer(200, """[{"id":"1","title":"News","start":${it - 900_000},"stop":${it + 900_000},"next":"Drama","nextStop":${it + 5_400_000}}]""") }
+                "/api/popular/now" -> if (old) Answer(404, "") else System.currentTimeMillis().let { n ->
+                    fun on(id: String, title: String) = """{"id":"$id","title":"$title","start":${n - 600_000},"stop":${n + 600_000},"next":null,"nextStop":null}"""
+                    Answer(200, """[{"channel":{"id":"7","name":"Sky Sports Main Event","tvgId":null,"logo":null},"now":${on("7", "Live: Premier League")},"match":"Leeds v Everton","competition":"Premier League"},
+                        {"channel":{"id":"1","name":"BBC One","tvgId":"BBCOne.uk","logo":null},"now":${on("1", "News")},"match":null,"competition":null}]""")
+                }
+                else -> Answer(404, "")
+            }
+        }
+        unlock()
+        assertTrue("refused" in page("/api/ferry", JSONObject().put("pin", "1")).second.getString("error"))
+        assertTrue(page("/api/ferry", JSONObject().put("pin", "4321")).second.getBoolean("ferry"))
+        until("favourites") { Hub.cards(Hub.LIVE).firstOrNull()?.title == "BBC One" && Hub.cards(Hub.LIVE).size > 1 }
+        assertEquals("an older Ferry just doesn't say what's on", "" to -1f, Hub.cards(Hub.LIVE)[0].let { it.meta to it.progress })
+        old = false
+        looper.idleFor(Duration.ofMinutes(11)); Hub.ferry.refresh()
+        until("what's on") { Hub.cards(Hub.LIVE)[0].meta.startsWith("News") }
+        assertEquals(.5f, Hub.cards(Hub.LIVE)[0].progress, .01f)
+        assertEquals(listOf("Your channels", "Popular now"), Hub.shelves[Hub.LIVE].map { it.title })
+        val (match, one) = Hub.shelves[Hub.LIVE][1].cards
+        assertEquals(listOf("Leeds v Everton", "Premier League", "ferry://channel/7"), listOf(match.title, match.source, match.target))
+        assertTrue(match.meta, match.meta.startsWith("Sky Sports Main Event \u00b7 until")); assertEquals("Leeds v Everton", match.now)
+        assertEquals(listOf("BBC One", "Ferry", "News"), listOf(one.title, one.source, one.now))
+        // A child never sees the row, and it's back when they've gone.
+        val who = Hub.silo.javaClass.getDeclaredField("profile").apply { isAccessible = true }
+        val before = who.get(Hub.silo)
+        who.set(Hub.silo, dev.sysmoon.harbour.link.Profile("k", "Kid", pin = false, child = true)); Hub.ferry.tick()
+        assertEquals(listOf(""), Hub.shelves[Hub.LIVE].map { it.title })
+        who.set(Hub.silo, before); Hub.ferry.tick()
+        assertEquals(2, Hub.shelves[Hub.LIVE].size)
+    }
+}

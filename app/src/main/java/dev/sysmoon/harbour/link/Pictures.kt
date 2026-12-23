@@ -1,0 +1,405 @@
+package dev.sysmoon.harbour.link
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.ImageDecoder
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
+import android.os.SystemClock
+import android.util.LruCache
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.AppRow
+import dev.sysmoon.harbour.core.Blur
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Fit
+import dev.sysmoon.harbour.core.Marks
+import dev.sysmoon.harbour.core.Row
+import dev.sysmoon.harbour.core.Timings
+import dev.sysmoon.harbour.ui.Drawn
+import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Pictures
+import dev.sysmoon.harbour.ui.CardArt
+import java.io.File
+import java.security.MessageDigest
+
+/**
+ * Card pictures, title lettering and faces: made ready once at the size they are
+ * drawn, kept in graphics memory, and stored on disk. Whatever goes on a card is
+ * put together here, so on screen each card is a single picture.
+ */
+class Art(context: Context) : Pictures {
+    private val dir = File(context.cacheDir, "art")
+    private val memory = object : LruCache<String, Drawn>(32 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Drawn) = value.bitmap.allocationByteCount
+    }
+    private val asked = HashSet<String>()
+    private val failed = HashSet<String>()
+
+    private val ready = File(context.cacheDir, "ready")
+    /** How long a picture takes from being wanted to being there, in milliseconds. */
+    val waits = Timings()
+
+    override fun card(card: Card): Drawn? = load(card.picture) {
+        when (card.kind) {
+            CardKind.APP -> banner(card.target)?.let { Drawn(it, named = true) }
+            CardKind.CHANNEL -> once(card.picture) { Drawn(badge(card.logo), named = true) }
+            // Lettering that wouldn't come this time may come the next, so without it a card isn't finished.
+            else -> once(card.picture, keep = { it.named || card.logo.isEmpty() }) { title(card) }
+        }
+    }
+
+    override fun lettering(card: Card): Bitmap? =
+        if (card.kind != CardKind.TITLE || card.logo.isEmpty()) null
+        else ("logo:" + card.logo.substringBefore('?')).let { key -> load(key) { once(key, clear = true) { Drawn(logo(card.logo, LOGO_W, LOGO_H), named = true) } } }?.bitmap
+
+    override fun coming(card: Card) = card.logo.isNotEmpty() && ("logo:" + card.logo.substringBefore('?')) !in failed
+
+    override fun face(profile: Profile): Bitmap? = if (profile.picture.isEmpty()) null else ("face:" + profile.avatar).let { key -> load(key) { once(key, clear = true) { Drawn(round(save(profile.avatar, profile.picture)), named = true) } } }?.bitmap
+
+    /** Main thread. Null means it is on its way, and listeners hear when it lands. */
+    private fun load(key: String, make: () -> Drawn?): Drawn? {
+        memory.get(key)?.let { return it }
+        if (!asked.add(key)) return null
+        val since = SystemClock.uptimeMillis()
+        Hub.pictures.execute {
+            val picture = runCatching(make).getOrNull()
+            Hub.main.post {
+                waits.add((SystemClock.uptimeMillis() - since).toFloat())
+                // A failed picture is asked for again next time the home screen opens, not every frame.
+                if (picture != null) { memory.put(key, picture); asked.remove(key) } else failed.add(key)
+                Hub.changed()
+            }
+        }
+        return null
+    }
+
+    /** Has the first few of a row ready before anyone sees it. */
+    fun ahead(cards: List<Card>) {
+        cards.take(6).asReversed().forEach(::card)
+        cards.firstOrNull()?.let(::lettering)
+    }
+
+    fun retryFailed() { asked.clear(); failed.clear() }
+    fun trim() = memory.evictAll()
+
+    /**
+     * Putting a card together from its still and its lettering takes a TV a good fifth of a second. The
+     * finished picture is kept, so that happens once ever, and next time it is only read back.
+     */
+    private fun once(key: String, clear: Boolean = false, keep: (Drawn) -> Boolean = { true }, make: () -> Drawn?): Drawn? {
+        val name = name("$MAKE $key")
+        for (named in listOf(true, false)) {
+            val file = File(ready, name + if (named) ".named" else ".plain")
+            if (file.exists()) runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) }.onSuccess { return Drawn(it, named) }.onFailure { file.delete() }
+        }
+        val made = make() ?: return null
+        if (keep(made)) Hub.io.execute {
+            runCatching {
+                ready.mkdirs()
+                val part = File.createTempFile("part", null, ready)
+                part.outputStream().use { made.bitmap.copy(Bitmap.Config.ARGB_8888, false).compress(if (clear) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 93, it) }
+                part.renameTo(File(ready, name + if (made.named) ".named" else ".plain"))
+                prune(ready, 600)
+            }
+        }
+        return made
+    }
+
+    private fun name(key: String) = MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun prune(where: File, most: Int) { where.listFiles()?.let { l -> if (l.size > most) l.sortedBy { it.lastModified() }.take(most / 3).forEach { it.delete() } } }
+
+    private fun save(key: String, url: String): File {
+        val file = File(dir, name(key))
+        if (!file.exists()) {
+            dir.mkdirs()
+            if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
+            prune(dir, 500)
+        }
+        return file
+    }
+
+    private fun save(url: String) = save(url.substringBefore('?'), url)
+
+    /** The still, with the title's own lettering on it when Silo has some. */
+    private fun title(card: Card): Drawn? {
+        val still = if (card.art.isEmpty()) null else save(card.art)
+        if (still != null && tall(still)) return Drawn(poster(card, still), named = true)
+        val words = if (card.logo.isEmpty()) null else runCatching { logo(card.logo, CARD_LOGO_W, CARD_LOGO_H, hardware = false) }.getOrNull()
+        if (words == null) return still?.let { Drawn(decode(it, W, H), named = false) }
+        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        if (still != null) c.drawBitmap(decode(still, W, H, hardware = false), 0f, 0f, null) else c.drawColor(card.colour)
+        c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, H * .3f, 0f, H.toFloat(), 0x0004080F, 0xEB04080F.toInt(), Shader.TileMode.CLAMP) })
+        if (still != null) c.drawBitmap(words, 20f, H - 26f - words.height, null) else c.drawBitmap(words, (W - words.width) / 2f, (H - words.height) / 2f, null)
+        return Drawn(fast(out), named = true)
+    }
+
+    private fun tall(file: File) = BitmapFactory.Options().apply { inJustDecodeBounds = true }.let { BitmapFactory.decodeFile(file.path, it); it.outHeight > it.outWidth }
+
+    /** Only a poster to go on: shown whole at one end, over a soft copy of itself, with the name beside it. */
+    private fun poster(card: Card, file: File): Bitmap {
+        val soft = decode(file, 64, 36, hardware = false).copy(Bitmap.Config.ARGB_8888, true)
+        val pixels = IntArray(64 * 36)
+        soft.getPixels(pixels, 0, 64, 0, 0, 64, 36)
+        Blur.soften(pixels, 64, 36, 3, .5f)
+        soft.setPixels(pixels, 0, 64, 0, 0, 64, 36)
+        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.drawBitmap(soft, null, RectF(0f, 0f, W.toFloat(), H.toFloat()), SMOOTH)
+        val wide = H * 2 / 3
+        c.drawBitmap(decode(file, wide, H, hardware = false), (W - wide).toFloat(), 0f, null)
+        val words = Kit.text(Kit.display, 31f, Kit.TEXT)
+        val room = W - wide - 40f
+        val lines = ArrayList<String>()
+        for (w in card.title.split(' ')) {
+            val next = if (lines.isEmpty()) w else lines.last() + " " + w
+            if (lines.isEmpty() || words.measureText(next) > room) lines += w else lines[lines.lastIndex] = next
+        }
+        lines.take(4).let { l -> l.forEachIndexed { i, s -> c.drawText(Kit.cut(if (i == 3 && lines.size > 4) "$s\u2026" else s, words, room), 22f, H - 26f - (l.lastIndex - i) * 35f, words) } }
+        return fast(out)
+    }
+
+    /** A channel's badge on a plate it can be seen against. */
+    private fun badge(url: String): Bitmap {
+        val art = software(save(url), BADGE_W * 2)
+        val marks = checkNotNull(marks(art)) { "an empty badge" }
+        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val light = marks.dark && !marks.solid
+        c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, H.toFloat(), if (light) 0xFFF1F4F8.toInt() else 0xFF22384F.toInt(), if (light) 0xFFD3DBE6.toInt() else 0xFF101E30.toInt(), Shader.TileMode.CLAMP)
+        })
+        val (w, h) = Marks.fit(marks.width, marks.height, BADGE_W.toFloat(), BADGE_H.toFloat())
+        c.drawBitmap(art, Rect(marks.left, marks.top, marks.right, marks.bottom), RectF((W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2), SMOOTH)
+        return fast(out)
+    }
+
+    /** Lettering trimmed to its ink and sized to fit. Black lettering turns white, or it would vanish here. */
+    private fun logo(url: String, mostWide: Int, mostHigh: Int, hardware: Boolean = true): Bitmap {
+        val art = software(save(url), mostWide * 2)
+        val marks = checkNotNull(marks(art)) { "an empty logo" }
+        val (w, h) = Marks.fit(marks.width, marks.height, mostWide.toFloat(), mostHigh.toFloat())
+        val out = Bitmap.createBitmap(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val p = Paint(SMOOTH)
+        if (marks.dark && !marks.solid) p.colorFilter = PorterDuffColorFilter(Kit.TEXT, PorterDuff.Mode.SRC_IN)
+        Canvas(out).drawBitmap(art, Rect(marks.left, marks.top, marks.right, marks.bottom), RectF(0f, 0f, out.width.toFloat(), out.height.toFloat()), p)
+        return if (hardware) fast(out) else out
+    }
+
+    private fun marks(b: Bitmap): Marks? {
+        val pixels = IntArray(b.width * b.height)
+        b.getPixels(pixels, 0, b.width, 0, 0, b.width, b.height)
+        return Marks.of(pixels, b.width, b.height)
+    }
+
+    private fun round(file: File): Bitmap {
+        val square = decode(file, FACE, FACE, hardware = false)
+        val out = Bitmap.createBitmap(FACE, FACE, Bitmap.Config.ARGB_8888)
+        Canvas(out).drawCircle(FACE / 2f, FACE / 2f, FACE / 2f, Paint(SMOOTH).apply { shader = BitmapShader(square, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) })
+        return fast(out)
+    }
+
+    private fun banner(target: String): Bitmap? {
+        val pm = Hub.app.packageManager
+        val name = android.content.ComponentName.unflattenFromString(target) ?: return null
+        val info = pm.getActivityInfo(name, 0)
+        val wide: Drawable? = info.loadBanner(pm) ?: info.applicationInfo.loadBanner(pm)
+        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        if (wide != null) {
+            wide.setBounds(0, 0, W, H)
+            wide.draw(c)
+        } else {
+            c.drawColor(0xFF1B2F4A.toInt())
+            val side = (H * .56f).toInt()
+            info.loadIcon(pm).apply { setBounds((W - side) / 2, (H - side) / 2, (W + side) / 2, (H + side) / 2) }.draw(c)
+        }
+        return fast(out)
+    }
+
+    companion object {
+        /** Changes whenever cards are put together differently, so old ones aren't used again. */
+        private const val MAKE = "1"
+        /** The highlighted card is drawn 6% larger, so decode for that. */
+        val W = (CardArt.W * 1.06f).toInt()
+        val H = (CardArt.H * 1.06f).toInt()
+        const val LOGO_W = 640
+        const val LOGO_H = 180
+        private const val CARD_LOGO_W = 200
+        private const val CARD_LOGO_H = 72
+        private const val BADGE_W = 220
+        private const val BADGE_H = 104
+        private const val FACE = 224
+        private val SMOOTH = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+        /** Graphics memory draws fastest. */
+        private fun fast(b: Bitmap): Bitmap = b.copy(Bitmap.Config.HARDWARE, false) ?: b
+
+        /** The whole picture, no wider than [most], where its pixels can be read. */
+        private fun software(file: File, most: Int): Bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, info, _ ->
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val s = most / info.size.width.toFloat()
+            if (s < 1f) d.setTargetSize(most, (info.size.height * s).toInt().coerceAtLeast(1))
+        }
+
+        /** Fills [w] by [h], cropping the overhang, straight into graphics memory unless something is still to be drawn on it. */
+        fun decode(file: File, w: Int, h: Int, hardware: Boolean = true): Bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, info, _ ->
+            if (!hardware) d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val s = maxOf(w / info.size.width.toFloat(), h / info.size.height.toFloat())
+            val tw = maxOf(w, (info.size.width * s).toInt())
+            val th = maxOf(h, (info.size.height * s).toInt())
+            d.setTargetSize(tw, th)
+            d.crop = Rect((tw - w) / 2, (th - h) / 2, (tw - w) / 2 + w, (th - h) / 2 + h)
+        }
+
+        /** A background as it looks through frosted glass: a stamp of it, softened and a little richer. It is stretched back over the screen when drawn. */
+        fun frosted(file: File): Bitmap = frosted(decode(file, FROST_W * 2, FROST_H * 2, hardware = false))
+
+        fun frosted(from: Bitmap): Bitmap {
+            val stamp = Bitmap.createScaledBitmap(from, FROST_W, FROST_H, true)
+            val pixels = IntArray(FROST_W * FROST_H)
+            (if (stamp.config == Bitmap.Config.HARDWARE) stamp.copy(Bitmap.Config.ARGB_8888, false) else stamp).getPixels(pixels, 0, FROST_W, 0, 0, FROST_W, FROST_H)
+            Blur.soften(pixels, FROST_W, FROST_H, 3, .86f)
+            Blur.enrich(pixels, 1.45f)
+            // Stretched straight to the screen, a stamp shows its corners. Once more at a middling size and it doesn't.
+            val w = FROST_W * 4
+            val h = FROST_H * 4
+            val out = Bitmap.createScaledBitmap(Bitmap.createBitmap(pixels, FROST_W, FROST_H, Bitmap.Config.ARGB_8888), w, h, true).copy(Bitmap.Config.ARGB_8888, true)
+            val more = IntArray(w * h)
+            out.getPixels(more, 0, w, 0, 0, w, h)
+            Blur.soften(more, w, h, 4, 1f)
+            out.setPixels(more, 0, w, 0, 0, w, h)
+            return out
+        }
+
+        private const val FROST_W = 96
+        private const val FROST_H = 54
+
+        /**
+         * One of your own photos made ready for the whole screen: filling it, or
+         * whole over a soft copy of itself. All of it happens here, once, so on
+         * screen it is a single picture like any other.
+         */
+        fun frame(file: File, w: Int, h: Int): Bitmap {
+            var fit = Fit(w, h, 0, 0, true)
+            val photo = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, info, _ ->
+                fit = Fit.of(info.size.width, info.size.height, w, h)
+                d.setTargetSize(fit.width, fit.height)
+                if (fit.fills) d.crop = Rect(-fit.x, -fit.y, w - fit.x, h - fit.y)
+                else d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            if (fit.fills) return photo
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(out)
+            val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
+            // Behind: the photo filling a stamp-sized screen, softened, then stretched.
+            val sw = 96
+            val sh = 54
+            val stamp = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
+            val s = maxOf(sw / photo.width.toFloat(), sh / photo.height.toFloat())
+            val pw = photo.width * s
+            val ph = photo.height * s
+            // Halving first keeps a big reduction from sparkling.
+            var small = photo
+            while (small.width > pw * 2 && small.height > ph * 2) small = Bitmap.createScaledBitmap(small, small.width / 2, small.height / 2, true)
+            Canvas(stamp).drawBitmap(small, null, RectF((sw - pw) / 2, (sh - ph) / 2, (sw + pw) / 2, (sh + ph) / 2), smooth)
+            val pixels = IntArray(sw * sh)
+            stamp.getPixels(pixels, 0, sw, 0, 0, sw, sh)
+            Blur.soften(pixels, sw, sh, 4, .62f)
+            stamp.setPixels(pixels, 0, sw, 0, 0, sw, sh)
+            c.drawBitmap(stamp, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), smooth)
+            c.drawBitmap(photo, fit.x.toFloat(), fit.y.toFloat(), null)
+            return out.copy(Bitmap.Config.HARDWARE, false) ?: out
+        }
+    }
+}
+
+/** Installed apps: the ones you chose, in your order. */
+class Apps(private val context: Context) {
+    private var loaded = false
+    private var found = emptyList<Card>()
+    private var row = AppRow(words("apps.order"), words("apps.hidden").toSet())
+    private val sockets = Inputs(context) { inputs = it; publish() }
+    /** The TV's own sockets. A box plugged into a TV has none. */
+    var inputs = emptyList<Card>()
+        private set
+
+    init {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        context.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { loaded = false; refresh() }
+        }, filter)
+    }
+
+    fun refresh() {
+        sockets.refresh()
+        if (loaded) return
+        loaded = true
+        Hub.background("Apps") {
+            val pm = context.packageManager
+            val seen = HashSet<String>()
+            val cards = listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
+                .flatMap { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(it), 0) }
+                .map { it.activityInfo }
+                .filter { it.packageName != context.packageName && seen.add(it.packageName) }
+                .map {
+                    val name = it.loadLabel(pm).toString()
+                    Card("app:" + it.packageName, CardKind.APP, name, "App", hint = "OK opens it. Hold OK to move it or take it off.", big = name,
+                        target = android.content.ComponentName(it.packageName, it.name).flattenToShortString())
+                }
+            Hub.main.post { found = cards; publish() }
+        }
+    }
+
+    /** Every installed app: the row as it stands, then the ones left off it. */
+    fun everything(): List<Card> = row.all(found, ::uses)
+    fun shows(card: Card) = card.id !in row.hidden
+
+    /** Keeps the row in this order from now on. */
+    fun arrange(ids: List<String>) = keep(row.arranged(ids))
+    fun show(card: Card, on: Boolean) = keep(row.with(card.id, on, row.shown(found, ::uses).map { it.id }))
+
+    fun used(card: Card) {
+        val key = "used:" + card.id
+        Hub.prefs.edit().putInt(key, uses(card.id) + 1).apply()
+        loaded = false
+    }
+
+    private fun uses(id: String) = Hub.prefs.getInt("used:$id", 0)
+
+    private fun keep(next: AppRow) {
+        row = next
+        Hub.prefs.edit().putString("apps.order", next.order.joinToString("\n")).putString("apps.hidden", next.hidden.joinToString("\n")).apply()
+        publish()
+    }
+
+    private fun publish() {
+        if (found.isEmpty()) return
+        val mine = Row("only", if (inputs.isEmpty()) "" else "Your apps", row.shown(found, ::uses) + CHOOSE)
+        Hub.lay(Hub.APPS, listOfNotNull(mine, if (inputs.isEmpty()) null else Row("inputs", "Inputs", inputs)), save = "row${Hub.APPS}.json")
+    }
+    private fun words(key: String) = Hub.prefs.getString(key, "").orEmpty().split('\n').filter { it.isNotEmpty() }
+
+    companion object {
+        /** Always last on the row. */
+        val CHOOSE = Card("apps:choose", CardKind.LINK, "Choose apps", "Apps", "Pick which apps are on this row", "OK opens the list", big = "Choose apps", colour = 0xFF1B2F4A.toInt(), target = "harbour:apps")
+    }
+}

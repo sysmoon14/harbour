@@ -1,0 +1,144 @@
+package dev.sysmoon.harbour.link
+
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import dev.sysmoon.harbour.BuildConfig
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Release
+import dev.sysmoon.harbour.core.Releases
+import java.io.File
+import java.security.MessageDigest
+
+/**
+ * New versions of Harbour, from its page on GitHub. Nothing is fetched until you ask for it, and Android
+ * asks you too. Android also refuses any build that isn't signed with the key this one was.
+ */
+class Updates(private val context: Context) {
+    /** A version newer than this one, if there is. */
+    var ready: Release? = null
+        private set
+    /** What to say about versions in settings. */
+    var line = "Harbour ${BuildConfig.VERSION_NAME}"
+        private set
+    /** This TV gets versions that are still being tried out. */
+    val early: Boolean get() = Hub.prefs.getBoolean("update.early", false)
+    private var at = 0L
+    private var busy = false
+    private val was = Hub.prefs.getString("update.was", "").orEmpty()
+
+    init { if (was != BuildConfig.VERSION_NAME) Hub.prefs.edit().putString("update.was", BuildConfig.VERSION_NAME).apply() }
+
+    /** A few times a day, and whenever you ask. [then] runs on the main thread, true if GitHub answered. */
+    fun look(now: Boolean = false, then: (Boolean) -> Unit = {}) {
+        val time = SystemClock.elapsedRealtime()
+        if (busy || !now && at > 0 && time - at < EVERY) return
+        at = time
+        val early = early
+        Hub.background("Updates") {
+            val found = runCatching { Releases.newest(Net.text("$BASE/repos/${Releases.REPO}/releases?per_page=10", mapOf("Accept" to "application/vnd.github+json")), early) }
+                .onFailure { Log.w("Harbour", "Updates: ${it.message}") }
+            Hub.main.post {
+                if (found.isFailure) at = time - EVERY + SOON
+                else {
+                    ready = found.getOrNull()?.takeIf { Releases.newer(it.version, BuildConfig.VERSION_NAME) }
+                    line = ready?.let { "You have ${BuildConfig.VERSION_NAME}. New: ${it.title}" } ?: "Harbour ${BuildConfig.VERSION_NAME}, the latest version"
+                    Hub.changed()
+                }
+                then(found.isSuccess)
+            }
+        }
+    }
+
+    /** Something worth saying once: that there is a new version, or that this is one. */
+    fun news(): String? {
+        if (was.isNotEmpty() && !welcomed && was != BuildConfig.VERSION_NAME) { welcomed = true; return "Harbour is now ${BuildConfig.VERSION_NAME}" }
+        val r = ready ?: return null
+        if (Hub.prefs.getString("update.told", "") == r.version) return null
+        Hub.prefs.edit().putString("update.told", r.version).apply()
+        return "Harbour ${r.version} is ready. It's in settings, at the top."
+    }
+    private var welcomed = false
+
+    /** Fetches it and hands it to Android, which asks before putting it on. */
+    fun install(say: (String) -> Unit) {
+        val r = ready ?: return
+        if (busy) return
+        busy = true
+        answer = say
+        say("Fetching Harbour ${r.version}")
+        Thread({
+            val sent = runCatching { hand(fetch(r)) }.onFailure { Log.w("Harbour", "Update: ${it.message}") }.isSuccess
+            Hub.main.post { if (!sent) { busy = false; say("The update couldn't be fetched. Try again later.") } }
+        }, "update").start()
+    }
+
+    private fun fetch(r: Release): File {
+        val dir = File(context.cacheDir, "update")
+        val file = File(dir, "harbour-${r.version}.apk")
+        dir.mkdirs()
+        dir.listFiles()?.forEach { if (!it.name.startsWith(file.name)) it.delete() }
+        if (!file.exists() || !whole(file, r)) {
+            file.delete()
+            check(Net.download(r.apk, file, 64L * 1024 * 1024) { true }) { "it stopped part way" }
+            if (!whole(file, r)) { file.delete(); error("it isn't what GitHub said it would be") }
+        }
+        return file
+    }
+
+    private fun whole(file: File, r: Release) = (r.size == 0L || file.length() == r.size) && (r.sha256.isEmpty() || r.sha256 == MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) })
+
+    private fun hand(apk: File) {
+        val installer = context.packageManager.packageInstaller
+        // Left over from a time nobody answered.
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+        val how = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            // You've just said yes. Newer Androids let an app that installed itself leave it at that.
+            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(how)
+        installer.openSession(id).use { s ->
+            s.openWrite(Releases.FILE, 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; s.fsync(out) }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+            s.commit(PendingIntent.getBroadcast(context, id, Intent(context, Answer::class.java), flags).intentSender)
+        }
+    }
+
+    private var answer: (String) -> Unit = {}
+
+    /** How Android got on with it. If all went well this app has already been replaced, and hears nothing. */
+    class Answer : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) = Hub.updates.heard(i)
+    }
+
+    private fun heard(i: Intent) {
+        val status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        busy = false
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION") val ask = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+            val home = front
+            // Gone to watch something in the meantime: never in front of that. It is still in settings.
+            if (ask == null || home == null) context.packageManager.packageInstaller.let { p -> runCatching { p.abandonSession(i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0)) } }
+            else { Hub.errand = true; runCatching { home.startActivity(ask) }.onFailure { Hub.errand = false; answer("Android wouldn't open the installer") } }
+        } else if (status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_FAILURE_ABORTED) {
+            Log.w("Harbour", "Update: $status ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+            answer(if (status == PackageInstaller.STATUS_FAILURE_CONFLICT) "That build has a different key, so Android won't put it over this one" else "Android wouldn't install the update")
+        }
+    }
+
+    /** The home screen, while it is the one being looked at. */
+    var front: Activity? = null
+
+    companion object {
+        private const val EVERY = 6 * 3600_000L
+        private const val SOON = 10 * 60_000L
+        @JvmField var BASE = "https://api.github.com"
+    }
+}

@@ -1,0 +1,93 @@
+package dev.sysmoon.harbour.link
+
+import dev.sysmoon.harbour.BuildConfig
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
+
+class HttpFailure(val code: Int, message: String) : IOException(message)
+
+/** The few HTTP calls the app makes, on the platform's own client. Never call from the main thread. */
+object Net {
+    private const val AGENT = "HarbourTV/" + BuildConfig.VERSION_NAME
+
+    fun open(url: String, headers: Map<String, String> = emptyMap(), readTimeout: Int = 12_000, follow: Boolean = true): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5_000
+            this.readTimeout = readTimeout
+            instanceFollowRedirects = follow
+            setRequestProperty("User-Agent", AGENT)
+            headers.forEach(::setRequestProperty)
+        }
+
+    fun text(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, follow: Boolean = true, method: String? = null): String {
+        val c = open(url, headers, follow = follow)
+        try {
+            if (method != null) c.requestMethod = method
+            if (body != null) {
+                if (method == null) c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.outputStream.use { it.write(body.toString().toByteArray()) }
+            }
+            if (c.responseCode !in 200..299) throw HttpFailure(c.responseCode, "${c.url.host} answered ${c.responseCode}")
+            return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun json(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, method: String? = null): JSONObject =
+        text(url, headers, body, method = method).let { if (it.isBlank()) JSONObject() else JSONObject(it) }
+
+    /** Throws unless [url] would answer, without reading what it says. */
+    fun check(url: String, headers: Map<String, String>) {
+        val c = open(url, headers, follow = false)
+        try { if (c.responseCode !in 200..299) throw HttpFailure(c.responseCode, "${c.url.host} answered ${c.responseCode}") } finally { c.disconnect() }
+    }
+
+    /**
+     * Fetches [url] into [to], carrying on from a partial file. [mayRun] is asked
+     * before every chunk and may block; false gives up and keeps the partial file.
+     */
+    fun download(url: String, to: File, maxBytes: Long, headers: Map<String, String> = emptyMap(), follow: Boolean = true, hops: Int = 3, mayRun: () -> Boolean): Boolean {
+        val part = File(to.path + ".part")
+        if (!mayRun()) return false
+        val have = part.length()
+        val c = open(url, if (have > 0) headers + ("Range" to "bytes=$have-") else headers, readTimeout = 20_000, follow = follow)
+        try {
+            val code = c.responseCode
+            if (code == 416) { part.delete(); return false }
+            // Pictures often move from http to https, which the platform won't follow by itself. Never with a key attached.
+            if (follow && hops > 0 && code in 301..308 && headers.isEmpty()) c.getHeaderField("Location")?.let {
+                return download(URL(URL(url), it).toString(), to, maxBytes, hops = hops - 1, mayRun = mayRun)
+            }
+            if (code !in 200..299) throw HttpFailure(code, "${c.url.host} answered $code")
+            val resumed = code == 206
+            var size = if (resumed) have else 0L
+            // Some servers don't say how long a picture is; then the end of the reply is the end of the file.
+            val total = if (c.contentLengthLong < 0) -1L else size + c.contentLengthLong
+            if (total > maxBytes) { part.delete(); return false }
+            RandomAccessFile(part, "rw").use { out ->
+                if (resumed) out.seek(have) else out.setLength(0)
+                val chunk = ByteArray(64 * 1024)
+                c.inputStream.use { input ->
+                    while (true) {
+                        if (!mayRun()) return false
+                        val n = input.read(chunk)
+                        if (n < 0) break
+                        size += n
+                        if (size > maxBytes) { out.setLength(0); return false }
+                        out.write(chunk, 0, n)
+                    }
+                }
+            }
+            return (total < 0 || size == total) && part.renameTo(to)
+        } finally {
+            c.disconnect()
+        }
+    }
+}

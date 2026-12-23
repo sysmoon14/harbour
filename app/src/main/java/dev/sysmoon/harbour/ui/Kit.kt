@@ -1,0 +1,170 @@
+package dev.sysmoon.harbour.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
+import android.text.TextPaint
+import android.view.KeyEvent
+import android.view.View
+import android.view.animation.AnimationUtils
+import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.Pen
+import dev.sysmoon.harbour.core.Strokes
+
+/** Colours, type and icons from the designs. Everything is laid out on a 1920 by 1080 grid. */
+object Kit {
+    const val INK = 0xFF060B14.toInt()
+    const val TEXT = 0xFFF3F6FA.toInt()
+    const val MUTED = 0xFFB4BFCE.toInt()
+    const val GOLD = 0xFFF2C14E.toInt()
+    const val SEA = 0xFF4FB3E0.toInt()
+    const val LIVE = 0xFFFF6B6F.toInt()
+    const val CHIP = 0xFF14253B.toInt()
+    const val LIT = 0xFFF3E3B4.toInt()
+    const val LIT_TEXT = 0xFF1B1606.toInt()
+    const val LIT_SUB = 0xFF4A3D12.toInt()
+
+    lateinit var display: Typeface private set
+    lateinit var body: Typeface private set
+    lateinit var strong: Typeface private set
+
+    fun load(context: Context) {
+        if (::display.isInitialized) return
+        display = Typeface.createFromAsset(context.assets, "outfit600.ttf")
+        body = Typeface.createFromAsset(context.assets, "inter500.ttf")
+        strong = Typeface.createFromAsset(context.assets, "inter600.ttf")
+    }
+
+    fun text(face: Typeface, size: Float, colour: Int, tracking: Float = 0f) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        typeface = face
+        textSize = size
+        color = colour
+        letterSpacing = tracking / size
+    }
+
+    /** [s], or as much of it as fits in [width] with an ellipsis. */
+    fun cut(s: String, p: Paint, width: Float): String {
+        if (p.measureText(s) <= width) return s
+        val n = p.breakText(s, true, (width - p.measureText("\u2026")).coerceAtLeast(0f), null)
+        return s.take(n).trimEnd() + "\u2026"
+    }
+
+    fun fill(colour: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour }
+
+    fun stroke(colour: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = colour
+        style = Paint.Style.STROKE
+        strokeWidth = width
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+}
+
+/** The remote's arrows and its OK, whatever this remote calls them. */
+fun direction(key: Int): Dir? = when (key) {
+    KeyEvent.KEYCODE_DPAD_LEFT -> Dir.LEFT
+    KeyEvent.KEYCODE_DPAD_RIGHT -> Dir.RIGHT
+    KeyEvent.KEYCODE_DPAD_UP -> Dir.UP
+    KeyEvent.KEYCODE_DPAD_DOWN -> Dir.DOWN
+    else -> null
+}
+
+val OK = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A)
+
+/** Line icons on a 24 by 24 grid, the same shapes as the designs. */
+object Icons {
+    private val shapes = mapOf(
+        "lamp" to "M8 3h8l3 9H5z M12 12v8 M8 21h8",
+        "ambi" to "M7 7h10a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1H7a1 1 0 0 1 -1 -1V8a1 1 0 0 1 1 -1z M12 3V2 M4 5L3 4 M20 5l1 -1 M3 11H2 M22 11h-1 M4 17l-1 1 M20 17l1 1 M9 20h6",
+        "film" to "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V6a2 2 0 0 1 2 -2z M8 4v16 M16 4v16 M3 9h5 M3 15h5 M16 9h5 M16 15h5",
+        "heat" to "M14 14V5a2 2 0 0 0 -4 0v9a4 4 0 1 0 4 0z M12 9v8",
+        "cam" to "M3 7h11a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2H3z M16 11l5 -3v8l-5 -3",
+        "garage" to "M3 21V9l9 -5 9 5v12 M7 21v-9h10v9 M7 15h10 M7 18h10",
+        "tree" to "M12 3l5 7h-3l4 6H6l4 -6H7z M12 16v5",
+        "power" to "M12 3v8 M7 6a8 8 0 1 0 10 0",
+        "up" to "M5 15l7 -7 7 7",
+        "down" to "M5 9l7 7 7 -7",
+        "find" to "M10.500 4a6.500 6.500 0 1 0 0.010 0z M15.500 15.500L20.500 20.500",
+        "mic" to "M12 3a3 3 0 0 0 -3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0 -3 -3z M6 11a6 6 0 0 0 12 0 M12 17v4 M9 21h6",
+        "back" to "M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1H9l-6 -7z M12 9.500l5 5 M17 9.500l-5 5",
+        "space" to "M4 10v5h16v-5",
+        "clock" to "M12 3a9 9 0 1 0 0.010 0z M12 7v5l3.500 2",
+        "fire" to "M12 3c1 4 5 5.500 5 10.500a5 5 0 0 1 -10 0c0 -2 1 -3.500 2 -4.500c0.500 1.500 1.500 2 2 2c0.500 -2.500 -0.500 -5 1 -8z",
+        "stop" to "M7 7h10v10H7z",
+        "snow" to "M12 3v18 M4.200 7.500l15.600 9 M4.200 16.500l15.600 -9",
+        "drop" to "M12 3l5 7.500a6 6 0 1 1 -10 0z",
+        "fan" to "M12 10.500a1.500 1.500 0 1 0 0.010 0z M12 10.500c-3 -7 4 -8.500 3 -3 M13.300 12.800c7.500 0.500 5.500 7.500 1 4.200 M10.700 12.800c-4.500 6 -8.500 0 -3.700 -1.500",
+        "sun" to "M12 8a4 4 0 1 0 0.010 0z M12 2.500v2 M12 19.500v2 M2.500 12h2 M19.500 12h2 M5.300 5.300l1.400 1.400 M17.300 17.300l1.400 1.400 M5.300 18.700l1.400 -1.400 M17.300 6.700l1.400 -1.400",
+        "moon" to "M19 14.500A8 8 0 0 1 9.500 5A8 8 0 1 0 19 14.500z",
+        "cloud" to "M7 18.500a4 4 0 0 1 -0.500 -7.970a5.500 5.500 0 0 1 10.700 0.970a3.500 3.500 0 0 1 0.300 7z",
+        "rain" to "M7 14.500a4 4 0 0 1 -0.500 -7.970a5.500 5.500 0 0 1 10.700 0.970a3.500 3.500 0 0 1 0.300 7z M8.500 18l-1 3 M12.500 18l-1 3 M16.500 18l-1 3",
+        "bolt" to "M13 3l-7 11h6l-1 7 7 -11h-6z",
+        "fog" to "M4 8h16 M6 12h12 M4 16h16",
+        "wind" to "M3 9h11a2.500 2.500 0 1 0 -2.500 -2.500 M3 14h15a2.500 2.500 0 1 1 -2.500 2.500",
+        "bell" to "M6 16v-5a6 6 0 0 1 12 0v5l1.500 2h-15z M10 21h4",
+        "dot" to "M12 9a3 3 0 1 0 0.01 0z",
+        "gear" to "M10.19 5.24 L10.42 2.53 L13.58 2.53 L13.81 5.24 L15.50 5.94 L17.57 4.18 L19.82 6.43 L18.06 8.50 L18.76 10.19 L21.47 10.42 L21.47 13.58 L18.76 13.81 L18.06 15.50 L19.82 17.57 L17.57 19.82 L15.50 18.06 L13.81 18.76 L13.58 21.47 L10.42 21.47 L10.19 18.76 L8.50 18.06 L6.43 19.82 L4.18 17.57 L5.94 15.50 L5.24 13.81 L2.53 13.58 L2.53 10.42 L5.24 10.19 L5.94 8.50 L4.18 6.43 L6.43 4.18 L8.50 5.94z M12 8.800a3.200 3.200 0 1 0 0.010 0z",
+        "plug" to "M4 7.500h16v5.500l-3 3.500H7l-3 -3.500z M8.500 12h7",
+    )
+    private val cache = HashMap<String, Path>()
+
+    fun draw(canvas: Canvas, name: String, x: Float, y: Float, size: Float, paint: Paint) {
+        val path = cache.getOrPut(name) { path(shapes[name] ?: shapes.getValue("dot")) }
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.scale(size / 24f, size / 24f)
+        canvas.drawPath(path, paint)
+        canvas.restore()
+    }
+
+    private fun path(data: String) = Path().apply {
+        Strokes.trace(data, object : Pen {
+            override fun move(x: Float, y: Float) = moveTo(x, y)
+            override fun line(x: Float, y: Float) = lineTo(x, y)
+            override fun curve(x1: Float, y1: Float, x2: Float, y2: Float, x: Float, y: Float) = cubicTo(x1, y1, x2, y2, x, y)
+            override fun close() = this@apply.close()
+        })
+    }
+}
+
+/**
+ * A number that slides to its target inside a view's own drawing.
+ *
+ * A new target starts from wherever the value is now, so fast presses never
+ * queue up behind an animation. Nothing is redrawn once it arrives.
+ */
+class Glide(private val view: View, start: Float, private val ms: Int) {
+    private var from = start
+    private var started = 0L
+    var target = start
+        private set
+    var value = start
+        private set
+
+    fun to(next: Float) {
+        if (next == target) return
+        from = value
+        target = next
+        started = AnimationUtils.currentAnimationTimeMillis()
+        view.invalidate()
+    }
+
+    fun snap(next: Float) {
+        from = next
+        target = next
+        value = next
+        view.invalidate()
+    }
+
+    /** Call once per draw. */
+    fun step(): Float {
+        if (value == target) return value
+        val t = ((AnimationUtils.currentAnimationTimeMillis() - started) / ms.toFloat()).coerceIn(0f, 1f)
+        val rest = 1f - t
+        value = if (t >= 1f) target else from + (target - from) * (1f - rest * rest * rest)
+        if (value != target) view.postInvalidateOnAnimation()
+        return value
+    }
+}

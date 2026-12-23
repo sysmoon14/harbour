@@ -1,0 +1,396 @@
+package dev.sysmoon.harbour.link
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.SystemClock
+import dev.sysmoon.harbour.BuildConfig
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Caller
+import dev.sysmoon.harbour.core.Callers
+import dev.sysmoon.harbour.core.Camera
+import dev.sysmoon.harbour.core.Chip
+import dev.sysmoon.harbour.core.House
+import dev.sysmoon.harbour.core.Doorkeeper
+import dev.sysmoon.harbour.core.HouseCall
+import dev.sysmoon.harbour.core.HouseStates
+import dev.sysmoon.harbour.core.Notice
+import dev.sysmoon.harbour.core.Post
+import dev.sysmoon.harbour.core.Weather
+import dev.sysmoon.harbour.core.Wire
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/** This TV's controls, live from Home Assistant while someone can see them. */
+class HouseLink {
+    private val url get() = Hub.prefs.getString("ha.url", "").orEmpty()
+    private val token get() = Hub.prefs.getString("ha.token", "").orEmpty()
+    private val auth get() = mapOf("Authorization" to "Bearer $token")
+    val room get() = Hub.prefs.getString("ha.room", "").orEmpty()
+    val ids get() = Hub.prefs.getString("ha.chips", "").orEmpty().split(',').filter { it.isNotEmpty() }
+    val cameras get() = Hub.prefs.getString("ha.cameras", "").orEmpty().split(',').filter { it.isNotEmpty() }
+    val callers get() = runCatching { Caller.list(Hub.prefs.getString("ha.callers", "").orEmpty()) }.getOrDefault(emptyList())
+    /** True when this TV should hear about the door, or messages, even with nobody looking at its controls. */
+    var guarding = false
+        private set
+    /** Home Assistant may send this TV notifications. */
+    val told get() = Hub.prefs.getBoolean("ha.told", false) && post.isNotEmpty()
+    /** Where Home Assistant knows to send them: its name for this TV's registration. */
+    private val post get() = Hub.prefs.getString("ha.post", "").orEmpty()
+    /** Outside, for the clock. Main thread. */
+    var weather: Weather? = null
+        private set
+    val ready get() = url.isNotEmpty() && (ids.isNotEmpty() || cameras.isNotEmpty() || guarding)
+
+    /** What to say while there is nothing to show. */
+    var note = ""
+        private set
+
+    private var watchers = 0
+    @Volatile private var run = 0
+    @Volatile private var wire: Wire? = null
+    private val stop = Runnable { if (watchers == 0) end() }
+
+    private val doorkeeper = Doorkeeper(System::currentTimeMillis)
+    /** The last picture from each camera. Main thread. */
+    val pictures = Seen()
+    /** Every camera this TV might show, chosen for the panel or not. Main thread. */
+    var known = emptyMap<String, Camera>()
+        private set
+
+    /** What Home Assistant last said. */
+    private var real = emptyList<Chip>()
+    /** What was just asked for here, shown until Home Assistant says how it went. [firm] ones wait for the whole change to settle. */
+    private class Ours(val chip: Chip, val firm: Boolean)
+    private val ours = HashMap<String, Ours>()
+
+    /** Main thread. The home screen and the sheet each hold the line open while visible. */
+    fun watch() {
+        Hub.main.removeCallbacks(stop)
+        if (watchers++ == 0 && !running) begin()
+    }
+
+    /** Stays connected a little longer, so popping in and out of an app is instant. */
+    fun unwatch() { if (--watchers == 0) Hub.main.postDelayed(stop, 60_000) }
+
+    init { settled() }
+
+    /** Reads what the settings say, once, so asking later costs nothing. */
+    private fun settled() { guarding = callers.any { it.on } || told }
+
+    fun restart() {
+        end()
+        settled()
+        real = emptyList()
+        known = emptyMap()
+        weather = null
+        warmed = null
+        Hub.cameras = emptyList()
+        ours.clear()
+        show()
+        if (watchers > 0) begin()
+    }
+
+    private var running = false
+
+    private fun end() {
+        run++
+        running = false
+        val w = wire
+        wire = null
+        if (w != null) Hub.background("Closing Home Assistant") { w.close() }
+    }
+
+    private fun begin() {
+        note = if (ready) "Connecting to Home Assistant" else "Lights, heating and doors go here. Connect Home Assistant in settings."
+        if (!ready) return Hub.changed()
+        val mine = ++run
+        running = true
+        Thread({
+            var pause = 1_000L
+            while (run == mine) {
+                val since = System.nanoTime()
+                val why = try { follow(mine); null } catch (e: Exception) { e }
+                if (run != mine) return@Thread
+                // Asking again with a refused token would only get this TV locked out.
+                if (why is Refused) return@Thread tell(mine, "Home Assistant refused the token. Connect it again in settings.", over = true)
+                tell(mine, "Home Assistant isn't answering")
+                if (System.nanoTime() - since > 60_000_000_000) pause = 1_000L
+                runCatching { Thread.sleep(pause) }
+                pause = (pause * 2).coerceAtMost(30_000)
+            }
+        }, "house").apply { isDaemon = true; priority = Thread.MIN_PRIORITY + 1 }.start()
+    }
+
+    private class Refused : IOException("Home Assistant refused the token")
+
+    private fun tell(mine: Int, what: String, over: Boolean = false) = Hub.main.post {
+        if (run == mine) { note = what; if (over) running = false; Hub.changed() }
+    }.let { }
+
+    private fun follow(mine: Int) {
+        val order = ids
+        val looks = cameras
+        val watched = callers.filter { it.on }.groupBy { it.sensor }
+        val outside = outside()
+        val doors = watched.values.flatten().flatMap { listOf(it.camera, it.full) }.filter { it.isNotEmpty() }
+        var own: Wire? = null
+        try { Wire.open(url, "/api/websocket").use { w ->
+            wire = w
+            if (run != mine) return
+            while (true) {
+                val m = JSONObject(w.receive() ?: throw IOException("Closed"))
+                when (m.getString("type")) {
+                    "auth_required" -> w.send(JSONObject().put("type", "auth").put("access_token", token).toString())
+                    "auth_invalid" -> throw Refused()
+                    "auth_ok" -> break
+                }
+            }
+            w.send(JSONObject().put("id", 1).put("type", "subscribe_entities").put("entity_ids", JSONArray((order + looks + doors + watched.keys + listOf(outside).filter { it.isNotEmpty() }).distinct())).toString())
+            own = w
+            synchronized(replies) { hangUp(); questions = 1; line = w }
+            val letters = if (told) subscribe(w) else -1
+            val states = HouseStates()
+            while (run == mine) {
+                val m = JSONObject(w.receive() ?: throw IOException("Closed"))
+                if (m.optInt("id") == letters) { letter(mine, m); continue }
+                if (m.optString("type") == "result") { replies.remove(m.optInt("id"))?.complete(m); continue }
+                if (m.optInt("id") != 1 || m.optString("type") != "event") continue
+                val changed = states.take(m.getJSONObject("event"))
+                val chips = order.mapNotNull { id -> states[id]?.let { House.chip(it, room) } }
+                val seen = (looks + doors).distinct().mapNotNull { id -> states[id]?.let { House.camera(it, room) } }
+                val sky = states[outside]?.let(Weather::of)
+                val news = changed.flatMap { (id, before) -> watched[id].orEmpty().filter { doorkeeper.news(it, checkNotNull(states[id]), before) } }
+                Hub.main.post { if (run == mine) { heard(chips, changed.keys, seen.associateBy { it.entity }); Hub.cameras = seen.filter { it.entity in looks }; if (sky != weather) { weather = sky; Hub.changed() }; news.forEach { Hub.say(Notice.of(it)) } } }
+            }
+        } } finally {
+            // A new line may be open already, with questions of its own.
+            synchronized(replies) { if (line === own) { line = null; hangUp() } }
+        }
+    }
+
+    /** The house's weather, found once and remembered. Empty when it has none. */
+    private fun outside(): String = Hub.prefs.getString("ha.weather", null) ?: runCatching {
+        Weather.choices(Net.text("$url/api/template", auth, JSONObject().put("template", Weather.TEMPLATE))).firstOrNull()?.first.orEmpty()
+    }.getOrNull()?.also { Hub.prefs.edit().putString("ha.weather", it).apply() }.orEmpty()
+
+    // Notifications. Home Assistant treats this TV as it would a phone with its app on, and sends over the line already open.
+
+    private fun subscribe(w: Wire): Int = synchronized(replies) {
+        val id = ++questions
+        w.send(JSONObject().put("id", id).put("type", "mobile_app/push_notification_channel").put("webhook_id", post).put("support_confirm", false).toString())
+        id
+    }
+
+    private fun letter(mine: Int, m: JSONObject) {
+        if (m.optString("type") == "event") {
+            val p = Post.of(m.optJSONObject("event") ?: return) ?: return
+            Hub.main.post { if (run == mine && Hub.prefs.getBoolean("ha.told", false)) Hub.post(p) }
+        } else if (m.optString("type") == "result" && !m.optBoolean("success") && m.optJSONObject("error")?.optString("code") in setOf("not_found", "unauthorized")) {
+            // Someone took this TV out of Home Assistant. That means no, so don't put it back.
+            Hub.prefs.edit().remove("ha.post").putBoolean("ha.told", false).apply()
+            Hub.main.post { settled(); Hub.changed() }
+        }
+    }
+
+    /** Lets Home Assistant send this TV messages, or stops it. Not on the main thread. Turning it on the first time adds the TV to Home Assistant's devices. */
+    fun tell(on: Boolean) {
+        if (on && post.isEmpty()) {
+            val name = "${room.ifEmpty { Build.MODEL }} TV"
+            val id = Hub.prefs.getString("ha.device", null) ?: UUID.randomUUID().toString().also { Hub.prefs.edit().putString("ha.device", it).apply() }
+            val o = Net.json("$url/api/mobile_app/registrations", auth, JSONObject().put("device_id", id).put("app_id", "dev.sysmoon.harbour").put("app_name", "Harbour").put("app_version", BuildConfig.VERSION_NAME)
+                .put("device_name", name).put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("os_name", "Android").put("os_version", Build.VERSION.RELEASE).put("supports_encryption", false)
+                .put("app_data", JSONObject().put("push_websocket_channel", true)))
+            Hub.prefs.edit().putString("ha.post", o.getString("webhook_id")).putString("ha.postName", name).apply()
+        }
+        Hub.prefs.edit().putBoolean("ha.told", on).apply()
+        Hub.main.post { restart() }
+    }
+
+    /** What the action is called in Home Assistant. */
+    val action get() = Hub.prefs.getString("ha.postName", "").orEmpty().let { if (it.isEmpty()) "" else "notify.mobile_app_" + it.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_') }
+
+    /** A picture sent with a message: from Home Assistant if it starts there, or from anywhere. The token goes nowhere else. */
+    fun picture(address: String, w: Int, h: Int): Bitmap? = runCatching {
+        val home = address.startsWith("/") && !address.startsWith("//")
+        val full = if (home) url + address else address
+        fetch(full, if (home || full.startsWith("$url/")) auth else emptyMap(), w, h)
+    }.getOrNull()
+
+    /** What Home Assistant says now, and which of them it just spoke about. */
+    fun heard(chips: List<Chip>, changed: Set<String>, cameras: Map<String, Camera> = known) {
+        real = chips
+        known = cameras
+        changed.forEach { if (ours[it]?.firm == false) ours.remove(it) }
+        note = if (chips.isEmpty() && ids.isNotEmpty()) "Home Assistant doesn't know these controls. Choose them again in settings." else ""
+        show()
+    }
+
+    /** Questions waiting for their answers. Numbers only ever go up on one line: Home Assistant insists. */
+    private val replies = ConcurrentHashMap<Int, CompletableFuture<JSONObject>>()
+    private var questions = 1
+    private var line: Wire? = null
+
+    private fun hangUp() {
+        replies.values.toList().forEach { it.completeExceptionally(IOException("Closed")) }
+        replies.clear()
+    }
+
+    /** Asks over the open line and waits for the answer. Never on the main thread. */
+    private fun question(o: JSONObject): JSONObject {
+        val answer = CompletableFuture<JSONObject>()
+        val until = System.nanoTime() + 6_000_000_000
+        while (true) {
+            synchronized(replies) {
+                line?.let { w ->
+                    val id = ++questions
+                    replies[id] = answer
+                    w.send(o.put("id", id).toString())
+                    return@let true
+                }
+            } ?: if (System.nanoTime() > until) throw IOException("Home Assistant isn't answering") else { Thread.sleep(100); continue }
+            break
+        }
+        val m = answer.get(20, TimeUnit.SECONDS)
+        if (!m.optBoolean("success")) throw IOException(m.optJSONObject("error")?.optString("message") ?: "Home Assistant said no")
+        return m.optJSONObject("result") ?: JSONObject()
+    }
+
+    /** The last camera someone stopped on, its video already asked for. */
+    private class Warm(val camera: String, val at: Long, val url: CompletableFuture<String>)
+    @Volatile private var warmed: Warm? = null
+
+    /** Gets [camera]'s video going before anyone opens it. Returns at once. */
+    fun warm(camera: String) {
+        warmed?.let { if (it.camera == camera && !it.url.isCompletedExceptionally && SystemClock.elapsedRealtime() - it.at < 60_000) return }
+        val w = Warm(camera, SystemClock.elapsedRealtime(), CompletableFuture())
+        warmed = w
+        Thread({ runCatching { video(camera) }.fold(w.url::complete, w.url::completeExceptionally) }, "camera warm").apply { isDaemon = true }.start()
+    }
+
+    /** Where to find [camera]'s video. It starts it, which can take a few seconds. */
+    fun stream(camera: String): String {
+        val w = warmed?.takeIf { it.camera == camera && SystemClock.elapsedRealtime() - it.at < 120_000 } ?: return video(camera)
+        warmed = null
+        return runCatching { w.url.get(20, TimeUnit.SECONDS) }.getOrElse { video(camera) }
+    }
+
+    private fun video(camera: String): String = url + question(JSONObject().put("type", "camera/stream").put("entity_id", camera).put("format", "hls")).getString("url")
+
+    /** One picture from [camera], no bigger than it needs to be. A battery camera may take a few seconds to wake. */
+    fun still(camera: String, w: Int, h: Int): Bitmap? = fetch("$url/api/camera_proxy/$camera?width=$w&height=$h", auth, w, h)
+
+    private fun fetch(address: String, headers: Map<String, String>, w: Int, h: Int): Bitmap? {
+        // A redirect must never carry the token somewhere else.
+        val c = Net.open(address, headers, readTimeout = 15_000, follow = headers.isEmpty())
+        try {
+            if (c.responseCode != 200) throw HttpFailure(c.responseCode, "Home Assistant answered ${c.responseCode}")
+            val out = ByteArrayOutputStream(64 * 1024)
+            c.inputStream.use { input -> val chunk = ByteArray(16 * 1024); while (out.size() < 12_000_000) { val n = input.read(chunk); if (n < 0) break; out.write(chunk, 0, n) } }
+            val bytes = out.toByteArray()
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            o.inJustDecodeBounds = false
+            o.inSampleSize = 1
+            while (o.outWidth / (o.inSampleSize * 2) >= w && o.outHeight / (o.inSampleSize * 2) >= h) o.inSampleSize *= 2
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun show() = Hub.put(real.map { ours[it.entity]?.chip ?: it })
+
+    /** Shows [chip] as it will be, and lets go of it after [forMs] whatever happens. */
+    private fun expect(chip: Chip, firm: Boolean, forMs: Long) {
+        val mine = Ours(chip, firm)
+        ours[chip.entity] = mine
+        show()
+        Hub.main.postDelayed({ if (ours[chip.entity] === mine) { ours.remove(chip.entity); show() } }, forMs)
+    }
+
+    /** Flips the control on screen at once, then tells Home Assistant. Goes back if that fails. */
+    fun press(chip: Chip, failed: () -> Unit) {
+        val call = chip.call ?: return
+        expect(House.pressed(chip), firm = false, forMs = 6_000)
+        // A level still waiting to be told would turn it straight back on.
+        turned.remove(chip.entity)
+        ask(chip.entity, call, JSONObject().put("entity_id", chip.entity), failed) {}
+    }
+
+    /** Picks [option] from [chip]'s menu. */
+    fun pick(chip: Chip, option: Chip, failed: () -> Unit) {
+        val call = option.call ?: return
+        expect(House.chosen(chip, option), firm = false, forMs = 6_000)
+        turned.remove(chip.entity)
+        ask(chip.entity, call, JSONObject(call.with).put("entity_id", chip.entity), failed) {}
+    }
+
+    /** Levels not told yet, and the things being told one now. */
+    private val turned = LinkedHashMap<String, Chip>()
+    private val telling = HashSet<String>()
+    private var failure: () -> Unit = {}
+    private val flush = Runnable { sendTurned() }
+
+    /** Dims or warms by [steps]. The screen keeps up with every press; Home Assistant hears the latest when it's ready for it. */
+    fun turn(chip: Chip, steps: Int, failed: () -> Unit) {
+        val next = House.turned(chip, steps)
+        if (next == chip) return
+        expect(next, firm = true, forMs = 6_000)
+        turned[chip.entity] = next
+        failure = failed
+        if (chip.entity in telling) return
+        Hub.main.removeCallbacks(flush)
+        // A light follows your thumb. Heating is told once, when you've stopped: some of it is a cloud service that counts.
+        Hub.main.postDelayed(flush, if (chip.entity.startsWith("light.")) 120 else 900)
+    }
+
+    private fun sendTurned() = turned.values.filter { it.entity !in telling }.forEach(::sendTurned)
+
+    private fun sendTurned(chip: Chip) {
+        turned.remove(chip.entity)
+        telling += chip.entity
+        val (call, data) = House.setting(chip)
+        ask(chip.entity, call, data, failure) { telling -= chip.entity; turned[chip.entity]?.let(::sendTurned) }
+    }
+
+    /** What each thing has still to be told, in the order it was asked. Different things don't wait for each other: a script can take its time. */
+    private val lines = HashMap<String, ArrayDeque<() -> Unit>>()
+
+    private fun ask(entity: String, call: HouseCall, data: JSONObject, failed: () -> Unit, done: () -> Unit) {
+        val line = lines.getOrPut(entity) { ArrayDeque() }
+        line += {
+            Hub.hands.execute {
+                val ok = runCatching { Net.text("$url/api/services/${call.domain}/${call.service}", auth, data) }.isSuccess
+                Hub.main.post {
+                    line.removeFirst()
+                    line.firstOrNull()?.invoke() ?: lines.remove(entity)
+                    done()
+                    if (!ok) { ours.remove(entity); show(); failed() }
+                }
+            }
+        }
+        if (line.size == 1) line.first().invoke()
+    }
+
+    /** For set-up: checks the address and token, and lists the rooms and everything that could be a control. */
+    fun choices(url: String, token: String): JSONObject {
+        fun ask(template: String) = House.lines(Net.text("$url/api/template", mapOf("Authorization" to "Bearer $token"), JSONObject().put("template", template)))
+        val rooms = ask(House.AREAS_TEMPLATE)
+        val items = House.choicesTemplates().flatMap(::ask)
+        val skies = Weather.choices(Net.text("$url/api/template", mapOf("Authorization" to "Bearer $token"), JSONObject().put("template", Weather.TEMPLATE)))
+        val byRoom = items.groupBy({ it.optString(2) }, { it.getString(0) })
+        val (cameras, sensors) = Callers.templates.map(::ask)
+        return JSONObject().put("items", JSONArray(items)).put("weather", JSONArray(skies.map { JSONArray(listOf(it.first, it.second)) }))
+            .put("cameras", JSONArray(cameras.map { JSONArray(listOf(it.getString(0), it.getString(1), it.optString(2), Callers.live(it.optInt(3)))) }))
+            .put("callers", JSONArray(Callers.suggest(sensors, cameras).map { it.json() })).put("areas", JSONArray(rooms.map { a ->
+            JSONObject().put("id", a.getString(0)).put("name", a.getString(1)).put("suggested", JSONArray(House.defaults(byRoom[a.getString(0)].orEmpty())))
+        }))
+    }
+}

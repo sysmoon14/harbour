@@ -1,0 +1,548 @@
+package dev.sysmoon.harbour.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.SystemClock
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Immich
+import dev.sysmoon.harbour.core.Scene
+import dev.sysmoon.harbour.core.SceneKind
+import dev.sysmoon.harbour.core.Weather
+import dev.sysmoon.harbour.core.railStart
+import dev.sysmoon.harbour.link.Profile
+import kotlin.math.abs
+import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.util.Date
+import java.util.Locale
+
+/** Base for the drawn layers: one design grid, scaled to whatever the TV gives us. */
+abstract class Layer(context: Context) : View(context) {
+    protected var k = 1f
+        private set
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    override fun hasOverlappingRendering() = false
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { k = w / 1920f }
+
+    final override fun onDraw(canvas: Canvas) {
+        canvas.save()
+        canvas.scale(k, k)
+        paint(canvas)
+        canvas.restore()
+    }
+
+    protected abstract fun paint(c: Canvas)
+}
+
+/** Darkens the background behind the words, once, and never redraws. */
+class Scrim(context: Context) : Layer(context) {
+    private val side = Paint().apply {
+        shader = LinearGradient(0f, 0f, 1920f, 0f, intArrayOf(0xE604080F.toInt(), 0xAA04080F.toInt(), 0x1F04080F, 0x0004080F), floatArrayOf(0f, .34f, .68f, 1f), Shader.TileMode.CLAMP)
+    }
+    private val foot = Paint().apply {
+        shader = LinearGradient(0f, 460f, 0f, 1080f, intArrayOf(0x0004080F, 0xD204080F.toInt(), 0xF004080F.toInt()), floatArrayOf(0f, .58f, 1f), Shader.TileMode.CLAMP)
+    }
+
+    override fun paint(c: Canvas) {
+        c.drawRect(0f, 0f, 1920f, 1080f, side)
+        c.drawRect(0f, 460f, 1920f, 1080f, foot)
+    }
+}
+
+/** Who's watching, search and settings on the left; weather, date and time on the right. */
+class TopBar(context: Context, private val pictures: Pictures) : Layer(context) {
+    var profile: Profile? = null
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var day = ""
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var time = ""
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var weather: Weather? = null
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** A dot on the settings button: there is something new in there. */
+    var news = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** One of [WHO], [FIND] and [SETTINGS], or -1. */
+    var focused = -1
+        set(v) { if (field != v) { field = v; invalidate() } }
+
+    private val name = Kit.text(Kit.strong, 26f, Kit.TEXT)
+    private val faces = Faces(20f)
+    private val date = Kit.text(Kit.body, 26f, Kit.TEXT).apply { textAlign = Paint.Align.RIGHT }
+    private val clock = Kit.text(Kit.display, 52f, Kit.TEXT, -1f).apply { textAlign = Paint.Align.RIGHT; fontFeatureSettings = "tnum" }
+    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val line = Kit.stroke(Kit.TEXT, 1.8f)
+    private val dot = Kit.fill(Kit.GOLD)
+
+    init { Glass.watch(this) }
+
+    override fun paint(c: Canvas) {
+        val p = profile
+        val who = p?.name ?: "Set up"
+        val x0 = if (p == null) 128f else 168f
+        val w = x0 - 96f + name.measureText(who) + if (p == null) 32f else 28f
+        round(c, 96f, 96f + w, focused == WHO)
+        if (p != null) faces.draw(c, p, pictures.face(p), 129f, 80f, 25f)
+        c.drawText(who, x0, 89f, name)
+        var x = 96f + w + 18f
+        for ((i, icon) in ICONS.withIndex()) {
+            round(c, x, x + 64f, focused == i + 1)
+            Icons.draw(c, icon, x + 17f, 65f, 30f, line)
+            if (news && i + 1 == SETTINGS) c.drawCircle(x + 52f, 60f, 8f, dot)
+            x += 82f
+        }
+        c.drawText(time, 1824f, 94f, clock)
+        var right = 1824f - clock.measureText(time) - 26f
+        c.drawText(day, right, 94f, date)
+        weather?.let {
+            right -= date.measureText(day) + 30f
+            c.drawText(it.words, right, 94f, date)
+            Icons.draw(c, it.icon, right - date.measureText(it.words) - 42f, 67f, 32f, line)
+        }
+    }
+
+    private fun round(c: Canvas, l: Float, r: Float, on: Boolean) {
+        Glass.pane(c, l, 48f, r, 112f, 32f)
+        if (on) c.drawRoundRect(l - 3f, 45f, r + 3f, 115f, 35f, 35f, ring)
+    }
+
+    companion object {
+        const val WHO = 0
+        const val FIND = 1
+        const val SETTINGS = 2
+        private val ICONS = listOf("find", "gear")
+    }
+}
+
+/** What the highlighted card is, in words. */
+class Headline(context: Context, private val pictures: Pictures) : Layer(context) {
+    private val source = Kit.text(Kit.strong, 26f, Kit.TEXT)
+    private val title = Kit.text(Kit.display, 92f, Kit.TEXT, -2.5f)
+    private val meta = Kit.text(Kit.body, 30f, Kit.TEXT)
+    private val hint = Kit.text(Kit.strong, 26f, Kit.GOLD)
+    private val dot = Kit.fill(Kit.TEXT)
+    private var card: Card? = null
+    private var lines = emptyList<String>()
+    private val art = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val place = RectF()
+    private var shownAt = 0L
+
+    fun show(next: Card?) {
+        if (next == card) { if (next?.logo?.isNotEmpty() == true) invalidate(); return }
+        if (next?.id != card?.id) shownAt = SystemClock.uptimeMillis()
+        card = next
+        lines = next?.let { wrap(it.title) }.orEmpty()
+        dot.color = when {
+            next == null -> Kit.TEXT
+            next.kind == CardKind.CHANNEL || next.source == "Ferry" -> Kit.GOLD
+            next.kind == CardKind.APP -> Kit.SEA
+            else -> Kit.TEXT
+        }
+        invalidate()
+    }
+
+    /** Two lines at most: a long title drops a size before it is cut. */
+    private fun wrap(text: String): List<String> {
+        title.textSize = if (title.apply { textSize = 92f }.measureText(text) <= WIDTH) 92f else 72f
+        if (title.measureText(text) <= WIDTH) return listOf(text)
+        val words = text.split(' ')
+        var first = ""
+        var used = 0
+        for (w in words) {
+            val next = if (first.isEmpty()) w else "$first $w"
+            if (title.measureText(next) > WIDTH) break
+            first = next
+            used++
+        }
+        if (used == 0) return listOf(Kit.cut(text, title, WIDTH))
+        return listOf(first, Kit.cut(words.drop(used).joinToString(" "), title, WIDTH))
+    }
+
+    override fun paint(c: Canvas) {
+        val it = card ?: return
+        var y = 652f
+        if (it.hint.isNotEmpty()) { c.drawText(it.hint, 96f, y, hint); y -= 48f }
+        if (it.meta.isNotEmpty()) { c.drawText(Kit.cut(it.meta, meta, 1080f), 96f, y, meta); y -= 56f }
+        val logo = pictures.lettering(it)
+        if (logo != null) {
+            place.set(96f, y + 10f - logo.height, 96f + logo.width, y + 10f)
+            c.drawBitmap(logo, null, place, art)
+            y = place.top - 34f
+        } else {
+            // Lettering already on this TV is here within a few frames, so don't flash the words first.
+            val wait = 350 - (SystemClock.uptimeMillis() - shownAt)
+            if (it.kind == CardKind.TITLE && pictures.coming(it) && wait > 0) postInvalidateDelayed(wait)
+            else lines.asReversed().forEachIndexed { up, line -> c.drawText(line, 92f, y - up * title.textSize * 1.02f, title) }
+            y -= lines.size * title.textSize * 1.02f - title.textSize * .2f + 14f
+        }
+        c.drawCircle(102f, y - 9f, 6f, dot)
+        c.drawText(it.source, 122f, y, source)
+    }
+
+    private companion object { const val WIDTH = 1080f }
+}
+
+class Tabs(context: Context, private val names: List<String>) : Layer(context) {
+    private val label = Kit.text(Kit.strong, 28f, Kit.TEXT)
+    private val gold = Kit.fill(Kit.GOLD)
+    private val under = Kit.fill(Kit.TEXT)
+    private val widths = names.map { label.measureText(it) }
+    private val spot = Glide(this, 0f, 130)
+    private val heat = Glide(this, 0f, 110)
+    private var selected = 0
+    private var gone = emptySet<Int>()
+
+    fun show(tab: Int, focused: Boolean, without: Set<Int> = emptySet()) {
+        selected = tab
+        gone = without
+        spot.to(tab.toFloat())
+        heat.to(if (focused) 1f else 0f)
+        invalidate()
+    }
+
+    private fun left(i: Int): Float {
+        var x = 96f
+        for (n in 0 until i) if (n !in gone) x += widths[n] + 40f
+        return x
+    }
+
+    override fun paint(c: Canvas) {
+        val at = spot.step()
+        val hot = heat.step()
+        val i = at.toInt().coerceIn(names.indices)
+        val j = (i + 1).coerceAtMost(names.lastIndex)
+        val f = at - i
+        val l = left(i) + (left(j) - left(i)) * f
+        val w = widths[i] + (widths[j] - widths[i]) * f
+        if (hot > 0f) {
+            gold.alpha = (255 * hot).toInt()
+            c.drawRoundRect(l - 18f, 700f, l + w + 18f, 750f, 14f, 14f, gold)
+        }
+        if (hot < 1f) {
+            under.alpha = (255 * (1f - hot)).toInt()
+            c.drawRoundRect(l, 745f, l + w, 749f, 2f, 2f, under)
+        }
+        names.forEachIndexed { n, s ->
+            if (n in gone) return@forEachIndexed
+            label.color = when {
+                n != selected -> Kit.MUTED
+                hot > .5f -> Kit.INK
+                else -> Kit.TEXT
+            }
+            c.drawText(s, left(n), 735f, label)
+        }
+    }
+}
+
+/** A finished picture, and whether it already says what it is. */
+class Drawn(val bitmap: Bitmap, val named: Boolean)
+
+/** Supplies pictures; a view asks again when told one has arrived. */
+interface Pictures {
+    fun card(card: Card): Drawn?
+    /** The title's own lettering, for the headline. */
+    fun lettering(card: Card): Bitmap?
+    /** True while lettering may still arrive. */
+    fun coming(card: Card): Boolean
+    /** Already round. */
+    fun face(profile: Profile): Bitmap?
+}
+
+/** A person's picture, or their emoji, or their initials. */
+class Faces(size: Float) {
+    private val letters = Kit.text(Kit.strong, size, Kit.INK).apply { textAlign = Paint.Align.CENTER }
+    private val emoji = Kit.text(Kit.strong, size * 1.6f, Kit.INK).apply { textAlign = Paint.Align.CENTER }
+    private val disc = Kit.fill(Kit.TEXT)
+    private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val box = RectF()
+
+    fun draw(c: Canvas, who: Profile, picture: Bitmap?, x: Float, y: Float, r: Float) {
+        if (picture != null) {
+            box.set(x - r, y - r, x + r, y + r)
+            c.drawBitmap(picture, null, box, smooth)
+            return
+        }
+        c.drawCircle(x, y, r, disc)
+        val p = if (who.emoji.isEmpty()) letters else emoji
+        c.drawText(who.emoji.ifEmpty { who.initials }, x, y + p.textSize * .36f, p)
+    }
+}
+
+/** A card's picture and words, measured once and kept while the card is the same. */
+class Look(val picture: String, val label: String, val big: List<String>) {
+    var bitmap: Bitmap? = null
+    var named = false
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    var bornAt = 0L
+    var asked = false
+}
+
+/** Draws cards, the same way wherever they are. */
+class CardArt(private val view: View, private val pictures: Pictures) {
+    private val label = Kit.text(Kit.strong, 23f, Kit.TEXT)
+    private val big = Kit.text(Kit.display, 34f, Kit.TEXT)
+    private val faint = Kit.stroke(Kit.MUTED, 1.6f)
+    private val plate = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, H * .4f, 0f, H, 0x0004080F, 0xEB04080F.toInt(), Shader.TileMode.CLAMP)
+    }
+    private val strip = Kit.fill(0xE608101D.toInt())
+    private val track = Kit.fill(0x47FFFFFF)
+    private val bar = Kit.fill(Kit.GOLD)
+    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val glow = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val shadow = softShadow()
+    private val box = RectF(0f, 0f, W, H)
+    private val clip = Path().apply { addRoundRect(box, R, R, Path.Direction.CW) }
+    private val fit = Matrix()
+    private val spread = RectF()
+
+    /** Looks for [next], keeping those of [old] cards that are the same. */
+    fun looks(next: List<Card>, old: List<Card>, had: List<Look>): List<Look> {
+        val known = old.zip(had).associate { it.first.id to it.second }
+        return next.map { card -> known[card.id]?.takeIf { o -> o.picture == card.picture && o.label == cut(card) } ?: Look(card.picture, cut(card), wrapBig(card.big)) }
+    }
+
+    private fun cut(card: Card) = if (card.now.isNotEmpty()) Kit.cut(card.now, label, W - 36f) else if (card.big.isNotEmpty() && card.title == card.big) "" else Kit.cut(card.title, label, W - 36f)
+
+    private fun wrapBig(text: String): List<String> {
+        if (text.isEmpty()) return emptyList()
+        val out = ArrayList<String>()
+        var row = ""
+        for (w in text.split(' ')) {
+            val next = if (row.isEmpty()) w else "$row $w"
+            if (row.isNotEmpty() && big.measureText(next) > W - 44f) { out += row; row = w } else row = next
+        }
+        out += row
+        return out.take(3).map { Kit.cut(it, big, W - 40f) }
+    }
+
+    fun draw(c: Canvas, card: Card, look: Look, x: Float, y: Float, lift: Float) {
+        c.save()
+        c.translate(x, y)
+        if (lift > 0f) {
+            val s = 1f + .06f * lift
+            c.scale(s, s, W / 2f, H / 2f)
+            glow.alpha = (150 * lift).toInt()
+            spread.set(-60f, -36f, W + 60f, H + 84f)
+            c.drawBitmap(shadow, null, spread, glow)
+        }
+        picture(card, look)
+        val seen = look.bitmap?.let { ((System.nanoTime() / 1_000_000 - look.bornAt) / 160f).coerceIn(0f, 1f) } ?: 0f
+        if (seen < 1f) {
+            plate.color = card.colour
+            c.drawRoundRect(box, R, R, plate)
+        }
+        if (seen > 0f) {
+            look.paint.alpha = (255 * seen).toInt()
+            c.drawRoundRect(box, R, R, look.paint)
+            if (seen < 1f) view.postInvalidateOnAnimation()
+        }
+        val titled = card.kind == CardKind.TITLE || card.kind == CardKind.COLLECTION
+        if (titled && !look.named) c.drawRoundRect(box, R, R, shade)
+        if (look.bitmap == null) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
+        if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", W - 64f, H - STRIP - 50f, 42f, faint)
+        else if (card.kind == CardKind.COLLECTION && !look.named) look.big.asReversed().forEachIndexed { n, s -> c.drawText(s, 20f, H - 22f - n * 38f, big) }
+        if (card.now.isNotEmpty() || card.progress >= 0f) {
+            c.save()
+            c.clipPath(clip)
+            if (card.now.isNotEmpty()) c.drawRect(0f, H - STRIP, W, H, strip)
+            if (card.progress >= 0f) {
+                c.drawRect(0f, H - 7f, W, H, track)
+                bar.color = if (card.kind == CardKind.CHANNEL) Kit.LIVE else Kit.GOLD
+                c.drawRect(0f, H - 7f, W * card.progress, H, bar)
+            }
+            c.restore()
+        }
+        if (card.now.isNotEmpty()) c.drawText(look.label, 20f, H - 21f, label)
+        else if (look.label.isNotEmpty() && !look.named && card.kind != CardKind.APP) c.drawText(look.label, 20f, if (card.progress >= 0f) H - 28f else H - 22f, label)
+        if (lift > 0f) {
+            ring.alpha = (255 * lift).toInt()
+            c.drawRoundRect(-2f, -2f, W + 2f, H + 2f, R + 2f, R + 2f, ring)
+        }
+        c.restore()
+    }
+
+    private fun picture(card: Card, look: Look) {
+        if (look.bitmap != null || card.picture == "|") return
+        val drawn = pictures.card(card)
+        if (drawn == null) { look.asked = true; return }
+        val b = drawn.bitmap
+        look.bitmap = b
+        look.named = drawn.named
+        // Fades in only if you saw the card without it.
+        look.bornAt = if (look.asked) System.nanoTime() / 1_000_000 else 0L
+        look.paint.shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            val s = maxOf(W / b.width, H / b.height)
+            fit.setScale(s, s)
+            // A badge moves up to make room for the programme's name.
+            fit.postTranslate((W - b.width * s) / 2f, (H - b.height * s) / 2f - if (card.now.isNotEmpty()) STRIP / 2f else 0f)
+            setLocalMatrix(fit)
+        }
+    }
+
+    /** Blurred once at a quarter size, then stretched: a live blur would cost every frame. */
+    private fun softShadow(): Bitmap {
+        val b = Bitmap.createBitmap(((W + 120f) / 4).toInt(), ((H + 120f) / 4).toInt(), Bitmap.Config.ARGB_8888)
+        val p = Kit.fill(0xFF000000.toInt()).apply { maskFilter = BlurMaskFilter(11f, BlurMaskFilter.Blur.NORMAL) }
+        Canvas(b).drawRoundRect(15f, 15f, b.width - 15f, b.height - 15f, 6f, 6f, p)
+        return b
+    }
+
+    companion object {
+        const val W = 326f
+        const val H = 184f
+        const val R = 16f
+        const val STRIP = 54f
+    }
+}
+
+/** The rail. One view draws every card, so moving along it costs one redraw. */
+class Rail(context: Context, pictures: Pictures) : Layer(context) {
+    private val art = CardArt(this, pictures)
+    private var cards = emptyList<Card>()
+    private var looks = emptyList<Look>()
+    private var name = ""
+    private var start = 0
+    private var focused = 0
+    private val spot = Glide(this, 0f, 130)
+    private val scroll = Glide(this, 0f, 150)
+    private val heat = Glide(this, 1f, 110)
+    private val title = Kit.text(Kit.strong, 26f, Kit.TEXT)
+
+    /** [from] is which way a different row comes in: 1 from below, -1 from above, 0 without any fuss. */
+    fun show(next: List<Card>, title: String, index: Int, hot: Boolean, jump: Boolean, from: Int = 0) {
+        if (next !== cards) {
+            looks = art.looks(next, cards, looks)
+            cards = next
+        }
+        name = title
+        focused = index
+        if (jump) start = 0
+        start = railStart(start, index, SHOWN).coerceIn(0, maxOf(0, next.size - 1))
+        if (jump) { spot.snap(index.toFloat()); scroll.snap(start * STEP) } else { spot.to(index.toFloat()); scroll.to(start * STEP) }
+        heat.to(if (hot) 1f else 0f)
+        // Moved and faded by the system, so the row is drawn once and slides for free.
+        if (from != 0) {
+            animate().cancel()
+            translationY = from * 84f * width / 1920f
+            alpha = .15f
+            animate().translationY(0f).alpha(1f).setDuration(190).setInterpolator(EASE)
+        }
+        invalidate()
+    }
+
+    override fun paint(c: Canvas) {
+        val at = spot.step()
+        val x0 = 96f - scroll.step()
+        val hot = heat.step()
+        if (name.isNotEmpty()) c.drawText(name, 96f, TOP - 28f, title)
+        var top = -1
+        for (i in cards.indices) {
+            val x = x0 + i * STEP
+            if (x > 1920f || x + W < 0f) continue
+            if (i == focused) { top = i; continue }
+            art.draw(c, cards[i], looks[i], x, TOP, (1f - abs(i - at)).coerceIn(0f, 1f) * hot)
+        }
+        // The highlighted card last, so its shadow falls on its neighbours.
+        if (top >= 0) art.draw(c, cards[top], looks[top], x0 + top * STEP, TOP, (1f - abs(top - at)).coerceIn(0f, 1f) * hot)
+    }
+
+    companion object {
+        const val W = CardArt.W
+        const val H = CardArt.H
+        const val R = CardArt.R
+        const val TOP = 772f
+        const val STEP = W + 24f
+        const val SHOWN = 5
+        private val EASE = DecelerateInterpolator(2f)
+    }
+}
+
+/** A short message, top right. */
+class Toast(context: Context) : Layer(context) {
+    private var text = ""
+    private val words = Kit.text(Kit.strong, 28f, Kit.TEXT)
+    private val hide = Runnable { animate().alpha(0f).setDuration(160).withEndAction { text = ""; invalidate() } }
+
+    init { alpha = 0f }
+
+    fun say(message: String) {
+        text = Kit.cut(message, words, 1100f)
+        animate().cancel()
+        animate().alpha(1f).setDuration(160)
+        invalidate()
+        removeCallbacks(hide)
+        postDelayed(hide, 3_400)
+    }
+
+    override fun paint(c: Canvas) {
+        if (text.isEmpty()) return
+        val w = words.measureText(text) + 72f
+        Glass.pane(c, 1824f - w, 146f, 1824f, 224f, 39f)
+        c.drawText(text, 1824f - w + 36f, 195f, words)
+    }
+}
+
+/** What is left when nobody is pressing anything: time, date and whose picture this is. It drifts, to spare OLED screens. */
+class Rest(context: Context) : Layer(context) {
+    var time = ""
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var day = ""
+        set(v) { if (field != v) { field = v; drift = (drift + 1) % 5; invalidate() } }
+    private var place = ""
+    private var credit = ""
+    private var drift = 0
+
+    /** The time, and the date with the weather by it. */
+    fun at(now: Date) {
+        time = HOUR.format(now)
+        day = listOfNotNull(DAY.format(now), Hub.house.weather?.words).joinToString("  \u00b7  ")
+    }
+
+    /** A landscape's name and maker, or when and where one of your photos was taken. */
+    fun show(scene: Scene?) {
+        val (first, second) = if (scene?.kind == SceneKind.OWN) Immich.caption(scene, LocalDate.now()) else scene?.title.orEmpty() to scene?.credit.orEmpty()
+        place = first
+        credit = second
+        drift = (drift + 1) % 5
+        invalidate()
+    }
+
+    private val clock = Kit.text(Kit.display, 200f, Kit.TEXT, -6f).apply { fontFeatureSettings = "tnum" }
+    private val date = Kit.text(Kit.body, 40f, Kit.TEXT)
+    private val where = Kit.text(Kit.strong, 26f, Kit.TEXT)
+    private val who = Kit.text(Kit.body, 22f, Kit.MUTED)
+    private val foot = Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, 0x0004080F, 0xB804080F.toInt(), Shader.TileMode.CLAMP) }
+
+    override fun paint(c: Canvas) {
+        c.drawRect(0f, 620f, 1920f, 1080f, foot)
+        c.translate(drift * 14f, -drift * 9f)
+        c.drawText(time, 88f, 910f, clock)
+        c.drawText(day, 96f, 980f, date)
+        where.textAlign = Paint.Align.RIGHT
+        who.textAlign = Paint.Align.RIGHT
+        c.drawText(Kit.cut(place, where, 760f), 1760f, 946f, where)
+        c.drawText(Kit.cut(credit, who, 760f), 1760f, 980f, who)
+    }
+
+    private companion object {
+        val HOUR = SimpleDateFormat("HH:mm", Locale.UK)
+        val DAY = SimpleDateFormat("EEEE d MMMM", Locale.UK)
+    }
+}

@@ -1,0 +1,251 @@
+package dev.sysmoon.harbour.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.view.View
+import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.Grid
+import dev.sysmoon.harbour.link.Profile
+import kotlin.math.abs
+
+/** One thing to choose. */
+class Choice(
+    val id: String,
+    val label: String,
+    val note: String = "",
+    /** Ticked or not, or null where there is nothing to tick. */
+    val on: Boolean? = null,
+    val who: Profile? = null,
+    val picture: () -> Bitmap? = { null },
+)
+
+/** Faces to pick from, a PIN to enter, apps to tick, or a short list, on glass over the home screen. */
+class Chooser(context: Context) : Layer(context) {
+    enum class Shape(val columns: Int) { FACES(5), TILES(5), LIST(1), PIN(3) }
+
+    var open = false
+        private set
+    var kind = ""
+        private set
+    val picked: Choice? get() = choices.getOrNull(grid.at)
+
+    private var title = ""
+    private var hint = ""
+    private var shape = Shape.LIST
+    private var choices = emptyList<Choice>()
+    private var grid = Grid(0, 1)
+    private val shade = Glide(this, 0f, 140)
+    private val spot = Glide(this, 0f, 130)
+    private val scroll = Glide(this, 0f, 160)
+
+    private val head = Kit.text(Kit.display, 64f, Kit.TEXT, -1.5f)
+    private val quiet = Kit.text(Kit.body, 28f, Kit.MUTED)
+    private val label = Kit.text(Kit.strong, 30f, Kit.TEXT)
+    private val faces = Faces(64f)
+    private val plate = Kit.fill(0x1FFFFFFF)
+    private val brim = Kit.stroke(0x24FFFFFF, 1.5f)
+    private val digit = Kit.text(Kit.display, 44f, Kit.TEXT).apply { textAlign = Paint.Align.CENTER }
+    private val wrong = Kit.text(Kit.strong, 28f, Kit.LIVE).apply { textAlign = Paint.Align.CENTER }
+    private val gold = Kit.fill(Kit.GOLD)
+    private val ring = Kit.stroke(Kit.GOLD, 6f)
+    private val icon = Kit.stroke(Kit.TEXT, 1.7f)
+    private val outline = Kit.stroke(Kit.TEXT, 3f)
+    private val tick = Kit.stroke(Kit.INK, 4.5f)
+    private val art = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val box = RectF()
+    private val corners = Path()
+
+    /** How much of the PIN is in, and what was wrong with the last one. */
+    var digits = 0
+        set(v) { field = v; invalidate() }
+    var complaint = ""
+        set(v) { field = v; invalidate() }
+    var person: Choice? = null
+        private set
+
+    /** Runs when it has covered the screen, and again as it starts to clear. */
+    var covering: (Boolean) -> Unit = {}
+    private var covered = false
+
+    init { visibility = View.INVISIBLE; Glass.watch(this) }
+
+    /** Already there when the screen appears, rather than fading over what was on it. */
+    fun showAtOnce(kind: String, title: String, shape: Shape, choices: List<Choice>, start: Int) {
+        show(kind, title, "", shape, choices, start)
+        shade.snap(1f)
+    }
+
+    fun askPin(who: Choice) {
+        show("pin", "${who.label}'s PIN", "", Shape.PIN, PAD.map { Choice(it, it) }, 4)
+        person = who
+        digits = 0
+        complaint = ""
+    }
+
+    fun show(kind: String, title: String, hint: String, shape: Shape, choices: List<Choice>, start: Int = 0) {
+        this.kind = kind
+        this.title = title
+        this.hint = hint
+        this.shape = shape
+        this.choices = choices
+        grid = Grid(choices.size, shape.columns, start)
+        spot.snap(grid.at.toFloat())
+        scroll.snap(wanted())
+        open = true
+        visibility = View.VISIBLE
+        shade.to(1f)
+    }
+
+    /** The same choices with their ticks changed: the highlight stays where it is. */
+    fun update(next: List<Choice>, hint: String = this.hint) { choices = next; this.hint = hint; invalidate() }
+
+    fun move(dir: Dir) {
+        if (!grid.move(dir)) return
+        // The gap in the number pad isn't somewhere to stop.
+        if (picked?.id?.isEmpty() == true) grid.move(Dir.RIGHT)
+        spot.to(grid.at.toFloat())
+        scroll.to(wanted())
+        invalidate()
+    }
+
+    fun close() {
+        open = false
+        if (covered) { covered = false; covering(false) }
+        shade.to(0f)
+        invalidate()
+    }
+
+    /** Only the tiles are ever taller than the screen. */
+    private fun wanted() = if (shape != Shape.TILES) 0f else (grid.row - 1).coerceIn(0, maxOf(0, (choices.size - 1) / shape.columns - 2)) * ROW
+
+    override fun paint(c: Canvas) {
+        val a = shade.step()
+        if (a <= 0f) { if (!open) visibility = View.INVISIBLE; return }
+        if (a >= 1f && open && !covered) { covered = true; post { if (covered) covering(true) } }
+        val all = if (a < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * a).toInt()) else c.save()
+        Glass.screen(c)
+        when (shape) {
+            Shape.FACES -> faces(c)
+            Shape.TILES -> tiles(c)
+            Shape.LIST -> list(c)
+            Shape.PIN -> pin(c)
+        }
+        c.restoreToCount(all)
+    }
+
+    private fun faces(c: Canvas) {
+        head.textAlign = Paint.Align.CENTER
+        c.drawText(title, 960f, 300f, head)
+        val at = spot.step()
+        val rows = (choices.size + shape.columns - 1) / shape.columns
+        label.textAlign = Paint.Align.CENTER
+        quiet.textAlign = Paint.Align.CENTER
+        choices.forEachIndexed { i, it ->
+            val row = i / shape.columns
+            val across = minOf(shape.columns, choices.size - row * shape.columns)
+            val x = 960f + (i % shape.columns - (across - 1) / 2f) * 290f
+            val y = (if (rows > 1) 460f else 560f) + row * 330f
+            val lift = (1f - abs(i - at)).coerceIn(0f, 1f)
+            val r = 100f + 10f * lift
+            it.who?.let { who -> faces.draw(c, who, it.picture(), x, y, r) }
+            if (lift > 0f) { ring.alpha = (255 * lift).toInt(); c.drawCircle(x, y, r + 9f, ring) }
+            label.color = if (i == grid.at) Kit.TEXT else Kit.MUTED
+            c.drawText(Kit.cut(it.label, label, 260f), x, y + 162f, label)
+            if (it.note.isNotEmpty()) c.drawText(it.note, x, y + 200f, quiet)
+        }
+    }
+
+    private fun pin(c: Canvas) {
+        head.textAlign = Paint.Align.CENTER
+        person?.who?.let { faces.draw(c, it, person?.picture?.invoke(), 960f, 200f, 78f) }
+        c.drawText(title, 960f, 368f, head)
+        for (i in 0 until PIN) c.drawCircle(960f + (i - (PIN - 1) / 2f) * 52f, 434f, 13f, if (i < digits) gold else plate)
+        if (complaint.isNotEmpty()) c.drawText(complaint, 960f, 508f, wrong)
+        choices.forEachIndexed { i, it ->
+            val x = 960f + (i % 3 - 1) * 148f
+            val y = 590f + i / 3 * 112f
+            if (it.id.isEmpty()) return@forEachIndexed
+            val on = i == grid.at
+            c.drawRoundRect(x - 64f, y - 48f, x + 64f, y + 48f, 28f, 28f, if (on) gold else plate)
+            if (!on) c.drawRoundRect(x - 63f, y - 47f, x + 63f, y + 47f, 27f, 27f, brim)
+            digit.color = if (on) Kit.INK else Kit.TEXT
+            if (it.id == "back") { Icons.draw(c, "back", x - 21f, y - 21f, 42f, icon.apply { color = digit.color }) } else c.drawText(it.id, x, y + 16f, digit)
+        }
+    }
+
+    private fun tiles(c: Canvas) {
+        val at = spot.step()
+        val down = scroll.step()
+        val under = c.save()
+        c.clipRect(0f, 226f, 1920f, 1080f)
+        choices.forEachIndexed { i, it ->
+            val x = 96f + i % shape.columns * Rail.STEP
+            val y = 270f + i / shape.columns * ROW - down
+            if (y > 1080f || y + Rail.H < 200f) return@forEachIndexed
+            val on = it.on != false
+            box.set(x, y, x + Rail.W, y + Rail.H)
+            c.drawRoundRect(box, Rail.R, Rail.R, plate)
+            val b = it.picture()
+            art.alpha = if (on) 255 else 80
+            if (b != null) {
+                val clip = c.save()
+                corners.rewind()
+                corners.addRoundRect(box, Rail.R, Rail.R, Path.Direction.CW)
+                c.clipPath(corners)
+                c.drawBitmap(b, null, box, art)
+                c.restoreToCount(clip)
+            }
+            if (it.on != null) {
+                val tx = x + Rail.W - 34f
+                val ty = y + 34f
+                c.drawCircle(tx, ty, 19f, if (on) gold else plate)
+                if (on) { c.drawLine(tx - 8f, ty, tx - 2f, ty + 7f, tick); c.drawLine(tx - 2f, ty + 7f, tx + 9f, ty - 7f, tick) } else c.drawCircle(tx, ty, 18f, outline)
+            }
+            val lift = (1f - abs(i - at)).coerceIn(0f, 1f)
+            if (lift > 0f && (i == grid.at || i / shape.columns == at.toInt() / shape.columns)) {
+                ring.alpha = (255 * lift).toInt()
+                box.inset(-5f, -5f)
+                c.drawRoundRect(box, Rail.R + 5f, Rail.R + 5f, ring)
+            }
+        }
+        c.restoreToCount(under)
+        head.textAlign = Paint.Align.LEFT
+        quiet.textAlign = Paint.Align.LEFT
+        label.textAlign = Paint.Align.RIGHT
+        label.color = Kit.TEXT
+        c.drawText(title, 92f, 130f, head)
+        c.drawText(hint, 96f, 184f, quiet)
+        picked?.let { c.drawText(it.label, 1824f, 184f, label) }
+    }
+
+    private fun list(c: Canvas) {
+        head.textAlign = Paint.Align.LEFT
+        label.textAlign = Paint.Align.LEFT
+        quiet.textAlign = Paint.Align.LEFT
+        val top = 540f - choices.size * 46f
+        c.drawText(Kit.cut(title, head, 1600f), 92f, top - if (hint.isEmpty()) 50f else 92f, head)
+        if (hint.isNotEmpty()) c.drawText(Kit.cut(hint, quiet, 1600f), 96f, top - 40f, quiet)
+        val at = spot.step()
+        choices.forEachIndexed { i, _ -> c.drawRoundRect(96f, top + i * 92f, 896f, top + i * 92f + 78f, 24f, 24f, plate) }
+        c.drawRoundRect(96f, top + at * 92f, 896f, top + at * 92f + 78f, 24f, 24f, gold)
+        choices.forEachIndexed { i, it ->
+            label.color = if (abs(i - at) < .5f) Kit.INK else Kit.TEXT
+            c.drawText(it.label, 128f, top + i * 92f + 50f, label)
+            if (it.note.isEmpty()) return@forEachIndexed
+            quiet.textAlign = Paint.Align.RIGHT
+            quiet.color = if (abs(i - at) < .5f) Kit.INK else Kit.MUTED
+            c.drawText(Kit.cut(it.note, quiet, 700f - label.measureText(it.label)), 864f, top + i * 92f + 50f, quiet)
+        }
+        quiet.color = Kit.MUTED
+    }
+
+    companion object {
+        private const val ROW = Rail.H + 24f
+        const val PIN = 4
+        private val PAD = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back")
+    }
+}

@@ -1,0 +1,81 @@
+name: Build
+
+# Every push is tested and built. When the version in app/build.gradle.kts is one that hasn't been
+# released yet, a push to main also publishes it as a pre-release: only TVs with "Get new versions
+# here first" turned on are offered it. When it has proved itself, edit the release on GitHub and
+# untick "Set as a pre-release", and every other TV is offered the very same build.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Version
+        run: |
+          v=$(sed -n 's/.*?: "\([0-9.]*\)"$/\1/p' app/build.gradle.kts | head -1)
+          test -n "$v"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          # A push to main with a version nobody has had yet is a release.
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]] && ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$v" >/dev/null 2>&1; then
+            echo "RELEASE=yes" >> "$GITHUB_ENV"
+          fi
+
+      # The one key every build has to be signed with to install over the last.
+      - name: Signing key
+        env:
+          KEY: ${{ secrets.HARBOUR_KEYSTORE }}
+        run: |
+          if [[ -n "$KEY" ]]; then
+            mkdir -p keystore && base64 -d <<< "$KEY" > keystore/harbour-sideload.keystore
+          elif [[ -n "$RELEASE" ]]; then
+            echo "::warning::Not released: without the HARBOUR_KEYSTORE secret this build couldn't install over the last one. Add it, then run this workflow again."
+            echo "RELEASE=" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+
+      - name: Test
+        run: gradle --console=plain :core:test :app:testDebugUnitTest
+
+      - name: Build
+        run: gradle --console=plain :app:assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tests-and-screens
+          path: |
+            */build/reports/tests/
+            app/build/screens/
+          if-no-files-found: ignore
+
+      - name: Release
+        if: env.RELEASE
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk harbour.apk
+          # The title is the rest of this version's line in CHANGES.md, and the notes are what's under it.
+          title=$(sed -n "s/^## $VERSION: //p" CHANGES.md)
+          awk -v v="## $VERSION" 'index($0, "## ") == 1 { on = index($0, v ":") == 1 || $0 == v; next } on' CHANGES.md > notes.md
+          gh release create "v$VERSION" harbour.apk --prerelease --target "$GITHUB_SHA" --title "Harbour $VERSION${title:+: $title}" --notes-file notes.md

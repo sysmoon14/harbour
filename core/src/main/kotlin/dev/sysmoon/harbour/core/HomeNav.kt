@@ -1,0 +1,163 @@
+package dev.sysmoon.harbour.core
+
+enum class Zone { TOP, TABS, RAIL, ROOM }
+enum class Dir { LEFT, RIGHT, UP, DOWN }
+data class Focus(val zone: Zone, val index: Int)
+
+/**
+ * Where the highlight is on the home screen, and where each press takes it.
+ *
+ * Plain arithmetic with no views, so a press never waits on a layout pass or a
+ * focus search. A tab holds one or more shelves; each shelf remembers its card.
+ */
+class HomeNav(private val tabCount: Int, private val topCount: Int) {
+    var tab = 0
+        private set
+    var focus = Focus(Zone.RAIL, 0)
+        private set
+
+    private class Line(val id: String, val count: Int)
+    private val rows = Array(tabCount) { emptyList<Line>() }
+    private val onRow = IntArray(tabCount)
+    /** By shelf, so rows that come back in another order still know their card. */
+    private val lastCard = Array(tabCount) { HashMap<String, Int>() }
+    private val hidden = BooleanArray(tabCount)
+    private var room = false
+    private var touched = false
+
+    /** Which of the tab's shelves is showing. */
+    val shelf: Int get() = onRow[tab]
+    private val row: Line? get() = rows[tab].getOrNull(onRow[tab])
+    /** The card the headline describes, even while the highlight is elsewhere. */
+    val card: Int get() = row?.let { lastCard[tab][it.id] } ?: 0
+
+    fun setCards(tab: Int, count: Int) = setShelves(tab, listOf("" to count))
+
+    /** Each shelf's name for itself, and how many cards it has. Empty ones are left out. */
+    fun setShelves(tab: Int, shelves: List<Pair<String, Int>>) {
+        val was = rows[tab].getOrNull(onRow[tab])?.id
+        rows[tab] = shelves.filter { it.second > 0 }.map { Line(it.first, it.second) }
+        // Stay on the shelf you were on if it is still there, wherever it has moved to.
+        onRow[tab] = rows[tab].indexOfFirst { it.id == was }.let { if (it >= 0) it else onRow[tab].coerceIn(0, maxOf(0, rows[tab].size - 1)) }
+        rows[tab].forEach { r -> lastCard[tab][r.id]?.let { lastCard[tab][r.id] = it.coerceAtMost(r.count - 1) } }
+        // Nobody has pressed anything yet, so nothing has been left behind.
+        if (!touched) onRow[tab] = 0
+        settle()
+    }
+
+    /** Whether there is a panel of controls below the cards. It is one stop here; [PanelNav] knows its way around inside. */
+    fun setRoom(there: Boolean) {
+        room = there
+        settle()
+    }
+
+    /** Tabs this person doesn't have. The first is always there. */
+    fun hideTabs(gone: Set<Int>) {
+        for (i in 1 until tabCount) hidden[i] = i in gone
+        if (!hidden[tab]) return
+        tab = 0
+        if (focus.zone == Zone.TABS) focus = Focus(Zone.TABS, 0)
+        settle()
+    }
+
+    /** True when the highlight moved. */
+    fun move(dir: Dir): Boolean {
+        touched = true
+        val before = focus
+        val beforeTab = tab
+        val beforeRow = shelf
+        when (dir) {
+            Dir.LEFT -> step(-1)
+            Dir.RIGHT -> step(1)
+            Dir.UP -> climb(-1)
+            Dir.DOWN -> climb(1)
+        }
+        return focus != before || tab != beforeTab || shelf != beforeRow
+    }
+
+    /** Back to the first card of the first tab. True when that changed anything. */
+    fun reset(): Boolean {
+        val before = focus
+        val beforeTab = tab
+        val moved = onRow.any { it != 0 }
+        touched = false
+        tab = 0
+        lastCard.forEach { it.clear() }
+        onRow.fill(0)
+        focus = if (rows[0].isNotEmpty()) Focus(Zone.RAIL, 0) else Focus(Zone.TABS, 0)
+        return focus != before || tab != beforeTab || moved
+    }
+
+    /** One step out: from a lower shelf to the top one, and from there all the way home. */
+    fun back(): Boolean {
+        if (focus.zone != Zone.RAIL || onRow[tab] == 0) return reset()
+        onRow[tab] = 0
+        focus = Focus(Zone.RAIL, card)
+        return true
+    }
+
+    private fun step(by: Int) {
+        var i = focus.index + by
+        while (focus.zone == Zone.TABS && i in hidden.indices && hidden[i]) i += by
+        if (i < 0 || i >= size(focus.zone)) return
+        focus = Focus(focus.zone, i)
+        when (focus.zone) {
+            Zone.TABS -> { tab = i; onRow[i] = 0 }
+            Zone.RAIL -> row?.let { lastCard[tab][it.id] = i }
+            Zone.TOP, Zone.ROOM -> Unit
+        }
+    }
+
+    private fun climb(by: Int) {
+        if (focus.zone == Zone.RAIL && onRow[tab] + by in rows[tab].indices) {
+            onRow[tab] += by
+            focus = Focus(Zone.RAIL, card)
+            return
+        }
+        var z = focus.zone.ordinal + by
+        while (z in Zone.entries.indices) {
+            val zone = Zone.entries[z]
+            if (size(zone) > 0) {
+                focus = enter(zone)
+                return
+            }
+            z += by
+        }
+    }
+
+    private fun enter(zone: Zone) = when (zone) {
+        Zone.TOP -> Focus(zone, 0)
+        Zone.TABS -> Focus(zone, tab)
+        Zone.RAIL -> Focus(zone, card)
+        Zone.ROOM -> Focus(zone, 0)
+    }
+
+    private fun size(zone: Zone) = when (zone) {
+        Zone.TOP -> topCount
+        Zone.TABS -> tabCount
+        Zone.RAIL -> row?.count ?: 0
+        Zone.ROOM -> if (room) 1 else 0
+    }
+
+    /** Rows can shrink under the highlight when fresh data lands. */
+    private fun settle() {
+        // Nobody has pressed anything yet, so wait on the first card as soon as there is one.
+        if (!touched) {
+            focus = if (rows[0].isNotEmpty()) Focus(Zone.RAIL, 0) else Focus(Zone.TABS, 0)
+            return
+        }
+        val n = size(focus.zone)
+        focus = when {
+            n == 0 -> Focus(Zone.TABS, tab)
+            focus.zone == Zone.RAIL -> Focus(Zone.RAIL, card)
+            else -> Focus(focus.zone, focus.index.coerceAtMost(n - 1))
+        }
+    }
+}
+
+/** First card in view, moved only as far as needed to keep the highlighted one on screen. */
+fun railStart(current: Int, focused: Int, visible: Int): Int = when {
+    focused < current -> focused
+    focused > current + visible - 1 -> focused - visible + 1
+    else -> current
+}

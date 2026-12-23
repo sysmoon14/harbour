@@ -1,0 +1,8 @@
+# Changes
+
+## 0.6.0: Inputs, TV settings and updates
+
+* The TV's HDMI inputs are a row under your apps. OK switches to one. They use the names you gave them on the TV, and search finds them.
+* The gear at the top opens a short settings list: the TV's own settings, set-up from your phone, which home screen the TV opens on, and updates.
+* Harbour finds its own updates. A gold dot on the settings button means there is one; OK fetches it and Android asks before putting it on.
+* Coming home asks Ferry for your channels again, so a new favourite is there at once.

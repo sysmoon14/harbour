@@ -1,0 +1,404 @@
+package dev.sysmoon.harbour.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Camera
+import dev.sysmoon.harbour.core.Chip
+import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.House
+import dev.sysmoon.harbour.core.PanelNav
+import dev.sysmoon.harbour.core.Say
+import dev.sysmoon.harbour.core.railStart
+import dev.sysmoon.harbour.link.Stills
+
+/**
+ * This room's controls. Closed, they are a line of glass at the foot of the
+ * home screen that says what matters. Down opens it into a card.
+ *
+ * Over other apps ([lone]) there is no line, only the card. It looks after its
+ * own highlight, so whoever shows it only passes presses on.
+ */
+class Dock(context: Context, private val lone: Boolean = false, private val look: (Camera) -> Unit) : Layer(context) {
+    private val nav = PanelNav()
+    private var all = emptyList<Chip>()
+    private var name = ""
+    private var said = emptyList<String>()
+    private var note = ""
+    /** What the next row down is called, or empty. */
+    var next = ""
+        set(v) { if (field != v) { field = v; invalidate() } }
+
+    /** The light or heating that left and right are changing. */
+    private var turning: String? = null
+    /** The heating whose menu is open. Its choices are shown as tiles in place of the controls. */
+    private var choosing: String? = null
+    private var message = ""
+    private val quiet = Runnable { message = ""; invalidate() }
+
+    var up = false
+        private set
+    /** Runs when the card has finished closing. */
+    var closed: () -> Unit = {}
+    private val gone = Runnable { closed() }
+
+    private class Tile(val chip: Chip, val wide: Float, val label: String, val value: String)
+    private var tiles = emptyList<Tile>()
+
+    /** One camera's place in the row. The shader is made once per picture, not once per frame. */
+    private class View(val name: String, val live: Boolean) { var from: Bitmap? = null; var taken = ""; val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+    private var cameras = emptyList<Camera>()
+    private var views = emptyList<View>()
+    private var first = 0
+
+    private val open = Glide(this, 0f, OPEN_MS)
+    private val lid = Glide(this, 0f, 180)
+    private val scroll = Glide(this, 0f, 150)
+    private val stills = Stills(480, 270) { _, _ -> invalidate() }
+    private val warm = Runnable { cameras.getOrNull(nav.camera)?.takeIf { up && it.live && it.there }?.let { Hub.house.warm(it.entity) } }
+
+    private val title = Kit.text(Kit.display, 38f, Kit.TEXT, -.5f)
+    private val small = Kit.text(Kit.display, 30f, Kit.TEXT)
+    private val words = Kit.text(Kit.body, 26f, Kit.TEXT)
+    private val below = Kit.text(Kit.strong, 26f, Kit.MUTED).apply { textAlign = Paint.Align.RIGHT }
+    private val hint = Kit.text(Kit.body, 26f, Kit.MUTED).apply { textAlign = Paint.Align.RIGHT }
+    private val label = Kit.text(Kit.strong, 26f, Kit.TEXT)
+    private val value = Kit.text(Kit.body, 24f, Kit.MUTED)
+    private val large = Kit.text(Kit.display, 46f, Kit.TEXT, -1f).apply { textAlign = Paint.Align.RIGHT }
+    private val plate = Kit.fill(TILE)
+    private val brim = Kit.stroke(0x24FFFFFF, 1.5f)
+    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val line = Kit.stroke(Kit.TEXT, 1.7f)
+    private val arrow = Kit.stroke(Kit.TEXT, 2f)
+    private val track = Kit.fill(0x33FFFFFF)
+    private val level = Kit.fill(Kit.GOLD)
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, VIEW * .5f, 0f, VIEW, 0x0004080F, 0xD904080F.toInt(), Shader.TileMode.CLAMP) }
+    private val fit = Matrix()
+
+    init { Glass.watch(this) }
+
+    private val there get() = all.isNotEmpty() || cameras.isNotEmpty()
+    private val showCameras get() = cameras.isNotEmpty() && choosing == null
+    private val rows get() = (tiles.size + PanelNav.COLUMNS - 1) / PanelNav.COLUMNS
+    /** How much of the 1080 grid the card needs, from its top edge to the foot of the screen. */
+    val tall: Float get() = card() + FOOT
+    private fun card(): Float = if (!there) 200f else HEAD + rows * (H + GAP) - (if (showCameras) 0f else GAP) + (if (showCameras) VIEW else 0f) + PAD
+
+    fun raise(on: Boolean) {
+        if (on == up) return
+        up = on
+        turning = null
+        choosing = null
+        message = ""
+        if (on) {
+            nav.reset()
+            lay()
+            lid.snap(card())
+        }
+        // A battery camera isn't woken for a glance: it keeps its last picture until someone opens it.
+        // Said afresh each time: "18:38" is only right on the day.
+        if (on) views.forEach { it.from = null }
+        if (on) { watch(); for (c in cameras) if (!c.live) Hub.house.pictures.recall(c.entity) { invalidate() } } else stills.stop()
+        removeCallbacks(warm)
+        removeCallbacks(gone)
+        open.to(if (on) 1f else 0f)
+        if (!on) postDelayed(gone, OPEN_MS + 30L)
+        invalidate()
+    }
+
+    /** Nobody can see it: the TV is asleep, or another app is in front. */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (up) if (visibility == VISIBLE) watch() else stills.stop()
+    }
+
+    private fun watch() = stills.start(cameras.filter { it.live && it.there }.map { it.entity }, 1_500)
+
+    /** True when it needs a different amount of room than before. */
+    fun show(room: String, chips: List<Chip>, looks: List<Camera>, nothing: String): Boolean {
+        if (room == name && chips == all && looks == cameras && nothing == note) return false
+        val before = tall
+        name = room
+        note = nothing
+        all = chips
+        if (looks != cameras) {
+            cameras = looks
+            views = looks.map { View(Kit.cut(it.name, label, W - 60f), it.live) }
+            if (up) watch()
+        }
+        said = if (!there) listOf(nothing) else House.brief(chips) + if (looks.size == 1) listOf("1 camera") else if (looks.size > 1) listOf("${looks.size} cameras") else emptyList()
+        if (all.none { it.entity == choosing && it.menu.isNotEmpty() }) choosing = null
+        lay()
+        if (chip()?.entity != turning) turning = null
+        invalidate()
+        return tall != before
+    }
+
+    /** The tiles to draw: the room's controls, or one control's menu. */
+    private fun lay() {
+        val menu = all.firstOrNull { it.entity == choosing }?.menu
+        val chips = menu ?: all
+        nav.size(chips.size, if (menu == null) cameras.size else 0)
+        tiles = chips.mapIndexed { i, c ->
+            val wide = across(i, chips)
+            val room = wide - 86f - (if (c.big.isEmpty()) 22f else large.measureText(c.big) + 44f)
+            Tile(c, wide, Kit.cut(c.label, label, room), Kit.cut(c.value, value, room))
+        }
+        aim()
+        lid.to(card())
+    }
+
+    /** Heating has more to say, so at the end of a short row it takes the space left over. */
+    private fun across(i: Int, chips: List<Chip>): Float {
+        val spare = PanelNav.COLUMNS - 1 - i % PanelNav.COLUMNS
+        return if (choosing == null && i == chips.lastIndex && spare > 0 && chips[i].big.isNotEmpty()) W + minOf(spare, 1) * (W + GAP) else W
+    }
+
+    private fun chip() = tiles.getOrNull(nav.control)?.chip
+
+    private fun aim() {
+        if (nav.camera >= 0) first = railStart(first, nav.camera, PanelNav.COLUMNS)
+        first = first.coerceIn(0, maxOf(0, cameras.size - PanelNav.COLUMNS))
+        scroll.to(first * (W + GAP))
+        // Stopping on a camera gets its video going, so opening it is quicker.
+        removeCallbacks(warm)
+        if (up && nav.camera >= 0) postDelayed(warm, 500)
+    }
+
+    override fun onDetachedFromWindow() { stills.stop(); removeCallbacks(warm); super.onDetachedFromWindow() }
+
+    /** False when the press was for leaving: up, from the top row. */
+    fun move(dir: Dir): Boolean {
+        if (turning != null) {
+            chip()?.let { Hub.house.turn(it, if (dir == Dir.RIGHT || dir == Dir.UP) 1 else -1, ::noAnswer) }
+            return true
+        }
+        val moved = nav.move(dir)
+        if (moved) { message = ""; aim(); invalidate() }
+        else if (dir == Dir.UP && choosing != null) return back()
+        return moved || dir != Dir.UP
+    }
+
+    fun press(long: Boolean) {
+        cameras.getOrNull(nav.camera)?.let { if (!long) look(it); return }
+        val chip = chip() ?: return
+        val call = chip.call
+        val from = choosing
+        when {
+            from != null -> if (!long) {
+                all.firstOrNull { it.entity == from }?.let { Hub.house.pick(it, chip, ::noAnswer) }
+                leaveMenu(from)
+            }
+            turning != null -> if (!long) turning = null
+            chip.menu.isNotEmpty() && (long || chip.dial == null) -> { choosing = chip.entity; message = ""; nav.reset(); lay() }
+            chip.dial != null && (long || call == null) -> turning = chip.entity
+            call == null -> say("${chip.label}: ${chip.value}")
+            call.hold && !long -> say("Hold OK to ${if (call.service == "open_cover") "open" else "close"} it")
+            else -> Hub.house.press(chip, ::noAnswer)
+        }
+        invalidate()
+    }
+
+    /** Back on the control whose menu it was. */
+    private fun leaveMenu(entity: String) {
+        choosing = null
+        lay()
+        nav.go(all.indexOfFirst { it.entity == entity })
+        aim()
+    }
+
+    /** True when there was something to back out of short of closing. */
+    fun back(): Boolean {
+        val from = choosing
+        val any = turning != null || from != null
+        turning = null
+        if (from != null) leaveMenu(from)
+        invalidate()
+        return any
+    }
+
+    private fun noAnswer() = say("Home Assistant didn't answer")
+
+    private fun say(what: String) {
+        message = what
+        removeCallbacks(quiet)
+        postDelayed(quiet, 3_400)
+        invalidate()
+    }
+
+    private fun help(): String {
+        if (message.isNotEmpty()) return message
+        if (choosing != null) return "OK chooses. Back leaves it as it is."
+        if (nav.camera >= 0) return "OK opens it full screen"
+        val chip = chip() ?: return ""
+        val call = chip.call
+        return when {
+            turning != null -> "Left and right change it. OK when you're done."
+            call?.hold == true -> "Hold OK to ${if (call.service == "open_cover") "open" else "close"} it"
+            chip.dial != null && call != null -> "OK turns it ${if (chip.lit) "off" else "on"}. Hold OK to dim."
+            chip.menu.isNotEmpty() -> chip.note + (if (chip.note.isEmpty()) "" else "  \u00b7  ") + if (chip.dial == null) "OK for more" else "OK changes it. Hold OK for more."
+            chip.dial != null -> "OK to change the temperature"
+            call?.domain == "scene" || call?.domain == "script" -> "OK runs it"
+            call != null -> "OK turns it ${if (chip.lit) "off" else "on"}"
+            else -> ""
+        }
+    }
+
+    override fun paint(c: Canvas) {
+        // Over other apps the window is only as tall as it needs to be, and stands on the foot of the screen.
+        c.translate(0f, height / k - 1080f)
+        val p = open.step()
+        val high = lid.step()
+        if (p <= 0f) { if (!lone) pill(c); return }
+        val top = 1080f - FOOT - high
+        // The line grows into the card. Over other apps the card rises from below instead.
+        val l: Float; val t: Float; val r: Float; val b: Float
+        if (lone) { val away = (1f - p) * (high + FOOT + 10f); l = LEFT; r = RIGHT; t = top + away; b = 1080f - FOOT + away }
+        else { l = mix(PILL_L, LEFT, p); r = mix(PILL_L + pillWide(), RIGHT, p); t = mix(PILL_T, top, p); b = mix(PILL_T + PILL_H, 1080f - FOOT, p) }
+        Glass.pane(c, l, t, r, b, if (lone) ROUND else mix(PILL_H / 2f, ROUND, p), lone)
+        // What is inside is in its place from the start, and uncovered as the glass opens.
+        val clip = c.save()
+        if (p < 1f || lid.value != lid.target) c.clipRect(l + 3f, t + 3f, r - 3f, b - 3f)
+        c.translate(LEFT, if (lone) t else mix(t, top, .35f + .65f * p))
+        inside(c)
+        c.restoreToCount(clip)
+    }
+
+    private fun mix(a: Float, b: Float, p: Float) = a + (b - a) * p
+
+    private fun pillWide(): Float {
+        var w = 32f + if (name.isEmpty()) 0f else small.measureText(name) + 28f
+        for (s in said) w += words.measureText(s) + 28f
+        return (w + if (there) 40f else 4f).coerceAtMost(RIGHT - PILL_L)
+    }
+
+    private fun pill(c: Canvas) {
+        Glass.pane(c, PILL_L, PILL_T, PILL_L + pillWide(), PILL_T + PILL_H, PILL_H / 2f)
+        var x = PILL_L + 32f
+        if (name.isNotEmpty()) { c.drawText(name, x, PILL_T + 44f, small); x += small.measureText(name) + 28f }
+        for (s in said) { c.drawText(s, x, PILL_T + 43f, words); x += words.measureText(s) + 28f }
+        if (there) Icons.draw(c, "up", x - 2f, PILL_T + 19f, 30f, arrow)
+        if (next.isNotEmpty()) {
+            c.drawText(Kit.cut(next, below, 760f), 1782f, PILL_T + 43f, below)
+            arrow.color = Kit.MUTED
+            Icons.draw(c, "down", 1794f, PILL_T + 20f, 30f, arrow)
+            arrow.color = Kit.TEXT
+        }
+    }
+
+    /** The card's contents, from its top left corner. */
+    private fun inside(c: Canvas) {
+        val heading = all.firstOrNull { it.entity == choosing }?.label ?: name.ifEmpty { "Home" }
+        c.drawText(heading, PAD, 60f, title)
+        if (!there) { value.color = Kit.MUTED; c.drawText(note, PAD, 130f, value); return }
+        hint.color = if (message.isNotEmpty() || turning != null) Kit.GOLD else Kit.MUTED
+        c.drawText(Kit.cut(help(), hint, RIGHT - LEFT - 2 * PAD - title.measureText(heading) - 40f), RIGHT - LEFT - PAD, 58f, hint)
+        tiles.forEachIndexed { i, tile -> tile(c, i, tile) }
+        if (showCameras) cameras(c)
+    }
+
+    private fun tile(c: Canvas, i: Int, tile: Tile) {
+        val chip = tile.chip
+        val x = PAD + i % PanelNav.COLUMNS * (W + GAP)
+        val y = HEAD + i / PanelNav.COLUMNS * (H + GAP)
+        val w = tile.wide
+        plate.color = if (chip.lit) Kit.LIT else TILE
+        c.drawRoundRect(x, y, x + w, y + H, 24f, 24f, plate)
+        if (!chip.lit) c.drawRoundRect(x + 1f, y + 1f, x + w - 1f, y + H - 1f, 23f, 23f, brim)
+        line.color = if (chip.lit) Kit.LIT_TEXT else Kit.TEXT
+        Icons.draw(c, chip.icon, x + 26f, y + H / 2f - 19f, 38f, line)
+        label.color = line.color
+        value.color = if (chip.lit) Kit.LIT_SUB else Kit.MUTED
+        val dial = chip.dial?.takeIf { turning == chip.entity }
+        val rise = if (dial == null) 0f else 8f
+        if (tile.value.isEmpty()) c.drawText(tile.label, x + 86f, y + H / 2f + 9f, label) else {
+            c.drawText(tile.label, x + 86f, y + 49f - rise, label)
+            c.drawText(tile.value, x + 86f, y + 84f - rise, value)
+        }
+        if (chip.big.isNotEmpty()) {
+            large.color = if (chip.lit) Kit.LIT_TEXT else if (dial != null) Kit.GOLD else Kit.TEXT
+            c.drawText(chip.big, x + w - 28f, y + H / 2f + 16f - rise, large)
+        }
+        if (dial != null) {
+            val at = ((dial.now - dial.min) / (dial.max - dial.min)).toFloat().coerceIn(0f, 1f)
+            track.color = if (chip.lit) 0x331B1606 else 0x33FFFFFF
+            level.color = if (chip.lit) Kit.LIT_TEXT else Kit.GOLD
+            c.drawRoundRect(x + 86f, y + H - 20f, x + w - 28f, y + H - 13f, 3.5f, 3.5f, track)
+            c.drawRoundRect(x + 86f, y + H - 20f, x + 86f + (w - 114f) * at, y + H - 13f, 3.5f, 3.5f, level)
+        }
+        if (i == nav.control) c.drawRoundRect(x - 3f, y - 3f, x + w + 3f, y + H + 3f, 27f, 27f, ring)
+    }
+
+    private fun cameras(c: Canvas) {
+        val x0 = PAD - scroll.step()
+        val y = HEAD + rows * (H + GAP)
+        val clip = c.save()
+        // More than four slide under the edge of the glass.
+        if (cameras.size > PanelNav.COLUMNS) c.clipRect(12f, y - 10f, RIGHT - LEFT - 12f, y + VIEW + 10f)
+        cameras.forEachIndexed { i, camera ->
+            val x = x0 + i * (W + GAP)
+            if (x > 1920f || x + W < 0f) return@forEachIndexed
+            val view = views[i]
+            c.save()
+            c.translate(x, y)
+            val picture = Hub.house.pictures[camera.entity]
+            if (picture == null) {
+                plate.color = TILE
+                c.drawRoundRect(0f, 0f, W, VIEW, 24f, 24f, plate)
+                line.color = Kit.MUTED
+                Icons.draw(c, "cam", W / 2f - 24f, VIEW / 2f - 40f, 48f, line)
+            } else {
+                if (picture !== view.from) {
+                    view.from = picture
+                    view.taken = if (view.live) "" else Hub.house.pictures.at(camera.entity).let { Say.since(it, System.currentTimeMillis(), java.util.TimeZone.getDefault()) }
+                    view.paint.shader = BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                        val s = maxOf(W / picture.width, VIEW / picture.height)
+                        fit.setScale(s, s)
+                        fit.postTranslate((W - picture.width * s) / 2f, (VIEW - picture.height * s) / 2f)
+                        setLocalMatrix(fit)
+                    }
+                }
+                c.drawRoundRect(0f, 0f, W, VIEW, 24f, 24f, view.paint)
+                c.drawRoundRect(0f, 0f, W, VIEW, 24f, 24f, shade)
+            }
+            label.color = Kit.TEXT
+            c.drawText(view.name, 24f, VIEW - 24f, label)
+            if (camera.there && !view.live) {
+                // It only looks when asked, so the picture says how old it is.
+                below.textSize = 24f
+                below.color = 0xFFD5DDE6.toInt()
+                c.drawText(if (picture == null) "OK for a picture" else view.taken, W - 24f, VIEW - 24f, below)
+                below.textSize = 26f
+                below.color = Kit.MUTED
+            }
+            if (!camera.there) { value.color = Kit.MUTED; c.drawText("Not responding", 24f, 46f, value) }
+            if (i == nav.camera) c.drawRoundRect(-3f, -3f, W + 3f, VIEW + 3f, 27f, 27f, ring)
+            c.restore()
+        }
+        c.restoreToCount(clip)
+    }
+
+    private companion object {
+        const val OPEN_MS = 210
+        const val PILL_L = 96f
+        const val PILL_T = 990f
+        const val PILL_H = 68f
+        const val LEFT = 64f
+        const val RIGHT = 1856f
+        const val FOOT = 44f
+        const val ROUND = 48f
+        const val PAD = 44f
+        const val HEAD = 96f
+        const val GAP = 20f
+        const val W = 411f
+        const val H = 112f
+        const val VIEW = 216f
+        const val TILE = 0x1FFFFFFF
+    }
+}

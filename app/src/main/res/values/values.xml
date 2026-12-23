@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Harbour</string>
+    <string name="remote_label">Harbour Home button</string>
+    <string name="remote_description">Tap Home for Harbour, or hold it for this room\'s lights and heating. Harbour sees button presses only and cannot read the screen.</string>
+    <style name="Harbour" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#FF060B14</item>
+        <item name="android:colorBackground">#FF060B14</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">false</item>
+    </style>
+</resources>

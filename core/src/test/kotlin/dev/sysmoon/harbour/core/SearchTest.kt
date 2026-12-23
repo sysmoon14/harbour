@@ -1,0 +1,68 @@
+package dev.sysmoon.harbour.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Random
+
+class SearchTest {
+    private fun Finder.go(vararg d: Dir) = d.forEach { move(it) }
+
+    @Test fun `right off the letters goes to the results, and left comes back to the same letter`() {
+        val f = Finder(Finding.keys, 6, 3)
+        assertTrue(f.typing); f.go(Dir.DOWN, Dir.RIGHT)
+        assertEquals("h", f.keys[f.key])
+        repeat(4) { f.move(Dir.RIGHT) }
+        assertFalse("nothing there to go to yet", f.move(Dir.RIGHT))
+        f.results(8)
+        assertTrue(f.move(Dir.RIGHT)); assertFalse(f.typing); assertEquals(0, f.at)
+        f.go(Dir.RIGHT, Dir.DOWN, Dir.DOWN); assertEquals(7, f.at)
+        f.go(Dir.LEFT, Dir.LEFT); assertTrue(f.typing); assertEquals("l", f.keys[f.key])
+        f.go(Dir.RIGHT); f.results(0); assertTrue("no results, so back to the letters", f.typing)
+    }
+
+    @Test fun `the wide keys sit under the letters above them`() {
+        val f = Finder(Finding.keys + Finding.SPEAK, 6, 3, Finding.WIDE)
+        repeat(6) { f.move(Dir.DOWN) }
+        assertEquals(Finding.SPACE, f.keys[f.key])
+        f.go(Dir.RIGHT); assertEquals(Finding.BACK, f.keys[f.key])
+        f.go(Dir.UP); assertEquals("6", f.keys[f.key]); f.go(Dir.RIGHT, Dir.DOWN); assertEquals(Finding.BACK, f.keys[f.key])
+        f.go(Dir.RIGHT, Dir.DOWN); assertEquals(Finding.SPEAK, f.keys[f.key]); assertFalse(f.move(Dir.DOWN))
+        f.results(3); assertTrue(f.move(Dir.RIGHT)); assertFalse(f.typing)
+    }
+
+    @Test fun `without letters it is a plain grid`() {
+        val f = Finder(emptyList(), 1, 5).apply { results(12) }
+        assertFalse(f.typing); assertFalse(f.move(Dir.LEFT))
+        f.go(Dir.RIGHT, Dir.RIGHT, Dir.RIGHT, Dir.DOWN, Dir.DOWN); assertEquals(11, f.at)
+        assertFalse(f.move(Dir.DOWN)); f.go(Dir.UP); assertEquals(6, f.at)
+    }
+
+    @Test fun `mashing never leaves the grid`() {
+        val r = Random(3); val f = Finder(Finding.keys + Finding.SPEAK, 6, 3, Finding.WIDE)
+        repeat(20_000) {
+            if (r.nextInt(30) == 0) f.results(r.nextInt(20), r.nextBoolean())
+            f.move(Dir.entries[r.nextInt(4)])
+            assertTrue(f.key in f.keys.indices); assertTrue(f.typing || f.at < f.count)
+        }
+    }
+
+    @Test fun `typing`() {
+        var t = ""
+        for (k in listOf(Finding.SPACE, "b", "l", Finding.SPACE, Finding.SPACE, "u", Finding.BACK, "x")) t = Finding.typed(t, k)
+        assertEquals("bl x", t); assertEquals("", Finding.typed(t, Finding.CLEAR))
+    }
+
+    @Test fun `channels and apps match on the start of a word`() {
+        val cards = listOf("BBC One", "BBC Two", "ITV1", "Caf\u00e9", "E4", "YouTube").map { Card(it, CardKind.CHANNEL, it, "Ferry") }
+        fun find(q: String) = Finding.here(q, cards).map { it.title }
+        assertEquals(listOf("BBC One", "BBC Two"), find("bb")); assertEquals(listOf("BBC One"), find("bbco"))
+        assertEquals(listOf("BBC Two"), find("tw")); assertEquals(listOf("Caf\u00e9"), find("cafe")); assertEquals(listOf("E4"), find("e4"))
+        assertEquals(emptyList<String>(), find("b")); assertEquals(emptyList<String>(), find("tube"))
+        // One of your channels that is popular too is on two rows, and still one channel. A match on it is worth finding by name.
+        val match = cards[0].copy(title = "Leeds v Everton")
+        assertEquals(listOf("BBC One", "BBC Two"), Finding.here("bbc", cards + cards[0] + match).map { it.title })
+        assertEquals(listOf("BBC One"), Finding.here("everton", cards + match).map { it.id })
+    }
+}

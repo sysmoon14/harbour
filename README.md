@@ -1,0 +1,215 @@
+# Harbour
+
+A small home screen for Android TV. It brings together what's next in Silo and its collections, live TV in Ferry, your apps, and this room's lights, heating and cameras from Home Assistant. Silo and Ferry stay as their own apps; Harbour opens the right thing in them.
+
+This is a test version. It works on Android 9 and later.
+
+## Install
+
+Turn on developer options and network debugging on the TV, then from a computer:
+
+```sh
+adb connect <tv address>
+adb install -r harbour.apk
+adb shell am start -n dev.sysmoon.harbour/.HomeActivity
+```
+
+The first install can also be the `harbour.apk` from this page's releases. After that Harbour updates itself.
+
+Press OK on "Connect Silo". The TV shows an address and a PIN. Open the address on your phone to connect Home Assistant, Silo, Ferry and Immich. That page exists only while the TV shows the set-up screen.
+
+### The Home button
+
+Harbour uses an accessibility service to answer the Home button. It is asked for button presses only and cannot read the screen. Turn it on in the TV's accessibility settings, or run the command shown on the phone page, which keeps any other accessibility apps you use.
+
+* Tap Home: Harbour.
+* Hold Home: this TV's controls and cameras, over whatever is playing. While someone is at the door, it opens that camera instead.
+
+### The home screen
+
+The Home button service covers the button. What the TV opens on after a power cut, or when you press Back out of an app, is a separate setting: the gear at the top, then **Make Harbour the home screen**. Android asks you to confirm. If a TV doesn't offer that, use a computer:
+
+```sh
+adb shell cmd package set-home-activity dev.sysmoon.harbour/.HomeActivity
+```
+
+Your old launcher stays installed. To go back to it, choose **Use a different home screen** in the same list and turn off the Home button service. To remove everything: `adb uninstall dev.sysmoon.harbour`.
+
+## Settings and updates
+
+The gear at the top, or the remote's menu button: the TV's own settings, set-up from your phone, the home screen, and updates.
+
+Harbour looks for a new version when it opens, a few times a day at most. A gold dot on the gear means there is one, and **Update** is then first in the list. OK fetches it and Android asks before putting it on. The first time, Android also asks you to allow Harbour to install apps. Nothing is fetched until you choose it, and Android refuses any build that isn't signed with the same key.
+
+A TV can be the one that tries new versions: turn on **Get new versions here first** under Updates on the phone page.
+
+## Who's watching
+
+Harbour asks each time you come home from another app, wake the TV or end the resting screen. OK chooses; Back keeps whoever it was. With one profile it never asks, and the phone page can turn the question off. A profile with a PIN needs it again each time.
+
+Every row and search is asked for as that person, so Silo decides what they may see and Harbour shows nothing else. Changing person changes the rows at once, and one person's rows are never shown to another.
+
+The phone page can also give a child's profile only Silo: no Live TV, no Apps, and neither in search. It goes by the profiles marked as a child's in Silo. Put a PIN on the grown-ups' profiles too, or a child can simply choose one of those.
+
+## Silo's rows
+
+* **Carry on** is what each person is part way through.
+* **Films & shows** has the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. A collection opens into a grid of everything in it.
+* Hold OK on a title for more: play from the beginning, open its page in Silo, mark it as watched, or take it off Carry on.
+
+## Search
+
+The magnifying glass at the top, or the remote's search button. Results come as you type or speak: Silo's films and shows for whoever is watching, Ferry's channels, and apps on the TV.
+
+## Playing on the right profile
+
+Choosing a film opens Silo, finds its SiloCast receiver on this TV, and asks it to play on your profile from your exact position. Your sign-in approves that one hand-off. If Silo doesn't answer, Harbour opens the film with Silo's ordinary link, on whichever profile the TV is using. The phone page says which of the two happened last.
+
+**If Silo stops to ask who's watching:** it can't be told who you are until a profile is open, so Harbour can't answer for you. In Silo's settings on that TV, under General, set **Profile Selection** to **Automatic**. It's a setting for that TV only, and needs doing once.
+
+Press OK on your name at the top of the home screen to change profile.
+
+**Browsing inside Silo is different.** Silo has no way for another app to choose its profile, so "Open its page in Silo", or Silo's own tile under Apps, opens as whoever used Silo last on that TV. Playing from Harbour uses the profile you chose here, unless Silo doesn't answer the hand-off.
+
+## Lights, heating and doors
+
+They peek from the bottom of the home screen in one line. Press down to raise them; up or Back puts them away. Holding Home raises the same panel over a film or live TV.
+
+* OK turns a light on or off. Hold OK to dim it with left and right.
+* OK on heating lets left and right change the temperature. Hold OK for what else that thermostat can do, such as following its schedule, a boost, or off.
+* Garage doors and blinds need OK held down.
+
+Choose up to eight on the phone page, from any room. This TV's room comes first, and the search box finds the rest, including things with no room. Your choices stay when you change the TV's room. The arrow beside each one moves it up.
+
+The controls follow Home Assistant as things change, wherever they were changed from.
+
+## Cameras and the doorbell
+
+Choose up to eight cameras on the phone page. They sit under the controls. OK opens one full screen; left and right change camera.
+
+* Pictures appear first, and video takes over when Home Assistant has started it, which can take a few seconds. If there is no video, the pictures carry on.
+* A camera that can only take still pictures usually runs on a battery. It isn't woken until you open it or its bell rings, and then for a minute at most. Until then its tile keeps the last picture, with when it was taken.
+
+When the doorbell rings, its picture appears in the corner for 20 seconds. It never takes a button press, and what you're watching carries on. A TV that is off stays off. Doorbells start switched on and people seen by cameras start switched off; each TV has its own choices on the phone page. Over other apps this needs the Home button service. Without it, the picture appears only on the home screen.
+
+## Notifications from Home Assistant
+
+Turn on **Show notifications on this TV** on the phone page. The TV joins Home Assistant as a device with an action of its own, such as `notify.mobile_app_den_tv`, which works in any automation or script:
+
+```yaml
+- action: notify.mobile_app_den_tv
+  continue_on_error: true        # the action fails while the TV is asleep
+  data:
+    title: Washing machine
+    message: Finished
+    data:
+      tag: washing               # optional: a later one with the same tag replaces it
+      timeout: 20                # optional: seconds, 3 to 120. 12 if left out
+      color: green               # optional: a name or "#6FD08C"
+      camera: camera.front       # optional: live pictures. Or image: /local/picture.jpg
+```
+
+* `message: clear_notification` with a `tag` takes one down.
+* `importance: high` goes in front of any that are waiting.
+* On the home screen they need nothing else. Over other apps they need the Home button service.
+* It never takes a button press, and a TV that is asleep stays asleep.
+
+Turning it off on the phone page stops them. To remove the TV from Home Assistant as well, delete its device there, under the Mobile App integration.
+
+## Live TV
+
+Ferry's favourites show their badges, what's on now and how far through it is. The programme needs a Ferry with `/api/favourites/now`; an older one shows just the channels.
+
+Under them, **Popular now** has what plenty of people are probably watching: big football matches being played, then the UK's most watched channels. It needs a Ferry with `/api/popular/now`. It goes by which channels the country watches most, not by live viewing figures, and isn't shown on a child's profile.
+
+## Your apps
+
+* Hold OK on an app to move it, take it off the row, or see its Android settings.
+* **Choose apps**, at the end of the row, lists everything installed. Tick the ones you want.
+
+The most used come first until you change something. After that the order is yours, and an app you install later joins the end.
+
+## The TV's inputs
+
+The TV's HDMI inputs are a row under your apps, in the TV's own order, with the names you gave them in its settings. Each says whether something is on. OK switches to it, and Home brings Harbour back. Search finds them by either name. A box plugged into a TV, such as a Shield, has none, so the row isn't there.
+
+## Pictures
+
+Film and series lettering comes from Silo and channel badges from Ferry. Black lettering is turned white so it shows, and a black badge gets a light plate. Where there is no picture the name is shown.
+
+## Your photos as the screensaver
+
+Connect Immich on the phone page and pick what may be shown: On this day, Favourites, albums and people. Works with Immich 2, 3 and 4.
+
+Make the API key in Immich under Account settings, API keys, with only these permissions: `asset.read`, `asset.view`, `album.read`, `person.read`, `memory.read`. Harbour cannot change or delete anything with it, and sends it only to the address you typed.
+
+* Photos appear when the home screen has been left alone for four minutes, and in the TV's own screensaver. They give way to a landscape when the menus come back. The time, date and temperature outside sit beside them.
+* The TV keeps 60 screen-sized copies, replaced every day, so nothing waits for the server. A photo removed in Immich is off the TV by the next day. Unpicking an album takes its photos off at once.
+* Archived and locked photos are never asked for. Videos are skipped.
+* Before Immich 3.2, an album search leaves out photos that other people added to a shared album.
+
+To use Harbour as the screensaver in every app, pick it in the TV's screen saver settings, or:
+
+```sh
+adb shell 'settings put secure screensaver_components dev.sysmoon.harbour/.bg.Screensaver; settings put secure screensaver_enabled 1'
+```
+
+## Setting up another TV from this one
+
+With Harbour on both TVs, and debugging allowed on both, choose a long random key and use it once:
+
+```sh
+KEY=$(openssl rand -hex 24)
+adb -s <new tv> shell content call --uri content://dev.sysmoon.harbour.setup --method receive --arg $KEY
+adb -s <old tv> shell content call --uri content://dev.sysmoon.harbour.setup --method send --arg <new tv address> --extra key:s:$KEY
+```
+
+The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Ferry is paired on each TV, and each room keeps its own controls.
+
+Everything on the phone page can be done the same way, for example:
+
+```sh
+adb shell "content call --uri content://dev.sysmoon.harbour.setup --method do --arg '/api/room {\"room\":\"Kitchen\",\"chips\":[\"light.kitchen\"]}'"
+```
+
+Only the TV's own command line may use these. Other apps can't, and saved keys and tokens are never shown.
+
+## Keeping it fast
+
+* A button press is arithmetic and one redraw. Nothing on that path touches a disk or a network.
+* Backgrounds are shown only from files already on the TV. New ones download while the remote has been still for a few seconds and Harbour is on screen, or overnight. A button press pauses them; opening an app stops them.
+* Aerials play on their own video layer behind the menus, and are let go before another app opens.
+* If aerials slow the menus on a TV, Harbour goes back to photos there by itself.
+* The phone page shows the measured time from press to picture.
+
+Backgrounds use at most 700 MB, or a tenth of the free space if that is less.
+
+## Backgrounds
+
+| | Source | Rights |
+|---|---|---|
+| Your photos | Your Immich server | Yours; kept in the app's private storage |
+| Landscapes | Wikimedia Commons, featured landscapes | Free licences; the credit is shown on the resting screen |
+| Aerials | [AerialCommunity](https://github.com/glouel/AerialCommunity), by Joshua Michaels and Hal Bergman | Given for use with the Aerial screensaver project |
+| Aerials | [AerialShots](https://github.com/RobinFrcd/AerialShots), by Robin Fourcade | Given for use with the Aerial screensaver project |
+
+The aerials are fine on your own TVs. Check their terms before giving this app to anyone else.
+
+Fonts: Outfit and Inter, under the SIL Open Font License (`app/src/main/assets/FONTS-OFL.txt`).
+
+## Build
+
+Needs JDK 17 or later, Gradle 8.14 and the Android SDK (platform 35).
+
+```sh
+gradle :core:test :app:testDebugUnitTest :app:assembleRelease
+```
+
+* `core`: everything that can be tested without a TV, including navigation, rotation, Home Assistant and Silo messages, and the hand-off.
+* `app`: the screens and the parts that talk to Android. Tests leave pictures of each screen in `app/build/screens`; set `HARBOUR_SCENE` to a picture to see one behind them.
+
+### Releases
+
+Raise `versionName` and `versionCode` in `app/build.gradle.kts` and add the version to `CHANGES.md`. When that reaches `main` and the tests pass, GitHub publishes it as a pre-release, which only TVs that asked for new versions first are offered. Once you're happy with it there, edit the release on GitHub and untick **Set as a pre-release**: every TV is then offered that same build.
+
+Every build must be signed with the same key to install over the last. The key isn't in the repository. GitHub Actions reads it from the `HARBOUR_KEYSTORE` secret (the keystore file in base64), and a build without it uses your own debug key.

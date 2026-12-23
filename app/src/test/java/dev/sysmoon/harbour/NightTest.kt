@@ -1,0 +1,558 @@
+package dev.sysmoon.harbour
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import dev.sysmoon.harbour.bg.Backdrop
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.link.Art
+import dev.sysmoon.harbour.link.Profile
+import dev.sysmoon.harbour.setup.SetupActions
+import dev.sysmoon.harbour.ui.Browse
+import dev.sysmoon.harbour.ui.Chooser
+import dev.sysmoon.harbour.ui.Dock
+import dev.sysmoon.harbour.ui.Doorstep
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.URLDecoder
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Silo's rows, who's watching, search, and what the house can say and do, against stand-ins. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [30], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class NightTest {
+    private val looper = shadowOf(Looper.getMainLooper())
+    private val asked = CopyOnWriteArrayList<Asked>()
+    private lateinit var web: StandIn
+    private lateinit var homeServer: StandIn
+    private val house = PretendHouse().apply {
+        put("light.lamp", "on", """{"friendly_name":"Den Lamp","brightness":102,"supported_color_modes":["brightness"]}""")
+        put("climate.den", "auto", """{"friendly_name":"Den Heating","current_temperature":18.9,"temperature":16.0,"min_temp":5,"max_temp":28,"target_temp_step":0.5,"hvac_modes":["auto","heat","off"],"preset_modes":["none","boost"],"preset_mode":"none","hvac_action":"idle"}""")
+        put("weather.home", "rainy", """{"friendly_name":"Home","temperature":7.6,"temperature_unit":"°C"}""")
+    }
+    @Volatile private var gone = false
+    @Volatile private var people = """[{"id":"mum","name":"Mum","has_pin":true},{"id":"kids","name":"Kids","has_pin":false},{"id":"ana","name":"Ana Lee","has_pin":false}]"""
+    /** Whether the PIN proof has to be there for the locked profile, as on the real one. */
+    private var slow = false
+
+    private fun titles(who: String) = when (who) {
+        "mum" -> listOf("A Frightening Film", "The Long Night")
+        "kids" -> listOf("Bluey", "Paddington", "Paddington 2")
+        else -> listOf("Paddington", "Quiet Hours", "River Road", "The Lighthouse Keeper", "Small Hours", "Harbour Lights", "North")
+    }
+    private fun item(t: String, more: String = "") = """{"content_id":"${t.lowercase().replace(' ', '-')}","type":"movie","title":"$t","year":2021,"runtime":96,"content_rating":"PG","genres":["Family","Adventure"],"backdrop_url":"/art/${t.length % 5}.png"$more}"""
+
+    private fun paint(n: Int, w: Int = 640, h: Int = 360): ByteArray {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val hue = n * 67f
+        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), Color.HSVToColor(floatArrayOf(hue % 360, .55f, .55f)), Color.HSVToColor(floatArrayOf((hue + 50) % 360, .7f, .2f)), Shader.TileMode.CLAMP) })
+        c.drawCircle(w * .7f, h * .38f, h * .24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.HSVToColor(floatArrayOf((hue + 180) % 360, .35f, .92f)) })
+        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    @Before fun open() {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(Hub.app.cacheDir, "warm.png").apply { writeBytes(paint(1, 2, 2)) })).recycle()
+        Later.start(looper)
+        val art = (0..4).associateWith { paint(it) }
+        val poster = paint(3, 400, 600)
+        house.picture = art[2]
+        homeServer = StandIn(on = house::answer)
+        web = StandIn { a ->
+            asked += a
+            val path = a.path.removePrefix("/api/v2")
+            val who = a.headers["x-profile-id"] ?: "-"
+            val q = a.query.split('&').filter { '=' in it }.associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+            // Silo itself keeps a locked profile's things to itself.
+            val shut = who == "mum" && a.headers["x-profile-token"] != "proof"
+            when {
+                gone -> Answer(503)
+                a.path.startsWith("/art/") -> Answer(200, file = art[a.path.substringAfterLast('/').substringBefore('.').toInt()])
+                a.path == "/poster.png" -> Answer(200, file = poster)
+                path == "/profiles" -> Answer(200, """{"items":$people}""")
+                path == "/profiles/mum/verify-pin" -> if (slow) { Thread.sleep(900); Answer(200, """{"valid":true,"profile_token":"proof"}""") } else if (JSONObject(a.body).getString("pin") == "2468") Answer(200, """{"valid":true,"profile_token":"proof","expires_at":"2027-01-01T00:00:00Z"}""") else Answer(200, """{"valid":false}""")
+                shut -> Answer(403, "")
+                path == "/home/sections" -> {
+                    if (slow && who == "ana") Thread.sleep(1_500)
+                    Answer(200, """{"sections":[
+                    {"id":"cw","section_type":"continue_watching","title":"Continue Watching","total_count":2,"items":[${item("${titles(who)[0]}", ""","position_seconds":600,"duration_seconds":5400,"item_source":"in_progress","progress_updated_at":"2026-12-22T20:00:00Z"""")},{"content_id":"ep9","type":"episode","title":"The Quiet One","series_title":"Night Boats","series_id":"nb","season_number":2,"episode_number":4,"item_source":"next_up","backdrop_url":"/art/4.png"}]},
+                    {"id":"new","section_type":"recently_added","title":"Recently added","total_count":7,"items":[${titles(who).joinToString(",") { item(it) }}]},
+                    {"id":"col","section_type":"collections","title":"Collections","total_count":2,"items":[],"collections":[{"id":"c 1","source":"library","title":"Christmas films","poster_url":"/poster.png","item_count":12,"library_id":"3"},{"id":"c2","source":"user","title":"Rainy days","backdrop_url":"/art/1.png","item_count":4}]},
+                    {"id":"late","section_type":"custom_filter","title":"Quiet evenings","total_count":3,"items":[]},
+                    {"id":"none","section_type":"custom_filter","title":"Nothing in this","total_count":0,"items":[]}]}""")
+                }
+                path == "/home/sections/late/items" -> Answer(200, """{"items":[${titles(who).reversed().joinToString(",") { item(it) }}]}""")
+                path == "/catalog" && "collection_id" in q -> Answer(200, """{"items":[${titles(who).take(5).joinToString(",") { item(it) }}]}""")
+                path == "/catalog" -> Answer(200, """{"items":[${titles(who).filter { q["q"]!!.lowercase() in it.lowercase() }.joinToString(",") { item(it) }}]}""")
+                path.startsWith("/watchlist/") || path.startsWith("/watched/") || path.startsWith("/home/dismissals/") -> Answer(204)
+                else -> Answer(404)
+            }
+        }
+        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        Hub.prefs.edit().putString("bg.mode", "PLAIN").putString("silo.url", web.url).putString("silo.refresh", "r").putString("silo.access", "a").putString("silo.profile", "ana")
+            .putString("ha.url", homeServer.url).putString("ha.token", "ha-token").putString("ha.room", "Den").putString("ha.chips", "light.lamp,climate.den").commit()
+        Hub.silo.loadProfiles()
+        Hub.house.restart()
+        until("profiles") { Hub.silo.profiles.size == 3 }
+        until("rows") { Hub.shelves[Hub.LIBRARY].size == 3 }
+        Hub.askWho = false
+    }
+
+    @After fun close() {
+        web.close()
+        Hub.prefs.edit().clear().commit()
+        Hub.house.restart()
+        looper.idleFor(Duration.ofSeconds(61))
+        homeServer.close()
+        for ((name, v) in listOf("profiles" to emptyList<Profile>(), "profile" to null, "at" to 0L)) Hub.silo.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(Hub.silo, v)
+        (Hub.silo.javaClass.getDeclaredField("kept").apply { isAccessible = true }.get(Hub.silo) as MutableMap<*, *>).clear()
+        Hub.silo.lock()
+    }
+
+    private fun until(what: String, ok: () -> Boolean) {
+        repeat(300) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
+        throw AssertionError("Never happened: $what\n" + asked.joinToString("\n") { "${it.method} ${it.path}?${it.query} ${it.headers["x-profile-id"]}" } + house.asked)
+    }
+
+    private fun HomeActivity.key(vararg codes: Int, holdMs: Long = 40) = codes.forEach { code ->
+        val t = android.os.SystemClock.uptimeMillis()
+        dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        if (holdMs >= 500) dispatchKeyEvent(KeyEvent(t, t + holdMs, KeyEvent.ACTION_DOWN, code, 1))
+        dispatchKeyEvent(KeyEvent(t, t + holdMs, KeyEvent.ACTION_UP, code, 0))
+    }
+    private val ok = KeyEvent.KEYCODE_DPAD_CENTER; private val left = KeyEvent.KEYCODE_DPAD_LEFT; private val right = KeyEvent.KEYCODE_DPAD_RIGHT
+    private val up = KeyEvent.KEYCODE_DPAD_UP; private val down = KeyEvent.KEYCODE_DPAD_DOWN; private val back = KeyEvent.KEYCODE_BACK
+
+    private fun <T : View> find(v: View, type: Class<T>): T = seek(v, type)!!
+    private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
+
+    private fun shot(view: View, name: String) {
+        System.getenv("HARBOUR_SCENE")?.let { f -> val b = BitmapFactory.decodeFile(f); find(view, Backdrop::class.java).show(b, Art.frosted(b)) }
+        view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, 1920, 1080)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        repeat(6) { view.draw(Canvas(b)); Thread.sleep(120); looper.idleFor(Duration.ofMillis(400)) }
+        b.eraseColor(0)
+        view.draw(Canvas(b))
+        File("build/screens").mkdirs()
+        File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun home(): ActivityController<HomeActivity> = Robolectric.buildActivity(HomeActivity::class.java).setup().also { looper.idleFor(Duration.ofSeconds(1)) }
+    private fun chooser(a: HomeActivity) = find(a.window.decorView, Chooser::class.java)
+    private fun browse(a: HomeActivity) = find(a.window.decorView, Browse::class.java)
+    private fun library() = Hub.shelves[Hub.LIBRARY].map { r -> r.title to r.cards.map { it.title } }
+
+    @Test fun `Silo's rows, one under another, and what is inside a collection`() {
+        assertEquals("in Silo's order, with the empty ones left out", listOf("Recently added", "Collections", "Quiet evenings"), library().map { it.first })
+        assertEquals("a row Silo didn't fill is fetched", "North", library()[2].second.first())
+        assertTrue("always as the person watching", asked.filter { "/home/" in it.path }.all { it.headers["x-profile-id"] == "ana" })
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        shot(root, "n1-carry-on")
+        a.key(up, right, right, down)
+        shot(root, "n1-row")
+        a.key(right, right)
+        shot(root, "n1-row-right")
+        a.key(down)
+        shot(root, "n1-collections")
+        a.key(ok)
+        until("what's inside") { browse(a).open && browse(a).picked != null }
+        val q = asked.last { it.path.endsWith("/catalog") }.query
+        assertTrue(q, "source=library_collection" in q && "collection_id=c+1" in q && "library_id=3" in q)
+        a.key(right)
+        shot(root, "n1-inside")
+        a.key(back); assertFalse(browse(a).open)
+        a.key(down, down)
+        assertTrue("past the last row are the controls", find(root, Dock::class.java).up)
+        shot(root, "n1-dock")
+        a.key(back, back)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `who's watching is asked when you come home and when it wakes, and nobody sees another's rows`() {
+        Hub.askWho = true
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        assertEquals("who", chooser(a).kind); assertTrue(chooser(a).open)
+        shot(root, "n2-who")
+        a.key(left, ok)
+        assertEquals("kids", Hub.silo.profile!!.id)
+        assertFalse(chooser(a).open)
+        assertTrue("nothing of Ana's is left while theirs come", library().isEmpty() || library()[0].second == titles("kids"))
+        until("their own rows") { library().firstOrNull()?.second == titles("kids") }
+        assertEquals(listOf("Bluey", "Night Boats"), Hub.cards(Hub.CARRY_ON).map { it.title })
+
+        // Settings and back isn't coming home.
+        a.key(up, up, right, right, ok, down, ok)
+        assertTrue(shadowOf(a).nextStartedActivity.component!!.className.endsWith("SetupActivity"))
+        c.pause().stop(); c.restart().start().resume(); looper.idle()
+        assertFalse("not after our own screens", chooser(a).open)
+
+        // An app and back is.
+        c.pause().stop(); c.restart().start().resume(); looper.idle()
+        assertTrue("after anything else", chooser(a).open)
+        a.key(back); assertEquals("back keeps who it was", "kids", Hub.silo.profile!!.id)
+
+        // Asleep, with the home screen never having gone away.
+        a.sendBroadcast(Intent(Intent.ACTION_DREAMING_STARTED)); looper.idle()
+        a.onWindowFocusChanged(true)
+        assertTrue("after a screensaver", chooser(a).open)
+
+        // Someone with a PIN.
+        a.key(left, ok)
+        assertEquals("pin", chooser(a).kind)
+        a.key(KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_1); shot(root, "n2-pin"); a.key(KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_1)
+        until("it's refused") { chooser(a).complaint.isNotEmpty() }
+        assertEquals("kids", Hub.silo.profile!!.id)
+        shot(root, "n2-pin-wrong")
+        // 2468 with the arrows, from the 5 in the middle.
+        a.key(up, ok, down, left, ok, right, right, ok, down, left, ok)
+        until("she's in") { !chooser(a).open && Hub.silo.profile!!.id == "mum" }
+        until("her rows") { library().firstOrNull()?.second == titles("mum") }
+
+        // Whoever comes home next has to ask again, and sees none of it meanwhile.
+        c.pause().stop(); c.restart().start().resume(); looper.idle()
+        assertTrue(Hub.silo.locked); assertEquals(emptyList<Any>(), library()); assertEquals(0, Hub.cards(Hub.CARRY_ON).size)
+        a.key(back)
+        shot(root, "n2-locked")
+        a.key(ok); assertEquals("OK asks again", "who", chooser(a).kind)
+        a.key(right, ok)
+        until("the kids' again") { library().firstOrNull()?.second == titles("kids") }
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `rows that arrive late never land on someone else`() {
+        slow = true
+        val c = home()
+        Hub.silo.javaClass.getDeclaredField("at").apply { isAccessible = true }.set(Hub.silo, 0L)
+        val before = asked.size
+        Hub.silo.refresh()
+        until("Ana's are on their way") { asked.drop(before).any { it.path.endsWith("/home/sections") } }
+        Hub.silo.choose("kids")
+        until("the kids' are here") { library().firstOrNull()?.second == titles("kids") }
+        Thread.sleep(1_700); looper.idleFor(Duration.ofSeconds(1))
+        assertEquals(titles("kids"), library()[0].second)
+        c.pause().stop().destroy()
+    }
+
+    private fun letMumIn() {
+        Hub.silo.unlock(Hub.silo.profiles.first { it.id == "mum" }, "2468", { true }) {}
+        until("her rows") { !Hub.silo.locked && library().firstOrNull()?.second == titles("mum") }
+    }
+
+    @Test fun `the resting screen ends by asking, even when the Home button ends it`() {
+        letMumIn()
+        val c = home(); val a = c.get()
+        until("the weather") { Hub.house.weather != null }
+        looper.idleFor(Duration.ofMinutes(5))
+        assertEquals("resting", 1f, find(a.window.decorView, dev.sysmoon.harbour.ui.Rest::class.java).alpha)
+        assertTrue("with the weather by the date", find(a.window.decorView, dev.sysmoon.harbour.ui.Rest::class.java).day.endsWith("8\u00b0"))
+        // What Android does when Home is pressed on the home screen itself.
+        c.pause().newIntent(Intent()).resume(); looper.idle()
+        assertTrue(chooser(a).open); assertEquals("who", chooser(a).kind)
+        assertTrue("her PIN is wanted again", Hub.silo.locked); assertEquals(emptyList<Any>(), library())
+        a.key(back)
+        // The same press in the middle of things only goes back to the start, and backgrounds carry on.
+        c.pause().newIntent(Intent()).resume(); looper.idle()
+        assertFalse(chooser(a).open)
+        assertTrue(Hub.gate.javaClass.getDeclaredField("open").apply { isAccessible = true }.getBoolean(Hub.gate))
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `leaving for an app from one of our own screens still counts as leaving`() {
+        letMumIn()
+        val c = home(); val a = c.get()
+        a.key(up, up, right, right, ok, down, ok)
+        val settings = Robolectric.buildActivity(dev.sysmoon.harbour.setup.SetupActivity::class.java)
+        c.pause(); settings.setup(); c.stop()
+        assertFalse(Hub.askWho)
+        settings.pause().stop().destroy()
+        c.restart().start().resume(); looper.idle()
+        assertTrue(chooser(a).open); assertTrue(Hub.silo.locked)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `a slow answer about a PIN doesn't put someone else in charge`() {
+        Hub.askWho = true
+        val c = home(); val a = c.get()
+        a.key(left, left, ok); assertEquals("pin", chooser(a).kind)
+        slow = true
+        a.key(KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_8)
+        until("Silo is asked") { asked.any { it.path.endsWith("/verify-pin") } }
+        a.key(back, left, ok)
+        assertEquals("kids", Hub.silo.profile!!.id)
+        Thread.sleep(1_200); looper.idleFor(Duration.ofSeconds(1))
+        assertEquals("the kids still have it", "kids", Hub.silo.profile!!.id)
+        Hub.silo.choose("mum")
+        assertTrue("and she isn't left unlocked behind them", Hub.silo.locked)
+        c.pause().stop().destroy()
+    }
+
+    private fun again() { for (k in listOf("at", "peopleAt")) Hub.silo.javaClass.getDeclaredField(k).apply { isAccessible = true }.set(Hub.silo, 0L); Hub.silo.refresh() }
+
+    @Test fun `a PIN added in Silo hides what is already on screen`() {
+        val c = home()
+        assertTrue(library().isNotEmpty())
+        people = people.replace(""""name":"Ana Lee","has_pin":false""", """"name":"Ana Lee","has_pin":true""")
+        again()
+        until("locked") { Hub.silo.locked }
+        until("hidden") { library().isEmpty() && Hub.cards(Hub.CARRY_ON).isEmpty() }
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `awake before its network, it tries again by itself`() {
+        val c = home()
+        gone = true
+        again()
+        until("tried") { asked.count { it.path.endsWith("/home/sections") } >= 3 }
+        assertEquals("the rows from before stay up", titles("ana"), library()[0].second)
+        gone = false
+        val before = asked.size
+        until("again") { asked.drop(before).any { it.path.endsWith("/home/sections") } }
+        until("no more misses") { Hub.silo.javaClass.getDeclaredField("misses").apply { isAccessible = true }.getInt(Hub.silo) == 0 }
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `a lamp doesn't wait behind a row of films`() {
+        val c = home(); val a = c.get()
+        until("the house") { Hub.chips.size == 2 }
+        val films = java.util.concurrent.CountDownLatch(1)
+        repeat(4) { Hub.io.execute { films.await() } }
+        a.key(down, ok); a.key(ok)
+        until("told, in order") { house.asked.filter { it.startsWith("light.") }.map { it.substringBefore(' ') } == listOf("light.turn_off", "light.turn_on") }
+        films.countDown()
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `search asks as whoever is watching`() {
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        a.key(up, up, right, ok)
+        assertEquals(Browse.Kind.SEARCH, browse(a).kind); assertTrue(browse(a).open)
+        shot(root, "n3-search-empty")
+        // P, A, D by the letters: p is on the third row.
+        a.key(down, down, right, right, right, ok)
+        assertEquals("p", browse(a).text)
+        a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A)); a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_D))
+        assertEquals("a keyboard works too", "pad", browse(a).text)
+        until("found") { asked.count { it.path.endsWith("/catalog") } == 1 && runCatching { a.key(right, right, right); browse(a).picked != null }.getOrDefault(false) }
+        assertEquals("Paddington", browse(a).picked!!.title)
+        val one = asked.single { it.path.endsWith("/catalog") }
+        assertEquals("ana", one.headers["x-profile-id"]); assertTrue(one.query, "q=pad&" in one.query)
+        shot(root, "n3-search")
+
+        // What you can do with a title.
+        a.key(ok, holdMs = 700)
+        assertEquals("title", chooser(a).kind)
+        shot(root, "n3-title")
+        a.key(down, down, ok)
+        until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/watchlist/paddington" && it.headers["x-profile-id"] == "ana" } }
+        until("the menu knows") { browse(a).picked!!.silo!!.listed }
+        a.key(back); assertTrue("back goes to the letters first", browse(a).typing)
+        a.key(back); assertFalse(browse(a).open)
+
+        Hub.silo.choose("kids")
+        a.key(KeyEvent.KEYCODE_SEARCH)
+        "night".forEach { a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.keyCodeFromString("KEYCODE_" + it.uppercase()))) }
+        until("asked as the kids") { asked.any { it.path.endsWith("/catalog") && "q=night" in it.query && it.headers["x-profile-id"] == "kids" } }
+        looper.idleFor(Duration.ofSeconds(1))
+        shot(root, "n3-none")
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `a child's profile can have only Silo`() {
+        people = people.replace(""""name":"Kids",""", """"name":"Kids","is_child":true,""")
+        Hub.silo.loadProfiles(); until("Silo says so") { Hub.silo.profiles.any { it.child } }
+        Hub.put(Hub.LIVE, listOf(Card("ferry:1", CardKind.CHANNEL, "Bravo", "Ferry")), save = false)
+        val actions = SetupActions { true }
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        val nav = nav(a)
+        fun tabs(): List<Int> { a.key(back, back); if (nav.focus.zone == dev.sysmoon.harbour.core.Zone.RAIL) a.key(up); return List(5) { nav.tab.also { a.key(right) } }.distinct() }
+        assertFalse(actions.route("/api/state", JSONObject()).getJSONObject("silo").getBoolean("only"))
+        Hub.silo.choose("kids"); looper.idle()
+        assertEquals("nothing changes until you ask", listOf(0, 1, 2, 3), tabs())
+        assertTrue(actions.route("/api/people", JSONObject().put("only", true)).getJSONObject("silo").getBoolean("only")); looper.idle()
+        assertTrue("the other choice is left alone", actions.route("/api/state", JSONObject()).getJSONObject("silo").getBoolean("ask"))
+        assertEquals("on Apps when it changed", Hub.CARRY_ON, nav.tab)
+        assertEquals(listOf(0, 2), tabs())
+        shot(root, "n6-child")
+        a.key(KeyEvent.KEYCODE_SEARCH)
+        fun type(s: String) = s.forEach { a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.keyCodeFromString("KEYCODE_" + it.uppercase()))) }
+        type("br"); until("asked") { asked.any { it.path.endsWith("/catalog") && "q=br" in it.query } }; looper.idleFor(Duration.ofSeconds(1))
+        a.key(right, right, right, right, right, right, right); assertEquals("no channels", null, browse(a).picked)
+        browse(a).close()
+        Hub.silo.choose("ana"); looper.idle()
+        assertEquals("grown-ups have everything", listOf(0, 1, 2, 3), tabs())
+        a.key(KeyEvent.KEYCODE_SEARCH); type("br"); looper.idleFor(Duration.ofSeconds(1))
+        until("the channel") { a.key(right, right, right, right, right, right, right); browse(a).picked?.title == "Bravo" }
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `until a PIN is entered it might be the child`() {
+        people = people.replace(""""name":"Kids",""", """"name":"Kids","is_child":true,""")
+        Hub.silo.loadProfiles(); until("Silo says so") { Hub.silo.profiles.any { it.child } }
+        Hub.prefs.edit().putBoolean("child.only", true).commit()
+        letMumIn()
+        val c = home(); val a = c.get()
+        assertEquals("hers is all there", emptySet<Int>(), Hub.gone)
+        // The TV is woken, and Back is pressed instead of choosing.
+        c.pause().stop(); c.restart().start().resume(); looper.idle()
+        assertEquals("who", chooser(a).kind); a.key(back)
+        assertTrue(Hub.silo.locked); assertEquals(setOf(Hub.LIVE, Hub.APPS), Hub.gone)
+        a.key(right); assertEquals("one along from Carry on", Hub.LIBRARY, nav(a).tab)
+        c.pause().stop().destroy()
+    }
+
+    private fun nav(a: HomeActivity) = HomeActivity::class.java.getDeclaredField("nav").apply { isAccessible = true }.get(a) as dev.sysmoon.harbour.core.HomeNav
+
+    @Test fun `with the question off, what is highlighted is what opens`() {
+        letMumIn()
+        Hub.prefs.edit().putBoolean("who.ask", false).commit()
+        val c = home(); val a = c.get()
+        a.key(up, right, right, down, right)
+        assertEquals(Hub.LIBRARY, nav(a).tab)
+        looper.idleFor(Duration.ofMinutes(5))
+        a.key(right)
+        fun <T> its(name: String) = HomeActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(a) as T
+        assertFalse(chooser(a).open)
+        assertEquals("on screen and underneath, the same", nav(a).tab, its<Int>("shownTab")); assertEquals(Hub.CARRY_ON, nav(a).tab)
+        // No waiting for a pause in pressing: they may be holding an arrow down.
+        assertTrue(Hub.silo.locked); assertEquals("her rows are gone at once", emptyList<Any>(), its<Array<List<*>>>("shown")[Hub.LIBRARY])
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `signed out of Silo, a PIN still hides what is on screen`() {
+        letMumIn()
+        val c = home()
+        assertTrue(library().isNotEmpty())
+        Hub.prefs.edit().remove("silo.refresh").remove("silo.access").commit()
+        c.pause().stop(); c.restart().start().resume(); looper.idle()
+        assertTrue(library().isEmpty()); assertTrue(Hub.cards(Hub.CARRY_ON).isEmpty())
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `a PIN taken off in Silo brings the rows back by itself`() {
+        people = people.replace(""""name":"Ana Lee","has_pin":false""", """"name":"Ana Lee","has_pin":true""")
+        val c = home()
+        again(); until("locked") { Hub.silo.locked && library().isEmpty() }
+        people = people.replace(""""name":"Ana Lee","has_pin":true""", """"name":"Ana Lee","has_pin":false""")
+        again()
+        until("hers again") { !Hub.silo.locked && library().firstOrNull()?.second == titles("ana") }
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `Home before Silo has opened means the film isn't wanted`() {
+        val c = home()
+        val attempt = Hub.silo.javaClass.getDeclaredField("attempt").apply { isAccessible = true }
+        val before = attempt.getInt(Hub.silo)
+        // Never stopped, because nothing had covered it yet.
+        c.pause().newIntent(Intent()).resume(); looper.idle()
+        assertTrue(attempt.getInt(Hub.silo) > before)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `off stays off, even while the lamp is still being dimmed`() {
+        val c = home()
+        until("the house") { Hub.chips.size == 2 }
+        val slow = java.util.concurrent.CountDownLatch(1)
+        repeat(3) { Hub.hands.execute { slow.await() } }
+        Hub.house.turn(Hub.chips[0], -1) {}; looper.idleFor(Duration.ofMillis(200))
+        Hub.house.turn(Hub.chips[0], -1) {}
+        // Heating told at the same time has nothing to do with the lamp.
+        Hub.house.turn(Hub.chips[1], 1) {}
+        Hub.house.press(Hub.chips[0]) {}
+        looper.idleFor(Duration.ofSeconds(1)); slow.countDown()
+        until("told") { house.asked.count { it.startsWith("light.") } >= 2 && house.asked.any { it.startsWith("climate.") } }
+        Thread.sleep(300); looper.idleFor(Duration.ofSeconds(2)); Thread.sleep(300)
+        assertEquals("dimmed, then off, and nothing after", listOf("light.turn_on", "light.turn_off"), house.asked.filter { it.startsWith("light.") }.map { it.substringBefore(' ') })
+        assertEquals("off", house.states["light.lamp"]!!.getString("s"))
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `carry on can be cleared`() {
+        val c = home(); val a = c.get()
+        assertEquals(listOf("Paddington", "Night Boats"), Hub.cards(Hub.CARRY_ON).map { it.title })
+        a.key(right); a.key(ok, holdMs = 700)
+        shot(a.window.decorView, "n3-episode-menu")
+        a.key(down, down, down, ok)
+        assertEquals("gone at once", listOf("Paddington"), Hub.cards(Hub.CARRY_ON).map { it.title })
+        until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/home/dismissals/next_up/ep9" && JSONObject(it.body).getString("series_id") == "nb" } }
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `heating by degrees, by mode and boosted`() {
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        until("the house") { Hub.chips.size == 2 }
+        until("the weather") { Hub.house.weather?.words?.contains("8") == true }
+        assertEquals("On its schedule", Hub.chips[1].value.substringAfter(" \u00b7 "))
+        a.key(down, right)
+        shot(root, "n4-climate")
+        a.key(ok, right, right, right)
+        shot(root, "n4-climate-turning")
+        until("told once") { house.asked.any { it.startsWith("climate.set_temperature") } }
+        assertEquals(17.5, JSONObject(house.asked.single { it.startsWith("climate") }.substringAfter(' ')).getDouble("temperature"), 0.0)
+        a.key(back); looper.idleFor(Duration.ofSeconds(2))
+        a.key(ok, holdMs = 700)
+        shot(root, "n4-climate-menu")
+        val menu = Hub.chips[1].menu.map { it.label }
+        a.key(*IntArray(menu.indexOfFirst { "oost" in it }) { right }, ok)
+        until("boosting") { house.asked.any { it.startsWith("climate.set_preset_mode") && "boost" in it } }
+        until("and says so") { "oost" in Hub.chips[1].value }
+        shot(root, "n4-climate-boost")
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `messages from automations`() {
+        val actions = SetupActions { true }
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        until("connected") { house.listening == 1 }
+        assertEquals("nothing is added to Home Assistant unasked", 0, house.registered.size)
+        val state = actions.route("/api/notices", JSONObject().put("on", true)).let { actions.route("/api/state", JSONObject()) }.getJSONObject("house")
+        assertEquals("notify.mobile_app_den_tv", state.getString("action")); assertTrue(state.getBoolean("told"))
+        val r = house.registered.values.single()
+        assertEquals("Den TV", r.getString("device_name")); assertTrue(r.getJSONObject("app_data").getBoolean("push_websocket_channel"))
+        until("listening for them") { house.reading() == 1 }
+        val card = find(root, Doorstep::class.java)
+        house.notify("The washing machine has finished. It has been going since ten this morning, so it may want emptying.", "Laundry")
+        until("the card") { card.visibility == View.VISIBLE && card.notice?.title == "Laundry" }
+        shot(root, "n5-notice")
+        house.notify("With a picture", "Garden", """{"image":"/washing.jpg","tag":"garden","color":"#6FBF73"}""")
+        until("the next, once the first has had its time") { card.notice?.title == "Garden" }
+        shot(root, "n5-notice-picture")
+        house.notify("clear_notification", null, """{"tag":"garden"}""")
+        until("taken back") { card.notice == null }
+        house.registered.clear()
+        Hub.house.restart()
+        until("removed in Home Assistant means off here") { !Hub.prefs.getBoolean("ha.told", true) && !Hub.house.told }
+        looper.idleFor(Duration.ofMinutes(2)); Thread.sleep(200)
+        assertEquals("and it isn't put back", 0, house.registered.size)
+        c.pause().stop().destroy()
+    }
+}

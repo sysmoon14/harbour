@@ -1,0 +1,178 @@
+package dev.sysmoon.harbour
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import dev.sysmoon.harbour.bg.Backdrop
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Chip
+import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.House
+import dev.sysmoon.harbour.core.Row
+import dev.sysmoon.harbour.link.Art
+import dev.sysmoon.harbour.setup.SetupActivity
+import dev.sysmoon.harbour.ui.Dock
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Duration
+
+/** The real screens, driven by the real buttons. Pictures of each go to build/screens. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [30, 34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class ScreensTest {
+    private val looper = shadowOf(Looper.getMainLooper())
+
+    /** The test clock starts again for each test, but the app's last press carries over. */
+    @Before fun later() {
+        Later.start(looper)
+        Hub.askWho = false
+        // Tests never fetch real backgrounds.
+        Hub.prefs.edit().putString("bg.mode", "PLAIN").commit()
+        // The app's memory outlives each test too.
+        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        Hub.house.heard(emptyList<Chip>(), emptySet())
+    }
+
+    /** HARBOUR_SCENE is a picture to put behind the pictures of each screen. */
+    private fun scene(root: View) {
+        val file = System.getenv("HARBOUR_SCENE") ?: return
+        fun find(v: View): Backdrop? = v as? Backdrop ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        val b = BitmapFactory.decodeFile(file); find(root)!!.show(b, Art.frosted(b))
+    }
+
+    private fun <T : View> find(v: View, type: Class<T>): T = seek(v, type)!!
+    private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
+
+    private fun fill() {
+        Hub.put(Hub.CARRY_ON, listOf(
+            Card("movie:1", CardKind.TITLE, "The Grinch", "Silo", "2018 \u00b7 1 h 6 min left", "OK carries on", progress = .23f, target = "movie:1", position = 1199.4),
+            Card("ep:1", CardKind.TITLE, "Bluey", "Silo", "Series 3, episode 22 \u00b7 Whale Watching", "OK carries on", progress = .6f, target = "ep:1"),
+            Card("ep:2", CardKind.TITLE, "A title long enough that it has to be cut short somewhere near the edge", "Silo", "Series 1, episode 1", target = "ep:2")))
+        Hub.put(Hub.LIVE, FerryCards.on(FerryCards.favourites("""[{"id":"1","name":"BBC One","tvgId":"BBCOne.uk"},{"id":"2","name":"Channel 4","tvgId":"C4.uk"}]"""), mapOf("ferry:1" to FerryCards.Showing("The evening news", 0, 100, "", 0), "ferry:2" to FerryCards.Showing("A quiz", 40, 100, "", 0)), 70) { "21:30" } + FerryCards.links)
+        Hub.prefs.edit().putString("ha.room", "Den").commit()
+        Hub.house.heard(listOf("""{"entity_id":"light.den_lamp","state":"on","attributes":{"friendly_name":"Den Lamp","brightness":102,"supported_color_modes":["color_temp"]}}""",
+            """{"entity_id":"light.den_ceiling","state":"off","attributes":{"friendly_name":"Den Ceiling"}}""",
+            """{"entity_id":"climate.den","state":"heat","attributes":{"friendly_name":"Den Heating","current_temperature":20.8,"temperature":21,"hvac_action":"heating"}}""",
+            """{"entity_id":"cover.garage","state":"closed","attributes":{"friendly_name":"Garage"}}""").map { House.chip(JSONObject(it), "Den") }, emptySet())
+    }
+
+    private fun HomeActivity.key(code: Int, holdMs: Long = 40) {
+        val t = android.os.SystemClock.uptimeMillis()
+        dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        if (holdMs >= 500) dispatchKeyEvent(KeyEvent(t, t + holdMs, KeyEvent.ACTION_DOWN, code, 1))
+        dispatchKeyEvent(KeyEvent(t, t + holdMs, KeyEvent.ACTION_UP, code, 0))
+    }
+
+    private fun shot(view: View, name: String) {
+        looper.idleFor(Duration.ofSeconds(1))
+        view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, 1920, 1080)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        // Animations read the clock as they draw, so draw until they settle.
+        repeat(3) { view.draw(Canvas(b)); looper.idleFor(Duration.ofMillis(600)) }
+        b.eraseColor(0)
+        view.draw(Canvas(b))
+        File("build/screens").mkdirs()
+        File("build/screens/$name-${android.os.Build.VERSION.SDK_INT}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun home() {
+        val c = Robolectric.buildActivity(HomeActivity::class.java).setup()
+        val a = c.get()
+        val root = a.window.decorView
+        scene(root); fill(); looper.idleFor(Duration.ofSeconds(1))
+        shot(root, "home")
+        a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_DOWN)
+        shot(root, "panel")
+        a.key(KeyEvent.KEYCODE_DPAD_CENTER, holdMs = 600); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        shot(root, "panel-dimming")
+        a.key(KeyEvent.KEYCODE_BACK)
+        assertTrue("back stops dimming first", find(root, Dock::class.java).up)
+        a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        a.key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("a tap must not open the garage", "Closed", Hub.chips[3].value)
+        shot(root, "garage-tap")
+        a.key(KeyEvent.KEYCODE_BACK)
+        assertFalse("then back closes it", find(root, Dock::class.java).up)
+        a.key(KeyEvent.KEYCODE_DPAD_DOWN); assertTrue(find(root, Dock::class.java).up)
+        a.key(KeyEvent.KEYCODE_DPAD_UP); assertFalse("and so does up", find(root, Dock::class.java).up)
+        a.key(KeyEvent.KEYCODE_DPAD_UP); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_DOWN)
+        shot(root, "live")
+        a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+        assertNull("a release without a press does nothing", shadowOf(a).nextStartedActivity)
+        a.key(KeyEvent.KEYCODE_DPAD_CENTER)
+        val sent = shadowOf(a).nextStartedActivity
+        assertEquals("ferry://tvg/BBCOne.uk", sent.dataString); assertEquals("dev.sysmoon.ferry", sent.`package`)
+        looper.idleFor(Duration.ofMinutes(5))
+        shot(root, "rest")
+        a.key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertNull("the first press only wakes", shadowOf(a).nextStartedActivity)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun popular() {
+        val c = Robolectric.buildActivity(HomeActivity::class.java).setup()
+        val a = c.get(); val root = a.window.decorView
+        scene(root); fill()
+        fun one(id: Int, name: String, on: String, match: String = "") = """{"channel":{"id":"$id","name":"$name","tvgId":"c$id","logo":null},"now":{"id":"$id","title":"$on","start":0,"stop":${100 + id * 7},"next":null,"nextStop":null},"match":${if (match.isEmpty()) "null" else "\"$match\""},"competition":${if (match.isEmpty()) "null" else "\"Premier League\""}}"""
+        val p = FerryCards.popular("[" + listOf(one(1, "Sky Sports Main Event", "Live: Premier League football", "Leeds v Everton"), one(2, "BBC One", "The evening news"), one(3, "ITV1", "A drama with a long name, part one of two"), one(4, "Channel 4", "A quiz"), one(5, "BBC Two", "Nature"), one(6, "5", "A film")).joinToString(",") + "]")
+        val mine = Hub.cards(Hub.LIVE)
+        Hub.lay(Hub.LIVE, listOf(Row("only", "Your channels", mine), Row("popular", "Popular now", FerryCards.on(p.cards, p.showing, 60) { "21:45" })), save = null)
+        a.key(KeyEvent.KEYCODE_DPAD_UP); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_DOWN)
+        shot(root, "live-two")
+        a.key(KeyEvent.KEYCODE_DPAD_DOWN)
+        shot(root, "live-popular")
+        assertFalse(find(root, Dock::class.java).up)
+        a.key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("ferry://tvg/c1", shadowOf(a).nextStartedActivity.dataString)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun firstRunPointsAtSetup() {
+        val c = Robolectric.buildActivity(HomeActivity::class.java).setup()
+        val a = c.get()
+        shot(a.window.decorView, "first-run")
+        a.key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(SetupActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
+    }
+
+    @Test fun setup() {
+        val c = Robolectric.buildActivity(SetupActivity::class.java).setup()
+        shot(c.get().window.decorView, "setup")
+        c.pause().stop().destroy()
+    }
+
+    @Test fun homeButton() {
+        val s = Robolectric.setupService(RemoteService::class.java)
+        val key = RemoteService::class.java.getDeclaredMethod("onKeyEvent", KeyEvent::class.java).apply { isAccessible = true }
+        fun press(code: Int, action: Int) = key.invoke(s, KeyEvent(action, code)) as Boolean
+        for (other in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_MEDIA_PLAY)) assertFalse(press(other, KeyEvent.ACTION_DOWN))
+        assertTrue(press(KeyEvent.KEYCODE_HOME, KeyEvent.ACTION_DOWN)); looper.idleFor(Duration.ofMillis(80))
+        assertTrue(press(KeyEvent.KEYCODE_HOME, KeyEvent.ACTION_UP))
+        assertNull("Android gets its answer before any work starts", shadowOf(s).peekNextStartedActivity())
+        looper.idle()
+        val home: Intent = shadowOf(s).nextStartedActivity
+        assertEquals(HomeActivity::class.java.name, home.component!!.className)
+        press(KeyEvent.KEYCODE_HOME, KeyEvent.ACTION_DOWN); looper.idleFor(Duration.ofMillis(600)); press(KeyEvent.KEYCODE_HOME, KeyEvent.ACTION_UP)
+        assertNull("holding raises the room, not home", shadowOf(s).nextStartedActivity)
+    }
+}

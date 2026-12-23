@@ -1,0 +1,255 @@
+package dev.sysmoon.harbour.bg
+
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Aerials
+import dev.sysmoon.harbour.core.Commons
+import dev.sysmoon.harbour.core.Immich
+import dev.sysmoon.harbour.core.Kept
+import dev.sysmoon.harbour.core.QuietGate
+import dev.sysmoon.harbour.core.Scene
+import dev.sysmoon.harbour.core.SceneKind
+import dev.sysmoon.harbour.core.Shelf
+import dev.sysmoon.harbour.link.HttpFailure
+import dev.sysmoon.harbour.link.Net
+import java.io.File
+import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Backgrounds already on this TV. Only these are ever shown, so nothing on
+ * screen waits for the internet. New ones arrive while the remote is still.
+ */
+class Store(private val context: Context, private val gate: QuietGate) {
+    private val dir = File(context.noBackupFilesDir, "backdrops")
+    private val index = File(dir, "index.json")
+    private val busy = AtomicBoolean()
+    @Volatile private var nextAt = 0L
+    @Volatile private var changed = false
+
+    @Volatile var ready = emptyList<Scene>()
+        private set
+    @Volatile var onScreen: String? = null
+
+    fun file(scene: Scene) = File(dir, scene.key)
+    /** The choices changed: drop any run under way, and let the next request start afresh. */
+    fun askAgain() { nextAt = 0; changed = true }
+
+    /** Worker thread. */
+    fun load(): List<Scene> {
+        if (ready.isEmpty()) ready = runCatching { Scene.list(index.readText()) }.getOrDefault(emptyList()).filter { file(it).exists() }
+        return ready
+    }
+
+    fun drop(scene: Scene) {
+        Hub.prefs.edit().putStringSet("bg.bad", Hub.prefs.getStringSet("bg.bad", emptySet()).orEmpty() + scene.key).apply()
+        remove(listOf(scene.key))
+    }
+
+    /** Asks for more if the store is short or a day old. Does nothing during a run, or soon after one: hourly at most, or ten minutes after a failure. */
+    fun refill(cancelled: () -> Boolean, done: () -> Unit = {}) {
+        val now = SystemClock.elapsedRealtime()
+        if (now < nextAt) return done()
+        if (!busy.compareAndSet(false, true)) return done()
+        Hub.slow.execute {
+            changed = false
+            val stop = { changed || cancelled() }
+            try { val ok = fill(stop); if (!stop()) nextAt = now + if (ok) 60 * 60_000 else 10 * 60_000 } catch (e: Exception) { Log.w("Harbour", "Backgrounds: ${e.message}") } finally {
+                busy.set(false)
+                // New choices made during this run are started on now, not whenever someone next asks.
+                if (changed && !cancelled()) refill(cancelled, done) else done()
+            }
+        }
+    }
+
+    /** False when a source could not be reached. */
+    private fun fill(cancelled: () -> Boolean): Boolean {
+        dir.mkdirs()
+        load()
+        val mode = Mode.now()
+        if (!gate.awaitQuiet(cancelled)) return true
+        // Your own first: they come from inside the house, so they are here in seconds.
+        val own = own(cancelled)
+        val photos = mode == Mode.PLAIN || mode == Mode.AERIALS && ready.any { it.kind == SceneKind.PHOTO } || stock(SceneKind.PHOTO, 24, 6, cancelled) {
+            Commons.parse(Net.text(Commons.query(('A'..'Z').random()))).shuffled()
+        }
+        val clips = (mode == Mode.PHOTOS || mode == Mode.PLAIN) && Idle.now() != Idle.BOTH || stock(SceneKind.AERIAL, 5, 1, cancelled) {
+            CLIPS.flatMap { (url, by) -> Aerials.parse(Net.text(url), by) }.shuffled()
+        }
+        return own && photos && clips
+    }
+
+    /**
+     * The household's photos, redrawn every day. Yesterday's go once today's are
+     * here, so a photo deleted or taken out of an album is off the TV by the next
+     * day. If Immich can't be reached, yesterday's stay.
+     */
+    private fun own(cancelled: () -> Boolean): Boolean {
+        if (!Hub.immich.ready) { forgetOwn(); return true }
+        // By the clock on the wall, because "on this day" is.
+        val today = LocalDate.now().toEpochDay()
+        if (Hub.prefs.getLong("bg.day.OWN", 0) == today) return true
+        return try {
+            val wanted = Hub.immich.find(OWN)
+            take(wanted, OWN, Hub.prefs.getStringSet("bg.bad", emptySet()).orEmpty(), cancelled)
+            if (!Hub.immich.ready) { forgetOwn(); return true }
+            if (cancelled()) return true
+            val keep = wanted.mapTo(HashSet()) { it.key }
+            remove(ready.filter { it.kind == SceneKind.OWN && it.key !in keep }.map { it.key })
+            Hub.prefs.edit().putLong("bg.day.OWN", today).apply { if (wanted.isEmpty()) putString("bg.note.OWN", "Nothing matched today") else remove("bg.note.OWN") }.apply()
+            true
+        } catch (e: Exception) {
+            Log.w("Harbour", "Immich: ${e.message}")
+            Hub.prefs.edit().putString("bg.note.OWN", e.message).apply()
+            false
+        }
+    }
+
+    /** Takes the household's photos off this TV, half-finished ones too. */
+    @Synchronized fun forgetOwn() {
+        load()
+        remove(ready.filter { it.kind == SceneKind.OWN }.map { it.key })
+        dir.listFiles()?.filter { SceneKind.OWN.ending in it.name }?.forEach { it.delete() }
+    }
+
+    /** Brings one kind up to [target], plus [daily] new ones a day. Each kind fails alone: no photos must not mean no aerials. */
+    private fun stock(kind: SceneKind, target: Int, daily: Int, cancelled: () -> Boolean, find: () -> List<Scene>): Boolean {
+        val today = System.currentTimeMillis() / 86_400_000L
+        val fresh = Hub.prefs.getLong("bg.day.$kind", 0) != today
+        val want = maxOf(target - ready.count { it.kind == kind }, if (fresh) daily else 0)
+        if (want <= 0) return true
+        return try {
+            take(find(), want, Hub.prefs.getStringSet("bg.bad", emptySet()).orEmpty(), cancelled)
+            if (!cancelled()) Hub.prefs.edit().putLong("bg.day.$kind", today).remove("bg.note.$kind").apply()
+            true
+        } catch (e: Exception) {
+            Log.w("Harbour", "$kind: ${e.message}")
+            Hub.prefs.edit().putString("bg.note.$kind", e.message).apply()
+            false
+        }
+    }
+
+    internal fun take(from: List<Scene>, want: Int, bad: Set<String>, cancelled: () -> Boolean) {
+        var left = want
+        // One that was cut short is finished before another is started. If its source has dropped it, it's no use.
+        val begun = dir.listFiles().orEmpty().filter { it.name.endsWith(".part") }.mapTo(HashSet()) { it.name.removeSuffix(".part") }
+        val kind = from.firstOrNull()?.kind ?: return
+        for (key in begun) if (key.endsWith(kind.ending) && (key in bad || from.none { it.key == key })) File(dir, "$key.part").delete()
+        for (scene in from.sortedBy { it.key !in begun }) {
+            if (left == 0 || cancelled()) return
+            if (scene.key in bad || ready.any { it.key == scene.key }) continue
+            val limit = if (scene.kind == SceneKind.AERIAL) 130L * MB else 6L * MB
+            val own = scene.kind == SceneKind.OWN
+            val got = try {
+                Net.download(if (own) Hub.immich.picture(scene) else scene.url, file(scene), limit, if (own) Hub.immich.headers() else emptyMap(), follow = !own) { gate.awaitQuiet(cancelled) }
+            } catch (e: Exception) {
+                // Told to slow down: stop, and leave it for later.
+                if (e is HttpFailure && e.code == 429) throw e
+                // A photo can vanish between asking and fetching. Anything else would fail for all of them.
+                if (own && (e as? HttpFailure)?.code != 404) throw if (e is HttpFailure) Hub.immich.explain(e) else e
+                Log.w("Harbour", "${scene.title}: ${e.message}")
+                false
+            }
+            if (!got) continue
+            if (own && Immich.isJpegXl(file(scene).inputStream().use { i -> ByteArray(8).also { i.read(it) } })) {
+                file(scene).delete()
+                error("Immich is set to make JPEG XL previews, which Android can't open. Choose JPEG or WebP in its image settings")
+            }
+            if (!add(scene, cancelled)) return
+            left--
+            tidy()
+        }
+    }
+
+    private fun tidy() {
+        val kept = ready.map { Kept(it.key, file(it).length(), file(it).lastModified()) }
+        val used = dir.listFiles()?.sumOf { it.length() } ?: 0
+        fun over(kind: SceneKind, most: Int) = kept.filter { it.key.endsWith(kind.ending) }.sortedBy { it.savedAt }.let { it.take((it.size - most).coerceAtLeast(0)) }
+        val spare = over(SceneKind.PHOTO, 36) + over(SceneKind.OWN, OWN * 2)
+        remove((spare + Shelf.evict(kept - spare.toSet(), Shelf.budget(dir.usableSpace, used), onScreen)).map { it.key })
+    }
+
+    /** False if the choices changed while it was arriving. */
+    @Synchronized private fun add(scene: Scene, cancelled: () -> Boolean): Boolean {
+        if (scene.kind == SceneKind.OWN && cancelled()) { file(scene).delete(); return false }
+        save(ready + scene)
+        return true
+    }
+
+    @Synchronized private fun remove(keys: List<String>) {
+        if (keys.isEmpty()) return
+        save(ready.filterNot { it.key in keys })
+        keys.forEach { File(dir, it).delete() }
+    }
+
+    @Synchronized private fun save(next: List<Scene>) {
+        ready = next
+        val tmp = File(dir, "index.tmp")
+        tmp.writeText(Scene.json(next))
+        tmp.renameTo(index)
+    }
+
+    private companion object {
+        const val MB = 1024 * 1024
+        /** An evening's worth: they change every 20 seconds and repeat after 20 minutes. */
+        const val OWN = 60
+        val CLIPS = listOf(
+            "https://raw.githubusercontent.com/glouel/AerialCommunity/master/entries.json" to "Joshua Michaels and Hal Bergman",
+            "https://raw.githubusercontent.com/RobinFrcd/AerialShots/master/entries.json" to "Robin Fourcade",
+        )
+    }
+}
+
+enum class Mode(val label: String) {
+    MIX("Photos and aerials"), PHOTOS("Photos"), AERIALS("Aerials"), PLAIN("Plain");
+
+    companion object {
+        fun now(): Mode {
+            val chosen = entries.firstOrNull { it.name == Hub.prefs.getString("bg.mode", null) } ?: MIX
+            // This TV couldn't keep up with video behind the menus.
+            return if (Hub.prefs.getBoolean("bg.slow", false) && (chosen == MIX || chosen == AERIALS)) PHOTOS else chosen
+        }
+    }
+}
+
+/** What the resting screen and the TV's screensaver show. */
+enum class Idle(val label: String) {
+    OWN("Your photos"), BOTH("Your photos and aerials"), HOME("Same as the home screen");
+
+    companion object {
+        fun now(): Idle = if (!Hub.immich.ready) HOME else entries.firstOrNull { it.name == Hub.prefs.getString("bg.idle", null) } ?: OWN
+    }
+}
+
+/** Tops the store up overnight, when the TV is idle and on home internet. */
+class NightJob : JobService() {
+    @Volatile private var stopped = false
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        stopped = false
+        Hub.gate.hold("night")
+        Hub.backdrops.refill({ stopped }) { Hub.main.post { Hub.gate.release("night"); jobFinished(params, false) } }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        stopped = true
+        return true
+    }
+
+    companion object {
+        fun plan(context: Context) {
+            val jobs = context.getSystemService(JobScheduler::class.java)
+            if (jobs.getPendingJob(1) != null) return
+            jobs.schedule(JobInfo.Builder(1, ComponentName(context, NightJob::class.java)).setPeriodic(86_400_000L)
+                .setRequiresDeviceIdle(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED).setPersisted(false).build())
+        }
+    }
+}
