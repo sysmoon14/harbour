@@ -13,6 +13,7 @@ import dev.sysmoon.harbour.core.Part
 import dev.sysmoon.harbour.core.Parts
 import dev.sysmoon.harbour.core.Skip
 import dev.sysmoon.harbour.link.Profile
+import dev.sysmoon.harbour.ui.Badges
 import dev.sysmoon.harbour.ui.Choice
 import dev.sysmoon.harbour.ui.Faces
 import dev.sysmoon.harbour.ui.Glass
@@ -30,6 +31,9 @@ class Controls(context: Context) : Layer(context) {
         set(v) { field = v; invalidate() }
     var line = ""
         set(v) { field = v; invalidate() }
+    /** How good what's reaching the TV is. */
+    var quality = emptyList<String>()
+        set(v) { if (field != v) { field = v; invalidate() } }
     /** The film's own lettering, which says it better than [title] does. */
     var logo: Bitmap? = null
         set(v) { field = v; invalidate() }
@@ -56,7 +60,7 @@ class Controls(context: Context) : Layer(context) {
     private var length = 0.0
     private var buffered = 0.0
     var playing = true
-        set(v) { if (field != v) { field = v; invalidate() } }
+        set(v) { if (field != v) { field = v; mark(); invalidate() } }
     /** Nothing to watch yet, or it has run dry. */
     var waiting = false
         set(v) { if (field != v) { field = v; since = SystemClock.uptimeMillis(); invalidate() } }
@@ -72,6 +76,7 @@ class Controls(context: Context) : Layer(context) {
     private var offered = ""
 
     private val shown = Glide(this, 0f, 180)
+    private val held = Glide(this, 0f, 160)
     private val offer = Glide(this, 0f, 260)
     private val jump = Glide(this, 0f, 180)
     var up = false
@@ -94,6 +99,11 @@ class Controls(context: Context) : Layer(context) {
     private val rim = Kit.stroke(Kit.TEXT, 3f)
     private val pressed = Kit.text(Kit.strong, 30f, Kit.ink)
     private val faces = Faces(18f)
+    private val badges = Badges()
+    private val dim = Paint().apply { color = 0xFF04080F.toInt() }
+    private val plate = Kit.fill(0xFF060B14.toInt())
+    private val around = Kit.stroke(Kit.TEXT, 3f)
+    private val bars = Kit.fill(Kit.TEXT)
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
     private val still = Still()
     private val box = RectF()
@@ -113,11 +123,17 @@ class Controls(context: Context) : Layer(context) {
         if (up == on) return
         up = on
         shown.to(if (on) 1f else 0f)
+        mark()
         onUp(on)
         invalidate()
     }
 
+    /** Paused is said large, unless there's something else on the screen to look at. */
+    private fun mark() = held.to(if (up && !playing) 1f else 0f)
+
     override fun paint(c: Canvas) {
+        val h = held.step()
+        if (h > 0f) stopped(c, h)
         val a = shown.step()
         if (a > 0f) {
             val all = if (a < 1f) c.saveLayerAlpha(0f, 600f, 1920f, 1080f, (255 * a).toInt()) else c.save()
@@ -150,8 +166,7 @@ class Controls(context: Context) : Layer(context) {
         if (parts.size in 2..40) for (i in 1 until parts.size) x(parts[i].start).let { c.drawRect(it - 1.5f, 949f, it + 1.5f, 959f, notch) }
         if (there != null) seen(c, there, x(to), to)
         c.drawCircle(x(to), 954f, if (target != null) 17f else 12f, knob)
-        // What OK does now is the other one of these.
-        if (playing) { c.drawRect(97f, 992f, 104f, 1016f, icon); c.drawRect(111f, 992f, 118f, 1016f, icon) }
+        if (!playing) { c.drawRect(97f, 992f, 104f, 1016f, icon); c.drawRect(111f, 992f, 118f, 1016f, icon) }
         else c.drawPath(play, icon)
         clock.textAlign = Paint.Align.LEFT
         c.drawText(Skip.clock(to), 140f, 1014f, clock)
@@ -176,7 +191,23 @@ class Controls(context: Context) : Layer(context) {
             c.drawBitmap(l, null, box, smooth)
         } else if (!hold) c.drawText(Kit.cut(title, head, 1500f), 94f, foot, head)
         quiet.textAlign = Paint.Align.LEFT
-        if (line.isNotEmpty()) c.drawText(Kit.cut(line, quiet, 1500f), 96f, 912f, quiet)
+        if (line.isEmpty()) return
+        val said = Kit.cut(line, quiet, 1500f - badges.width(quality))
+        c.drawText(said, 96f, 912f, quiet)
+        badges.draw(c, quality, 96f + quiet.measureText(said) + 20f, 912f)
+    }
+
+    /** The film dims a little behind a mark in the middle, to be seen from anywhere in the room. */
+    private fun stopped(c: Canvas, h: Float) {
+        dim.alpha = (DIM * h).toInt()
+        c.drawRect(0f, 0f, 1920f, 1080f, dim)
+        val r = 95f * (.9f + .1f * h)
+        plate.alpha = (0xB8 * h).toInt()
+        c.drawCircle(960f, MIDDLE, r, plate)
+        around.alpha = (0x80 * h).toInt()
+        c.drawCircle(960f, MIDDLE, r - 1.5f, around)
+        bars.alpha = (255 * h).toInt()
+        for (x in floatArrayOf(932f, 970f)) c.drawRoundRect(x, MIDDLE - 32f, x + 18f, MIDDLE + 32f, 3f, 3f, bars)
     }
 
     /** The film where a skip would land, over that place on the bar. */
@@ -229,12 +260,17 @@ class Controls(context: Context) : Layer(context) {
     }
 
     private fun spin(c: Canvas) {
-        c.drawArc(924f, 504f, 996f, 576f, (SystemClock.uptimeMillis() % 1_100) * 360f / 1_100f, 270f, false, ring)
+        // Round the mark, if that's there.
+        val r = if (held.target > 0f) 110f else 36f
+        val y = if (held.target > 0f) MIDDLE else 540f
+        c.drawArc(960f - r, y - r, 960f + r, y + r, (SystemClock.uptimeMillis() % 1_100) * 360f / 1_100f, 270f, false, ring)
         postInvalidateOnAnimation()
     }
 
     private companion object {
         const val PATIENT = 450L
+        const val DIM = 84
+        const val MIDDLE = 430f
         val HOUR = SimpleDateFormat("HH:mm", Locale.UK)
         val play = android.graphics.Path().apply { moveTo(97f, 990f); lineTo(119f, 1004f); lineTo(97f, 1018f); close() }
     }

@@ -22,6 +22,7 @@ import dev.sysmoon.harbour.play.Frames
 import dev.sysmoon.harbour.play.Panel
 import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.play.Strip
+import dev.sysmoon.harbour.setup.SetupActions
 import dev.sysmoon.harbour.ui.Chooser
 import dev.sysmoon.harbour.ui.Kit
 import org.json.JSONObject
@@ -97,6 +98,8 @@ class PlayerTest {
     private val players = ArrayList<PretendPlayer>()
     private val p get() = players.last()
     private lateinit var silo: StandIn
+    /** OK while watching: once for the controls and once to pause. */
+    private fun stopIt() { if (!controls.up) key(ok); key(ok); assertFalse(p.going) }
     private lateinit var c: ActivityController<PlayerActivity>
     private val a get() = c.get()
     @Volatile private var installation = "home-1"
@@ -112,6 +115,8 @@ class PlayerTest {
     @Volatile private var about = ""
     @Volatile private var versions = ""
     @Volatile private var intro = "ask"
+    @Volatile private var looks = ""
+    @Volatile private var tall = 2160
     @Volatile private var signed = 0
     @Volatile private var expired = false
 
@@ -131,8 +136,8 @@ class PlayerTest {
 
     private fun sub(n: Int, language: String, more: String = "") = """{"track_id":"file:42:subtitle:$n","combined_index":$n,"source":"embedded","codec":"subrip","language":"$language","forced":false,"hearing_impaired":false,"label":"","delivery":"sidecar"$more}"""
     private fun decision(sound: Int) = if (refuse) """{"outcome":"adaptation_unavailable","session_id":"s1","terminal":{"reason":"transcode_disabled","message":"This film needs converting","retryable":false}}""" else """{"outcome":"playable","session_id":"s1","playback_plan":{"plan_id":"plan-${++plans}","plan_attempt_key":"v3:$plans","session_id":"s1","delivery":"$delivery",
-        "stream":{"url":"/api/v2/stream/s1?n=$plans","protocol":"http_progressive","container":"mkv"},"timeline":{$timeline},"selected_tracks":{"audio":{"id":"","index":$sound}},"effective_recipe":{"video_codec":"hevc","audio_codec":"eac3","height":2160,"frame_rate":23.976},
-        "claims":{},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
+        "stream":{"url":"/api/v2/stream/s1?n=$plans","protocol":"http_progressive","container":"mkv"},"timeline":{$timeline},"selected_tracks":{"audio":{"id":"","index":$sound}},"effective_recipe":{"video_codec":"hevc","audio_codec":"eac3","audio_channels":6,"height":$tall,"frame_rate":23.976},
+        "claims":{"video":{$looks}},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
 
     private fun answer(x: Asked): Answer {
         calls += x
@@ -239,6 +244,7 @@ class PlayerTest {
         val list = find(Chooser::class.java, home.get().window.decorView)!!
         repeat(8) { if (list.picked?.id != "direct") press(down) }
         assertEquals("Off", list.picked!!.note); press(ok); assertEquals("On", list.picked!!.note); assertTrue(Hub.silo.player.on)
+        press(down); assertEquals("rewind", list.picked!!.id); assertEquals("3 seconds", list.picked!!.note); press(ok); assertEquals("5 seconds", list.picked!!.note); assertEquals(5, Hub.silo.player.rewind); repeat(4) { press(ok) }; assertEquals("all the way round", 3, Hub.silo.player.rewind)
         press(back); looper.idleFor(Duration.ofMillis(300)); press(ok)
         val i = sent()!!
         assertEquals(PlayerActivity::class.java.name, i.component!!.className)
@@ -280,8 +286,38 @@ class PlayerTest {
         looper.idleFor(Duration.ofMillis(700)); assertEquals(listOf(91_000L), p.sought); assertNull(controls.target)
         key(left); key(ok); assertEquals("OK goes at once, and doesn't pause", 81_000L, p.sought.last()); assertTrue(p.going)
         key(right); key(back); looper.idleFor(Duration.ofSeconds(1)); assertEquals("thought better of it", 2, p.sought.size); assertFalse(a.isFinishing)
-        key(ok); assertFalse(p.going); key(KeyEvent.KEYCODE_MEDIA_PLAY); assertTrue(p.going)
+        stopIt(); key(KeyEvent.KEYCODE_MEDIA_PLAY); assertTrue(p.going)
         until("told as it happened") { said("/progress").any { JSONObject(it.body).getBoolean("is_paused") } }
+    }
+
+    @Test fun `OK shows what's on, and OK again pauses and says so`() {
+        watching(); looper.idleFor(Duration.ofSeconds(5)); assertFalse(controls.up)
+        key(ok); assertTrue(controls.up); assertTrue("nothing has stopped", p.going); looper.idleFor(Duration.ofSeconds(5)); assertFalse("and it goes by itself", controls.up)
+        key(ok); key(ok); assertFalse(p.going); shot("player-paused")
+        looper.idleFor(Duration.ofSeconds(60)); assertTrue("for as long as it's paused", controls.up); assertFalse(controls.playing)
+        key(down); assertFalse("the menu has the screen to itself", controls.up); key(back); assertTrue(controls.up)
+        key(ok); assertTrue(p.going); looper.idleFor(Duration.ofSeconds(5)); assertFalse(controls.up)
+        // A button with only one meaning doesn't need asking twice.
+        key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); assertFalse(p.going); key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); assertTrue(p.going)
+    }
+
+    @Test fun `after a pause it goes back a little, as much as this TV has been told`() {
+        assertEquals(3, Hub.silo.player.rewind); watching()
+        p.position = 300_000; stopIt(); assertTrue(p.sought.isEmpty()); key(ok); assertEquals(listOf(297_000L), p.sought); assertTrue(p.going)
+        p.position = 300_000; key(KeyEvent.KEYCODE_MEDIA_PLAY); assertEquals("it was playing already", 1, p.sought.size)
+        stopIt(); key(right); looper.idleFor(Duration.ofSeconds(1)); assertEquals(310_000L, p.sought.last()); key(ok); assertEquals("they chose where to be", 2, p.sought.size); assertTrue(p.going)
+        p.position = 1_000; stopIt(); key(ok); assertEquals("not before it begins", 0L, p.sought.last())
+        c.pause().stop().destroy()
+        // Off, and only here.
+        SetupActions { true }.route("/api/direct", JSONObject("""{"rewind":0}""")); assertEquals(0, Hub.silo.player.rewind); assertFalse("that wasn't about the trial", Hub.silo.player.on)
+        watching(); p.position = 300_000; stopIt(); key(ok); assertTrue(p.sought.isEmpty()); assertTrue(p.going)
+    }
+
+    @Test fun `how good it is`() {
+        looks = """"dolby_vision":true,"hdr10":true"""; watching(); assertEquals(listOf("4K", "Dolby Vision", "5.1"), controls.quality); shot("player-quality")
+        // Made smaller on its way here, so that's what is said.
+        looks = ""; tall = 1080; delivery = "server_transcode_hls"; burnt = true; key(down); choose("words"); choose("file:42:subtitle:2"); until("sent again") { p.played.size == 2 }
+        assertEquals(listOf("1080p", "5.1"), controls.quality)
     }
 
     @Test fun `a film being converted is asked for again from where they want to be`() {
@@ -373,10 +409,14 @@ class PlayerTest {
     }
 
     @Test fun `something else on the screen, and back`() {
-        watching(); p.position = 300_000; key(ok)
+        watching(); p.position = 300_000; stopIt()
         c.pause().stop(); assertTrue(p.released); assertFalse(a.isFinishing); until("told") { said("/playback/s1", "DELETE").isNotEmpty() }
         looper.idleFor(Duration.ofSeconds(30)); c.start().resume()
         until("where it was") { players.size == 2 && p.played.isNotEmpty() }; assertEquals(300.0, JSONObject(said("/playback/start").last().body).getDouble("start_position"), 1.0); assertFalse("still paused", p.going)
+        p.position = 300_000; p.picture(); key(ok); assertEquals("and back a little as they carry on", listOf(297_000L), p.sought)
+        // Watching, when it came: the sound went with it.
+        p.position = 400_000; c.pause().stop(); looper.idleFor(Duration.ofSeconds(30)); c.start().resume(); until("on again") { players.size == 3 && p.played.isNotEmpty() }
+        assertEquals(397.0, JSONObject(said("/playback/start").last().body).getDouble("start_position"), 1.0); assertTrue(p.going)
         p.picture(); c.pause().stop(); looper.idleFor(Duration.ofMinutes(6)); c.start(); assertTrue("not a film nobody remembers", a.isFinishing)
     }
 
@@ -407,7 +447,7 @@ class PlayerTest {
         key(up); key(back); assertFalse(strip.open || a.isFinishing); key(up); key(down); assertFalse(strip.open); assertFalse(panel.open)
         key(up); looper.idleFor(Duration.ofSeconds(21)); assertFalse(strip.open); assertEquals(1, p.sought.size)
         // From the menu, and out of a pause.
-        p.position = 170_000; key(ok); assertFalse(p.going); assertEquals("The Long Way Round", note("parts")); key(down); choose("parts"); assertTrue(strip.open); assertFalse(panel.open)
+        p.position = 170_000; stopIt(); assertEquals("The Long Way Round", note("parts")); key(down); choose("parts"); assertTrue(strip.open); assertFalse(panel.open)
         key(right); key(ok); assertEquals(320_000L, p.sought.last()); assertTrue("they want to see it", p.going)
         assertEquals("the pictures are only fetched once", 1, said("/still/3.jpg").size)
     }
@@ -487,7 +527,7 @@ class PlayerTest {
         watching(); assertEquals("Off", note("sleep")); key(down); choose("sleep"); shot("player-sleep"); choose("15"); assertEquals("15 minutes left", note("sleep"))
         looper.idleFor(Duration.ofMinutes(14)); assertTrue(p.going); looper.idleFor(Duration.ofMinutes(2)); assertFalse(p.going); assertFalse(a.isFinishing)
         assertEquals("the TV may rest", 0, a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); assertEquals("Off", note("sleep"))
-        key(ok); assertTrue(p.going); until("known") { said("/episodes").isNotEmpty() }; key(down); choose("sleep"); choose("-1"); looper.idleFor(Duration.ofSeconds(1)); p.become(Player.STATE_ENDED); assertTrue("not on to the next", a.isFinishing)
+        assertTrue("still said", controls.up); key(ok); assertTrue(p.going); until("known") { said("/episodes").isNotEmpty() }; key(down); choose("sleep"); choose("-1"); looper.idleFor(Duration.ofSeconds(1)); p.become(Player.STATE_ENDED); assertTrue("not on to the next", a.isFinishing)
     }
 
     @Test fun `it goes back a little to remind them, but not after a hiccup`() {

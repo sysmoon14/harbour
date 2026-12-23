@@ -118,6 +118,23 @@ class HomeNavTest {
         assertEquals(Focus(Zone.TABS, 2), n.focus)
     }
 
+    private fun row(id: String, vararg cards: String) = Row(id, "", cards.map { c -> Card(c, CardKind.TITLE, c, "Silo", silo = SiloFacts(c, "episode", c.substringBefore('-', ""))) })
+
+    @Test fun `the highlight goes where its card goes`() {
+        val n = HomeNav(4, 3)
+        n.setRows(0, listOf(row("carry", "film", "boats-4", "other", "farm-2")))
+        n.go(Dir.RIGHT, Dir.RIGHT, Dir.RIGHT); assertEquals(3, n.card)
+        n.setRows(0, listOf(row("carry", "farm-2", "film", "boats-4", "other"))); assertEquals("just watched, so it's first", Focus(Zone.RAIL, 0), n.focus)
+        n.setRows(0, listOf(row("carry", "boats-4", "farm-2", "film", "other"))); assertEquals("from the first place it stays there", 0, n.card)
+        n.go(Dir.RIGHT, Dir.RIGHT); n.setRows(0, listOf(row("carry", "other", "film", "boats-4"))); assertEquals("film", 1, n.card)
+        n.go(Dir.RIGHT); n.setRows(0, listOf(row("carry", "boats-5", "other", "film"))); assertEquals("that show's next one", 0, n.card)
+        n.go(Dir.RIGHT); n.setRows(0, listOf(row("carry", "boats-5", "film"))); assertEquals("gone, so whatever has its place", 1, n.card)
+        n.setRows(0, listOf(row("carry", "boats-5"))); assertEquals(0, n.card)
+        // An app picked up and moved along: the highlight has gone with it already.
+        n.setRows(0, listOf(row("apps", "a", "b", "c"))); n.go(Dir.RIGHT); n.setRows(0, listOf(row("apps", "b", "a", "c")), follow = false); assertEquals(1, n.card)
+        n.setRows(0, listOf(row("apps", "b", "a", "c"))); assertEquals(1, n.card)
+    }
+
     @Test fun `back goes to the top shelf first, then home`() {
         val n = HomeNav(4, 3).apply { setCards(0, 3); setShelves(2, listOf("a" to 6, "b" to 4, "c" to 2)) }
         n.go(Dir.UP, Dir.RIGHT, Dir.RIGHT, Dir.DOWN, Dir.RIGHT, Dir.DOWN, Dir.DOWN)
@@ -133,6 +150,7 @@ class HomeNavTest {
             if (r.nextInt(40) == 0) n.setCards(r.nextInt(4), r.nextInt(8))
             if (r.nextInt(60) == 0) n.setRoom(r.nextBoolean())
             if (r.nextInt(50) == 0) n.setShelves(r.nextInt(4), List(r.nextInt(5)) { "s${r.nextInt(6)}$it" to r.nextInt(6) })
+            if (r.nextInt(50) == 0) n.setRows(r.nextInt(4), List(r.nextInt(4)) { s -> row("r$s", *Array(r.nextInt(6)) { "${"abc"[r.nextInt(3)]}-${r.nextInt(9)}" }) }, r.nextBoolean())
             if (r.nextInt(200) == 0) n.back()
             n.move(Dir.entries[r.nextInt(4)])
             assertTrue(n.focus.index >= 0 && n.card >= 0)

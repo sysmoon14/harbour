@@ -33,6 +33,8 @@ data class Card(
     val now: String = "",
     /** What Silo needs to change something about a title. Null for anything else. */
     val silo: SiloFacts? = null,
+    /** How good it looks and sounds, best first: see [Quality]. */
+    val quality: List<String> = emptyList(),
 ) {
     /** The same for as long as the picture is the same. Signed addresses change their query every time they are read. */
     val picture: String get() = if (kind == CardKind.APP) "app:$target" + (if (art.isEmpty()) "" else " $art") else art.substringBefore('?') + "|" + logo.substringBefore('?')
@@ -42,10 +44,12 @@ data class Card(
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("k", kind.name).put("t", title).put("s", source).put("m", meta).put("h", hint)
         .put("a", art).put("b", big).put("c", colour).put("p", progress.toDouble()).put("g", target).put("o", position).put("l", logo).put("n", now).put("f", silo?.toJson())
+        .also { if (quality.isNotEmpty()) it.put("q", JSONArray(quality)) }
 
     companion object {
         fun of(o: JSONObject) = Card(o.getString("id"), CardKind.valueOf(o.getString("k")), o.getString("t"), o.getString("s"), o.getString("m"),
-            o.getString("h"), o.getString("a"), o.getString("b"), o.getInt("c"), o.getDouble("p").toFloat(), o.getString("g"), o.getDouble("o"), o.optString("l"), o.optString("n"), o.optJSONObject("f")?.let(SiloFacts::of))
+            o.getString("h"), o.getString("a"), o.getString("b"), o.getInt("c"), o.getDouble("p").toFloat(), o.getString("g"), o.getDouble("o"), o.optString("l"), o.optString("n"), o.optJSONObject("f")?.let(SiloFacts::of),
+            o.optJSONArray("q")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty())
         fun list(json: String): List<Card> = JSONArray(json).let { a -> List(a.length()) { of(a.getJSONObject(it)) } }
         fun json(cards: List<Card>): String = JSONArray().apply { cards.forEach { put(it.toJson()) } }.toString()
     }
@@ -144,6 +148,7 @@ object SiloCards {
             logo = address(base, o.text("logo_url")),
             silo = SiloFacts(id, type, o.text("series_id").ifEmpty { if (type == "series") id else "" }, o.text("item_source"), o.text("progress_updated_at"),
                 state?.optBoolean("in_watchlist") == true, state?.optBoolean("played") == true),
+            quality = Quality.of(o.optJSONObject("overlay_summary")),
         )
     }
 

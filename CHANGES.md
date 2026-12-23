@@ -1,5 +1,13 @@
 # Changes
 
+## 0.8.1: How good it is, and a gentler pause
+
+* Films and shows say how good they are, after their year and length: 4K, HDR10+, HDR or Dolby Vision, and Atmos, 7.1 or 5.1. That is on the home screen, inside collections and in search. The player says what is really reaching the TV, which can be less than the file has.
+* While watching, OK brings up the controls and the film carries on. OK again pauses it, with a large mark in the middle to say so. Play and pause on the remote still act at once.
+* Carrying on after a pause goes back 3 seconds, for sound systems that miss the first words. Choose 2, 3, 5 or 10 seconds, or off, on each TV: from the gear at the top, or the set-up page on your phone.
+* Coming back from something you started from Carry on, it is first in the row and the highlight is on it.
+* The film player can be turned on and off from the set-up page as well.
+
 ## 0.8.0: Films in Harbour itself, to try
 
 Films and shows from Silo can play in Harbour instead of being handed over to Silo's app, so nobody is asked who's watching and nothing flashes past on the way. It is a trial and starts switched off: turn it on from the gear at the top, under **Play films in Harbour (trial)**, on each TV you want it on.

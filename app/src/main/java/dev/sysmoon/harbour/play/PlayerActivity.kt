@@ -76,8 +76,8 @@ import org.json.JSONObject
 /**
  * A film from Silo, full screen, in a process of its own.
  *
- * OK pauses, left and right skip, up is for its chapters, down for sound and
- * subtitles, Back leaves.
+ * OK brings up the controls and then pauses, left and right skip, up is for its
+ * chapters, down for sound and subtitles, Back leaves.
  * Whatever this can't manage, Silo's own app is asked to play instead, from the
  * same place.
  */
@@ -121,6 +121,9 @@ class PlayerActivity : Activity() {
     /** Each new way of showing the film. An answer to an older question is let go. */
     private var turn = 0
     private var paused = false
+    /** Seconds to go back after a pause, on this TV, and whether they've gone somewhere else in the film since it began. */
+    private var rewind = 0
+    private var moved = false
     private var seen = false
     private var misses = 0
     /** Episodes in a row without anyone touching the remote. */
@@ -198,6 +201,7 @@ class PlayerActivity : Activity() {
     private fun asked(intent: Intent) {
         left = null
         paused = false
+        rewind = intent.getIntExtra(REWIND, 0)
         pressed = intent.getLongExtra(PRESSED, 0L)
         steps = "screen ${SystemClock.elapsedRealtime() - pressed} ms"
         look(intent)
@@ -232,7 +236,8 @@ class PlayerActivity : Activity() {
         // The TV has been off, or this has been forgotten about: coming back to a film nobody asked for would be odd.
         if (l.asleep || SystemClock.elapsedRealtime() - l.since > 5 * 60_000) return leave()
         paused = l.paused
-        again(l.film, l.at, l.file)
+        // The sound stopped for whatever that was, as it does for a pause. Still paused, it goes back when they carry on.
+        again(l.film, if (paused) l.at else (l.at - rewind).coerceAtLeast(0.0), l.file)
     }
 
     /** Nothing is left running behind another app. A doorbell comes and goes, though, so it knows where they were. */
@@ -268,6 +273,7 @@ class PlayerActivity : Activity() {
     // Getting a film.
 
     private fun opening(title: String, line: String) {
+        controls.quality = emptyList()
         touched = false
         controls.title = title
         controls.line = line
@@ -381,6 +387,7 @@ class PlayerActivity : Activity() {
     /** [back] has it begin a little before where they left it, to remind them. */
     private fun show(plan: Plan, back: Boolean = false) {
         val p = engine()
+        controls.quality = if (Kit.young) emptyList() else plan.quality(now?.film?.sounds?.getOrNull(plan.sound))
         // The sound that comes with it is already the one asked for, unless the film is coming just as it is.
         picker.choose(if (plan.hls) -1 else plan.sound, now?.film?.sounds?.size ?: 0, if (plan.hls) "" else chosen?.track.orEmpty())
         chosen?.let { if (!it.burnt && (it.track.isEmpty() || plan.hls)) fetch(it) }
@@ -449,7 +456,7 @@ class PlayerActivity : Activity() {
 
         override fun onPlayWhenReadyChanged(on: Boolean, why: Int) {
             // Another app took the sound, or the headphones came out.
-            if (paused == on) { paused = !on; if (paused) controls.show(true) else wake() }
+            if (paused == on) { paused = !on; moved = false; if (paused) controls.show(true) else wake() }
             controls.playing = !paused
             say()
         }
@@ -659,12 +666,23 @@ class PlayerActivity : Activity() {
 
     private fun pause(on: Boolean) {
         val n = now ?: return
+        if (on && !paused) moved = false
+        if (!on && paused) over(n)
         paused = on
         player?.playWhenReady = !on
         controls.playing = !on
         wake()
         tell(n)
         say()
+    }
+
+    /** Back over the last few seconds, for sound systems that miss the first words after a pause. Not if they've been choosing where to be. */
+    private fun over(n: Now) {
+        val to = (place() - rewind).coerceAtLeast(0.0)
+        if (rewind <= 0 || moved || controls.target != null || !n.plan.reaches(to)) return
+        lines.clear()
+        // Near enough is still quicker than exact, but never so near to where they were that it was for nothing.
+        player?.run { setSeekParameters(SeekParameters(2_000_000, 0)); seekTo(((to - n.plan.offset) * 1000).toLong()); setSeekParameters(NEAR) }
     }
 
     /** The controls come up, and go again once nobody needs them. */
@@ -695,6 +713,7 @@ class PlayerActivity : Activity() {
         val n = now ?: return
         main.removeCallbacks(land)
         controls.target = null
+        moved = true
         frames.forget()
         declined = false
         lines.clear()
@@ -856,7 +875,9 @@ class PlayerActivity : Activity() {
                 controls.target != null -> land.run()
                 controls.next.isNotEmpty() && !paused -> playNext()
                 controls.leap.isNotEmpty() && !paused -> inside?.let { controls.leap = ""; go(it.end) }
-                else -> pause(!paused)
+                // The first press shows what's on and how far along it is. The next, while that's up, pauses.
+                controls.up || paused -> pause(!paused)
+                else -> wake()
             }
             e.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || e.keyCode == KeyEvent.KEYCODE_SPACE -> if (once) pause(!paused)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY -> if (once) pause(false)
@@ -911,10 +932,11 @@ class PlayerActivity : Activity() {
                 .setAudioAttributes(Talents.FILM, true)
                 .setHandleAudioBecomingNoisy(true)
                 // Near enough is quicker than exact.
-                .setSeekParameters(SeekParameters(3_000_000, 3_000_000))
+                .setSeekParameters(NEAR)
                 .build()
         }
 
+        private val NEAR = SeekParameters(3_000_000, 3_000_000)
         private const val ASKED = "asked"
         private const val FILM = "film"
         private const val PERSON = "person"
@@ -927,6 +949,7 @@ class PlayerActivity : Activity() {
         private const val PICTURE = "picture"
         private const val LOGO = "logo"
         private const val PRESSED = "pressed"
+        private const val REWIND = "rewind"
         /** How often Silo hears where they've got to. */
         private const val EVERY = 10_000L
         /** After this many episodes with nobody touching the remote, the next one waits to be asked for. */
@@ -934,9 +957,9 @@ class PlayerActivity : Activity() {
         private const val LAST = -1L
         private const val END = "At the end of this"
 
-        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String): Intent = Intent(context, PlayerActivity::class.java)
+        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int): Intent = Intent(context, PlayerActivity::class.java)
             .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(AT, at).putExtra(CHILD, who.child)
-            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(PRESSED, SystemClock.elapsedRealtime())
+            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(PRESSED, SystemClock.elapsedRealtime())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }

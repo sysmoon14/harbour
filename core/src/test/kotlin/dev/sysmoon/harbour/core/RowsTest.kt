@@ -46,6 +46,18 @@ class RowsTest {
         assertEquals(cards, Card.list(Card.json(cards)))
     }
 
+    @Test fun `how good it is, in the words people use`() {
+        fun q(s: String) = Quality.of(JSONObject(s))
+        assertEquals(listOf("4K", "Dolby Vision", "Atmos"), q("""{"resolution":"2160p","hdr":"DV HDR10","audio":"Atmos","audio_channels":"7.1","video_codec":"HEVC"}"""))
+        assertEquals(listOf("4K", "Dolby Vision", "7.1"), q("""{"resolution":"4K","hdr":"Dolby Vision","audio":"TrueHD","audio_channels":"7.1"}"""))
+        assertEquals(listOf("4K", "HDR10+", "5.1"), q("""{"resolution":"2160p","hdr":"HDR10+","audio":"EAC3","audio_channels":"5.1"}"""))
+        assertEquals("nothing about what's ordinary", listOf("1080p"), q("""{"resolution":"1080p","hdr":null,"audio":"AAC","audio_channels":"Stereo"}"""))
+        assertEquals(listOf("SD"), q("""{"resolution":"576p"}""")); assertEquals(emptyList<String>(), q("{}")); assertEquals(emptyList<String>(), Quality.of(null))
+        assertEquals("whatever shape it is", listOf("4K", "4K", "1080p", "1080p", "720p", "SD", ""), listOf(3840 to 1600, 2880 to 2160, 1920 to 800, 1440 to 1080, 1280 to 536, 720 to 576, 0 to 0).map { Quality.size(it.first, it.second) })
+        val card = SiloCards.cards(SiloCards.section(JSONObject("""{"items":[{"content_id":"m","type":"movie","title":"M","overlay_summary":{"resolution":"2160p","hdr":"HDR10","audio":"DTS","audio_channels":"5.1"}}]}""")), "http://silo").single()
+        assertEquals(listOf("4K", "HDR", "5.1"), card.quality); assertEquals(card, Card.of(card.toJson())); assertEquals(emptyList<String>(), Card.of(card.copy(quality = emptyList()).toJson()).quality)
+    }
+
     @Test fun `silo's rows keep its order and names, and leave out what can't be watched`() {
         val json = JSONObject("""{"sections":[
             {"id":"a","section_type":"recently_added","title":"New films","items":[

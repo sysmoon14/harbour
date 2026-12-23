@@ -223,6 +223,13 @@ class SiloLink(private val context: Context) {
         Hub.lay(Hub.CARRY_ON, Hub.shelves[Hub.CARRY_ON].map { r -> r.copy(cards = r.cards.filter { it.id != card.id }) }.filter { it.cards.isNotEmpty() }, save = null)
     }
 
+    /** What has just been sent off to play goes to the front of Carry on, which is where Silo is about to put it. */
+    fun started(card: Card) {
+        val show = card.silo?.series.orEmpty()
+        val rows = Hub.shelves[Hub.CARRY_ON].map { r -> r.cards.partition { it.id == card.id || show.isNotEmpty() && it.silo?.series == show }.let { (it, rest) -> r.copy(cards = it + rest) } }
+        Hub.lay(Hub.CARRY_ON, rows, save = null)
+    }
+
     private fun change(card: Card, path: String, method: String, body: JSONObject?, done: (Boolean) -> Unit) {
         val who = profile?.takeIf(::open) ?: return done(false)
         Hub.quick.execute {

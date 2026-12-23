@@ -73,7 +73,8 @@ Choosing a film opens Silo, finds its SiloCast receiver on this TV, and asks it 
 
 **Or play it in Harbour (trial).** Turn on **Play films in Harbour (trial)** from the gear at the top, and films and shows play in Harbour's own player, always on the profile you chose, with no hand-off. Silo still decides what may be watched and how it is sent, and keeps your place. Anything that won't play goes to Silo's app by itself.
 
-* OK pauses, and left and right skip, with a picture of where you'll land.
+* OK brings up the controls, and OK again pauses. Left and right skip, with a picture of where you'll land.
+* After a pause it goes back 3 seconds, so a sound system that has gone to sleep doesn't miss anything. **After a pause, go back**, under the gear, changes that for each TV.
 * Up opens the chapters, or even scenes where a film has no good ones.
 * Down has subtitles, sound, the next episode, a sleep timer, other versions, and playing it in Silo's app instead.
 

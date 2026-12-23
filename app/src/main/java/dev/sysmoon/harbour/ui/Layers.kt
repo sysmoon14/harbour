@@ -227,6 +227,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     private val key = Kit.text(Kit.display, 23f, Kit.NAVY).apply { textAlign = Paint.Align.CENTER }
     private val shade = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(0xFF061454.toInt(), PorterDuff.Mode.SRC_IN); alpha = 120 }
     private val sun = Kit.fill(Kit.SUN)
+    private val badges = Badges()
 
     override fun dress() {
         title.letterSpacing = if (Kit.young) 0f else -2.5f / 92f
@@ -282,7 +283,13 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             Kit.words(c, does, if (button) 156f else 96f, y, hint)
             y -= if (young) 58f else 48f
         }
-        if (about.isNotEmpty()) { Kit.words(c, Kit.cut(about, meta, 1080f), 96f, y, meta); y -= if (young) 60f else 56f }
+        val good = if (young) emptyList() else it.quality
+        if (about.isNotEmpty() || good.isNotEmpty()) {
+            val said = Kit.cut(about, meta, 1080f - badges.width(good))
+            Kit.words(c, said, 96f, y, meta)
+            badges.draw(c, good, if (said.isEmpty()) 96f else 116f + meta.measureText(said), y)
+            y -= if (young) 60f else 56f
+        }
         val logo = pictures.lettering(it)
         if (logo != null) {
             place.set(96f, y + 10f - logo.height, 96f + logo.width, y + 10f)
@@ -302,6 +309,30 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     }
 
     private companion object { const val WIDTH = 1080f }
+}
+
+/** How good something looks and sounds, each in a small outline of its own. */
+class Badges {
+    private val words = Kit.text(Kit.strong, 22f, Kit.TEXT)
+    private val edge = Kit.stroke(0xA0F3F6FA.toInt(), 2f)
+    private val under = Kit.fill(0x4D060B14)
+
+    /** With the room before them. */
+    fun width(all: List<String>) = if (all.isEmpty()) 0f else all.fold(20f - GAP) { w, it -> w + GAP + PAD * 2 + words.measureText(it) }
+
+    /** [y] is where the words they follow stand. */
+    fun draw(c: Canvas, all: List<String>, x: Float, y: Float) {
+        var left = x
+        for (it in all) {
+            val right = left + PAD * 2 + words.measureText(it)
+            c.drawRoundRect(left, y - 29f, right, y + 8f, 9f, 9f, under)
+            c.drawRoundRect(left + 1f, y - 28f, right - 1f, y + 7f, 8f, 8f, edge)
+            c.drawText(it, left + PAD, y - 2.5f, words)
+            left = right + GAP
+        }
+    }
+
+    private companion object { const val PAD = 13f; const val GAP = 10f }
 }
 
 class Tabs(context: Context, private val names: List<String>) : Layer(context) {

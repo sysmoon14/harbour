@@ -77,6 +77,8 @@ a{color:var(--gold)}pre{white-space:pre-wrap;word-break:break-all;background:var
 <label id="who" hidden>Who's watching now<select id="profile"></select></label>
 <label class="pick first" id="ask-l" hidden><input type="checkbox" id="ask"><span>Ask who's watching when you come home or wake the TV</span></label>
 <label class="pick" id="only-l" hidden><input type="checkbox" id="only"><span>Show only Silo on a child's profile, without Live TV or Apps</span></label>
+<label class="pick" id="direct-l" hidden><input type="checkbox" id="direct"><span>Play films in Harbour itself (trial)</span></label>
+<label id="rewind-l" hidden>After a pause, go back<select id="rewind"></select></label>
 <form id="silo"><label>Server address<input id="silo-url" type="url" placeholder="http://192.168.1.10:8096" required></label><button>Sign in</button><p class="err" role="alert"></p></form>
 <p>If Silo asks who's watching each time, open Silo's settings on this TV and set Profile Selection to Automatic. Harbour then picks the profile for you.</p>
 <div id="approve" hidden><p>Approve this code in Silo on your phone:</p><div class="code" id="code"></div><p><a id="link" target="_blank" rel="noopener">Open the approval page</a></p></div>
@@ -170,6 +172,7 @@ function show(s) {
   $('who').hidden = !s.silo.profiles.length;
   options($('profile'), s.silo.profiles.map(p => [p.id, p.name + (p.pin ? ' (has a PIN)' : '')]), s.silo.profile);
   $('last').textContent = s.silo.last;
+  $('direct-l').hidden = !s.silo.ready; $('direct').checked = s.silo.direct; $('rewind-l').hidden = !s.silo.ready || !s.silo.direct; options($('rewind'), listed(s.silo.rewinds), s.silo.rewind);
   $('ask-l').hidden = s.silo.profiles.length < 2; $('ask').checked = s.silo.ask;
   $('only-l').hidden = !s.silo.profiles.some(p => p.child); $('only').checked = s.silo.only;
 
@@ -332,6 +335,8 @@ form('photos', async () => show(await call('/api/photos', {picks: [...$('picks')
 const on = (id, what, work) => $(id).addEventListener(what, work);
 const saves = (id, path, body) => on(id, 'change', e => { const b = body(e.target); e.target.blur(); set(path, b) });
 saves('keep', '/api/keep', e => ({on: e.checked}));
+saves('direct', '/api/direct', e => ({on: e.checked}));
+saves('rewind', '/api/direct', e => ({rewind: +e.value}));
 saves('ask', '/api/people', e => ({ask: e.checked}));
 saves('only', '/api/people', e => ({only: e.checked}));
 saves('early', '/api/updates', e => ({early: e.checked}));

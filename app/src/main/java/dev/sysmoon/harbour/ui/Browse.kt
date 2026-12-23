@@ -45,6 +45,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     private val plate = Kit.fill(0x1AFFFFFF)
     private val gold = Kit.fill(Kit.GOLD)
     private val icon = Kit.stroke(Kit.TEXT, 1.8f)
+    private val badges = Badges()
 
     /** Runs when it has covered the screen, and again as it starts to clear. */
     var covering: (Boolean) -> Unit = {}
@@ -129,9 +130,12 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         else {
             val name = Kit.cut(card.title, title, if (search) 700f else 900f)
             c.drawText(name, x0, top, title)
-            val about = if (Kit.young) Small.about(card) else card.meta
-            if (search) c.drawText(Kit.cut(about, meta, 1060f), x0, top + 42f, meta)
-            else c.drawText(Kit.cut(about, meta, 1300f - title.measureText(name)), x0 + title.measureText(name) + 28f, top, meta)
+            val good = if (Kit.young) emptyList() else card.quality
+            val left = if (search) x0 else x0 + title.measureText(name) + 28f
+            val line = if (search) top + 42f else top
+            val said = Kit.cut(if (Kit.young) Small.about(card) else card.meta, meta, (if (search) 1060f else 1300f - title.measureText(name)) - badges.width(good))
+            c.drawText(said, left, line, meta)
+            badges.draw(c, good, if (said.isEmpty()) left else left + meta.measureText(said) + 20f, line)
             hint.textAlign = Paint.Align.RIGHT
             c.drawText(if (Kit.young && Small.presses(card)) "OK  \u00b7  ${Small.does(card)}" else card.hint, 1824f, if (search) top else 118f, hint)
         }

@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 /** A choice of sound in a film. [index] is its place among the file's sound, which is how Silo knows it. */
-data class Sound(val index: Int, val codec: String, val channels: Int, val language: String, val title: String = "", val preset: Boolean = false) {
+data class Sound(val index: Int, val codec: String, val channels: Int, val language: String, val title: String = "", val preset: Boolean = false, val atmos: Boolean = false) {
     val label: String get() = listOf(Tongues.name(language).ifEmpty { title.ifEmpty { "Track ${index + 1}" } }, shape).filter { it.isNotEmpty() }.joinToString("  \u00b7  ") + if (aside) "  \u00b7  $title" else ""
     private val shape get() = when (channels) { 0 -> ""; 1 -> "Mono"; 2 -> "Stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> "$channels channels" }
     /** Someone talking over the film, rather than the film. */
@@ -125,7 +125,9 @@ class Film(
         private fun file(o: JSONObject) = o.optJSONArray("playback_variants")?.optJSONObject(0)?.said("default_file_id").orEmpty().ifEmpty { o.optJSONArray("versions")?.optJSONObject(0)?.said("file_id").orEmpty() }
 
         private fun sounds(version: JSONObject) = version.optJSONArray("audio_tracks").let { a ->
-            List(a?.length() ?: 0) { i -> a!!.getJSONObject(i).let { Sound(i, it.said("codec"), it.optInt("channels"), it.said("language"), it.said("title").ifEmpty { it.said("embedded_title") }, it.optBoolean("default")) } }
+            List(a?.length() ?: 0) { i -> a!!.getJSONObject(i).let { Sound(i, it.said("codec"), it.optInt("channels"), it.said("language"), it.said("title").ifEmpty { it.said("embedded_title") }, it.optBoolean("default"),
+                // Its name can outlast a conversion to something that has none.
+                it.said("profile").contains("atmos", true) || it.said("codec").lowercase() in listOf("eac3", "truehd") && (it.said("title") + it.said("embedded_title")).contains("atmos", true)) } }
         }
     }
 }
@@ -159,7 +161,11 @@ class Plan(
     val length: Double, val rate: Double, val sound: Int, val words: List<Words>, val burnt: String,
     /** "original_http" and so on, and why. */
     val way: String, val why: String, val picture: String,
+    private val looks: List<String>, private val channels: String, private val untouched: Boolean, private val atmos: Boolean,
 ) {
+    /** What is reaching the TV, which isn't always as good as the file is. [heard] is the sound chosen. */
+    fun quality(heard: Sound?): List<String> = looks + listOf(if (atmos || untouched && heard?.atmos == true) "Atmos" else channels).filter { it.isNotEmpty() }
+
     /** Whether the player can go to this place in the film by itself. If not, the server has to start it from there. */
     fun reaches(place: Double) = anywhere || !from.isNaN() && !to.isNaN() && place in from..to
 
@@ -189,7 +195,9 @@ class Plan(
                 if (sub.said("mode") == "burn_in") sub.said("track_id") else "",
                 p.getString("delivery"), p.said("decision_reason"),
                 listOf("${recipe.optInt("height")}p ${recipe.said("video_codec")}", when { seen.optBoolean("dolby_vision") -> "Dolby Vision"; seen.optBoolean("hdr10") || seen.optBoolean("hdr10_plus") -> "HDR10"; seen.optBoolean("hlg") -> "HLG"; else -> "" },
-                    recipe.said("audio_codec") + " " + recipe.said("audio_layout"), if (heard.optBoolean("atmos_preserved")) "Atmos" else "", if (heard.optBoolean("passthrough")) "untouched" else "").filter { it.isNotBlank() }.joinToString(", "))
+                    recipe.said("audio_codec") + " " + recipe.said("audio_layout"), if (heard.optBoolean("atmos_preserved")) "Atmos" else "", if (heard.optBoolean("passthrough")) "untouched" else "").filter { it.isNotBlank() }.joinToString(", "),
+                listOf(Quality.size(recipe.optInt("width"), recipe.optInt("height")), when { seen.optBoolean("dolby_vision") -> "Dolby Vision"; seen.optBoolean("hdr10_plus") -> "HDR10+"; seen.optBoolean("hdr10") || seen.optBoolean("hlg") -> "HDR"; else -> "" }).filter { it.isNotEmpty() },
+                Quality.channels(recipe.optInt("audio_channels")), heard.optBoolean("passthrough"), heard.optBoolean("atmos_preserved"))
         }
 
         /** [base] is the root of Silo's API. It gives addresses from there, or from the root of the server with the API's own path on the front, or whole ones when the work is shared out. */

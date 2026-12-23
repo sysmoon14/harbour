@@ -30,6 +30,10 @@ class PlaybackTest {
         assertEquals("the signed part is kept to the letter", "$base/stream/s1?st=a%2Fb+c", p.url)
         assertEquals("$base/stream/s1/subtitles/0.vtt?file_id=42", p.words.single().url)
         assertEquals("2160p hevc, Dolby Vision, eac3 5.1, Atmos, untouched", p.picture)
+        assertEquals(listOf("4K", "Dolby Vision", "Atmos"), p.quality(null))
+        fun heard(audio: String, s: Sound? = null) = plan(answer().also { it.getJSONObject("playback_plan").run { getJSONObject("claims").put("audio", JSONObject(audio)); getJSONObject("effective_recipe").put("audio_channels", 8) } }).quality(s).last()
+        val atmos = Sound(0, "truehd", 8, "en", atmos = true)
+        assertEquals("the file says so, and it's sent as it is", "Atmos", heard("""{"passthrough":true}""", s = atmos)); assertEquals("not once it has been unpacked", "7.1", heard("""{"passthrough":false}""", s = atmos)); assertEquals("7.1", heard("{}"))
         assertEquals("https://node.example/x?t=1", plan(answer(url = "https://node.example/x?t=1")).url)
         assertTrue(plan(answer(delivery = "server_remux_hls")).hls)
     }

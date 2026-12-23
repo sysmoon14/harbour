@@ -34,6 +34,7 @@ import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.Finding
 import dev.sysmoon.harbour.core.HomeNav
 import dev.sysmoon.harbour.core.Idling
+import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Zone
@@ -163,7 +164,9 @@ class HomeActivity : Activity() {
         if (Hub.updates.carryOn(toast::say)) Hub.askWho = false
         // Back from listening, what was heard is on its way, and says whether this is the same person.
         if (!speaking) askWho()
+        returning = true
         takeData(now = true)
+        returning = false
         tick.run()
         // After the first frame: the screen comes first, the freshening second.
         window.decorView.post { Hub.refresh() }
@@ -197,6 +200,9 @@ class HomeActivity : Activity() {
 
     override fun onStop() {
         Hub.forget(onData)
+        // Out of sight, so it can take its place at the front of the row before they're back.
+        playing?.let(Hub.silo::started)
+        playing = null
         Hub.house.unwatch()
         Hub.onHome = null
         Hub.onRest = null
@@ -397,6 +403,7 @@ class HomeActivity : Activity() {
             Choice("phone", "Set up from your phone", "Rooms, Silo, photos"),
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
             if (Hub.silo.ready) Choice("direct", "Play films in Harbour (trial)", if (Hub.silo.player.on) "On" else "Off") else null,
+            if (Hub.silo.ready && Hub.silo.player.on) Choice("rewind", "After a pause, go back", Rewind.said(Hub.silo.player.rewind)) else null,
             if (FrontDoor.ours(this)) Choice("other", "Use a different home screen") else Choice("ours", "Make Harbour the home screen"))
         return if (newFirst) listOf(version) + rest else rest + version
     }
@@ -423,6 +430,7 @@ class HomeActivity : Activity() {
     private fun set(what: String) {
         if (what == "idle") return chooser.show("idle", "Backgrounds and screensaver", "OK changes one", Chooser.Shape.LIST, idling())
         if (what == "direct") { Hub.silo.player.on = !Hub.silo.player.on; return chooser.update(settingsNow()) }
+        if (what == "rewind") { Hub.silo.player.run { rewind = Idling.after(Rewind.ALL, rewind) }; return chooser.update(settingsNow()) }
         if (what == "look") return Hub.updates.look(now = true) { ok ->
             toast.say(if (!ok) "GitHub isn't answering" else if (Hub.updates.ready == null) "This is the latest version" else "Harbour ${Hub.updates.ready!!.version} is ready")
             if (chooser.open && chooser.kind == "settings") chooser.update(settingsNow(), Hub.updates.line)
@@ -678,7 +686,7 @@ class HomeActivity : Activity() {
         when (what) {
             "play" -> open(card)
             "start" -> open(card.copy(position = 0.0), fresh = true)
-            "silo" -> { director.stop(); if (!Hub.silo.play(card, checkNotNull(Hub.silo.profile))) toast.say("Silo isn't on this TV") }
+            "silo" -> { director.stop(); if (Hub.silo.play(card, checkNotNull(Hub.silo.profile))) playing = card else toast.say("Silo isn't on this TV") }
             "page" -> runCatching { startActivity(Hub.silo.page(card)) }.onFailure { toast.say("Silo wouldn't open") }
             "want" -> Hub.silo.want(card, !f.listed, said(if (f.listed) "Off your watchlist" else "On your watchlist", f.copy(listed = !f.listed)))
             "seen" -> Hub.silo.seen(card, !f.seen, said(if (f.seen) "Marked as not watched" else "Marked as watched", f.copy(seen = !f.seen)))
@@ -696,6 +704,7 @@ class HomeActivity : Activity() {
         val next = row.copy(cards = row.cards.toMutableList().also { it.add(to, it.removeAt(from)) })
         shown[Hub.APPS] = shown[Hub.APPS].map { if (it.id == next.id) next else it }
         nav.move(dir)
+        nav.setRows(Hub.APPS, shown[Hub.APPS], follow = false)
         draw()
     }
 
@@ -727,8 +736,10 @@ class HomeActivity : Activity() {
                 }
             }
         }.isSuccess
-        if (!ok) { toast.say("${card.title} wouldn't open"); director.start() }
+        if (!ok) { toast.say("${card.title} wouldn't open"); director.start() } else if (card.kind == CardKind.TITLE && card.target.isNotEmpty()) playing = card
     }
+    /** What has been sent off to play. */
+    private var playing: Card? = null
 
     private fun more(card: Card) = when {
         card.kind == CardKind.TITLE -> aboutTitle(card)
@@ -752,7 +763,7 @@ class HomeActivity : Activity() {
             val next = Hub.shelves[tab]
             if (next === shown[tab]) continue
             shown[tab] = next
-            nav.setShelves(tab, next.map { it.id to it.cards.size })
+            nav.setRows(tab, next)
         }
         draw()
         if (!resting && !chooser.open && !Hub.askWho) Hub.updates.news()?.let(toast::say)
@@ -799,7 +810,7 @@ class HomeActivity : Activity() {
         top.focused = if (f.zone == Zone.TOP) f.index else -1
         tabs.show(nav.tab, f.zone == Zone.TABS, gone)
         val same = nav.tab == shownTab
-        rail.show(cards, row?.title.orEmpty(), nav.card, f.zone == Zone.RAIL, jump = !same || row?.id != shownRow, from = if (same) (nav.shelf - shownShelf).sign else 0)
+        rail.show(cards, row?.title.orEmpty(), nav.card, f.zone == Zone.RAIL, jump = !same || row?.id != shownRow || returning && nav.card != shownCard, from = if (same) (nav.shelf - shownShelf).sign else 0)
         // A row with a name needs room for it, so everything above moves up a little.
         val lift = if (row?.title.isNullOrEmpty()) 0f else -52f * resources.displayMetrics.widthPixels / 1920f
         if (lift != raised) { raised = lift; for (v in arrayOf(headline, tabs)) v.animate().translationY(lift).setStartDelay(0).setDuration(170).setInterpolator(EASE) }
@@ -823,7 +834,11 @@ class HomeActivity : Activity() {
         shownTab = nav.tab
         shownRow = row?.id.orEmpty()
         shownShelf = nav.shelf
+        shownCard = nav.card
     }
+    /** Just back: things are where they are now, rather than on their way there. */
+    private var returning = false
+    private var shownCard = 0
     private var raised = 0f
 
     private fun empty(tab: Int): Card = when {

@@ -14,6 +14,7 @@ import dev.sysmoon.harbour.core.Caller
 import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.House
 import dev.sysmoon.harbour.core.Idling
+import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.Notice
 import dev.sysmoon.harbour.core.SceneKind
 import dev.sysmoon.harbour.link.FrontDoor
@@ -86,7 +87,10 @@ class SetupActions(private val closed: () -> Boolean) {
                 }, "silo sign-in").start()
             }
             // Films in Harbour itself. A trial, so it's off until asked for.
-            "/api/direct" -> Hub.silo.player.on = o.getBoolean("on")
+            "/api/direct" -> {
+                if (o.has("on")) Hub.silo.player.on = o.getBoolean("on")
+                o.optInt("rewind", -1).takeIf { it in Rewind.ALL }?.let { Hub.silo.player.rewind = it }
+            }
             "/api/profile" -> o.getString("id").let { id -> Hub.main.post { Hub.silo.choose(id) } }
             "/api/ferry" -> { Hub.ferry.pair(o.getString("pin").trim()); Hub.main.post { Hub.ferry.refresh() } }
             "/api/backgrounds" -> Hub.prefs.edit().putString("bg.mode", Mode.valueOf(o.getString("mode")).name).putBoolean("bg.slow", false).apply().also { Hub.backdrops.askAgain(); Hub.main.post(Hub::changed) }
@@ -171,6 +175,7 @@ class SetupActions(private val closed: () -> Boolean) {
                 .put("cameras", JSONArray(Hub.house.cameras)).put("mostCameras", House.MAX_CAMERAS).put("callers", JSONArray(Hub.house.callers.map { it.json() }))
                 .put("plain", JSONArray(Hub.house.plain)).put("weather", Hub.prefs.getString("ha.weather", "")).put("told", Hub.house.told).put("action", Hub.house.action).put("line", Hub.house.note))
             .put("silo", JSONObject().put("url", Hub.prefs.getString("silo.url", "")).put("ready", Hub.silo.ready).put("code", c?.shown).put("link", c?.link).put("last", Hub.prefs.getString("silo.last", "")).put("direct", Hub.silo.player.on)
+                .put("rewind", Hub.silo.player.rewind).put("rewinds", choices(Rewind.ALL.map { it to Rewind.said(it) }))
                 .put("ask", Hub.prefs.getBoolean("who.ask", true)).put("only", Hub.prefs.getBoolean("child.only", false)).put("rows", JSONArray(Hub.shelves[Hub.LIBRARY].map { "${it.title} (${it.cards.size})" })).put("carry", Hub.cards(Hub.CARRY_ON).size)
                 .put("profile", Hub.silo.profile?.id).put("profiles", JSONArray().apply { Hub.silo.profiles.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("pin", it.pin).put("child", it.child)) } }))
             .put("ferry", !Hub.prefs.getString("ferry.token", "").isNullOrEmpty())

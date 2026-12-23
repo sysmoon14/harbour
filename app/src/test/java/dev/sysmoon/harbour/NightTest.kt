@@ -75,7 +75,7 @@ class NightTest {
         "kids" -> listOf("Bluey", "Paddington", "Paddington 2")
         else -> listOf("Paddington", "Quiet Hours", "River Road", "The Lighthouse Keeper", "Small Hours", "Harbour Lights", "North")
     }
-    private fun item(t: String, more: String = "") = """{"content_id":"${t.lowercase().replace(' ', '-')}","type":"movie","title":"$t","year":2021,"runtime":96,"content_rating":"PG","genres":["Family","Adventure"],"backdrop_url":"/art/${t.length % 5}.png"$more}"""
+    private fun item(t: String, more: String = "") = """{"content_id":"${t.lowercase().replace(' ', '-')}","type":"movie","title":"$t","year":2021,"runtime":96,"content_rating":"PG","genres":["Family","Adventure"],"backdrop_url":"/art/${t.length % 5}.png","overlay_summary":{"resolution":"${if (t.length % 2 == 0) "2160p" else "1080p"}","hdr":"${if (t.length % 2 == 0) "DV HDR10" else ""}","audio":"${if (t.length % 2 == 0) "Atmos" else "EAC3"}","audio_channels":"5.1"}$more}"""
 
     private fun paint(n: Int, w: Int = 640, h: Int = 360): ByteArray {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -800,6 +800,16 @@ class NightTest {
         a.key(down, down, down, ok)
         assertEquals("gone at once", listOf("Paddington"), Hub.cards(Hub.CARRY_ON).map { it.title })
         until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/home/dismissals/next_up/ep9" && JSONObject(it.body).getString("series_id") == "nb" } }
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `back from watching something, it's first and the highlight is on it`() {
+        Hub.silo.player.on = true
+        val c = home(); val a = c.get()
+        a.key(right); assertEquals("ep9", Hub.cards(Hub.CARRY_ON)[nav(a).card].target)
+        a.key(ok); assertEquals("nothing moves while it can still be seen", listOf("Paddington", "Night Boats"), Hub.cards(Hub.CARRY_ON).map { it.title })
+        c.pause().stop(); assertEquals(listOf("Night Boats", "Paddington"), Hub.cards(Hub.CARRY_ON).map { it.title })
+        c.start(); assertEquals(dev.sysmoon.harbour.core.Focus(dev.sysmoon.harbour.core.Zone.RAIL, 0), nav(a).focus); c.resume(); shot(a.window.decorView, "n3-back-again")
         c.pause().stop().destroy()
     }
 

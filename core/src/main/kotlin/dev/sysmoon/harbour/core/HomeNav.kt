@@ -16,7 +16,8 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     var focus = Focus(Zone.RAIL, 0)
         private set
 
-    private class Line(val id: String, val count: Int)
+    /** [cards] and [shows] are only known of rows that came whole. */
+    private class Line(val id: String, val count: Int, val cards: List<String> = emptyList(), val shows: List<String> = emptyList())
     private val rows = Array(tabCount) { emptyList<Line>() }
     private val onRow = IntArray(tabCount)
     /** By shelf, so rows that come back in another order still know their card. */
@@ -34,9 +35,28 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     fun setCards(tab: Int, count: Int) = setShelves(tab, listOf("" to count))
 
     /** Each shelf's name for itself, and how many cards it has. Empty ones are left out. */
-    fun setShelves(tab: Int, shelves: List<Pair<String, Int>>) {
+    fun setShelves(tab: Int, shelves: List<Pair<String, Int>>) = lay(tab, shelves.map { Line(it.first, it.second) }, false)
+
+    /**
+     * The same, knowing what is on them. The highlight goes wherever its card has gone: what has just been watched
+     * comes back first in its row, or as that show's next episode. From the first place it doesn't move, because
+     * whatever is newest is there. [follow] is false when the highlight has already been moved along with its card.
+     */
+    fun setRows(tab: Int, shelves: List<Row>, follow: Boolean = true) =
+        lay(tab, shelves.map { r -> Line(r.id, r.cards.size, r.cards.map { it.id }, r.cards.map { it.silo?.series.orEmpty() }) }, follow)
+
+    private fun lay(tab: Int, next: List<Line>, follow: Boolean) {
         val was = rows[tab].getOrNull(onRow[tab])?.id
-        rows[tab] = shelves.filter { it.second > 0 }.map { Line(it.first, it.second) }
+        val before = rows[tab]
+        rows[tab] = next.filter { it.count > 0 }
+        if (follow) for (r in rows[tab]) {
+            val at = lastCard[tab][r.id]?.takeIf { it > 0 } ?: continue
+            val old = before.firstOrNull { it.id == r.id } ?: continue
+            val card = old.cards.getOrNull(at) ?: continue
+            val show = old.shows[at]
+            val to = r.cards.indexOf(card).let { if (it < 0 && show.isNotEmpty()) r.shows.indexOf(show) else it }
+            if (to >= 0) lastCard[tab][r.id] = to
+        }
         // Stay on the shelf you were on if it is still there, wherever it has moved to.
         onRow[tab] = rows[tab].indexOfFirst { it.id == was }.let { if (it >= 0) it else onRow[tab].coerceIn(0, maxOf(0, rows[tab].size - 1)) }
         rows[tab].forEach { r -> lastCard[tab][r.id]?.let { lastCard[tab][r.id] = it.coerceAtMost(r.count - 1) } }

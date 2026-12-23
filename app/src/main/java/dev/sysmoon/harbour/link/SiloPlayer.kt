@@ -12,6 +12,7 @@ import dev.sysmoon.harbour.core.Attempt
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Film
+import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.play.Talents
@@ -33,6 +34,11 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         get() = Hub.prefs.getBoolean("silo.direct", false)
         set(v) { Hub.prefs.edit().putBoolean("silo.direct", v).apply(); if (v) warm() }
 
+    /** How many seconds a film goes back after a pause, on this TV. */
+    var rewind: Int
+        get() = Hub.prefs.getInt("silo.rewind", Rewind.USUAL)
+        set(v) { Hub.prefs.edit().putInt("silo.rewind", v).apply() }
+
     private val asked = ConcurrentHashMap<String, FutureTask<JSONObject>>()
 
     /** Finding out what the TV can do takes a moment, so it's done before anyone wants a film. */
@@ -41,7 +47,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** Main thread. Silo is asked at once, while the player is still getting itself on screen. */
     fun open(card: Card, who: Profile, fresh: Boolean): Intent {
         val id = begin(card.target, who.id, if (fresh) 0.0 else null)
-        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo)
+        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind)
     }
 
     /** On a worker. The film's own lettering and the face of whoever is watching, which the home screen has already. */
