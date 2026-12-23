@@ -12,6 +12,8 @@ import android.view.animation.AnimationUtils
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Pen
 import dev.sysmoon.harbour.core.Strokes
+import java.util.Collections
+import java.util.WeakHashMap
 
 /** Colours, type and icons from the designs. Everything is laid out on a 1920 by 1080 grid. */
 object Kit {
@@ -26,15 +28,43 @@ object Kit {
     const val LIT_TEXT = 0xFF1B1606.toInt()
     const val LIT_SUB = 0xFF4A3D12.toInt()
 
-    lateinit var display: Typeface private set
-    lateinit var body: Typeface private set
-    lateinit var strong: Typeface private set
+    /** A child's screen: brighter yellow, and navy where grown-ups have black. */
+    const val SUN = 0xFFFFD23F.toInt()
+    const val NAVY = 0xFF0A1A5C.toInt()
+    private const val SHADE = 0x8C061454.toInt()
+
+    private lateinit var grown: List<Typeface>
+    private lateinit var small: List<Typeface>
+    private lateinit var fonts: () -> List<Typeface>
+    private val faces get() = if (young) small else grown
+    val display get() = faces[0]
+    val body get() = faces[1]
+    val strong get() = faces[2]
+
+    /** A child is watching, so everything is rounder and brighter. */
+    var young = false
+        private set
+    val gold get() = if (young) SUN else GOLD
+    /** For words on [gold]. */
+    val ink get() = if (young) NAVY else INK
+    private val written = Collections.newSetFromMap(WeakHashMap<Paint, Boolean>())
 
     fun load(context: Context) {
-        if (::display.isInitialized) return
-        display = Typeface.createFromAsset(context.assets, "outfit600.ttf")
-        body = Typeface.createFromAsset(context.assets, "inter500.ttf")
-        strong = Typeface.createFromAsset(context.assets, "inter600.ttf")
+        if (::grown.isInitialized) return
+        val assets = context.applicationContext.assets
+        fun set(vararg names: String) = names.map { Typeface.createFromAsset(assets, "$it.ttf") }
+        grown = set("outfit600", "inter500", "inter600")
+        fonts = { set("fredoka600", "nunito700", "nunito800") }
+    }
+
+    /** Main thread. Changes the lettering of everything there is; what has been measured needs measuring again. */
+    fun dress(child: Boolean) {
+        if (child == young) return
+        if (!::small.isInitialized) small = fonts()
+        val from = faces
+        young = child
+        val to = faces
+        synchronized(written) { for (p in written) from.indexOf(p.typeface).let { if (it >= 0) p.typeface = to[it] } }
     }
 
     fun text(face: Typeface, size: Float, colour: Int, tracking: Float = 0f) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
@@ -42,6 +72,21 @@ object Kit {
         textSize = size
         color = colour
         letterSpacing = tracking / size
+        synchronized(written) { written += this }
+    }
+
+    /** For words drawn into a picture that is kept: always the same, whoever is watching. Any thread. */
+    fun print(size: Float, colour: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = grown[0]; textSize = size; color = colour }
+
+    /** Words straight on the background. A child's is bright, so there they stand on a little navy edge. */
+    fun words(c: Canvas, s: String, x: Float, y: Float, p: Paint, drop: Float = 3f) {
+        if (young) {
+            val own = p.color
+            p.color = SHADE
+            c.drawText(s, x, y + drop, p)
+            p.color = own
+        }
+        c.drawText(s, x, y, p)
     }
 
     /** [s], or as much of it as fits in [width] with an ellipsis. */
@@ -106,6 +151,7 @@ object Icons {
         "bell" to "M6 16v-5a6 6 0 0 1 12 0v5l1.500 2h-15z M10 21h4",
         "dot" to "M12 9a3 3 0 1 0 0.01 0z",
         "gear" to "M10.19 5.24 L10.42 2.53 L13.58 2.53 L13.81 5.24 L15.50 5.94 L17.57 4.18 L19.82 6.43 L18.06 8.50 L18.76 10.19 L21.47 10.42 L21.47 13.58 L18.76 13.81 L18.06 15.50 L19.82 17.57 L17.57 19.82 L15.50 18.06 L13.81 18.76 L13.58 21.47 L10.42 21.47 L10.19 18.76 L8.50 18.06 L6.43 19.82 L4.18 17.57 L5.94 15.50 L5.24 13.81 L2.53 13.58 L2.53 10.42 L5.24 10.19 L5.94 8.50 L4.18 6.43 L6.43 4.18 L8.50 5.94z M12 8.800a3.200 3.200 0 1 0 0.010 0z",
+        "star" to "M12 3.4l2.500 5.400 5.900 0.700 -4.400 4 1.200 5.800 -5.200 -2.900 -5.200 2.900 1.200 -5.800 -4.400 -4 5.900 -0.700z",
         "plug" to "M4 7.500h16v5.500l-3 3.500H7l-3 -3.500z M8.500 12h7",
     )
     private val cache = HashMap<String, Path>()

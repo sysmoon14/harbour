@@ -60,6 +60,7 @@ class HomeActivity : Activity() {
     private lateinit var backdrop: Backdrop
     private lateinit var director: Director
     private lateinit var menu: FrameLayout
+    private lateinit var scrim: Scrim
     private lateinit var top: TopBar
     private lateinit var headline: Headline
     private lateinit var tabs: Tabs
@@ -115,7 +116,8 @@ class HomeActivity : Activity() {
         chooser.covering = { cover(choosing = it) }
         doorstep = Doorstep(this) {}.apply { alpha = 0f; visibility = View.INVISIBLE }
         menu = FrameLayout(this)
-        listOf(Scrim(this), top, headline, tabs, rail, dock).forEach(menu::addView)
+        scrim = Scrim(this)
+        listOf(scrim, top, headline, tabs, rail, dock).forEach(menu::addView)
         val root = FrameLayout(this)
         listOf(backdrop, menu, browse, chooser, rest, toast).forEach(root::addView)
         val k = resources.displayMetrics.widthPixels / 1920f
@@ -126,6 +128,8 @@ class HomeActivity : Activity() {
         setContentView(root)
         root.requestFocus()
         root.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        // A drawn scene is made to be written on. The dark goes and comes back with the pictures that need it.
+        backdrop.drawn = { scrim.animate().alpha(if (it) 0f else 1f).duration = 900 }
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
         window.addOnFrameMetricsAvailableListener(Frames(), Handler(frames.looper))
         takeData()
@@ -171,6 +175,8 @@ class HomeActivity : Activity() {
     override fun onPause() {
         director.stop()
         Hub.gate.release("home")
+        // Asked but not answered: whatever comes next, even another copy of this screen, has to ask again.
+        if (chooser.open && chooser.kind in WHO) Hub.askWho = true
         super.onPause()
     }
 
@@ -219,6 +225,7 @@ class HomeActivity : Activity() {
         val down = e.action == KeyEvent.ACTION_DOWN
         if (down) {
             Hub.gate.onInput()
+            backdrop.hush()
             if (resting) {
                 setResting(false)
                 askWho()
@@ -636,7 +643,20 @@ class HomeActivity : Activity() {
         if (chooser.open && chooser.kind in WHO) row()?.let { Hub.art.ahead(it.cards) }
     }
 
+    /** A child's screen is the same one in different clothes. Nobody gets them who has only been locked out of their own. */
+    private fun dress() {
+        val child = Hub.silo.profile?.child == true
+        // The lettering is shared, and another copy of this screen may have changed it.
+        if (child == dressed && child == Kit.young) return
+        dressed = child
+        Kit.dress(child)
+        for (layer in listOf(top, headline, tabs, rail, dock, browse, chooser, rest, toast)) layer.dress()
+        director.young = child
+    }
+    private var dressed = false
+
     private fun draw() {
+        dress()
         nav.setRoom(Hub.chips.isNotEmpty() || Hub.cameras.isNotEmpty())
         val gone = Hub.gone
         nav.hideTabs(gone)

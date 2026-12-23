@@ -9,6 +9,8 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
@@ -20,6 +22,7 @@ import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Immich
 import dev.sysmoon.harbour.core.Scene
 import dev.sysmoon.harbour.core.SceneKind
+import dev.sysmoon.harbour.core.Small
 import dev.sysmoon.harbour.core.Weather
 import dev.sysmoon.harbour.core.railStart
 import dev.sysmoon.harbour.link.Profile
@@ -47,6 +50,9 @@ abstract class Layer(context: Context) : View(context) {
     }
 
     protected abstract fun paint(c: Canvas)
+
+    /** After [Kit.dress]: the lettering has changed, so whatever was measured or chosen for it must be again. */
+    open fun dress() = invalidate()
 }
 
 /** Darkens the background behind the words, once, and never redraws. */
@@ -89,36 +95,67 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
     private val line = Kit.stroke(Kit.TEXT, 1.8f)
     private val dot = Kit.fill(Kit.GOLD)
 
+    /** A child's buttons are this much bigger all round, and the sky in their weather is coloured in. */
+    private var more = 0f
+    private val sky = Kit.stroke(Kit.TEXT, 1.4f).apply { style = Paint.Style.FILL_AND_STROKE }
+    private val rim = Kit.stroke(0xFFFFFFFF.toInt(), 4f)
+
     init { Glass.watch(this) }
+
+    override fun dress() {
+        val young = Kit.young
+        more = if (young) 4f else 0f
+        name.typeface = if (young) Kit.display else Kit.strong
+        name.textSize = if (young) 31f else 26f
+        date.typeface = if (young) Kit.strong else Kit.body
+        clock.textSize = if (young) 57f else 52f
+        line.strokeWidth = if (young) 2.8f else 1.8f
+        ring.color = Kit.gold
+        ring.strokeWidth = if (young) 8f else 5f
+        dot.color = Kit.gold
+        invalidate()
+    }
 
     override fun paint(c: Canvas) {
         val p = profile
         val who = p?.name ?: "Set up"
-        val x0 = if (p == null) 128f else 168f
+        val x0 = (if (p == null) 128f else 168f) + more * 1.5f
         val w = x0 - 96f + name.measureText(who) + if (p == null) 32f else 28f
         round(c, 96f, 96f + w, focused == WHO)
-        if (p != null) faces.draw(c, p, pictures.face(p), 129f, 80f, 25f)
-        c.drawText(who, x0, 89f, name)
-        var x = 96f + w + 18f
-        for ((i, icon) in ICONS.withIndex()) {
-            round(c, x, x + 64f, focused == i + 1)
-            Icons.draw(c, icon, x + 17f, 65f, 30f, line)
-            if (news && i + 1 == SETTINGS) c.drawCircle(x + 52f, 60f, 8f, dot)
-            x += 82f
+        if (p != null) {
+            faces.draw(c, p, pictures.face(p), 129f + more, 80f, 25f + more / 2f)
+            if (more > 0f) c.drawCircle(129f + more, 80f, 25f + more / 2f, rim)
         }
-        c.drawText(time, 1824f, 94f, clock)
+        c.drawText(who, x0, 89f + more / 3f, name)
+        var x = 96f + w + 18f
+        val wide = 64f + 2 * more
+        for ((i, icon) in ICONS.withIndex()) {
+            round(c, x, x + wide, focused == i + 1)
+            Icons.draw(c, icon, x + 17f + more / 2f, 65f - more / 2f, 30f + more, line)
+            if (news && i + 1 == SETTINGS) c.drawCircle(x + wide - 12f, 60f - more, 8f, dot)
+            x += wide + 18f
+        }
+        Kit.words(c, time, 1824f, 94f + more / 2f, clock)
         var right = 1824f - clock.measureText(time) - 26f
-        c.drawText(day, right, 94f, date)
+        Kit.words(c, day, right, 94f, date)
         weather?.let {
             right -= date.measureText(day) + 30f
-            c.drawText(it.words, right, 94f, date)
-            Icons.draw(c, it.icon, right - date.measureText(it.words) - 42f, 67f, 32f, line)
+            Kit.words(c, it.words, right, 94f, date)
+            val left = right - date.measureText(it.words)
+            if (more == 0f) Icons.draw(c, it.icon, left - 42f, 67f, 32f, line)
+            else {
+                sky.color = if (it.icon in BRIGHT) Kit.SUN else Kit.TEXT
+                Icons.draw(c, it.icon, left - 50f, 60f, 40f, sky)
+            }
         }
     }
 
     private fun round(c: Canvas, l: Float, r: Float, on: Boolean) {
-        Glass.pane(c, l, 48f, r, 112f, 32f)
-        if (on) c.drawRoundRect(l - 3f, 45f, r + 3f, 115f, 35f, 35f, ring)
+        val t = 48f - more
+        val b = 112f + more
+        Glass.pane(c, l, t, r, b, 32f + more)
+        val out = 3f + more / 2f
+        if (on) c.drawRoundRect(l - out, t - out, r + out, b + out, 32f + more + out, 32f + more + out, ring)
     }
 
     companion object {
@@ -126,6 +163,7 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
         const val FIND = 1
         const val SETTINGS = 2
         private val ICONS = listOf("find", "gear")
+        private val BRIGHT = setOf("sun", "moon", "bolt")
     }
 }
 
@@ -141,12 +179,36 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     private val art = Paint(Paint.FILTER_BITMAP_FLAG)
     private val place = RectF()
     private var shownAt = 0L
+    private var about = ""
+    private var does = ""
+    private var button = false
+    private val key = Kit.text(Kit.display, 23f, Kit.NAVY).apply { textAlign = Paint.Align.CENTER }
+    private val shade = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(0xFF061454.toInt(), PorterDuff.Mode.SRC_IN); alpha = 120 }
+    private val sun = Kit.fill(Kit.SUN)
+
+    override fun dress() {
+        title.letterSpacing = if (Kit.young) 0f else -2.5f / 92f
+        source.textSize = if (Kit.young) 28f else 26f
+        meta.typeface = if (Kit.young) Kit.strong else Kit.body
+        meta.textSize = if (Kit.young) 32f else 30f
+        hint.textSize = if (Kit.young) 30f else 26f
+        hint.color = if (Kit.young) 0xFFFFE36E.toInt() else Kit.GOLD
+        card?.let(::lay)
+        invalidate()
+    }
+
+    private fun lay(it: Card) {
+        lines = wrap(it.title)
+        about = if (Kit.young) Small.about(it) else it.meta
+        does = if (Kit.young) Small.does(it) else it.hint
+        button = Kit.young && Small.presses(it)
+    }
 
     fun show(next: Card?) {
         if (next == card) { if (next?.logo?.isNotEmpty() == true) invalidate(); return }
         if (next?.id != card?.id) shownAt = SystemClock.uptimeMillis()
         card = next
-        lines = next?.let { wrap(it.title) }.orEmpty()
+        next?.let(::lay)
         dot.color = when {
             next == null -> Kit.TEXT
             next.kind == CardKind.CHANNEL || next.source == "Ferry" -> Kit.GOLD
@@ -158,7 +220,8 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
 
     /** Two lines at most: a long title drops a size before it is cut. */
     private fun wrap(text: String): List<String> {
-        title.textSize = if (title.apply { textSize = 92f }.measureText(text) <= WIDTH) 92f else 72f
+        val large = if (Kit.young) 108f else 92f
+        title.textSize = if (title.apply { textSize = large }.measureText(text) <= WIDTH) large else if (Kit.young) 82f else 72f
         if (title.measureText(text) <= WIDTH) return listOf(text)
         val words = text.split(' ')
         var first = ""
@@ -175,23 +238,30 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
 
     override fun paint(c: Canvas) {
         val it = card ?: return
-        var y = 652f
-        if (it.hint.isNotEmpty()) { c.drawText(it.hint, 96f, y, hint); y -= 48f }
-        if (it.meta.isNotEmpty()) { c.drawText(Kit.cut(it.meta, meta, 1080f), 96f, y, meta); y -= 56f }
+        val young = Kit.young
+        var y = if (young) 646f else 652f
+        if (does.isNotEmpty()) {
+            // The button itself, for someone who can't read what to press.
+            if (button) { c.drawCircle(120f, y - 10f, 24f, sun); c.drawText("OK", 120f, y - 2f, key) }
+            Kit.words(c, does, if (button) 156f else 96f, y, hint)
+            y -= if (young) 58f else 48f
+        }
+        if (about.isNotEmpty()) { Kit.words(c, Kit.cut(about, meta, 1080f), 96f, y, meta); y -= if (young) 60f else 56f }
         val logo = pictures.lettering(it)
         if (logo != null) {
             place.set(96f, y + 10f - logo.height, 96f + logo.width, y + 10f)
+            if (young) { place.offset(0f, 5f); c.drawBitmap(logo, null, place, shade); place.offset(0f, -5f) }
             c.drawBitmap(logo, null, place, art)
             y = place.top - 34f
         } else {
             // Lettering already on this TV is here within a few frames, so don't flash the words first.
             val wait = 350 - (SystemClock.uptimeMillis() - shownAt)
             if (it.kind == CardKind.TITLE && pictures.coming(it) && wait > 0) postInvalidateDelayed(wait)
-            else lines.asReversed().forEachIndexed { up, line -> c.drawText(line, 92f, y - up * title.textSize * 1.02f, title) }
+            else lines.asReversed().forEachIndexed { up, line -> Kit.words(c, line, if (young) 94f else 92f, y - up * title.textSize * 1.02f, title, 7f) }
             y -= lines.size * title.textSize * 1.02f - title.textSize * .2f + 14f
         }
-        c.drawCircle(102f, y - 9f, 6f, dot)
-        c.drawText(it.source, 122f, y, source)
+        if (young) Icons.draw(c, "star", 92f, y - 28f, 36f, sun) else c.drawCircle(102f, y - 9f, 6f, dot)
+        Kit.words(c, it.source, if (young) 134f else 122f, y, source)
     }
 
     private companion object { const val WIDTH = 1080f }
@@ -201,7 +271,8 @@ class Tabs(context: Context, private val names: List<String>) : Layer(context) {
     private val label = Kit.text(Kit.strong, 28f, Kit.TEXT)
     private val gold = Kit.fill(Kit.GOLD)
     private val under = Kit.fill(Kit.TEXT)
-    private val widths = names.map { label.measureText(it) }
+    private var widths = names.map { label.measureText(it) }
+    private var gap = 40f
     private val spot = Glide(this, 0f, 130)
     private val heat = Glide(this, 0f, 110)
     private var selected = 0
@@ -215,9 +286,19 @@ class Tabs(context: Context, private val names: List<String>) : Layer(context) {
         invalidate()
     }
 
+    override fun dress() {
+        label.typeface = if (Kit.young) Kit.display else Kit.strong
+        label.textSize = if (Kit.young) 31f else 28f
+        widths = names.map { label.measureText(it) }
+        gap = if (Kit.young) 54f else 40f
+        gold.color = Kit.gold
+        under.color = if (Kit.young) Kit.SUN else Kit.TEXT
+        invalidate()
+    }
+
     private fun left(i: Int): Float {
         var x = 96f
-        for (n in 0 until i) if (n !in gone) x += widths[n] + 40f
+        for (n in 0 until i) if (n !in gone) x += widths[n] + gap
         return x
     }
 
@@ -229,22 +310,23 @@ class Tabs(context: Context, private val names: List<String>) : Layer(context) {
         val f = at - i
         val l = left(i) + (left(j) - left(i)) * f
         val w = widths[i] + (widths[j] - widths[i]) * f
+        val young = Kit.young
         if (hot > 0f) {
             gold.alpha = (255 * hot).toInt()
-            c.drawRoundRect(l - 18f, 700f, l + w + 18f, 750f, 14f, 14f, gold)
+            if (young) c.drawRoundRect(l - 24f, 686f, l + w + 24f, 746f, 30f, 30f, gold) else c.drawRoundRect(l - 18f, 700f, l + w + 18f, 750f, 14f, 14f, gold)
         }
         if (hot < 1f) {
             under.alpha = (255 * (1f - hot)).toInt()
-            c.drawRoundRect(l, 745f, l + w, 749f, 2f, 2f, under)
+            if (young) c.drawRoundRect(l, 738f, l + w, 746f, 4f, 4f, under) else c.drawRoundRect(l, 745f, l + w, 749f, 2f, 2f, under)
         }
         names.forEachIndexed { n, s ->
             if (n in gone) return@forEachIndexed
             label.color = when {
-                n != selected -> Kit.MUTED
-                hot > .5f -> Kit.INK
+                n != selected -> if (young) Kit.TEXT else Kit.MUTED
+                hot > .5f -> if (young) Kit.NAVY else Kit.INK
                 else -> Kit.TEXT
             }
-            c.drawText(s, left(n), 735f, label)
+            if (young && n == selected && hot > .5f) c.drawText(s, left(n), 727f, label) else Kit.words(c, s, left(n), if (young) 727f else 735f, label)
         }
     }
 }
@@ -312,13 +394,36 @@ class CardArt(private val view: View, private val pictures: Pictures) {
     private val fit = Matrix()
     private val spread = RectF()
 
+    // A child's card: a chunky white frame, and the name on a strip of its own.
+    private val frame = Kit.fill(0xFFFFFFFF.toInt())
+    private val inner = RectF(RIM, RIM, W - RIM, H - RIM)
+    private val foot = Path().apply { (ROUND - RIM).let { r -> addRoundRect(RIM, H - RIM - FOOT, W - RIM, H - RIM, floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r), Path.Direction.CW) } }
+    private val navy = Kit.fill(Kit.NAVY)
+    private val dim = Kit.fill(0xB30A1A5C.toInt())
+    private val halo = Kit.stroke(Kit.SUN, 9f)
+
+    /** The names need measuring again afterwards: ask for new [looks]. */
+    fun dress() {
+        label.typeface = if (Kit.young) Kit.display else Kit.strong
+        label.textSize = if (Kit.young) 25f else 23f
+    }
+
     /** Looks for [next], keeping those of [old] cards that are the same. */
     fun looks(next: List<Card>, old: List<Card>, had: List<Look>): List<Look> {
         val known = old.zip(had).associate { it.first.id to it.second }
         return next.map { card -> known[card.id]?.takeIf { o -> o.picture == card.picture && o.label == cut(card) } ?: Look(card.picture, cut(card), wrapBig(card.big)) }
     }
 
-    private fun cut(card: Card) = if (card.now.isNotEmpty()) Kit.cut(card.now, label, W - 36f) else if (card.big.isNotEmpty() && card.title == card.big) "" else Kit.cut(card.title, label, W - 36f)
+    /** A child's card has a frame, which takes a little of the room. */
+    private fun cut(card: Card): String {
+        val room = W - if (Kit.young) 48f else 36f
+        return when {
+            card.now.isNotEmpty() -> Kit.cut(card.now, label, room)
+            // Said large on the card already, but for a child a collection's name goes on the strip.
+            card.big.isNotEmpty() && card.title == card.big && !(Kit.young && card.kind == CardKind.COLLECTION) -> ""
+            else -> Kit.cut(card.title, label, room)
+        }
+    }
 
     private fun wrapBig(text: String): List<String> {
         if (text.isEmpty()) return emptyList()
@@ -333,6 +438,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
     }
 
     fun draw(c: Canvas, card: Card, look: Look, x: Float, y: Float, lift: Float) {
+        if (Kit.young) return chunky(c, card, look, x, y, lift)
         c.save()
         c.translate(x, y)
         if (lift > 0f) {
@@ -343,7 +449,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
             c.drawBitmap(shadow, null, spread, glow)
         }
         picture(card, look)
-        val seen = look.bitmap?.let { ((System.nanoTime() / 1_000_000 - look.bornAt) / 160f).coerceIn(0f, 1f) } ?: 0f
+        val seen = seen(look)
         if (seen < 1f) {
             plate.color = card.colour
             c.drawRoundRect(box, R, R, plate)
@@ -351,7 +457,6 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         if (seen > 0f) {
             look.paint.alpha = (255 * seen).toInt()
             c.drawRoundRect(box, R, R, look.paint)
-            if (seen < 1f) view.postInvalidateOnAnimation()
         }
         val titled = card.kind == CardKind.TITLE || card.kind == CardKind.COLLECTION
         if (titled && !look.named) c.drawRoundRect(box, R, R, shade)
@@ -376,6 +481,60 @@ class CardArt(private val view: View, private val pictures: Pictures) {
             c.drawRoundRect(-2f, -2f, W + 2f, H + 2f, R + 2f, R + 2f, ring)
         }
         c.restore()
+    }
+
+    private fun chunky(c: Canvas, card: Card, look: Look, x: Float, y: Float, lift: Float) {
+        c.save()
+        c.translate(x, y)
+        if (lift > 0f) {
+            val s = 1f + .05f * lift
+            c.scale(s, s, W / 2f, H / 2f)
+            c.rotate(-lift, W / 2f, H / 2f)
+            glow.alpha = (120 * lift).toInt()
+            spread.set(-60f, -36f, W + 60f, H + 84f)
+            c.drawBitmap(shadow, null, spread, glow)
+        }
+        c.drawRoundRect(box, ROUND, ROUND, frame)
+        picture(card, look)
+        val seen = seen(look)
+        val r = ROUND - RIM
+        if (seen < 1f) {
+            plate.color = card.colour
+            c.drawRoundRect(inner, r, r, plate)
+        }
+        if (seen > 0f) {
+            look.paint.alpha = (255 * seen).toInt()
+            c.drawRoundRect(inner, r, r, look.paint)
+        }
+        if (look.bitmap == null && card.kind != CardKind.COLLECTION) look.big.forEachIndexed { n, s -> c.drawText(s, 28f, 58f + n * 38f, big) }
+        if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", W - 72f, H - RIM - FOOT - 50f, 42f, faint)
+        val going = card.progress >= 0f
+        val said = look.label.isNotEmpty() && (card.now.isNotEmpty() || !look.named && card.kind != CardKind.APP)
+        if (said) {
+            c.drawPath(foot, navy)
+            c.drawText(look.label, 26f, if (going) H - 34f else H - 27f, label)
+        }
+        if (going) {
+            val t = H - RIM - 18f
+            // Straight on a picture, the bar needs something dark behind it.
+            if (!said) c.drawRoundRect(20f, t - 4f, W - 20f, t + 12f, 8f, 8f, dim)
+            c.drawRoundRect(24f, t, W - 24f, t + 8f, 4f, 4f, track)
+            bar.color = if (card.kind == CardKind.CHANNEL) Kit.LIVE else Kit.SUN
+            c.drawRoundRect(24f, t, 24f + maxOf(8f, (W - 48f) * card.progress), t + 8f, 4f, 4f, bar)
+        }
+        if (lift > 0f) {
+            halo.alpha = (255 * lift).toInt()
+            c.drawRoundRect(-4.5f, -4.5f, W + 4.5f, H + 4.5f, ROUND + 4.5f, ROUND + 4.5f, halo)
+        }
+        c.restore()
+    }
+
+    /** How far a picture has faded in. It starts from nothing, and that is the frame that has to ask for the rest. */
+    private fun seen(look: Look): Float {
+        if (look.bitmap == null) return 0f
+        val seen = ((System.nanoTime() / 1_000_000 - look.bornAt) / 160f).coerceIn(0f, 1f)
+        if (seen < 1f) view.postInvalidateOnAnimation()
+        return seen
     }
 
     private fun picture(card: Card, look: Look) {
@@ -409,6 +568,9 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         const val H = 184f
         const val R = 16f
         const val STRIP = 54f
+        private const val ROUND = 38f
+        private const val RIM = 8f
+        private const val FOOT = 54f
     }
 }
 
@@ -424,6 +586,13 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
     private val scroll = Glide(this, 0f, 150)
     private val heat = Glide(this, 1f, 110)
     private val title = Kit.text(Kit.strong, 26f, Kit.TEXT)
+
+    override fun dress() {
+        art.dress()
+        looks = art.looks(cards, emptyList(), emptyList())
+        title.textSize = if (Kit.young) 29f else 26f
+        invalidate()
+    }
 
     /** [from] is which way a different row comes in: 1 from below, -1 from above, 0 without any fuss. */
     fun show(next: List<Card>, title: String, index: Int, hot: Boolean, jump: Boolean, from: Int = 0) {
@@ -451,7 +620,7 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
         val at = spot.step()
         val x0 = 96f - scroll.step()
         val hot = heat.step()
-        if (name.isNotEmpty()) c.drawText(name, 96f, TOP - 28f, title)
+        if (name.isNotEmpty()) Kit.words(c, name, 96f, TOP - 28f, title)
         var top = -1
         for (i in cards.indices) {
             val x = x0 + i * STEP

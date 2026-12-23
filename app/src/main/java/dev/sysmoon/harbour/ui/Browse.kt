@@ -7,6 +7,7 @@ import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Finder
 import dev.sysmoon.harbour.core.Finding
+import dev.sysmoon.harbour.core.Small
 import kotlin.math.abs
 
 /**
@@ -50,6 +51,14 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     private var covered = false
 
     init { visibility = INVISIBLE; Glass.watch(this) }
+
+    override fun dress() {
+        art.dress()
+        looks = art.looks(cards, emptyList(), emptyList())
+        hint.color = Kit.gold
+        gold.color = Kit.gold
+        invalidate()
+    }
 
     fun collection(name: String, about: String) = begin(Kind.COLLECTION, name, Finder(emptyList(), 1, 5), about)
     fun search(speech: Boolean) = begin(Kind.SEARCH, "", Finder(Finding.keys + if (speech) listOf(Finding.SPEAK) else emptyList(), 6, 3, wideFrom = Finding.WIDE), START)
@@ -118,10 +127,11 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         else {
             val name = Kit.cut(card.title, title, if (search) 700f else 900f)
             c.drawText(name, x0, top, title)
-            if (search) c.drawText(Kit.cut(card.meta, meta, 1060f), x0, top + 42f, meta)
-            else c.drawText(Kit.cut(card.meta, meta, 1300f - title.measureText(name)), x0 + title.measureText(name) + 28f, top, meta)
+            val about = if (Kit.young) Small.about(card) else card.meta
+            if (search) c.drawText(Kit.cut(about, meta, 1060f), x0, top + 42f, meta)
+            else c.drawText(Kit.cut(about, meta, 1300f - title.measureText(name)), x0 + title.measureText(name) + 28f, top, meta)
             hint.textAlign = Paint.Align.RIGHT
-            c.drawText(card.hint, 1824f, if (search) top else 118f, hint)
+            c.drawText(if (Kit.young && Small.presses(card)) "OK  \u00b7  ${Small.does(card)}" else card.hint, 1824f, if (search) top else 118f, hint)
         }
         results(c, x0)
         c.restoreToCount(all)

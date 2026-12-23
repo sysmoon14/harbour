@@ -13,8 +13,8 @@ android {
         applicationId = "dev.sysmoon.harbour"
         minSdk = 28
         targetSdk = 35
-        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 9
-        versionName = System.getenv("HARBOUR_VERSION") ?: "0.6.1"
+        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 10
+        versionName = System.getenv("HARBOUR_VERSION") ?: "0.7.0"
     }
 
     // One fixed key, so every build installs over the last. It isn't in the repository: without it, builds use your own debug key.
@@ -42,7 +42,7 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     testOptions.unitTests.isIncludeAndroidResources = true
     testOptions.unitTests.all {
-        it.maxParallelForks = 2
+        it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
         // So a failure on GitHub says why in the log.
         it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }

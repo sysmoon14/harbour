@@ -103,6 +103,9 @@ class TvScreensTest {
     /** Goes down the open list to [id] and presses OK. */
     private fun choose(id: String) { repeat(8) { if (list.picked?.id == id) return key(ok); key(down) }; throw AssertionError("no $id in the list") }
 
+    /** Glass remembers what was last behind it, and that may have been another test's picture. */
+    @Before fun clearGlass() = dev.sysmoon.harbour.ui.Glass.behind(null)
+
     private fun shot(name: String) {
         val view = a.window.decorView
         looper.idleFor(Duration.ofSeconds(1))
@@ -212,7 +215,7 @@ class TvScreensTest {
         val before = Hub.updates
         swap(Updates(RuntimeApp.app))
         assertEquals("Harbour is now ${BuildConfig.VERSION_NAME}", Hub.updates.news())
-        assertEquals(HomeActivity::class.java.name, started()!!.component!!.className)
+        assertEquals(HomeActivity::class.java.name, a.packageManager.resolveActivity(started()!!, 0)!!.activityInfo.name)
         assertNull("only that once", started())
         swap(before)
         // Off watching something: never in front of that.

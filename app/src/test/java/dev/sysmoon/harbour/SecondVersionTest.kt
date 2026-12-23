@@ -122,6 +122,9 @@ class SecondVersionTest {
     private val ok = KeyEvent.KEYCODE_DPAD_CENTER; private val left = KeyEvent.KEYCODE_DPAD_LEFT; private val right = KeyEvent.KEYCODE_DPAD_RIGHT
     private val up = KeyEvent.KEYCODE_DPAD_UP; private val down = KeyEvent.KEYCODE_DPAD_DOWN; private val back = KeyEvent.KEYCODE_BACK
 
+    /** Glass remembers what was last behind it, and that may have been another test's picture. */
+    @Before fun clearGlass() = dev.sysmoon.harbour.ui.Glass.behind(null)
+
     private fun shot(view: View, name: String) {
         System.getenv("HARBOUR_SCENE")?.let { f ->
             fun find(v: View): Backdrop? = v as? Backdrop ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }

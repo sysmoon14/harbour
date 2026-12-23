@@ -14,6 +14,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
 import dev.sysmoon.harbour.core.Post
+import dev.sysmoon.harbour.link.FrontDoor
 import dev.sysmoon.harbour.ui.Dock
 import dev.sysmoon.harbour.ui.Doorstep
 import dev.sysmoon.harbour.ui.Kit
@@ -57,7 +58,7 @@ class RemoteService : AccessibilityService() {
 
     private fun goHome() {
         close()
-        startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        FrontDoor.open(this)
     }
 
     private fun toggle() { if (sheet != null) close() else sheet = Sheet(this, ::close).also { it.open() } }
@@ -146,7 +147,7 @@ class RemoteService : AccessibilityService() {
 /** This room's controls over any app. The app underneath keeps playing. */
 private class Sheet(context: Context, private val close: () -> Unit) : FrameLayout(context) {
     private val windows = context.getSystemService(WindowManager::class.java)
-    private val panel = Dock(context.also(Kit::load), lone = true) { close(); Hub.errand = Hub.onHome != null; context.startActivity(CameraActivity.of(context, it.entity)) }
+    private val panel = Dock(context.also(Kit::load), lone = true) { close(); Hub.errand = Hub.onHome != null; context.startActivity(CameraActivity.of(context, it.entity)) }.also { if (Kit.young) it.dress() }
     private val place = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, 0, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
     private var held = false

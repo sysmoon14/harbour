@@ -83,6 +83,17 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
 
     init { Glass.watch(this) }
 
+    override fun dress() {
+        ring.color = Kit.gold
+        level.color = Kit.gold
+        arrow.strokeWidth = if (Kit.young) 3.4f else 2f
+        below.color = if (Kit.young) Kit.TEXT else Kit.MUTED
+        cameras = emptyList()
+        // Names are cut to fit as they arrive, so take everything again.
+        name = STRANGE
+        invalidate()
+    }
+
     private val there get() = all.isNotEmpty() || cameras.isNotEmpty()
     private val showCameras get() = cameras.isNotEmpty() && choosing == null
     private val rows get() = (tiles.size + PanelNav.COLUMNS - 1) / PanelNav.COLUMNS
@@ -285,8 +296,8 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         for (s in said) { c.drawText(s, x, PILL_T + 43f, words); x += words.measureText(s) + 28f }
         if (there) Icons.draw(c, "up", x - 2f, PILL_T + 19f, 30f, arrow)
         if (next.isNotEmpty()) {
-            c.drawText(Kit.cut(next, below, 760f), 1782f, PILL_T + 43f, below)
-            arrow.color = Kit.MUTED
+            Kit.words(c, Kit.cut(next, below, 760f), 1782f, PILL_T + 43f, below)
+            arrow.color = below.color
             Icons.draw(c, "down", 1794f, PILL_T + 20f, 30f, arrow)
             arrow.color = Kit.TEXT
         }
@@ -297,7 +308,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         val heading = all.firstOrNull { it.entity == choosing }?.label ?: name.ifEmpty { "Home" }
         c.drawText(heading, PAD, 60f, title)
         if (!there) { value.color = Kit.MUTED; c.drawText(note, PAD, 130f, value); return }
-        hint.color = if (message.isNotEmpty() || turning != null) Kit.GOLD else Kit.MUTED
+        hint.color = if (message.isNotEmpty() || turning != null) Kit.gold else Kit.MUTED
         c.drawText(Kit.cut(help(), hint, RIGHT - LEFT - 2 * PAD - title.measureText(heading) - 40f), RIGHT - LEFT - PAD, 58f, hint)
         tiles.forEachIndexed { i, tile -> tile(c, i, tile) }
         if (showCameras) cameras(c)
@@ -322,13 +333,13 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
             c.drawText(tile.value, x + 86f, y + 84f - rise, value)
         }
         if (chip.big.isNotEmpty()) {
-            large.color = if (chip.lit) Kit.LIT_TEXT else if (dial != null) Kit.GOLD else Kit.TEXT
+            large.color = if (chip.lit) Kit.LIT_TEXT else if (dial != null) Kit.gold else Kit.TEXT
             c.drawText(chip.big, x + w - 28f, y + H / 2f + 16f - rise, large)
         }
         if (dial != null) {
             val at = ((dial.now - dial.min) / (dial.max - dial.min)).toFloat().coerceIn(0f, 1f)
             track.color = if (chip.lit) 0x331B1606 else 0x33FFFFFF
-            level.color = if (chip.lit) Kit.LIT_TEXT else Kit.GOLD
+            level.color = if (chip.lit) Kit.LIT_TEXT else Kit.gold
             c.drawRoundRect(x + 86f, y + H - 20f, x + w - 28f, y + H - 13f, 3.5f, 3.5f, track)
             c.drawRoundRect(x + 86f, y + H - 20f, x + 86f + (w - 114f) * at, y + H - 13f, 3.5f, 3.5f, level)
         }
@@ -386,6 +397,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
 
     private companion object {
         const val OPEN_MS = 210
+        const val STRANGE = "\u0000"
         const val PILL_L = 96f
         const val PILL_T = 990f
         const val PILL_H = 68f

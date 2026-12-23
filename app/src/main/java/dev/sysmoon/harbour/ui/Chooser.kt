@@ -73,6 +73,13 @@ class Chooser(context: Context) : Layer(context) {
 
     init { visibility = View.INVISIBLE; Glass.watch(this) }
 
+    override fun dress() {
+        gold.color = Kit.gold
+        ring.color = Kit.gold
+        tick.color = Kit.ink
+        invalidate()
+    }
+
     /** Already there when the screen appears, rather than fading over what was on it. */
     fun showAtOnce(kind: String, title: String, shape: Shape, choices: List<Choice>, start: Int) {
         show(kind, title, "", shape, choices, start)
@@ -172,7 +179,7 @@ class Chooser(context: Context) : Layer(context) {
             val on = i == grid.at
             c.drawRoundRect(x - 64f, y - 48f, x + 64f, y + 48f, 28f, 28f, if (on) gold else plate)
             if (!on) c.drawRoundRect(x - 63f, y - 47f, x + 63f, y + 47f, 27f, 27f, brim)
-            digit.color = if (on) Kit.INK else Kit.TEXT
+            digit.color = if (on) Kit.ink else Kit.TEXT
             if (it.id == "back") { Icons.draw(c, "back", x - 21f, y - 21f, 42f, icon.apply { color = digit.color }) } else c.drawText(it.id, x, y + 16f, digit)
         }
     }
@@ -233,11 +240,11 @@ class Chooser(context: Context) : Layer(context) {
         choices.forEachIndexed { i, _ -> c.drawRoundRect(96f, top + i * 92f, 896f, top + i * 92f + 78f, 24f, 24f, plate) }
         c.drawRoundRect(96f, top + at * 92f, 896f, top + at * 92f + 78f, 24f, 24f, gold)
         choices.forEachIndexed { i, it ->
-            label.color = if (abs(i - at) < .5f) Kit.INK else Kit.TEXT
+            label.color = if (abs(i - at) < .5f) Kit.ink else Kit.TEXT
             c.drawText(it.label, 128f, top + i * 92f + 50f, label)
             if (it.note.isEmpty()) return@forEachIndexed
             quiet.textAlign = Paint.Align.RIGHT
-            quiet.color = if (abs(i - at) < .5f) Kit.INK else Kit.MUTED
+            quiet.color = if (abs(i - at) < .5f) Kit.ink else Kit.MUTED
             c.drawText(Kit.cut(it.note, quiet, 700f - label.measureText(it.label)), 864f, top + i * 92f + 50f, quiet)
         }
         quiet.color = Kit.MUTED

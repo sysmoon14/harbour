@@ -1,12 +1,15 @@
 package dev.sysmoon.harbour.bg
 
 import android.graphics.Bitmap
+import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.QuietGate
 import dev.sysmoon.harbour.core.Rotation
 import dev.sysmoon.harbour.core.Scene
 import dev.sysmoon.harbour.core.SceneKind
+import dev.sysmoon.harbour.core.Toys
 import dev.sysmoon.harbour.link.Art
+import java.time.LocalTime
 import java.util.Random
 
 /**
@@ -17,6 +20,8 @@ import java.util.Random
  *
  * While resting it shows your own photos, if you chose any. They give way to a
  * landscape as the menus come back.
+ *
+ * For a child it is one of the drawn scenes instead of a landscape or an aerial.
  */
 class Director(private val view: Backdrop, private val store: Store, private val gate: QuietGate, private val onScene: (Scene?) -> Unit) {
     private val rotation = Rotation(Random())
@@ -24,6 +29,18 @@ class Director(private val view: Backdrop, private val store: Store, private val
     private var still: Scene? = null
     @Volatile private var resting = false
     private var turns = 0
+    private val toys = Toybox(Hub.app)
+    /** What is up was chosen for somebody else. */
+    private var stale = false
+
+    /** A child is watching. */
+    var young = false
+        set(v) {
+            if (field == v) return
+            field = v
+            stale = true
+            if (running) { view.stopAerial(); Hub.main.postDelayed(cover, 1_200); nextStill(first = true); schedule(if (v) STILL_MS else FIRST_CLIP_MS) }
+        }
     private val failures = HashMap<String, Int>()
     private val change = Runnable { change() }
     /** Once the picture has faded over a finished clip, the decoder and the surface go. */
@@ -32,13 +49,15 @@ class Director(private val view: Backdrop, private val store: Store, private val
     fun start() {
         if (running) return
         running = true
-        if (still == null || !resting && (still?.kind == SceneKind.OWN || Mode.now() == Mode.PLAIN)) nextStill(first = true)
-        schedule(if (resting && Idle.now() != Idle.HOME) OWN_MS else FIRST_CLIP_MS)
+        view.wake(true)
+        if (stale || !resting && still?.kind == SceneKind.OWN || !young && (still == null || !resting && Mode.now() == Mode.PLAIN)) nextStill(first = true)
+        schedule(if (resting && Idle.now() != Idle.HOME) OWN_MS else if (young) STILL_MS else FIRST_CLIP_MS)
         store.refill({ !running })
     }
 
     fun stop() {
         running = false
+        view.wake(false)
         Hub.main.removeCallbacks(change)
         view.stopAerial()
     }
@@ -52,7 +71,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
             view.stopAerial()
             Hub.main.postDelayed(cover, 1_200)
             nextStill(first = !on)
-            schedule(if (on) OWN_MS else FIRST_CLIP_MS)
+            schedule(if (on) OWN_MS else if (young) STILL_MS else FIRST_CLIP_MS)
         }
     }
 
@@ -77,13 +96,13 @@ class Director(private val view: Backdrop, private val store: Store, private val
         val mode = Mode.now()
         val own = ownTurn()
         // Resting, there are no menus to slow down, so any TV can have its aerials.
-        val aerial = if (own) Idle.now() == Idle.BOTH && ++turns % OWN_PER_CLIP == 0 else mode == Mode.MIX || mode == Mode.AERIALS
+        val aerial = if (own) Idle.now() == Idle.BOTH && ++turns % OWN_PER_CLIP == 0 else !young && (mode == Mode.MIX || mode == Mode.AERIALS)
         val clip = if (aerial) rotation.next(store.ready, SceneKind.AERIAL) else null
         if (clip == null) {
             nextStill()
             if (own) return schedule(OWN_MS)
             // On a new TV nothing has arrived yet, so look again soon.
-            return schedule(if (still == null) 3_000 else STILL_MS)
+            return schedule(if (still == null && !young) 3_000 else STILL_MS)
         }
         Hub.main.removeCallbacks(cover)
         store.onScreen = clip.key
@@ -98,11 +117,13 @@ class Director(private val view: Backdrop, private val store: Store, private val
     }
 
     private fun nextStill(first: Boolean = false) {
+        stale = false
         val w = view.width.takeIf { it > 0 } ?: view.resources.displayMetrics.widthPixels
         val h = view.height.takeIf { it > 0 } ?: view.resources.displayMetrics.heightPixels
         Hub.io.execute {
             val ready = store.load()
             val own = ownTurn()
+            if (young && !own) return@execute nextToy(first, w, h)
             val last = if (first && !own) ready.firstOrNull { it.key == Hub.prefs.getString("bg.last", null) } else null
             val scene = if (!own && Mode.now() == Mode.PLAIN) null else last ?: rotation.next(ready, if (own) SceneKind.OWN else SceneKind.PHOTO)
             if (scene == null) return@execute clearLater()
@@ -112,7 +133,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
             val frosted = if (own) null else runCatching { Art.frosted(file) }.getOrNull()
             Hub.main.post {
                 // Woken while it was being decoded: your photos stay off the menus.
-                if (own && !resting) return@post
+                if (own && !resting || young && !own) return@post
                 still = scene
                 view.show(picture, frosted)
                 if (!view.playing) onScene(scene)
@@ -121,16 +142,32 @@ class Director(private val view: Backdrop, private val store: Store, private val
         }
     }
 
+    /** On a worker. The last one again on the way in, as with the landscapes. */
+    private fun nextToy(first: Boolean, w: Int, h: Int) {
+        val toy = Toys.next(toys.all, LocalTime.now().hour, Hub.prefs.getString(TOY, null), keep = first) ?: return
+        val set = try { toys.open(toy, w, h) } catch (e: Exception) { Log.w("Harbour", "Scene ${toy.name}: $e"); return }
+        Hub.main.post {
+            if (!young || ownTurn()) return@post
+            still = null
+            view.show(set.back, set.frosted, set.cast)
+            onScene(null)
+            Hub.prefs.edit().putString(TOY, toy.name).apply()
+        }
+    }
+
     /** Nothing else to show, so one of your photos must not be left up, nor anything once you've chosen plain. */
     private fun clearLater() = Hub.main.post {
-        val up = still ?: return@post
-        if (up.kind != SceneKind.OWN && Mode.now() != Mode.PLAIN) return@post
+        if (young) return@post
+        val up = still
+        // Nor may a child's scene stay for a grown-up.
+        if (if (up == null) !view.cartoon else up.kind != SceneKind.OWN && Mode.now() != Mode.PLAIN) return@post
         still = null
         view.clear()
         onScene(null)
     }.let { }
 
     private companion object {
+        const val TOY = "bg.toy"
         const val FIRST_CLIP_MS = 8_000L
         const val BETWEEN_MS = 45_000L
         const val STILL_MS = 120_000L

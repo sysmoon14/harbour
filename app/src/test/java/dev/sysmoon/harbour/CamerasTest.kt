@@ -60,6 +60,9 @@ class CamerasTest {
         throw AssertionError("Never happened: $what\n" + house.asked.joinToString("\n"))
     }
 
+    /** Glass remembers what was last behind it, and that may have been another test's picture. */
+    @Before fun clearGlass() = dev.sysmoon.harbour.ui.Glass.behind(null)
+
     private fun shot(view: View, name: String, w: Int = 1920, h: Int = 1080) {
         looper.idleFor(Duration.ofMillis(400))
         view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))

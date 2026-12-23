@@ -223,6 +223,9 @@ class ImmichTest {
         c.pause().stop().destroy()
     }
 
+    /** Glass remembers what was last behind it, and that may have been another test's picture. */
+    @Before fun clearGlass() = dev.sysmoon.harbour.ui.Glass.behind(null)
+
     private fun shot(view: View, name: String) {
         view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
         view.layout(0, 0, 1920, 1080)

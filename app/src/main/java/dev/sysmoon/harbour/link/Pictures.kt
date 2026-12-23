@@ -166,7 +166,7 @@ class Art(context: Context) : Pictures {
         c.drawBitmap(soft, null, RectF(0f, 0f, W.toFloat(), H.toFloat()), SMOOTH)
         val wide = H * 2 / 3
         c.drawBitmap(decode(file, wide, H, hardware = false), (W - wide).toFloat(), 0f, null)
-        val words = Kit.text(Kit.display, 31f, Kit.TEXT)
+        val words = Kit.print(31f, Kit.TEXT)
         val room = W - wide - 40f
         val lines = ArrayList<String>()
         for (w in card.title.split(' ')) {

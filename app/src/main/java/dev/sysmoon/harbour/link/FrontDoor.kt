@@ -7,11 +7,21 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import dev.sysmoon.harbour.HomeActivity
 
 /** Which app this TV opens on: after a power cut, an update, or Back out of an app. */
 object FrontDoor {
     fun ours(context: Context): Boolean =
         context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
+
+    /**
+     * Opens the home screen. When Harbour is the TV's home screen it has to be asked for the way Android does it:
+     * asked for by name, Android makes a second copy beside its own.
+     */
+    fun open(context: Context) {
+        val home = if (ours(context)) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(context.packageName) else Intent(context, HomeActivity::class.java)
+        context.startActivity(home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    }
 
     /** Android's own question, whether to use Harbour. False if this TV doesn't have one. */
     fun ask(from: Activity, code: Int): Boolean {

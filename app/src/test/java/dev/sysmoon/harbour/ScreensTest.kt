@@ -82,6 +82,9 @@ class ScreensTest {
         dispatchKeyEvent(KeyEvent(t, t + holdMs, KeyEvent.ACTION_UP, code, 0))
     }
 
+    /** Glass remembers what was last behind it, and that may have been another test's picture. */
+    @Before fun clearGlass() = dev.sysmoon.harbour.ui.Glass.behind(null)
+
     private fun shot(view: View, name: String) {
         looper.idleFor(Duration.ofSeconds(1))
         view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
@@ -171,7 +174,9 @@ class ScreensTest {
         assertNull("Android gets its answer before any work starts", shadowOf(s).peekNextStartedActivity())
         looper.idle()
         val home: Intent = shadowOf(s).nextStartedActivity
-        assertEquals(HomeActivity::class.java.name, home.component!!.className)
+        // This is the TV's home screen, so it's asked for as one: by name there would be two of it.
+        assertNull(home.component); assertTrue(home.hasCategory(Intent.CATEGORY_HOME)); assertEquals(s.packageName, home.`package`)
+        assertEquals(HomeActivity::class.java.name, s.packageManager.resolveActivity(home, 0)!!.activityInfo.name)
         press(KeyEvent.KEYCODE_HOME, KeyEvent.ACTION_DOWN); looper.idleFor(Duration.ofMillis(600)); press(KeyEvent.KEYCODE_HOME, KeyEvent.ACTION_UP)
         assertNull("holding raises the room, not home", shadowOf(s).nextStartedActivity)
     }

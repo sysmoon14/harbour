@@ -155,6 +155,9 @@ class NightTest {
     private fun <T : View> find(v: View, type: Class<T>): T = seek(v, type)!!
     private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
 
+    /** Glass remembers what was last behind it, and that may have been another test's picture. */
+    @Before fun clearGlass() = dev.sysmoon.harbour.ui.Glass.behind(null)
+
     private fun shot(view: View, name: String) {
         System.getenv("HARBOUR_SCENE")?.let { f -> val b = BitmapFactory.decodeFile(f); find(view, Backdrop::class.java).show(b, Art.frosted(b)) }
         view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
@@ -428,6 +431,163 @@ class NightTest {
         assertTrue(Hub.silo.locked); assertEquals(setOf(Hub.LIVE, Hub.APPS), Hub.gone)
         a.key(right); assertEquals("one along from Carry on", Hub.LIBRARY, nav(a).tab)
         c.pause().stop().destroy()
+    }
+
+    private fun <T> its(a: HomeActivity, name: String): T { @Suppress("UNCHECKED_CAST") return HomeActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(a) as T }
+    private fun child() {
+        people = people.replace(""""name":"Kids",""", """"name":"Kids","is_child":true,""")
+        Hub.silo.loadProfiles(); until("Silo says so") { Hub.silo.profiles.any { it.child } }
+    }
+    /** The screen as it is, with its own background. */
+    private fun still(view: View, name: String? = null): Bitmap {
+        view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, 1920, 1080)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        repeat(8) { view.draw(Canvas(b)); Thread.sleep(120); looper.idleFor(Duration.ofMillis(300)) }
+        b.eraseColor(0)
+        view.draw(Canvas(b))
+        if (name != null) { File("build/screens").mkdirs(); File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        return b
+    }
+
+    @Test fun `a child's screen is drawn for them, and goes when they do`() {
+        child()
+        Hub.put(Hub.LIVE, listOf(Card("ferry:1", CardKind.CHANNEL, "Bravo", "Ferry", now = "The Big Garden", progress = .4f, big = "Bravo")), save = false)
+        Hub.put(Hub.APPS, listOf("Silo", "Ferry").map { Card("app:$it", CardKind.APP, it, "App", hint = "OK opens it", big = it, target = "$it/.Main") }, save = false)
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        val behind = find(root, Backdrop::class.java)
+        until("the house") { Hub.house.weather != null && Hub.chips.size == 2 && Hub.chips.none { it.value.isEmpty() } }
+        val before = still(root, "c0-grown")
+        assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(behind.cartoon)
+        Hub.silo.choose("kids"); looper.idle()
+        assertTrue(dev.sysmoon.harbour.ui.Kit.young)
+        until("a scene") { behind.cartoon }; 
+        until("their rows") { library().firstOrNull()?.second == titles("kids") }
+        still(root, "c1-carry-on")
+        a.key(right)
+        still(root, "c2-next")
+        a.key(up); still(root, "c3-tabs")
+        a.key(right, down); still(root, "c4-live")
+        a.key(up, right, down); still(root, "c5-films")
+        a.key(down); until("the collections") { nav(a).shelf == 1 }; still(root, "c6-collections")
+        a.key(up, up, right, down); still(root, "c7-apps")
+        a.key(down); still(root, "c8-room"); a.key(back)
+        a.key(up, up); still(root, "c9-who"); a.key(ok); still(root, "c10-choose"); a.key(back)
+        a.key(back)
+        // The grown-ups' is as it was, to the last dot.
+        a.key(back); a.key(up); Hub.silo.choose("ana"); looper.idle()
+        assertFalse(dev.sysmoon.harbour.ui.Kit.young)
+        until("the scene has gone, even with nothing to put there instead") { !behind.cartoon }
+        until("their rows") { library().firstOrNull()?.second == titles("ana") }
+        a.key(down, back); nav(a).reset(); a.key(left); looper.idleFor(Duration.ofSeconds(3))
+        val after = still(root, "c11-grown-again")
+        // All but the clock, which may have moved on.
+        for (b in listOf(before, after)) Canvas(b).drawRect(1640f, 20f, 1900f, 120f, Paint())
+        val off = (0 until 1080 step 2).flatMap { y -> (0 until 1920 step 2).filter { before.getPixel(it, y) != after.getPixel(it, y) }.map { it to y } }
+        assertEquals("as it was before, but not from ${off.minOfOrNull { it.first }},${off.minOfOrNull { it.second }} to ${off.maxOfOrNull { it.first }},${off.maxOfOrNull { it.second }}", 0, off.size)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `the character bobs, but never while anyone is pressing or nobody can see`() {
+        // Otherwise every animation is over the moment it starts.
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true); org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        val a = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        dev.sysmoon.harbour.ui.Kit.load(a)
+        val behind = Backdrop(a); a.setContentView(behind); behind.wake(true)
+        val changes = ArrayList<Boolean>(); behind.drawn = { changes += it }
+        fun after(ms: Long): Boolean { repeat((ms / 50).toInt()) { looper.idleFor(Duration.ofMillis(50)) }; return behind.lively }
+        fun cast() = dev.sysmoon.harbour.bg.Cast(Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888), 1200, 500, null, 0, 0)
+        val back = Bitmap.createBitmap(192, 108, Bitmap.Config.ARGB_8888)
+        behind.show(back, null, cast())
+        assertFalse("still arriving", after(1_000)); assertTrue(after(2_500))
+        behind.hush(); assertFalse(behind.lively); assertFalse(after(1_300))
+        behind.hush(); assertFalse("each press starts the wait again", after(1_300)); assertTrue(after(400))
+        behind.wake(false); assertFalse(behind.lively); assertFalse(after(4_000))
+        behind.wake(true); assertTrue(after(1_700))
+        behind.show(back, null, cast()); assertFalse("the last one goes", behind.lively); assertTrue("and the next is as lively", after(4_000))
+        behind.show(back, null); assertFalse(behind.lively); assertFalse(after(4_000)); assertFalse(behind.cartoon)
+        assertEquals("the dark goes once and comes back once", listOf(true, false), changes)
+    }
+
+    @Test fun `only a child gets the child's screen`() {
+        child(); letMumIn()
+        val c = home(); val a = c.get()
+        Hub.silo.lock(); looper.idle()
+        assertTrue("it might be anyone", Hub.silo.young)
+        assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(find(a.window.decorView, Backdrop::class.java).cartoon)
+        // Another copy of the screen has a child, and this one is still in front of a grown-up.
+        dev.sysmoon.harbour.ui.Kit.dress(true); Hub.changed(); looper.idleFor(Duration.ofSeconds(1))
+        assertFalse(dev.sysmoon.harbour.ui.Kit.young)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `a child's frame takes room from their names, and nobody else's`() {
+        val a = org.robolectric.RuntimeEnvironment.getApplication()
+        val kit = dev.sysmoon.harbour.ui.Kit
+        kit.load(a)
+        val art = dev.sysmoon.harbour.ui.CardArt(View(a), object : dev.sysmoon.harbour.ui.Pictures {
+            override fun card(card: Card): dev.sysmoon.harbour.ui.Drawn? = null
+            override fun lettering(card: Card): Bitmap? = null
+            override fun coming(card: Card) = false
+            override fun face(profile: Profile): Bitmap? = null
+        })
+        fun shown(name: String) = art.looks(listOf(Card("t", CardKind.TITLE, name, "Silo")), emptyList(), emptyList())[0].label
+        fun widest(size: Float, room: Float): String { val p = kit.text(kit.strong, size, 0); var s = "Night"; while (p.measureText(s + "i") <= room) s += "i"; return s }
+        val name = widest(23f, 290f)
+        assertEquals("right up to the edge, as ever", name, shown(name)); assertTrue(shown(name + "i").endsWith("\u2026"))
+        kit.dress(true); art.dress()
+        assertTrue(shown(name).endsWith("\u2026"))
+        kit.dress(false); art.dress()
+        assertEquals(name, shown(name))
+    }
+
+    @Test fun `every drawn scene opens`() {
+        val box = dev.sysmoon.harbour.bg.Toybox(a11y())
+        assertEquals(8, box.all.size); assertTrue(box.all.any { it.night } && box.all.any { !it.night })
+        for (toy in box.all) {
+            val s = box.open(toy, 1920, 1080)
+            assertEquals(toy.name, 1920 to 1080, s.back.width to s.back.height)
+            assertTrue(toy.name, s.frosted != null && s.cast.friend.width > 100 && (s.cast.front != null) == toy.hasFront)
+            assertTrue("${toy.name} fits", toy.friendX >= 0 && toy.friendX + s.cast.friend.width <= 1920 && toy.friendY >= 0)
+        }
+    }
+    private fun a11y() = org.robolectric.RuntimeEnvironment.getApplication()
+
+    @Test fun `asked and not answered, it is asked again wherever home opens next`() {
+        letMumIn()
+        Hub.askWho = true
+        val c = home(); assertEquals("who", chooser(c.get()).kind); assertTrue(chooser(c.get()).open)
+        // Android starts its own copy of the home screen in front of this one.
+        c.pause()
+        val d = home()
+        assertTrue(chooser(d.get()).open); assertEquals("who", chooser(d.get()).kind)
+        c.stop().destroy(); d.pause().stop().destroy()
+    }
+
+    @Test fun `a picture that came while the screen was covered fades in by itself`() {
+        val a = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        dev.sysmoon.harbour.ui.Kit.load(a)
+        var there: dev.sysmoon.harbour.ui.Drawn? = null
+        val rail = dev.sysmoon.harbour.ui.Rail(a, object : dev.sysmoon.harbour.ui.Pictures {
+            override fun card(card: Card) = there
+            override fun lettering(card: Card): Bitmap? = null
+            override fun coming(card: Card) = false
+            override fun face(profile: Profile): Bitmap? = null
+        })
+        a.setContentView(rail); looper.idleFor(Duration.ofSeconds(1))
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        val picture = dev.sysmoon.harbour.ui.Drawn(BitmapFactory.decodeByteArray(paint(2), 0, paint(2).size), named = true)
+        // More than one, as the first is slow to draw, and it's a quick one that used to get stuck.
+        val stuck = (1..8).count {
+            there = null
+            rail.show(listOf(Card("t$it", CardKind.TITLE, "Bluey", "Silo", art = "http://x/$it.png")), "", 0, hot = true, jump = true)
+            rail.draw(Canvas(b)); looper.idleFor(Duration.ofSeconds(1)); rail.draw(Canvas(b)); looper.idleFor(Duration.ofSeconds(1))
+            there = picture
+            shadowOf(rail).clearWasInvalidated()
+            rail.draw(Canvas(b)); looper.idleFor(Duration.ofMillis(50))
+            !shadowOf(rail).wasInvalidated()
+        }
+        assertEquals("nobody has pressed anything", 0, stuck)
     }
 
     private fun nav(a: HomeActivity) = HomeActivity::class.java.getDeclaredField("nav").apply { isAccessible = true }.get(a) as dev.sysmoon.harbour.core.HomeNav
