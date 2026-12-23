@@ -15,6 +15,7 @@ import dev.sysmoon.harbour.core.Idling
 import dev.sysmoon.harbour.core.Immich
 import dev.sysmoon.harbour.core.Kept
 import dev.sysmoon.harbour.core.QuietGate
+import dev.sysmoon.harbour.core.Rotation
 import dev.sysmoon.harbour.core.Scene
 import dev.sysmoon.harbour.core.SceneKind
 import dev.sysmoon.harbour.core.Shelf
@@ -22,6 +23,7 @@ import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.Net
 import java.io.File
 import java.time.LocalDate
+import java.util.Random
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -37,6 +39,11 @@ class Store(private val context: Context, private val gate: QuietGate) {
     private val asks = AtomicInteger()
     /** The last ask that was answered, and when it is worth asking for more. */
     @Volatile private var rest = -1 to 0L
+
+    /** One for the home screen and the TV's screensaver, whichever is up, so neither shows again what the other just has. */
+    val rotation = Rotation(Random(), File(dir, "seen")) { Hub.io.execute(it) }
+    /** Your photos as last asked for. Any others go first when there are too many. */
+    @Volatile private var wanted = emptySet<String>()
 
     @Volatile var ready = emptyList<Scene>()
         private set
@@ -91,17 +98,18 @@ class Store(private val context: Context, private val gate: QuietGate) {
     }
 
     /**
-     * The household's photos, redrawn every day. Yesterday's go once today's are
-     * here, so a photo deleted or taken out of an album is off the TV by the next
-     * day. If Immich can't be reached, yesterday's stay.
+     * The household's photos, looked at again every day. Those that have been shown
+     * make way for others, and one deleted or taken out of an album is off the TV by
+     * the next day. If Immich can't be reached, they all stay.
      */
     private fun own(cancelled: () -> Boolean): Boolean {
         if (!Hub.immich.ready) { forgetOwn(); return true }
         // By the clock on the wall, because "on this day" is.
         val today = LocalDate.now().toEpochDay()
-        if (Hub.prefs.getLong("bg.day.OWN", 0) == today) return true
+        if (Hub.prefs.getLong("bg.drawn.OWN", 0) == today) return true
         return try {
-            val wanted = Hub.immich.find(OWN)
+            val wanted = Hub.immich.find(OWN, ready.filter { it.kind == SceneKind.OWN }.mapTo(HashSet()) { it.key }, rotation.seen())
+            this.wanted = wanted.mapTo(HashSet()) { it.key }
             take(wanted, OWN, Hub.prefs.getStringSet("bg.bad", emptySet()).orEmpty(), cancelled)
             if (!Hub.immich.ready) { forgetOwn(); return true }
             finish(wanted, today, cancelled)
@@ -118,7 +126,7 @@ class Store(private val context: Context, private val gate: QuietGate) {
         if (cancelled()) return
         val keep = wanted.mapTo(HashSet()) { it.key }
         remove(ready.filter { it.kind == SceneKind.OWN && it.key !in keep }.map { it.key })
-        Hub.prefs.edit().putLong("bg.day.OWN", today).apply { if (wanted.isEmpty()) putString("bg.note.OWN", "Nothing matched today") else remove("bg.note.OWN") }.apply()
+        Hub.prefs.edit().putLong("bg.drawn.OWN", today).apply { if (wanted.isEmpty()) putString("bg.note.OWN", "Nothing matched today") else remove("bg.note.OWN") }.apply()
     }
 
     /**
@@ -130,7 +138,9 @@ class Store(private val context: Context, private val gate: QuietGate) {
     /** Takes the household's photos off this TV, half-finished ones too. */
     @Synchronized private fun forgetOwn() {
         load()
-        Hub.prefs.edit().remove("bg.day.OWN").apply()
+        wanted = emptySet()
+        if (!Hub.immich.connected) rotation.forget(SceneKind.OWN)
+        Hub.prefs.edit().remove("bg.drawn.OWN").apply()
         remove(ready.filter { it.kind == SceneKind.OWN }.map { it.key })
         dir.listFiles()?.filter { SceneKind.OWN.ending in it.name }?.forEach { it.delete() }
     }
@@ -163,6 +173,7 @@ class Store(private val context: Context, private val gate: QuietGate) {
             if (scene.key in bad || ready.any { it.key == scene.key }) continue
             val limit = if (scene.kind == SceneKind.AERIAL) 130L * MB else 6L * MB
             val own = scene.kind == SceneKind.OWN
+            if (own && full()) return
             val got = try {
                 Net.download(if (own) Hub.immich.picture(scene) else scene.url, file(scene), limit, if (own) Hub.immich.headers() else emptyMap(), follow = !own) { gate.awaitQuiet(cancelled) }
             } catch (e: Exception) {
@@ -184,12 +195,20 @@ class Store(private val context: Context, private val gate: QuietGate) {
         }
     }
 
+    private fun budget() = Shelf.budget(dir.usableSpace, dir.listFiles()?.sumOf { it.length() } ?: 0)
+
+    /** Your photos may have half of the space, so a TV with little to spare makes do with fewer. */
+    private fun full() = ready.sumOf { if (it.key in wanted) file(it).length() else 0L } + MB > budget() / 2
+
     private fun tidy() {
         val kept = ready.map { Kept(it.key, file(it).length(), file(it).lastModified()) }
-        val used = dir.listFiles()?.sumOf { it.length() } ?: 0
+        val budget = budget()
         fun over(kind: SceneKind, most: Int) = kept.filter { it.key.endsWith(kind.ending) }.sortedBy { it.savedAt }.let { it.take((it.size - most).coerceAtLeast(0)) }
-        val spare = over(SceneKind.PHOTO, 36) + over(SceneKind.OWN, OWN * 2)
-        remove((spare + Shelf.evict(kept - spare.toSet(), Shelf.budget(dir.usableSpace, used), onScreen)).map { it.key })
+        val own = kept.filter { it.key.endsWith(SceneKind.OWN.ending) }
+        val gone = Shelf.trim(own, OWN, budget / 2, wanted)
+        val spare = over(SceneKind.PHOTO, 36)
+        val room = budget - own.sumOf { it.bytes } + gone.sumOf { it.bytes }
+        remove((gone + spare + Shelf.evict(kept - own.toSet() - spare.toSet(), room, onScreen)).map { it.key })
     }
 
     /** False if the choices changed while it was arriving. */
@@ -214,8 +233,8 @@ class Store(private val context: Context, private val gate: QuietGate) {
 
     private companion object {
         const val MB = 1024 * 1024
-        /** An evening's worth: they change every 20 seconds and repeat after 20 minutes. */
-        const val OWN = 60
+        /** They change every 20 seconds, so that's an hour and forty minutes before any comes round again. */
+        const val OWN = 300
         val CLIPS = listOf(
             "https://raw.githubusercontent.com/glouel/AerialCommunity/master/entries.json" to "Joshua Michaels and Hal Bergman",
             "https://raw.githubusercontent.com/RobinFrcd/AerialShots/master/entries.json" to "Robin Fourcade",

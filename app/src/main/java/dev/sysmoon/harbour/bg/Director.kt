@@ -8,7 +8,6 @@ import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.Drift
 import dev.sysmoon.harbour.core.QuietGate
-import dev.sysmoon.harbour.core.Rotation
 import dev.sysmoon.harbour.core.Scene
 import dev.sysmoon.harbour.core.SceneKind
 import dev.sysmoon.harbour.core.Toys
@@ -33,7 +32,7 @@ import java.util.Random
  * menus dim: the film's picture stays, and aerials have their turn at the rest.
  */
 class Director(private val view: Backdrop, private val store: Store, private val gate: QuietGate, private val onScene: (Scene?) -> Unit) {
-    private val rotation = Rotation(Random())
+    private val rotation = store.rotation
     private var running = false
     private var still: Scene? = null
     private var stillAt = 0L

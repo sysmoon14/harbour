@@ -1,5 +1,10 @@
 # Changes
 
+## 0.7.1: More of your photos
+
+* The TV keeps up to 300 of your photos instead of 60, and each day the ones that have been shown make way for others. A TV with little space to spare keeps fewer.
+* It remembers which photos have been shown, even when the screensaver stops and starts, so none comes round again until nearly all the rest have been.
+
 ## 0.7.0: Pictures from what you're on, and a screen for children
 
 Backgrounds

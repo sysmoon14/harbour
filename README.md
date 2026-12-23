@@ -175,7 +175,7 @@ Connect Immich on the phone page and pick what may be shown: On this day, Favour
 Make the API key in Immich under Account settings, API keys, with only these permissions: `asset.read`, `asset.view`, `album.read`, `person.read`, `memory.read`. Harbour cannot change or delete anything with it, and sends it only to the address you typed.
 
 * Photos appear in Harbour's screensaver, and in the TV's own if you make that one Harbour too. Each one drifts and grows or shrinks very slowly, unless animations are turned off in the TV's accessibility or developer settings. They give way to a landscape when the menus come back. The time, date and temperature outside sit beside them.
-* The TV keeps 60 screen-sized copies, replaced every day, so nothing waits for the server. A photo removed in Immich is off the TV by the next day. Unpicking an album takes its photos off at once.
+* The TV keeps up to 300 screen-sized copies, so nothing waits for the server. Each day the ones that have been shown make way for others, and none comes round again until nearly all the rest have been. A photo removed in Immich is off the TV by the next day. Unpicking an album takes its photos off at once.
 * Archived and locked photos are never asked for. Videos are skipped.
 * Before Immich 3.2, an album search leaves out photos that other people added to a shared album.
 

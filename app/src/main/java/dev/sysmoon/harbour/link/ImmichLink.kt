@@ -50,15 +50,15 @@ class ImmichLink {
     }
 
     fun choose(next: List<String>) {
-        Hub.prefs.edit().putString("immich.picks", next.filter(Immich::allowed).distinct().take(MAX_PICKS).joinToString(",")).remove("bg.day.OWN").remove("bg.note.OWN").apply()
+        Hub.prefs.edit().putString("immich.picks", next.filter(Immich::allowed).distinct().take(MAX_PICKS).joinToString(",")).remove("bg.drawn.OWN").remove("bg.note.OWN").apply()
     }
 
     fun forget() {
-        Hub.prefs.edit().remove("immich.url").remove("immich.key").remove("immich.picks").remove("bg.day.OWN").remove("bg.note.OWN").apply()
+        Hub.prefs.edit().remove("immich.url").remove("immich.key").remove("immich.picks").remove("bg.drawn.OWN").remove("bg.note.OWN").apply()
     }
 
-    /** Today's photos: a fresh draw from everything picked. */
-    fun find(count: Int): List<Scene> {
+    /** Today's photos, from everything picked. What is [here] and what has been [seen] settle which. */
+    fun find(count: Int, here: Set<String>, seen: Map<String, Int>): List<Scene> {
         val base = url
         val key = key
         val newForm = Immich.newSearch(JSONObject(get(base, key, "server/version")))
@@ -67,7 +67,7 @@ class ImmichLink {
         val found = chosen.mapNotNull { pick ->
             try {
                 if (pick == Immich.TODAY) Immich.memories(JSONArray(get(base, key, "memories?for=${LocalDate.now()}"))).shuffled()
-                else Immich.photos(JSONArray(Net.text("$base/api/search/random", mapOf("x-api-key" to key), Immich.search(pick, count, newForm), follow = false)))
+                else Immich.photos(JSONArray(Net.text("$base/api/search/random", mapOf("x-api-key" to key), Immich.search(pick, ASK, newForm), follow = false)))
             } catch (e: HttpFailure) {
                 // One deleted album, or one missing permission, must not empty the screen.
                 if (e.code != 400 && e.code != 403) throw explain(e)
@@ -76,7 +76,7 @@ class ImmichLink {
             }
         }
         if (found.isEmpty()) trouble?.let { throw explain(it) }
-        return Immich.mix(found, count)
+        return Immich.draw(found, count, here, seen)
     }
 
     fun picture(scene: Scene) = Immich.picture(url, scene)
@@ -92,5 +92,9 @@ class ImmichLink {
     private fun item(id: String, name: String, count: Int) = JSONObject().put("id", id).put("name", name).put("count", count)
     private inline fun JSONArray.each(work: (JSONObject) -> Unit) { for (i in 0 until length()) work(getJSONObject(i)) }
 
-    companion object { const val MAX_PICKS = 12 }
+    companion object {
+        const val MAX_PICKS = 12
+        /** The most Immich will tell in one go. Only what they are: far fewer are fetched. */
+        const val ASK = 1000
+    }
 }

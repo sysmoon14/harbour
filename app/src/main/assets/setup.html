@@ -188,7 +188,7 @@ function show(s) {
   if (!$('im-url').value) $('im-url').value = im.url;
   $('im-key').placeholder = im.key ? 'Saved. Leave empty to keep it.' : '';
   $('forget').hidden = !im.key; $('idle-l').hidden = !im.picks.length; options($('idle'), listed(im.modes), im.mode);
-  $('im').textContent = im.note ? 'Last problem: ' + im.note + '.' : im.picks.length ? im.photos + ' photos are on this TV. A new set arrives every day.' : '';
+  $('im').textContent = im.note ? 'Last problem: ' + im.note + '.' : im.picks.length ? im.photos + ' photos are on this TV. Each day, ones that have been shown make way for others.' : '';
 
   $('version').textContent = 'This TV has Harbour ' + s.version + '.' + (s.newer ? ' ' + s.newer + ' is ready: on the TV, open settings and choose Update.' : '');
   tag('t-new', !!s.newer, s.newer + ' is ready', ''); $('early').checked = s.early;

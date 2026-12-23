@@ -2,6 +2,7 @@ package dev.sysmoon.harbour.core
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.security.MessageDigest
 import java.util.Random
 
@@ -82,26 +83,49 @@ object Aerials {
     }
 }
 
-/** Which background comes next: everything once in a random order before any repeats. Safe from any thread. */
-class Rotation(private val random: Random) {
-    private val bag = ArrayDeque<String>()
-    private var last: String? = null
+/**
+ * Which background comes next: any that hasn't been shown yet, and once they all have, one of those shown longest ago. So
+ * nothing comes round again before nearly all the rest, yet a small album doesn't play in the same order for ever.
+ *
+ * What has been shown is kept in [file], and [write] does the writing, so stopping, starting and
+ * even a restart carry on from there. Safe from any thread.
+ */
+class Rotation(private val random: Random, private val file: File? = null, private val write: (() -> Unit) -> Unit = { it() }) {
+    /** Longest ago first. */
+    private var shown: LinkedHashSet<String>? = null
+
+    private fun shown() = shown ?: LinkedHashSet<String>().also { all ->
+        val lines = runCatching { file?.readLines() }.getOrNull().orEmpty().filter { it.isNotEmpty() }
+        for (key in lines) { all.remove(key); all += key }
+        while (all.size > MOST) all.remove(all.first())
+        shown = all
+        if (lines.size > all.size + SLACK) save(all)
+    }
 
     @Synchronized fun next(ready: List<Scene>, kind: SceneKind?): Scene? {
         val pool = ready.filter { kind == null || it.kind == kind }.associateBy { it.key }
         if (pool.isEmpty()) return null
-        bag.firstOrNull { it in pool && it != last }?.let { hit ->
-            bag.remove(hit)
-            last = hit
-            return pool[hit]
-        }
-        bag.removeAll { it in pool }
-        bag.addAll(pool.keys.shuffled(random))
-        if (pool.size > 1 && bag.first { it in pool } == last) last?.let { bag.remove(it); bag.addLast(it) }
-        val pick = bag.first { it in pool }
-        bag.remove(pick)
-        last = pick
+        val shown = shown()
+        val new = pool.keys.filter { it !in shown }.ifEmpty { shown.filter { it in pool }.let { it.take(maxOf(it.size / 10, if (it.size > 2) 2 else 1)) } }
+        val pick = new[random.nextInt(new.size)]
+        shown.remove(pick)
+        shown += pick
+        write { runCatching { file?.appendText(pick + "\n") } }
         return pool[pick]
+    }
+
+    /** Everything that has been shown, with how recently: the higher the later. */
+    @Synchronized fun seen(): Map<String, Int> = shown().withIndex().associate { (n, key) -> key to n }
+
+    /** As if none of this kind had ever been here. */
+    @Synchronized fun forget(kind: SceneKind) { val all = shown(); if (all.removeAll { it.endsWith(kind.ending) }) save(all) }
+
+    private fun save(all: Collection<String>) { val text = all.joinToString("") { it + "\n" }; write { runCatching { file?.writeText(text) } } }
+
+    private companion object {
+        /** Enough for a big album. Each is a line of 25 letters. */
+        const val MOST = 10_000
+        const val SLACK = 2_000
     }
 }
 
@@ -140,6 +164,13 @@ object Shelf {
 
     /** A tenth of what is free, counting what the store already uses, up to [MAX_BYTES]. */
     fun budget(freeBytes: Long, usedBytes: Long): Long = ((freeBytes + usedBytes) / 10).coerceAtMost(MAX_BYTES)
+
+    /** Which have to go to leave at most [most], taking up at most [bytes]: first any no longer [wanted], then the oldest. */
+    fun trim(kept: List<Kept>, most: Int, bytes: Long, wanted: Set<String>): List<Kept> {
+        var count = kept.size
+        var total = kept.sumOf { it.bytes }
+        return kept.sortedWith(compareBy({ it.key in wanted }, { it.savedAt })).takeWhile { (count > most || total > bytes).also { go -> if (go) { count--; total -= it.bytes } } }
+    }
 
     /** Oldest first, never the one on screen. */
     fun evict(kept: List<Kept>, budget: Long, onScreen: String?): List<Kept> {

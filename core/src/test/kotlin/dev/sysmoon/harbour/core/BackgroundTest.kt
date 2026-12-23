@@ -46,14 +46,36 @@ class BackgroundTest {
         assertFalse(gate.awaitQuiet(stop::get))
     }
 
-    @Test fun `every background shows once before any repeats, and never twice running`() {
-        val rotation = Rotation(Random(3))
-        val ready = (1..7).map(::scene)
-        var last: Scene? = null
-        repeat(40) {
-            val round = List(7) { rotation.next(ready, SceneKind.PHOTO)!!.also { s -> assertNotEquals(last, s); last = s } }
-            assertEquals(7, round.toSet().size)
+    @Test fun `nothing comes round again before nearly all the rest, even after a restart`() {
+        val file = java.io.File.createTempFile("seen", null).apply { delete() }
+        val ready = (1..100).map(::scene)
+        var rotation = Rotation(Random(3), file)
+        val order = ArrayList<Scene>()
+        repeat(1_000) {
+            // Every few minutes the screensaver goes away, and now and then the TV is turned off.
+            if (it % 37 == 36) rotation = Rotation(Random(it.toLong()), file)
+            order += rotation.next(ready, SceneKind.PHOTO)!!
         }
+        assertEquals("each of them once first", 100, order.take(100).toSet().size)
+        for (n in order.indices) { val again = order.subList(n + 1, order.size).indexOf(order[n]); assertTrue("back after $again", again == -1 || again >= 90) }
+        assertNotEquals("in another order", order.subList(0, 100), order.subList(100, 200))
+        assertTrue("a new one is next", rotation.next(ready + scene(500), SceneKind.PHOTO) == scene(500))
+        val seen = rotation.seen(); assertEquals(101, seen.size); assertEquals(100, seen[scene(500).key])
+        assertEquals(seen, Rotation(Random(1), file).seen())
+        rotation.forget(SceneKind.OWN); assertEquals(101, rotation.seen().size)
+        rotation.forget(SceneKind.PHOTO); assertEquals(emptyMap<String, Int>(), Rotation(Random(1), file).seen())
+        // Written to at every photo for months, it must not grow for ever.
+        file.writeText((1..40_000).joinToString("") { "${it % 12_000}.img\n" }); assertEquals(10_000, Rotation(Random(1), file).seen().size); assertEquals(10_000, file.readLines().size)
+        val few = Rotation(Random(5)); var last: Scene? = null
+        repeat(40) { few.next(ready.take(3), null)!!.let { s -> assertNotEquals(last, s); last = s } }
+        file.delete()
+    }
+
+    @Test fun `too many photos, or too little space, and the unwanted go first`() {
+        val kept = listOf(Kept("a", 100, 1), Kept("b", 100, 2), Kept("c", 100, 3))
+        assertEquals(emptyList<Kept>(), Shelf.trim(kept, 3, 300, emptySet()))
+        assertEquals(listOf("c"), Shelf.trim(kept, 2, 300, setOf("a", "b")).map { it.key })
+        assertEquals(listOf("c", "a"), Shelf.trim(kept, 3, 100, setOf("a", "b")).map { it.key })
     }
 
     @Test fun `rotation survives being asked from several threads at once`() {

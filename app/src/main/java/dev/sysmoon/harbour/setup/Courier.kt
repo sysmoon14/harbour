@@ -56,7 +56,7 @@ object Courier {
         val line = Sealed(socket.getInputStream(), socket.getOutputStream(), key, caller = false)
         val given = JSONObject(line.receive())
         val settings = given.getJSONObject("settings")
-        Hub.prefs.edit().apply { for (k in COPIED) if (settings.has(k)) putString(k, settings.getString(k)) }.remove("bg.day.OWN").remove("bg.note.OWN").commit()
+        Hub.prefs.edit().apply { for (k in COPIED) if (settings.has(k)) putString(k, settings.getString(k)) }.remove("bg.drawn.OWN").remove("bg.note.OWN").commit()
         val said = ArrayList<String>()
         if (settings.has("ha.token")) said += "Home Assistant"
         if (settings.has("immich.key")) said += "Immich"

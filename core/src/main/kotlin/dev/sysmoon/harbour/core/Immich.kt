@@ -75,6 +75,13 @@ object Immich {
         .filter { it.optString("type") == "on_this_day" }
         .flatMap { photos(it.optJSONArray("assets") ?: JSONArray()) }
 
+    /**
+     * Which photos the TV should have, up to [count]: those already [here] that nobody has [seen], then others nobody has
+     * seen, then the ones seen longest ago. So the ones that have had their turn make way, and a big album is gone right through.
+     */
+    fun draw(picks: List<List<Scene>>, count: Int, here: Set<String>, seen: Map<String, Int>): List<Scene> =
+        mix(picks.map { list -> list.sortedBy { s -> seen[s.key]?.plus(2) ?: if (s.key in here) 0 else 1 } }, count)
+
     /** A fair share from each pick, without repeats, up to [count]. */
     fun mix(picks: List<List<Scene>>, count: Int): List<Scene> {
         val out = LinkedHashMap<String, Scene>()

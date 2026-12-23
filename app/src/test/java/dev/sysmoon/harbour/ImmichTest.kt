@@ -53,6 +53,8 @@ class ImmichTest {
     private fun id(n: Int) = "00000000-0000-4000-8000-%012d".format(n)
     private val coast = id(900)
     private val nell = id(901)
+    private val big = id(905)
+    private var many = 320
 
     /** Odd photos are upright. HARBOUR_SCENE is a picture to cut them from. */
     private val pictures = List(2) { n ->
@@ -86,6 +88,8 @@ class ImmichTest {
                 val old = listOf("albumIds", "personIds", "isFavorite", "type", "visibility").any(o::has)
                 when {
                     f != null && (old || version.contains("\"major\":2")) -> Answer(400, "{}")
+                    o.getInt("size") > 1000 -> Answer(400, "{}")
+                    big in a.body -> Answer(200, (1000 until 1000 + many).shuffled().joinToString(",", "[", "]") { asset(it) })
                     coast in a.body -> Answer(200, "[${(10..15).joinToString(",") { asset(it) }}]")
                     nell in a.body -> Answer(200, "[${(20..22).joinToString(",") { asset(it) }}]")
                     o.length() == 1 -> Answer(200, "[${asset(2)}]")
@@ -153,6 +157,21 @@ class ImmichTest {
         page("/api/immich/forget", JSONObject())
         assertEquals(emptyList<Scene>(), own()); assertEquals(emptyList<String>(), files())
         assertFalse(Hub.immich.connected)
+    }
+
+    @Test fun `the ones that have been shown make way for others the next day`() {
+        page("/api/immich", JSONObject().put("url", immich()).put("key", "secret-key"))
+        choose("album:$big"); until("as many as it keeps") { own().size == 300 && !Hub.prefs.getLong("bg.drawn.OWN", 0).equals(0L) }
+        val before = own().toSet(); val shown = List(15) { Hub.backdrops.rotation.next(own(), SceneKind.OWN)!! }.toSet()
+        assertEquals(15, shown.size)
+        fun tomorrow() { calls.clear(); Hub.prefs.edit().putLong("bg.drawn.OWN", 1).commit(); Hub.backdrops.askAgain(); Hub.backdrops.refill({ false }) }
+        tomorrow(); until("the new ones") { own().none { it in shown } && own().size == 300 }
+        assertEquals("the rest are not fetched again", 15, calls.count { "/thumbnail" in it }); assertEquals(300, files().size)
+        assertEquals(15, (own() - before).size)
+        // Most of the album is deleted, so it is off the TV too.
+        many = 100; tomorrow(); until("only what is left") { own().size in 1..100 && files().size == own().size }
+        until("all that is left") { own().size == 100 }
+        page("/api/immich/forget", JSONObject()); assertEquals("nor any trace of them", emptyList<String>(), Hub.backdrops.rotation.seen().keys.filter { it.endsWith(".own") })
     }
 
     @Test fun `choices made just as the last photo lands are still answered`() {

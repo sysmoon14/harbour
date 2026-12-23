@@ -88,4 +88,20 @@ class ImmichTest {
         assertFalse(Immich.isJpegXl(byteArrayOf(-1, 0xD8.toByte(), -1, 0xE0.toByte(), 0, 0x10, 0x4A, 0x46)))
         assertFalse(Immich.isJpegXl(byteArrayOf()))
     }
+
+    @Test fun `a big album is gone right through, a day at a time`() {
+        fun s(n: Int) = Scene("immich:$n", SceneKind.OWN, "", "")
+        val album = (1..1000).map(::s); val random = java.util.Random(4)
+        val rotation = Rotation(java.util.Random(2)); var here = emptyList<Scene>(); val shown = ArrayList<Scene>()
+        repeat(12) { day ->
+            val next = Immich.draw(listOf(album.shuffled(random)), 300, here.mapTo(HashSet()) { it.key }, rotation.seen())
+            assertEquals(300, next.toSet().size)
+            if (day > 0) assertEquals("only what was seen is swapped", 100, (next - here.toSet()).size)
+            here = next
+            repeat(100) { shown += rotation.next(here, SceneKind.OWN)!! }
+        }
+        assertEquals("all of it before any again", 1000, shown.take(1000).toSet().size)
+        // On this day is short, and changes: all of it is always there.
+        val day = (5000..5005).map(::s); assertTrue(Immich.draw(listOf(album, day), 300, here.mapTo(HashSet()) { it.key }, rotation.seen()).containsAll(day))
+    }
 }
