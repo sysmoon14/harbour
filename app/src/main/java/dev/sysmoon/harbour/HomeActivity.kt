@@ -128,8 +128,7 @@ class HomeActivity : Activity() {
         setContentView(root)
         root.requestFocus()
         root.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        // A drawn scene is made to be written on. The dark goes and comes back with the pictures that need it.
-        backdrop.drawn = { scrim.animate().alpha(if (it) 0f else 1f).duration = 900 }
+        backdrop.onScene = { scrim.soft = it }
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
         window.addOnFrameMetricsAvailableListener(Frames(), Handler(frames.looper))
         takeData()
@@ -225,7 +224,6 @@ class HomeActivity : Activity() {
         val down = e.action == KeyEvent.ACTION_DOWN
         if (down) {
             Hub.gate.onInput()
-            backdrop.hush()
             if (resting) {
                 setResting(false)
                 askWho()

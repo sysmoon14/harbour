@@ -1,8 +1,5 @@
-deep day 1121 212 1091 683
-dino day 1040 246 1010 634
-farm day 1162 252 1132 669
-jungle day 1170 224 1140 642
-moon night 1192 229 - -
-owl night 1205 200 - -
-sea day 1037 288 1007 694
-snow day 1144 212 1114 660
+lake night
+lights night
+planet any
+reef day
+treehouse day

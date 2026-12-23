@@ -55,18 +55,29 @@ abstract class Layer(context: Context) : View(context) {
     open fun dress() = invalidate()
 }
 
-/** Darkens the background behind the words, once, and never redraws. */
+/** Darkens the background behind the words. Drawn once, and again only as a child's scene comes or goes. */
 class Scrim(context: Context) : Layer(context) {
-    private val side = Paint().apply {
-        shader = LinearGradient(0f, 0f, 1920f, 0f, intArrayOf(0xE604080F.toInt(), 0xAA04080F.toInt(), 0x1F04080F, 0x0004080F), floatArrayOf(0f, .34f, .68f, 1f), Shader.TileMode.CLAMP)
+    /** A child's scenes keep their colours, so they get a light navy wash. */
+    var soft = false
+        set(v) { field = v; wash.to(if (v) 1f else 0f) }
+    private val wash = Glide(this, 0f, 900)
+
+    private class Shade(val top: Float, val foot: Float, x: Float, vararg colours: Int, at: FloatArray) {
+        private val paint = Paint().apply { shader = LinearGradient(0f, if (x > 0f) 0f else top, x, if (x > 0f) 0f else foot, colours, at, Shader.TileMode.CLAMP) }
+        fun draw(c: Canvas, amount: Float) { paint.alpha = (255 * amount).toInt(); c.drawRect(0f, top, 1920f, foot, paint) }
     }
-    private val foot = Paint().apply {
-        shader = LinearGradient(0f, 460f, 0f, 1080f, intArrayOf(0x0004080F, 0xD204080F.toInt(), 0xF004080F.toInt()), floatArrayOf(0f, .58f, 1f), Shader.TileMode.CLAMP)
-    }
+    private val dark = listOf(
+        Shade(0f, 1080f, 1920f, 0xE604080F.toInt(), 0xAA04080F.toInt(), 0x1F04080F, 0x0004080F, at = floatArrayOf(0f, .34f, .68f, 1f)),
+        Shade(460f, 1080f, 0f, 0x0004080F, 0xD204080F.toInt(), 0xF004080F.toInt(), at = floatArrayOf(0f, .58f, 1f)))
+    private val navy = listOf(
+        Shade(0f, 1080f, 1920f, 0x6B081454, 0x3D081454, 0x00081454, at = floatArrayOf(0f, .28f, .56f)),
+        Shade(580f, 1080f, 0f, 0x00081454, 0x47081454, 0x80081454.toInt(), at = floatArrayOf(0f, .44f, 1f)),
+        Shade(0f, 162f, 0f, 0x4D081454, 0x00081454, at = floatArrayOf(0f, 1f)))
 
     override fun paint(c: Canvas) {
-        c.drawRect(0f, 0f, 1920f, 1080f, side)
-        c.drawRect(0f, 460f, 1920f, 1080f, foot)
+        val w = wash.step()
+        if (w < 1f) dark.forEach { it.draw(c, 1f - w) }
+        if (w > 0f) navy.forEach { it.draw(c, w) }
     }
 }
 

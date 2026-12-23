@@ -2,8 +2,8 @@
 
 ## 0.7.0: A screen for children
 
-* When whoever is watching has a child's profile in Silo, Harbour dresses for them. Everything is where it always is, but rounder, brighter and with fewer words, in front of a drawn scene whose character bobs about while nobody is pressing anything.
-* There are eight scenes: six for the day and two sleepy ones from six in the evening. They come with Harbour, so there is nothing to download. Grown-ups' screens are exactly as they were.
+* When whoever is watching has a child's profile in Silo, Harbour dresses for them. Everything is where it always is, but rounder, brighter and with fewer words, in front of a drawn landscape.
+* There are five landscapes. A treehouse and a coral reef are for the day, a lake at dusk and the northern lights are for the evening, and another planet is for any time. They come with Harbour, so there is nothing to download. Grown-ups' screens are exactly as they were.
 * After a restart or an update, cards could stay blank until you pressed something. They fill in by themselves now.
 * "Who's watching?" could be skipped if the TV opened a second copy of the home screen. There is only ever one now, and an unanswered question is asked again.
 

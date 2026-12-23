@@ -458,10 +458,10 @@ class NightTest {
         val behind = find(root, Backdrop::class.java)
         until("the house") { Hub.house.weather != null && Hub.chips.size == 2 && Hub.chips.none { it.value.isEmpty() } }
         val before = still(root, "c0-grown")
-        assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(behind.cartoon)
+        assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(behind.scene)
         Hub.silo.choose("kids"); looper.idle()
         assertTrue(dev.sysmoon.harbour.ui.Kit.young)
-        until("a scene") { behind.cartoon }; 
+        until("a scene") { behind.scene }
         until("their rows") { library().firstOrNull()?.second == titles("kids") }
         still(root, "c1-carry-on")
         a.key(right)
@@ -477,7 +477,7 @@ class NightTest {
         // The grown-ups' is as it was, to the last dot.
         a.key(back); a.key(up); Hub.silo.choose("ana"); looper.idle()
         assertFalse(dev.sysmoon.harbour.ui.Kit.young)
-        until("the scene has gone, even with nothing to put there instead") { !behind.cartoon }
+        until("the scene has gone, even with nothing to put there instead") { !behind.scene }
         until("their rows") { library().firstOrNull()?.second == titles("ana") }
         a.key(down, back); nav(a).reset(); a.key(left); looper.idleFor(Duration.ofSeconds(3))
         val after = still(root, "c11-grown-again")
@@ -488,25 +488,16 @@ class NightTest {
         c.pause().stop().destroy()
     }
 
-    @Test fun `the character bobs, but never while anyone is pressing or nobody can see`() {
-        // Otherwise every animation is over the moment it starts.
-        org.robolectric.shadows.ShadowChoreographer.setPaused(true); org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+    @Test fun `the shade changes once as a child's scene comes, and once as it goes`() {
         val a = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
         dev.sysmoon.harbour.ui.Kit.load(a)
-        val behind = Backdrop(a); a.setContentView(behind); behind.wake(true)
-        val changes = ArrayList<Boolean>(); behind.drawn = { changes += it }
-        fun after(ms: Long): Boolean { repeat((ms / 50).toInt()) { looper.idleFor(Duration.ofMillis(50)) }; return behind.lively }
-        fun cast() = dev.sysmoon.harbour.bg.Cast(Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888), 1200, 500, null, 0, 0)
+        val behind = Backdrop(a); val changes = ArrayList<Boolean>(); behind.onScene = { changes += it }
         val back = Bitmap.createBitmap(192, 108, Bitmap.Config.ARGB_8888)
-        behind.show(back, null, cast())
-        assertFalse("still arriving", after(1_000)); assertTrue(after(2_500))
-        behind.hush(); assertFalse(behind.lively); assertFalse(after(1_300))
-        behind.hush(); assertFalse("each press starts the wait again", after(1_300)); assertTrue(after(400))
-        behind.wake(false); assertFalse(behind.lively); assertFalse(after(4_000))
-        behind.wake(true); assertTrue(after(1_700))
-        behind.show(back, null, cast()); assertFalse("the last one goes", behind.lively); assertTrue("and the next is as lively", after(4_000))
-        behind.show(back, null); assertFalse(behind.lively); assertFalse(after(4_000)); assertFalse(behind.cartoon)
-        assertEquals("the dark goes once and comes back once", listOf(true, false), changes)
+        behind.show(back, null); assertTrue(changes.isEmpty())
+        repeat(2) { behind.show(back, null, drawn = true) }; assertTrue(behind.scene)
+        repeat(2) { behind.show(back, null) }; assertFalse(behind.scene)
+        behind.show(back, null, drawn = true); behind.clear()
+        assertEquals(listOf(true, false, true, false), changes)
     }
 
     @Test fun `only a child gets the child's screen`() {
@@ -514,7 +505,7 @@ class NightTest {
         val c = home(); val a = c.get()
         Hub.silo.lock(); looper.idle()
         assertTrue("it might be anyone", Hub.silo.young)
-        assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(find(a.window.decorView, Backdrop::class.java).cartoon)
+        assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(find(a.window.decorView, Backdrop::class.java).scene)
         // Another copy of the screen has a child, and this one is still in front of a grown-up.
         dev.sysmoon.harbour.ui.Kit.dress(true); Hub.changed(); looper.idleFor(Duration.ofSeconds(1))
         assertFalse(dev.sysmoon.harbour.ui.Kit.young)
@@ -543,12 +534,13 @@ class NightTest {
 
     @Test fun `every drawn scene opens`() {
         val box = dev.sysmoon.harbour.bg.Toybox(a11y())
-        assertEquals(8, box.all.size); assertTrue(box.all.any { it.night } && box.all.any { !it.night })
+        assertEquals(5, box.all.size)
+        // Enough of them, whatever the time, that the same two don't just take turns.
+        assertTrue(box.all.count { it.day } >= 3 && box.all.count { it.night } >= 3)
         for (toy in box.all) {
-            val s = box.open(toy, 1920, 1080)
-            assertEquals(toy.name, 1920 to 1080, s.back.width to s.back.height)
-            assertTrue(toy.name, s.frosted != null && s.cast.friend.width > 100 && (s.cast.front != null) == toy.hasFront)
-            assertTrue("${toy.name} fits", toy.friendX >= 0 && toy.friendX + s.cast.friend.width <= 1920 && toy.friendY >= 0)
+            val (picture, frosted) = box.open(toy, 1920, 1080)
+            assertEquals(toy.name, 1920 to 1080, picture.width to picture.height)
+            assertTrue(toy.name, frosted != null)
         }
     }
     private fun a11y() = org.robolectric.RuntimeEnvironment.getApplication()

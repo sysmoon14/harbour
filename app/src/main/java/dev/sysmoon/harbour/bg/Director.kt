@@ -49,7 +49,6 @@ class Director(private val view: Backdrop, private val store: Store, private val
     fun start() {
         if (running) return
         running = true
-        view.wake(true)
         if (stale || !resting && still?.kind == SceneKind.OWN || !young && (still == null || !resting && Mode.now() == Mode.PLAIN)) nextStill(first = true)
         schedule(if (resting && Idle.now() != Idle.HOME) OWN_MS else if (young) STILL_MS else FIRST_CLIP_MS)
         store.refill({ !running })
@@ -57,7 +56,6 @@ class Director(private val view: Backdrop, private val store: Store, private val
 
     fun stop() {
         running = false
-        view.wake(false)
         Hub.main.removeCallbacks(change)
         view.stopAerial()
     }
@@ -145,11 +143,11 @@ class Director(private val view: Backdrop, private val store: Store, private val
     /** On a worker. The last one again on the way in, as with the landscapes. */
     private fun nextToy(first: Boolean, w: Int, h: Int) {
         val toy = Toys.next(toys.all, LocalTime.now().hour, Hub.prefs.getString(TOY, null), keep = first) ?: return
-        val set = try { toys.open(toy, w, h) } catch (e: Exception) { Log.w("Harbour", "Scene ${toy.name}: $e"); return }
+        val (picture, frosted) = try { toys.open(toy, w, h) } catch (e: Exception) { Log.w("Harbour", "Scene ${toy.name}: $e"); return }
         Hub.main.post {
             if (!young || ownTurn()) return@post
             still = null
-            view.show(set.back, set.frosted, set.cast)
+            view.show(picture, frosted, drawn = true)
             onScene(null)
             Hub.prefs.edit().putString(TOY, toy.name).apply()
         }
@@ -160,7 +158,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         if (young) return@post
         val up = still
         // Nor may a child's scene stay for a grown-up.
-        if (if (up == null) !view.cartoon else up.kind != SceneKind.OWN && Mode.now() != Mode.PLAIN) return@post
+        if (if (up == null) !view.scene else up.kind != SceneKind.OWN && Mode.now() != Mode.PLAIN) return@post
         still = null
         view.clear()
         onScene(null)

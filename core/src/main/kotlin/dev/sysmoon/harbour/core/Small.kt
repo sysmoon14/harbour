@@ -3,27 +3,19 @@ package dev.sysmoon.harbour.core
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-/**
- * A drawn scene for a child's screen: what's behind, a friendly character, and
- * whatever the character stands behind. The numbers are where the last two go
- * on the 1920 by 1080 grid.
- */
-data class Toy(val name: String, val night: Boolean, val friendX: Int, val friendY: Int, val frontX: Int, val frontY: Int) {
-    val hasFront get() = frontX >= 0
-}
+/** A drawn scene for a child's screen, and when it is for. */
+data class Toy(val name: String, val day: Boolean, val night: Boolean)
 
 object Toys {
-    /** One scene to a line: its name, day or night, and its two places. A dash is for nothing in front. */
-    fun list(text: String): List<Toy> = text.lines().map { it.trim().split(' ') }.filter { it.size == 6 }.map { p ->
-        Toy(p[0], p[1] == "night", p[2].toInt(), p[3].toInt(), p[4].toIntOrNull() ?: -1, p[5].toIntOrNull() ?: -1)
-    }
+    /** One scene to a line: its name, then day, night or any. */
+    fun list(text: String): List<Toy> = text.lines().map { it.trim().split(' ') }.filter { it.size == 2 }.map { (name, at) -> Toy(name, at != "night", at != "day") }
 
     /** The sleepy ones are for the evening. */
     fun night(hour: Int) = hour >= 18 || hour < 6
 
     /** The next scene for this time of day, and not the [last] one twice. [keep] puts the last one back if it still suits. */
     fun next(all: List<Toy>, hour: Int, last: String?, keep: Boolean, random: Random = Random): Toy? {
-        val now = all.filter { it.night == night(hour) }.ifEmpty { all }
+        val now = all.filter { if (night(hour)) it.night else it.day }.ifEmpty { all }
         if (keep) now.firstOrNull { it.name == last }?.let { return it }
         return (now.filter { it.name != last }.ifEmpty { now }).randomOrNull(random)
     }

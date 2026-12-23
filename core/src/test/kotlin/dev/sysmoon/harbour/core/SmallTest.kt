@@ -8,11 +8,13 @@ import org.junit.Test
 import kotlin.random.Random
 
 class SmallTest {
-    private val all = Toys.list("sea day 1037 288 1007 694\nfarm day 1 2 3 4\n\nmoon night 1192 229 - -\n")
+    private val all = Toys.list("sea day\nfarm day\n\nmoon night\n")
 
-    @Test fun `the list says where everything goes`() {
-        assertEquals(listOf(Toy("sea", false, 1037, 288, 1007, 694), Toy("farm", false, 1, 2, 3, 4), Toy("moon", true, 1192, 229, -1, -1)), all)
-        assertTrue(all[0].hasFront); assertFalse(all[2].hasFront)
+    @Test fun `the list says when each is for`() {
+        assertEquals(listOf(Toy("sea", true, false), Toy("farm", true, false), Toy("moon", false, true)), all)
+        val always = Toys.list("star any\nmoon night")
+        for (hour in listOf(3, 12, 20)) assertEquals("star", Toys.next(always, hour, "moon", keep = false)!!.name)
+        assertEquals("up all day and all night", "star", Toys.next(always, 20, "star", keep = true)!!.name)
     }
 
     @Test fun `sleepy scenes only in the evening, and never the same twice running`() {
