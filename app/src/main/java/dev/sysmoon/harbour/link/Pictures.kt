@@ -92,6 +92,9 @@ class Art(context: Context) : Pictures {
         cards.firstOrNull()?.let(::lettering)
     }
 
+    /** On a worker. A card's own still, small and readable. */
+    fun small(url: String, w: Int, h: Int): Bitmap = decode(save(url), w, h, hardware = false)
+
     fun retryFailed() { asked.clear(); failed.clear() }
     fun trim() = memory.evictAll()
 

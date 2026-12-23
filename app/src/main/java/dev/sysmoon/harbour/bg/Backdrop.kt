@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import dev.sysmoon.harbour.ui.Glass
 import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Shade
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -40,14 +41,15 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
     val playing: Boolean get() = player?.showing == true
 
-    /** [frosted] is the same picture as seen through glass. [drawn] is for one of a child's scenes. */
-    fun show(bitmap: Bitmap, frosted: Bitmap?, drawn: Boolean = false) { still.show(bitmap); Glass.behind(frosted); scene = drawn }
-    fun clear() { still.show(null); Glass.behind(null); scene = false }
+    /** [frosted] is the same picture as seen through glass, and [shade] what it needs to be written on. */
+    fun show(bitmap: Bitmap, frosted: Bitmap?, shade: Shade = Shade.DARK, ms: Int = SLOW) { still.show(bitmap, ms); Glass.behind(frosted); shaded(shade, ms) }
+    fun clear() { still.show(null, SLOW); Glass.behind(null); shaded(Shade.DARK, SLOW) }
 
-    /** One of a child's scenes is up. */
-    var scene = false
-        private set(v) { if (field != v) { field = v; onScene(v) } }
-    var onScene: (Boolean) -> Unit = {}
+    private var shade = Shade.DARK
+    private fun shaded(next: Shade, ms: Int) { if (next != shade) { shade = next; onShade(next, ms) } }
+    var onShade: (Shade, Int) -> Unit = { _, _ -> }
+    /** What is up was put there for a child. */
+    val childs get() = shade != Shade.DARK
 
     /** Starts [file] behind the picture. [ended] runs once, whether it finished or failed. */
     fun play(file: File, ended: (failed: Boolean) -> Unit) {
@@ -71,6 +73,11 @@ class Backdrop(context: Context) : FrameLayout(context) {
     /** After the picture has covered it, the surface can go too. */
     fun hideSurface() { if (player == null) surface?.visibility = View.GONE }
 
+    companion object {
+        /** A change nobody asked for takes its time. */
+        const val SLOW = 900
+    }
+
     private class Still(context: Context) : View(context) {
         private var now: Bitmap? = null
         private var before: Bitmap? = null
@@ -80,11 +87,16 @@ class Backdrop(context: Context) : FrameLayout(context) {
         private val from = Rect()
         private val to = RectF()
 
-        fun show(bitmap: Bitmap?) {
+        /** Waiting for the last change to finish: a picture can't start from halfway between two others. */
+        private var next: (() -> Unit)? = null
+
+        fun show(bitmap: Bitmap?, ms: Int) {
+            next = null
             if (bitmap === now) return
+            if (mix.step() < 1f) { next = { show(bitmap, ms) }; return }
             before = now
             now = bitmap
-            if (before == null) mix.snap(1f) else { mix.snap(0f); mix.to(1f) }
+            if (before == null) mix.snap(1f) else { mix.snap(0f); mix.to(1f, ms) }
         }
 
         fun reveal(aerial: Boolean) = open.to(if (aerial) 1f else 0f)
@@ -94,7 +106,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         override fun onDraw(canvas: Canvas) {
             val shut = 1f - open.step()
             val m = mix.step()
-            if (m >= 1f) before = null
+            if (m >= 1f) { before = null; next?.let { post(it); next = null } }
             if (shut <= 0f) return
             // Fading to nothing, the old picture has to go by itself.
             before?.let { draw(canvas, it, if (now == null) (1f - m) * shut else shut) }

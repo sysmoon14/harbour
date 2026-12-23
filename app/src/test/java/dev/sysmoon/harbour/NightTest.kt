@@ -23,6 +23,7 @@ import dev.sysmoon.harbour.ui.Browse
 import dev.sysmoon.harbour.ui.Chooser
 import dev.sysmoon.harbour.ui.Dock
 import dev.sysmoon.harbour.ui.Doorstep
+import dev.sysmoon.harbour.ui.Shade
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -61,6 +62,10 @@ class NightTest {
     }
     @Volatile private var gone = false
     @Volatile private var people = """[{"id":"mum","name":"Mum","has_pin":true},{"id":"kids","name":"Kids","has_pin":false},{"id":"ana","name":"Ana Lee","has_pin":false}]"""
+    /** Who Silo lets see the other pictures of a title, and what those are. */
+    @Volatile private var main = "ana"
+    private val others = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun other(name: String) = """{"type":"backdrop","url":"${web.url}/$name.png","language":"xx","width":1920,"height":1080,"rating":5}"""
     /** Whether the PIN proof has to be there for the locked profile, as on the real one. */
     private var slow = false
 
@@ -85,6 +90,12 @@ class NightTest {
         Later.start(looper)
         val art = (0..4).associateWith { paint(it) }
         val poster = paint(3, 400, 600)
+        // Nothing like the others, wherever you look in it: a wall of bricks of all shades.
+        val wide = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888).let { b ->
+            val c = Canvas(b); val shades = java.util.Random(5)
+            for (y in 0 until 9) for (x in 0 until 16) c.drawRect(x * 40f, y * 40f, x * 40f + 40, y * 40f + 40, Paint().apply { color = Color.rgb(40, 60 + shades.nextInt(180), 80) })
+            ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        }
         house.picture = art[2]
         homeServer = StandIn(on = house::answer)
         web = StandIn { a ->
@@ -97,6 +108,7 @@ class NightTest {
             when {
                 gone -> Answer(503)
                 a.path.startsWith("/art/") -> Answer(200, file = art[a.path.substringAfterLast('/').substringBefore('.').toInt()])
+                a.path == "/wide.png" -> Answer(200, file = wide)
                 a.path == "/poster.png" -> Answer(200, file = poster)
                 path == "/profiles" -> Answer(200, """{"items":$people}""")
                 path == "/profiles/mum/verify-pin" -> if (slow) { Thread.sleep(900); Answer(200, """{"valid":true,"profile_token":"proof"}""") } else if (JSONObject(a.body).getString("pin") == "2468") Answer(200, """{"valid":true,"profile_token":"proof","expires_at":"2027-01-01T00:00:00Z"}""") else Answer(200, """{"valid":false}""")
@@ -113,6 +125,7 @@ class NightTest {
                 path == "/home/sections/late/items" -> Answer(200, """{"items":[${titles(who).reversed().joinToString(",") { item(it) }}]}""")
                 path == "/catalog" && "collection_id" in q -> Answer(200, """{"items":[${titles(who).take(5).joinToString(",") { item(it) }}]}""")
                 path == "/catalog" -> Answer(200, """{"items":[${titles(who).filter { q["q"]!!.lowercase() in it.lowercase() }.joinToString(",") { item(it) }}]}""")
+                path.startsWith("/admin/items/") -> if (who != main) Answer(403) else others[path.split('/')[3]]?.let { Answer(200, """{"items":[$it],"page":{"has_more":false}}""") } ?: Answer(200, """{"items":[]}""")
                 path.startsWith("/watchlist/") || path.startsWith("/watched/") || path.startsWith("/home/dismissals/") -> Answer(204)
                 else -> Answer(404)
             }
@@ -140,7 +153,7 @@ class NightTest {
 
     private fun until(what: String, ok: () -> Boolean) {
         repeat(PATIENCE) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
-        throw AssertionError("Never happened: $what\n" + asked.joinToString("\n") { "${it.method} ${it.path}?${it.query} ${it.headers["x-profile-id"]}" } + house.asked)
+        throw AssertionError("Never happened: $what\n" + asked.joinToString("\n") { "${it.method} ${it.path}?${it.query} ${it.headers["x-profile-id"]}" } + house.asked + org.robolectric.shadows.ShadowLog.getLogsForTag("Harbour").joinToString("\n", "\n") { it.msg })
     }
 
     private fun HomeActivity.key(vararg codes: Int, holdMs: Long = 40) = codes.forEach { code ->
@@ -458,10 +471,10 @@ class NightTest {
         val behind = find(root, Backdrop::class.java)
         until("the house") { Hub.house.weather != null && Hub.chips.size == 2 && Hub.chips.none { it.value.isEmpty() } }
         val before = still(root, "c0-grown")
-        assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(behind.scene)
+        assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(behind.childs)
         Hub.silo.choose("kids"); looper.idle()
         assertTrue(dev.sysmoon.harbour.ui.Kit.young)
-        until("a scene") { behind.scene }
+        until("a scene") { behind.childs }
         until("their rows") { library().firstOrNull()?.second == titles("kids") }
         still(root, "c1-carry-on")
         a.key(right)
@@ -477,7 +490,7 @@ class NightTest {
         // The grown-ups' is as it was, to the last dot.
         a.key(back); a.key(up); Hub.silo.choose("ana"); looper.idle()
         assertFalse(dev.sysmoon.harbour.ui.Kit.young)
-        until("the scene has gone, even with nothing to put there instead") { !behind.scene }
+        until("the scene has gone, even with nothing to put there instead") { !behind.childs }
         until("their rows") { library().firstOrNull()?.second == titles("ana") }
         a.key(down, back); nav(a).reset(); a.key(left); looper.idleFor(Duration.ofSeconds(3))
         val after = still(root, "c11-grown-again")
@@ -488,16 +501,76 @@ class NightTest {
         c.pause().stop().destroy()
     }
 
-    @Test fun `the shade changes once as a child's scene comes, and once as it goes`() {
+    @Test fun `each kind of background brings its own shade, and says so once`() {
         val a = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
         dev.sysmoon.harbour.ui.Kit.load(a)
-        val behind = Backdrop(a); val changes = ArrayList<Boolean>(); behind.onScene = { changes += it }
+        val behind = Backdrop(a); val changes = ArrayList<Shade>(); behind.onShade = { it, _ -> changes += it }
         val back = Bitmap.createBitmap(192, 108, Bitmap.Config.ARGB_8888)
         behind.show(back, null); assertTrue(changes.isEmpty())
-        repeat(2) { behind.show(back, null, drawn = true) }; assertTrue(behind.scene)
-        repeat(2) { behind.show(back, null) }; assertFalse(behind.scene)
-        behind.show(back, null, drawn = true); behind.clear()
-        assertEquals(listOf(true, false, true, false), changes)
+        repeat(2) { behind.show(back, null, Shade.SOFT) }; assertTrue(behind.childs)
+        behind.show(back, null, Shade.NONE); assertTrue(behind.childs)
+        repeat(2) { behind.show(back, null) }; assertFalse(behind.childs)
+        behind.show(back, null, Shade.SOFT); behind.clear()
+        assertEquals(listOf(Shade.SOFT, Shade.NONE, Shade.DARK, Shade.SOFT, Shade.DARK), changes)
+    }
+
+    /** A child, with pictures to be had for some of what they watch. */
+    private fun child(vararg pictures: Pair<String, List<String>>): Pair<ActivityController<HomeActivity>, Backdrop> {
+        people = people.replace(""""name":"Ana Lee",""", """"name":"Ana Lee","is_primary":true,""")
+        for ((id, n) in pictures) others[id] = n.joinToString(",", transform = ::other)
+        File(Hub.app.cacheDir, "behind").deleteRecursively()
+        child()
+        val c = home(); Hub.silo.choose("kids"); looper.idle()
+        until("their rows") { library().firstOrNull()?.second == titles("kids") }
+        return c to find(c.get().window.decorView, Backdrop::class.java)
+    }
+    private val Backdrop.shade get() = Backdrop::class.java.getDeclaredField("shade").apply { isAccessible = true }.get(this) as Shade
+
+    @Test fun `behind a film is another picture of it, and never the card's own`() {
+        val (c, behind) = child("bluey" to listOf("art/0", "wide"), "nb" to listOf("art/4", "art/2"), "paddington" to listOf("gone")); val a = c.get()
+        until("Bluey's") { behind.shade == Shade.NONE }
+        still(a.window.decorView, "c12-artwork")
+        assertTrue("looked for as the main profile, and only for what is on their own rows", asked.filter { "/admin/" in it.path }.let { l -> l.isNotEmpty() && l.all { it.method == "GET" && it.headers["x-profile-id"] == "ana" } })
+        a.key(right)
+        until("only the card's own picture and one just like it to be had, so a landscape") { behind.shade == Shade.SOFT }
+        a.key(left)
+        until("back, and read from the disk") { behind.shade == Shade.NONE }
+        until("the rest") { asked.any { it.path.endsWith("/admin/items/paddington-2/images") } && File(Hub.app.cacheDir, "behind").listFiles()!!.count { it.extension == "none" } == 2 }
+        Thread.sleep(200)
+        assertEquals("one that couldn't be fetched is tried again another time", 2, File(Hub.app.cacheDir, "behind").listFiles()!!.count { it.extension == "none" })
+        assertEquals("each is looked for once", 1, asked.count { it.path.endsWith("/admin/items/bluey/images") })
+        val fetched = asked.count { it.path == "/wide.png" }
+        a.key(up, right); looper.idleFor(Duration.ofSeconds(1))
+        until("Live TV has no pictures of its own") { behind.shade == Shade.SOFT }
+        assertEquals(fetched, asked.count { it.path == "/wide.png" })
+        // And a grown-up has none of it.
+        a.key(left, up); Hub.silo.choose("ana"); looper.idle()
+        until("the grown-ups' own") { !behind.childs }
+        a.key(down, down, right, left); looper.idleFor(Duration.ofSeconds(4)); assertFalse(behind.childs)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `nothing changes while someone is moving along`() {
+        val (c, behind) = child("bluey" to listOf("art/0", "wide")); val a = c.get()
+        until("Bluey's") { behind.shade == Shade.NONE }
+        val seen = ArrayList<Shade>(); val tell = behind.onShade; behind.onShade = { s, ms -> seen += s; tell(s, ms) }
+        // Room after each press for anything asked for too soon to be read from the disk and turn up.
+        fun wait(ms: Long) { looper.idleFor(Duration.ofMillis(ms)); repeat(10) { Thread.sleep(30); looper.idle() } }
+        repeat(6) { a.key(if (it % 2 == 0) right else left); wait(300) }
+        a.key(right); wait(450)
+        assertTrue("$seen", seen.isEmpty())
+        until("once they stop") { seen == listOf(Shade.SOFT) }
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `without an administrator's sign-in it is landscapes, and Silo isn't pestered`() {
+        main = "nobody"
+        val (c, behind) = child("bluey" to listOf("art/0", "wide")); val a = c.get()
+        until("a landscape") { behind.shade == Shade.SOFT }
+        until("asked") { asked.any { "/admin/" in it.path } }
+        repeat(6) { a.key(right); looper.idleFor(Duration.ofSeconds(4)); a.key(left); looper.idleFor(Duration.ofSeconds(4)); Thread.sleep(30) }
+        assertEquals(1, asked.count { "/admin/" in it.path }); assertEquals(Shade.SOFT, behind.shade)
+        c.pause().stop().destroy()
     }
 
     @Test fun `only a child gets the child's screen`() {
@@ -505,7 +578,7 @@ class NightTest {
         val c = home(); val a = c.get()
         Hub.silo.lock(); looper.idle()
         assertTrue("it might be anyone", Hub.silo.young)
-        assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(find(a.window.decorView, Backdrop::class.java).scene)
+        assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(find(a.window.decorView, Backdrop::class.java).childs)
         // Another copy of the screen has a child, and this one is still in front of a grown-up.
         dev.sysmoon.harbour.ui.Kit.dress(true); Hub.changed(); looper.idleFor(Duration.ofSeconds(1))
         assertFalse(dev.sysmoon.harbour.ui.Kit.young)

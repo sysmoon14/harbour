@@ -28,7 +28,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** [avatar] names the picture and stays the same; [picture] is where to fetch it, signed and short-lived. */
-data class Profile(val id: String, val name: String, val pin: Boolean, val avatar: String = "", val picture: String = "", val child: Boolean = false) {
+data class Profile(val id: String, val name: String, val pin: Boolean, val avatar: String = "", val picture: String = "", val child: Boolean = false, val main: Boolean = false) {
     /** Some people have an emoji instead of a picture. */
     val emoji: String get() = if (picture.isEmpty() && avatar.isNotEmpty() && avatar.length <= 12 && avatar.none { it.code < 128 }) avatar else ""
     val initials: String get() = name.split(' ').filter { it.firstOrNull()?.isLetter() == true }.map { it[0].uppercaseChar() }.let { listOfNotNull(it.firstOrNull(), it.drop(1).lastOrNull()) }.joinToString("")
@@ -51,7 +51,7 @@ class SiloLink(private val context: Context) {
 
     private fun read(json: String) = JSONArray(json).let { a ->
         List(a.length()) { a.getJSONObject(it) }.map {
-            Profile(it.getString("id"), it.getString("name"), it.optBoolean("has_pin"), it.optString("avatar"), SiloCards.address(base, it.optString("avatar_url")), it.optBoolean("is_child"))
+            Profile(it.getString("id"), it.getString("name"), it.optBoolean("has_pin"), it.optString("avatar"), SiloCards.address(base, it.optString("avatar_url")), it.optBoolean("is_child"), it.optBoolean("is_primary"))
         }
     }
     private fun pick() = profiles.firstOrNull { it.id == prefs.getString("silo.profile", "") } ?: profiles.firstOrNull()
@@ -189,6 +189,15 @@ class SiloLink(private val context: Context) {
             // Whoever is watching now may not be allowed what the last person was.
             Hub.main.post { if (showing(who)) found(cards) }
         }
+    }
+
+    /**
+     * On a worker. The other pictures there are for a title. Silo only tells an administrator, and only as the account's
+     * main profile, so it is asked for as them. Nothing is changed. Null if they have a PIN that hasn't been entered.
+     */
+    fun others(id: String): JSONArray? {
+        val main = profiles.firstOrNull { it.main && open(it) } ?: return null
+        return ask("/admin/items/${Uri.encode(id)}/images?limit=200", main.id).optJSONArray("items") ?: JSONArray()
     }
 
     // Changing things about a title. Each says whether Silo agreed, and freshens the rows.

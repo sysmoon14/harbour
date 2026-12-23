@@ -128,7 +128,7 @@ class HomeActivity : Activity() {
         setContentView(root)
         root.requestFocus()
         root.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        backdrop.onScene = { scrim.soft = it }
+        backdrop.onShade = scrim::to
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
         window.addOnFrameMetricsAvailableListener(Frames(), Handler(frames.looper))
         takeData()
@@ -224,6 +224,7 @@ class HomeActivity : Activity() {
         val down = e.action == KeyEvent.ACTION_DOWN
         if (down) {
             Hub.gate.onInput()
+            director.press()
             if (resting) {
                 setResting(false)
                 askWho()
@@ -675,6 +676,7 @@ class HomeActivity : Activity() {
         if (lift != raised) { raised = lift; for (v in arrayOf(headline, tabs)) v.animate().translationY(lift).setDuration(170).setInterpolator(EASE) }
         val card = cards.getOrNull(nav.card) ?: empty(nav.tab)
         headline.show(if (moving) card.copy(hint = "Left and right move it. OK when it's in place.") else card)
+        director.about(card, cards.drop((nav.card - 1).coerceAtLeast(0)))
         // The neighbours' lettering and the next row's pictures, so they are there before you are.
         for (i in nav.card - 2..nav.card + 3) cards.getOrNull(i)?.let(Hub.art::lettering)
         for (r in intArrayOf(nav.shelf + 1, nav.shelf + 2)) rows.getOrNull(r)?.cards?.take(Rail.SHOWN)?.forEach(Hub.art::card)

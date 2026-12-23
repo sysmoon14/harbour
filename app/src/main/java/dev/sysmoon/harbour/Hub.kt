@@ -109,6 +109,10 @@ object Hub {
     val quick: ExecutorService = pool(1, "search")
     /** One more for the background store, so a long download never holds up a row. */
     val slow: ExecutorService = pool(1, "backdrops")
+    /** Finding pictures for behind a child's cards. */
+    val scenery: ExecutorService = pool(1, "scenery")
+    /** Reading one back: someone is looking at the screen. */
+    val scene: ExecutorService = pool(1, "scene", Process.THREAD_PRIORITY_DEFAULT + 4)
 
     fun start(context: Context) {
         app = context

@@ -181,7 +181,7 @@ object Icons {
  * A new target starts from wherever the value is now, so fast presses never
  * queue up behind an animation. Nothing is redrawn once it arrives.
  */
-class Glide(private val view: View, start: Float, private val ms: Int) {
+class Glide(private val view: View, start: Float, private var ms: Int) {
     private var from = start
     private var started = 0L
     var target = start
@@ -189,8 +189,9 @@ class Glide(private val view: View, start: Float, private val ms: Int) {
     var value = start
         private set
 
-    fun to(next: Float) {
+    fun to(next: Float, ms: Int = this.ms) {
         if (next == target) return
+        this.ms = ms
         from = value
         target = next
         started = AnimationUtils.currentAnimationTimeMillis()

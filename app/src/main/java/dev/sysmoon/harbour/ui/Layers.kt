@@ -55,29 +55,50 @@ abstract class Layer(context: Context) : View(context) {
     open fun dress() = invalidate()
 }
 
-/** Darkens the background behind the words. Drawn once, and again only as a child's scene comes or goes. */
+/** What goes between a background and the words on it. */
+enum class Shade {
+    DARK,
+    /** A child's landscapes keep their colours, so they get a light navy wash. */
+    SOFT,
+    /** The picture has its own already. */
+    NONE,
+}
+
+/** One gradient on the 1920 by 1080 grid: across the screen if it has a [side], and otherwise from [top] to [foot]. */
+internal class Fall(private val top: Float, private val foot: Float, side: Boolean, colours: List<Long>, at: List<Float>) {
+    private val paint = Paint(Paint.DITHER_FLAG).apply {
+        shader = LinearGradient(0f, if (side) 0f else top, if (side) 1920f else 0f, if (side) 0f else foot, colours.map(Long::toInt).toIntArray(), at.toFloatArray(), Shader.TileMode.CLAMP)
+    }
+    fun draw(c: Canvas, amount: Float = 1f) { paint.alpha = (255 * amount).toInt(); c.drawRect(0f, top, 1920f, foot, paint) }
+}
+
+/** Darkens the background behind the words. Drawn once, and again only as one kind of background gives way to another. */
 class Scrim(context: Context) : Layer(context) {
-    /** A child's scenes keep their colours, so they get a light navy wash. */
-    var soft = false
-        set(v) { field = v; wash.to(if (v) 1f else 0f) }
+    fun to(shade: Shade, ms: Int) { black.to(if (shade == Shade.DARK) 1f else 0f, ms); wash.to(if (shade == Shade.SOFT) 1f else 0f, ms) }
+    private val black = Glide(this, 1f, 900)
     private val wash = Glide(this, 0f, 900)
 
-    private class Shade(val top: Float, val foot: Float, x: Float, vararg colours: Int, at: FloatArray) {
-        private val paint = Paint().apply { shader = LinearGradient(0f, if (x > 0f) 0f else top, x, if (x > 0f) 0f else foot, colours, at, Shader.TileMode.CLAMP) }
-        fun draw(c: Canvas, amount: Float) { paint.alpha = (255 * amount).toInt(); c.drawRect(0f, top, 1920f, foot, paint) }
-    }
     private val dark = listOf(
-        Shade(0f, 1080f, 1920f, 0xE604080F.toInt(), 0xAA04080F.toInt(), 0x1F04080F, 0x0004080F, at = floatArrayOf(0f, .34f, .68f, 1f)),
-        Shade(460f, 1080f, 0f, 0x0004080F, 0xD204080F.toInt(), 0xF004080F.toInt(), at = floatArrayOf(0f, .58f, 1f)))
+        Fall(0f, 1080f, true, listOf(0xE604080F, 0xAA04080F, 0x1F04080F, 0x0004080F), listOf(0f, .34f, .68f, 1f)),
+        Fall(460f, 1080f, false, listOf(0x0004080F, 0xD204080F, 0xF004080F), listOf(0f, .58f, 1f)))
     private val navy = listOf(
-        Shade(0f, 1080f, 1920f, 0x6B081454, 0x3D081454, 0x00081454, at = floatArrayOf(0f, .28f, .56f)),
-        Shade(580f, 1080f, 0f, 0x00081454, 0x47081454, 0x80081454.toInt(), at = floatArrayOf(0f, .44f, 1f)),
-        Shade(0f, 162f, 0f, 0x4D081454, 0x00081454, at = floatArrayOf(0f, 1f)))
+        Fall(0f, 1080f, true, listOf(0x6B081454, 0x3D081454, 0x00081454), listOf(0f, .28f, .56f)),
+        Fall(580f, 1080f, false, listOf(0x00081454, 0x47081454, 0x80081454), listOf(0f, .44f, 1f)),
+        Fall(0f, 162f, false, listOf(0x4D081454, 0x00081454), listOf(0f, 1f)))
 
     override fun paint(c: Canvas) {
+        val b = black.step()
         val w = wash.step()
-        if (w < 1f) dark.forEach { it.draw(c, 1f - w) }
+        if (b > 0f) dark.forEach { it.draw(c, b) }
         if (w > 0f) navy.forEach { it.draw(c, w) }
+    }
+
+    internal companion object {
+        /** For a photograph with a child's words on it, which could be any colour. */
+        val DEEP by lazy { listOf(
+            Fall(0f, 1080f, true, listOf(0xB8081454, 0x80081454, 0x00081454), listOf(0f, .24f, .54f)),
+            Fall(605f, 1080f, false, listOf(0x00081454, 0x99081454, 0xDB081454), listOf(0f, .5f, 1f)),
+            Fall(0f, 162f, false, listOf(0x61081454, 0x00081454), listOf(0f, 1f))) }
     }
 }
 
