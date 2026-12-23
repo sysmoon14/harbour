@@ -113,7 +113,7 @@ class Updates(private val context: Context) {
 
     private var answer: (String) -> Unit = {}
 
-    /** How Android got on with it. If all went well this app has already been replaced, and hears nothing. */
+    /** How Android got on with it. If all went well this app has already been replaced. */
     class Answer : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = Hub.updates.heard(i)
     }
@@ -126,17 +126,35 @@ class Updates(private val context: Context) {
             val home = front
             // Gone to watch something in the meantime: never in front of that. It is still in settings.
             if (ask == null || home == null) context.packageManager.packageInstaller.let { p -> runCatching { p.abandonSession(i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0)) } }
-            else { Hub.errand = true; runCatching { home.startActivity(ask) }.onFailure { Hub.errand = false; answer("Android wouldn't open the installer") } }
-        } else if (status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_FAILURE_ABORTED) {
+            else {
+                Hub.errand = true
+                val asked = runCatching { home.startActivity(ask) }.isSuccess
+                Hub.prefs.edit().putBoolean(BACK, asked).apply()
+                if (!asked) { Hub.errand = false; answer("Android wouldn't open the installer") }
+            }
+            return
+        }
+        // This can reach the new version before anything else in it has started, and there's still the way back to find.
+        if (status == PackageInstaller.STATUS_SUCCESS) return
+        Hub.prefs.edit().remove(BACK).apply()
+        if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
             Log.w("Harbour", "Update: $status ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
             answer(if (status == PackageInstaller.STATUS_FAILURE_CONFLICT) "That build has a different key, so Android won't put it over this one" else "Android wouldn't install the update")
         }
+    }
+
+    /** True once, straight after an update you asked for here. Android shows whatever was open before Harbour, and you were in Harbour. */
+    fun back(): Boolean {
+        if (!Hub.prefs.getBoolean(BACK, false)) return false
+        Hub.prefs.edit().remove(BACK).apply()
+        return was != BuildConfig.VERSION_NAME
     }
 
     /** The home screen, while it is the one being looked at. */
     var front: Activity? = null
 
     companion object {
+        private const val BACK = "update.back"
         private const val EVERY = 6 * 3600_000L
         private const val SOON = 10 * 60_000L
         @JvmField var BASE = "https://api.github.com"

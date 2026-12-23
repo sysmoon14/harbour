@@ -194,6 +194,20 @@ class TvScreensTest {
         Updates.Answer().onReceive(a, pending)
         assertEquals("test.CONFIRM", sent()!!.action)
         assertTrue("so coming back isn't coming home", Hub.errand)
+
+        // It went on, and this is the new one starting: back to where you were.
+        fun started() = Robolectric.setupService(RemoteService::class.java).let { s ->
+            RemoteService::class.java.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(s); looper.idle()
+            shadowOf(s).nextStartedActivity.also { s.onUnbind(null) }
+        }
+        Hub.prefs.edit().putString("update.was", "0.0.1").commit()
+        Updates.Answer().onReceive(a, Intent().putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_SUCCESS))
+        val before = Hub.updates
+        Hub.javaClass.getDeclaredField("updates").apply { isAccessible = true }.set(null, Updates(RuntimeApp.app))
+        assertEquals("Harbour is now ${BuildConfig.VERSION_NAME}", Hub.updates.news())
+        assertEquals(HomeActivity::class.java.name, started()!!.component!!.className)
+        assertNull("only that once", started())
+        Hub.javaClass.getDeclaredField("updates").apply { isAccessible = true }.set(null, before)
         // Off watching something: never in front of that.
         c.pause().stop()
         Updates.Answer().onReceive(a, pending)

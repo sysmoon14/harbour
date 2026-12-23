@@ -119,6 +119,7 @@ class RemoteService : AccessibilityService() {
         registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) })
         awake = getSystemService(PowerManager::class.java).isInteractive
         attend()
+        if (Hub.updates.back() && awake) Hub.main.post(home)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
