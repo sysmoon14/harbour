@@ -14,11 +14,13 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Immich
 import dev.sysmoon.harbour.core.Scene
 import dev.sysmoon.harbour.core.SceneKind
@@ -80,7 +82,9 @@ class Scrim(context: Context) : Layer(context) {
 
     private val dark = listOf(
         Fall(0f, 1080f, true, listOf(0xE604080F, 0xAA04080F, 0x1F04080F, 0x0004080F), listOf(0f, .34f, .68f, 1f)),
-        Fall(460f, 1080f, false, listOf(0x0004080F, 0xD204080F, 0xF004080F), listOf(0f, .58f, 1f)))
+        Fall(460f, 1080f, false, listOf(0x0004080F, 0xD204080F, 0xF004080F), listOf(0f, .58f, 1f)),
+        // For the weather and the time, over a bright sky.
+        Fall(0f, 210f, false, listOf(0x9904080F, 0x6604080F, 0x0004080F), listOf(0f, .5f, 1f)))
     private val navy = listOf(
         Fall(0f, 1080f, true, listOf(0x6B081454, 0x3D081454, 0x00081454), listOf(0f, .28f, .56f)),
         Fall(580f, 1080f, false, listOf(0x00081454, 0x47081454, 0x80081454), listOf(0f, .44f, 1f)),
@@ -134,10 +138,6 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
 
     init { Glass.watch(this) }
 
-    private val buttons = Glide(this, 1f, 190)
-    /** With the cards out of the way there is nothing to press. The time stays, for anyone glancing over. */
-    fun buttons(on: Boolean, ms: Int = 190) = buttons.to(if (on) 1f else 0f, ms)
-
     override fun dress() {
         val young = Kit.young
         more = if (young) 4f else 0f
@@ -153,9 +153,7 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
     }
 
     override fun paint(c: Canvas) {
-        val there = buttons.step()
-        if (there >= 1f) pressable(c)
-        else if (there > 0f) { val layer = c.saveLayerAlpha(80f, 30f, 1100f, 130f, (there * 255).toInt()); pressable(c); c.restoreToCount(layer) }
+        pressable(c)
         Kit.words(c, time, 1824f, 94f + more / 2f, clock)
         var right = 1824f - clock.measureText(time) - 26f
         Kit.words(c, day, right, 94f, date)
@@ -749,8 +747,14 @@ class Rest(context: Context) : Layer(context) {
         c.drawText(Kit.cut(credit, who, 760f), 1760f, 980f, who)
     }
 
-    private companion object {
-        val HOUR = SimpleDateFormat("HH:mm", Locale.UK)
-        val DAY = SimpleDateFormat("EEEE d MMMM", Locale.UK)
+    companion object {
+        /** What a button does to the photos: the one before, the next one, or null if it isn't for them. */
+        fun turn(key: Int): Int? = when (direction(key)) { Dir.LEFT -> -1; Dir.RIGHT -> 1; else -> null }
+
+        /** Turning the sound down shouldn't end anything. */
+        fun ignores(key: Int) = key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN || key == KeyEvent.KEYCODE_VOLUME_MUTE
+
+        private val HOUR = SimpleDateFormat("HH:mm", Locale.UK)
+        private val DAY = SimpleDateFormat("EEEE d MMMM", Locale.UK)
     }
 }

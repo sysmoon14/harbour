@@ -40,7 +40,9 @@ class Pack(items: List<Pair<String, String>>) {
         /** What might suit an app called [title]: a name has words a picture's hasn't, so any one will do. */
         fun like(pictures: List<String>, title: String): List<String> {
             val words = title.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 2 && it !in DULL }
-            return (find(pictures, title) + words.flatMap { w -> pictures.filter { p -> w in p.lowercase().split('_') || w.length > 4 && w in p.lowercase() } }.sortedBy { it.length }).distinct()
+            // An app for watching YouTube seldom says so: it is called something-tube.
+            val meant = words.flatMap { if (it.endsWith("tube")) find(pictures, "youtube").take(4) else emptyList() }
+            return (find(pictures, title) + meant + words.flatMap { w -> pictures.filter { p -> w in p.lowercase().split('_') || w.length > 4 && w in p.lowercase() } }.sortedBy { it.length }).distinct()
         }
 
         private val DULL = setOf("the", "for", "app", "android", "and", "player")

@@ -4,8 +4,9 @@
 
 Backgrounds
 
-* Stop on a film or show and the background becomes a picture from it, never the one on its card. Nothing changes while you are still moving along. Each picture is found once, while nobody is pressing anything, and kept on the TV. It needs Harbour to be signed in to Silo as an administrator; nothing in Silo is changed. It can be for everyone, only for a child, or off.
-* Left alone for 10 seconds, the cards move out of the way of the aerials and landscapes. After 3 minutes the screensaver starts. Both times can be changed, and the moon at the top of the home screen starts the screensaver now.
+* Stop on a film or show and the background becomes a picture from it, never the one on its card. Nothing changes while you are still moving along. Each picture is found once, while nobody is pressing anything, and kept on the TV. It is at least 1920 by 1080, and checked for being sharp. It needs Harbour to be signed in to Silo as an administrator; nothing in Silo is changed. It can be for everyone, only for a child, or off.
+* Left alone for 10 seconds, everything dims where it is and the picture behind it brightens. After 3 minutes the screensaver starts. Both times can be changed, and the moon at the top of the home screen starts the screensaver now.
+* In the screensaver each photo moves very slightly, and left and right go through them. OK or Back leaves it. All of that works in the TV's own screensaver too, if you make that one Harbour, and Play carries on with what was paused underneath.
 
 A screen for children
 
@@ -15,7 +16,7 @@ A screen for children
 Apps
 
 * Each person has their own row of apps.
-* Apps can wear an icon pack, and any one of them can have a different picture from the pack or one of your own.
+* Apps can wear an icon pack, and any one of them can have any picture from the pack, found by name on the TV or a phone, or one of your own.
 
 Lights, heating and cameras
 

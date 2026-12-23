@@ -25,6 +25,7 @@ class PicksTest {
         assertEquals(listOf("bbc_iplayer", "bbc_iplayer_alt"), Pack.find(all, "BBC iPlayer")); assertEquals("bbc_iplayer", Pack.find(all, "iplayer bbc").first())
         assertEquals(emptyList<String>(), Pack.find(all, " - "))
         assertEquals("a name with words the picture hasn't", "disney_plus", Pack.like(all, "Disney+ for Android TV").first())
+        assertEquals("one for watching YouTube", listOf("youtube", "youtube_kids"), Pack.like(listOf("youtube_kids", "tube_map", "youtube"), "TizenTube").take(2))
         assertTrue("dull words find nothing", Pack.like(all, "The Player App").isEmpty())
     }
 

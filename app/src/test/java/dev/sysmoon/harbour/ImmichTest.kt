@@ -223,6 +223,48 @@ class ImmichTest {
         c.pause().stop().destroy()
     }
 
+    @Test fun `left and right go through your photos, and back ends it`() {
+        page("/api/immich", JSONObject().put("url", immich()).put("key", "secret-key"))
+        choose("today", "album:$coast")
+        until("photos") { own().size == 7 }
+        fun Any.shown(): String? = (Director::class.java.getDeclaredField("still").apply { isAccessible = true }.get(this) as Scene?)?.takeIf { it.kind == SceneKind.OWN }?.key
+        fun key(to: (KeyEvent) -> Unit, code: Int) { val t = android.os.SystemClock.uptimeMillis(); to(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)); to(KeyEvent(t, t + 40, KeyEvent.ACTION_UP, code, 0)) }
+        val c = Robolectric.buildActivity(HomeActivity::class.java).setup()
+        val a = c.get()
+        val home = HomeActivity::class.java.getDeclaredField("director").apply { isAccessible = true }.get(a)
+        fun resting() = HomeActivity::class.java.getDeclaredField("resting").apply { isAccessible = true }.getBoolean(a)
+        val left = KeyEvent.KEYCODE_DPAD_LEFT; val right = KeyEvent.KEYCODE_DPAD_RIGHT
+        looper.idleFor(Duration.ofMinutes(4)); until("resting on one") { home.shown() != null }
+        // They changed by themselves meanwhile, faster than any TV could open them.
+        repeat(5) { Thread.sleep(100); looper.idle() }
+        val first = home.shown()
+        fun Any.moving(): Any? = Director::class.java.getDeclaredField("view").apply { isAccessible = true }.get(this).let { v -> v.javaClass.getDeclaredField("still").apply { isAccessible = true }.get(v) }.let { s -> s.javaClass.getDeclaredField("drift").apply { isAccessible = true }.get(s) }
+        assertTrue(home.moving() != null)
+        fun latest(): Any? = Director::class.java.getDeclaredField("drift").apply { isAccessible = true }.get(null)
+        key(a::dispatchKeyEvent, right); until("the next one") { home.shown().let { it != null && it != first } }
+        val second = home.shown()
+        key(a::dispatchKeyEvent, left); until("and back again") { home.shown() == first }
+        key(a::dispatchKeyEvent, right); until("the same way round") { home.shown() == second }
+        repeat(2) { key(a::dispatchKeyEvent, left) }; until("one from before the first") { home.shown().let { it != null && it != first && it != second } }
+        assertTrue(resting())
+        key(a::dispatchKeyEvent, KeyEvent.KEYCODE_VOLUME_DOWN); assertTrue("nor does turning the sound down end it", resting())
+        // The TV's own screensaver takes over from the one that was up.
+        val last = home.shown(); val move = latest()
+        c.pause()
+        val dream = Robolectric.buildService(dev.sysmoon.harbour.bg.Screensaver::class.java).create().get()
+        val saver = Director(dev.sysmoon.harbour.bg.Backdrop(a), Hub.backdrops, Hub.gate) {}.also { it.rest(true); it.start() }
+        dev.sysmoon.harbour.bg.Screensaver::class.java.getDeclaredField("director").apply { isAccessible = true }.set(dream, saver)
+        until("the same photo") { saver.shown() != null }; assertEquals(last, saver.shown()); assertEquals("moving on from where it was", move, saver.moving())
+        key({ assertTrue(dream.dispatchKeyEvent(it)) }, right); until("which can be gone through too") { saver.shown().let { it != null && it != last } }
+        assertFalse("the sound is the TV's", dream.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP)))
+        assertFalse("and Play is for what is paused underneath", dream.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)))
+        key({ assertTrue("nothing underneath hears of it", dream.dispatchKeyEvent(it)) }, KeyEvent.KEYCODE_BACK)
+        saver.stop()
+        c.resume(); assertTrue(resting())
+        key(a::dispatchKeyEvent, KeyEvent.KEYCODE_BACK); looper.idle(); assertFalse(resting())
+        c.pause().stop().destroy()
+    }
+
     /** Glass remembers what was last behind it, and that may have been another test's picture. */
     @Before fun clearGlass() = dev.sysmoon.harbour.ui.Glass.behind(null)
 

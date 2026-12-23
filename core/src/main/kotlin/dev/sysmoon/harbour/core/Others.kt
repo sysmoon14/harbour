@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.core
 
 import org.json.JSONArray
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -9,12 +10,37 @@ object Others {
     /** [small] is a preview to compare, and [big] the one to fill a screen with. */
     data class Choice(val small: String, val big: String)
 
-    /** Silo's list, best liked first as it comes: only wide pictures without words on, and full-sized ones before the rest. */
+    /**
+     * Silo's list, best liked first as it comes: only wide pictures without words on, and big enough to fill a screen without
+     * being stretched. The addresses in it are of previews, whatever size it gives, so the picture itself has to be worked out.
+     */
     fun choices(images: JSONArray): List<Choice> = List(images.length()) { images.getJSONObject(it) }
-        .filter { it.optString("type") == "backdrop" && it.optInt("width") >= 1280 && it.optString("url").startsWith("http") }
+        .filter { it.optString("type") == "backdrop" && it.optInt("width") >= WIDE && it.optInt("height") >= HIGH && it.optString("url").startsWith("http") }
         .filter { o -> o.optString("language").let { it.isEmpty() || it == "xx" || it == "null" } }
-        .sortedBy { if (it.optInt("width") >= 1920) 0 else 1 }
-        .map { it.getString("url") }.distinct().map { Choice(it, TMDB.replace(it) { m -> m.groupValues[1] + "original/" }) }
+        .map { it.getString("url") }.distinct().map { Choice(it, whole(it)) }
+
+    private fun whole(url: String) = TMDB.replace(url) { it.groupValues[1] + "original/" }.let { TVDB.replace(it) { m -> m.groupValues[1] + m.groupValues[2] } }
+
+    /**
+     * How sharp a picture is, from its brightness at each point: about 1 when light meets dark from one point to the next,
+     * and a third or less when it was small once and has been stretched. Film has soft backgrounds and faces turned away, so
+     * it goes by the crispest of the places with something to see in them.
+     */
+    fun crispness(light: IntArray, w: Int, h: Int): Float {
+        val found = ArrayList<Pair<Int, Float>>()
+        for (top in 0..h - TILE step TILE) for (left in 0 until w - TILE - REACH step TILE) {
+            var next = 0; var across = 0
+            for (y in top until top + TILE) for (x in y * w + left until y * w + left + TILE) {
+                next = maxOf(next, abs(light[x + 1] - light[x]))
+                across = maxOf(across, abs(light[x + REACH] - light[x]))
+            }
+            if (across >= EDGE) found += across to next / across.toFloat()
+        }
+        // Fog, or the night sky: there is nothing in it to look blurred.
+        if (found.size < FEW) return 1f
+        val best = found.sortedByDescending { it.first }.take(maxOf(FEW, found.size / 2)).map { it.second }.sorted()
+        return best[best.size * 4 / 5]
+    }
 
     /**
      * How alike two pictures are: about 1 for the same one, even if it has been moved along, zoomed or turned round, and
@@ -58,6 +84,18 @@ object Others {
     const val SAME = .8f
     /** Different enough to stop looking. */
     const val DIFFERENT = .6f
+    /** The least a picture can be, or it would be stretched to fill the screen. */
+    const val WIDE = 1920
+    const val HIGH = 1080
+    /** Below this it looks blurred across a room, however many points it has. */
+    const val CRISP = .45f
+    /** Sharp enough to stop looking. */
+    const val SHARP = .65f
+    private const val TILE = 40
+    /** How many points a blurred edge is spread over. */
+    private const val REACH = 4
+    private const val EDGE = 32
+    private const val FEW = 24
     /** Less light and shade than this, out of 255, and there is nothing there to compare. */
     private const val FLAT = 4f
     private const val W = 64
@@ -69,6 +107,7 @@ object Others {
     private const val FOOT = .75f
     private val SCALES = floatArrayOf(.5f, .6f, .7f, .85f, 1f, 1.2f, 1.4f)
     private val TMDB = Regex("^(https://image\\.tmdb\\.org/t/p/)[^/]+/")
+    private val TVDB = Regex("^(https://artworks\\.thetvdb\\.com/.+)_t(\\.[a-z]+)$")
 }
 
 /** A small copy of a picture, [w] by [h], kept as its light and shade and how much there is of each colour. */

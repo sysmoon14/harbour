@@ -57,7 +57,8 @@ class Art(context: Context) : Pictures {
 
     override fun card(card: Card): Drawn? = load(card.picture) {
         when (card.kind) {
-            CardKind.APP -> (if (card.art.isEmpty()) null else runCatching { once(card.picture) { Drawn(fast(worn(card.art)), named = true) } }.getOrNull()) ?: banner(card.target)?.let { Drawn(it, named = true) }
+            // One being looked at in an icon pack isn't kept: there are thousands, and they are quick to draw.
+            CardKind.APP -> if (card.id == card.art) runCatching { Drawn(fast(worn(card.art)), named = true) }.getOrNull() else (if (card.art.isEmpty()) null else runCatching { once(card.picture) { Drawn(fast(worn(card.art)), named = true) } }.getOrNull()) ?: banner(card.target)?.let { Drawn(it, named = true) }
             CardKind.CHANNEL -> once(card.picture) { Drawn(badge(card.logo), named = true) }
             // Lettering that wouldn't come this time may come the next, so without it a card isn't finished.
             else -> once(card.picture, keep = { it.named || card.logo.isEmpty() }) { title(card) }

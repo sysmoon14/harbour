@@ -251,6 +251,9 @@ class HomeActivity : Activity() {
             // Still holding the button that started the screensaver, or the one that ended it.
             else if (resting || e.keyCode == swallowed) return true
             if (resting) {
+                val by = Rest.turn(e.keyCode)
+                if (by != null) { director.flip(by); return true }
+                if (Rest.ignores(e.keyCode)) return super.dispatchKeyEvent(e)
                 setResting(false)
                 askWho()
                 held = true
@@ -259,8 +262,8 @@ class HomeActivity : Activity() {
             }
             if (aside) {
                 setAside(false)
-                // An arrow goes straight on with what you were doing. OK or Back only brings the cards back: nobody means to play something they can't see.
-                if (direction(e.keyCode) == null) { held = true; swallowed = e.keyCode; dozeLater(); return true }
+                // It can all still be seen, so a button does what it always does. Back has nothing to go back from but this.
+                if (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE) { held = true; swallowed = e.keyCode; dozeLater(); return true }
             }
             dozeLater()
         } else if (e.keyCode == swallowed) { swallowed = 0; pressing = false; held = false; return true }
@@ -290,7 +293,10 @@ class HomeActivity : Activity() {
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
                 if (!down) return true
                 if (chooser.open) { if (chooser.kind == "pin") whosWatching() else if (chooser.kind == "idle") settings(at = "idle") else { chooser.close(); takeData(now = true) } }
-                else if (browse.open) { if (browse.kind == Browse.Kind.SEARCH && !browse.typing) browse.letters() else browse.close() }
+                else if (browse.open) {
+                    if (browse.kind != Browse.Kind.COLLECTION && !browse.typing) browse.letters()
+                    else { browse.close(); if (browse.kind == Browse.Kind.ICONS) facing?.let(::chooseFace) }
+                }
                 else if (moving) settle()
                 else if (dock.up) { if (!dock.back()) lower() }
                 else if (nav.back()) draw()
@@ -324,7 +330,7 @@ class HomeActivity : Activity() {
         }
         if (moving || dock.up) return false
         if (!back && (c == null || !c.isLetterOrDigit() && c != ' ')) return false
-        if (!browse.open || browse.kind != Browse.Kind.SEARCH) { if (back || c == ' ') return false; search() }
+        if (!browse.open || browse.kind == Browse.Kind.COLLECTION) { if (back || c == ' ') return false; search() }
         spell(if (back) Finding.BACK else if (c == ' ') Finding.SPACE else c.toString())
         return true
     }
@@ -341,7 +347,7 @@ class HomeActivity : Activity() {
         if (chooser.open) { if (!long) picked(); return }
         if (browse.open) {
             if (browse.typing) { if (!long) browse.key?.let { if (it == Finding.SPEAK) speak() else spell(it) } }
-            else browse.picked?.let { if (long) more(it) else open(it) }
+            else browse.picked?.let { if (browse.kind == Browse.Kind.ICONS) { browse.close(); wear(it.art) } else if (long) more(it) else open(it) }
             return
         }
         if (moving) { if (!long) settle(); return }
@@ -394,7 +400,7 @@ class HomeActivity : Activity() {
 
     private fun idling() = listOf(
         Choice("art", "Pictures from what you're on", Habits.art.label),
-        Choice("aside", "Cards move aside after", Idling.seconds(Habits.aside)),
+        Choice("aside", "Everything dims after", Idling.seconds(Habits.aside)),
         Choice("away", "Screensaver after", Idling.minutes(Habits.away)),
         Choice("now", "Start the screensaver now"))
 
@@ -434,6 +440,8 @@ class HomeActivity : Activity() {
     /** Asked whenever you come home from an app, or the TV wakes. */
     private fun askWho() {
         if (!Hub.askWho) return
+        // The TV's own screensaver came up over Harbour's. One press ends both.
+        if (resting) setResting(false)
         // A PIN is for keeping others out, so it doesn't outlast whoever entered it. Not even if Silo has signed this TV out.
         // That redraws, and until the question is up nothing should be said over it.
         Hub.silo.lock()
@@ -497,11 +505,12 @@ class HomeActivity : Activity() {
         browse.type(text)
         asked++
         Hub.main.removeCallbacks(seek)
-        if (text.isBlank()) { browse.show(emptyList(), ""); browse.type(text) } else Hub.main.postDelayed(seek, 220)
+        if (text.isBlank() && browse.kind == Browse.Kind.SEARCH) { browse.show(emptyList(), ""); browse.type(text) } else Hub.main.postDelayed(seek, 220)
     }
 
     private fun seek() {
         val text = browse.text.trim()
+        if (browse.open && browse.kind == Browse.Kind.ICONS) return icons(text)
         if (!browse.open || browse.kind != Browse.Kind.SEARCH || text.isEmpty()) return
         val mine = ++asked
         // Channels and apps are on this TV, so they are here at once.
@@ -553,13 +562,35 @@ class HomeActivity : Activity() {
     private fun chooseFace(app: Card) {
         facing = app
         fun tiles(found: List<String>) = listOf(Choice(Face.OWN, "Its own picture", picture = { Hub.art.card(app.copy(art = Face.OWN))?.bitmap })) +
+            (if (Hub.packs.all.isEmpty()) emptyList() else listOf(Choice(ALL, "Every icon", "Look through the pack, or search it"))) +
             found.map { f -> Choice(f, Face.packed(f)?.picture.orEmpty().replace('_', ' '), picture = { Hub.art.card(app.copy(art = f))?.bitmap }) } +
-            Choice(PHONE, "From your phone", "Search the pack, or use a picture of yours")
+            Choice(PHONE, "From your phone", "Use a picture of yours")
         chooser.show("face", "A picture for ${app.title}", if (Hub.packs.all.isEmpty()) "Install an icon pack and its pictures are here too" else "", Chooser.Shape.TILES, tiles(emptyList()))
         if (Hub.packs.all.isEmpty()) return
         Hub.quick.execute {
             val found = Hub.packs.faces(app)
             Hub.main.post { if (chooser.open && chooser.kind == "face" && facing === app) chooser.fill(tiles(found)) }
+        }
+    }
+
+    private fun wear(face: String, app: Card? = facing) {
+        // Going with the pack, or with its own picture if there isn't one, is the usual way of things.
+        Hub.apps.wear((app ?: return).id, if (face == Face.OWN && Hub.apps.pack.isEmpty()) null else face)
+        takeData(now = true)
+    }
+
+    /** The pack's icons with [typed] in their names, or as many as anyone would look through. */
+    private fun icons(typed: String) {
+        val app = facing ?: return
+        val mine = ++asked
+        Hub.quick.execute {
+            val (found, all) = Hub.packs.every(typed, MANY)
+            val names = Hub.packs.all.associate { it.id to it.label }
+            val cards = found.map { f -> checkNotNull(Face.packed(f)).let { p -> p.picture.replace('_', ' ').trim().let { called -> app.copy(id = f, title = called, big = called, meta = names[p.pack].orEmpty(), hint = "OK  \u00b7  Use this one", art = f) } } }
+            Hub.main.post {
+                if (mine != asked || !browse.open || browse.kind != Browse.Kind.ICONS) return@post
+                browse.show(cards, if (cards.isEmpty()) "No icon called \u201c$typed\u201d" else if (all > cards.size) "The first ${cards.size} of $all. Type a name to find one." else if (all == 1) "1 icon" else "$all icons")
+            }
         }
     }
 
@@ -589,10 +620,7 @@ class HomeActivity : Activity() {
             "face" -> {
                 val app = facing ?: return
                 chooser.close()
-                if (choice.id == PHONE) return setUp()
-                // Going with the pack, or with its own picture if there isn't one, is the usual way of things.
-                Hub.apps.wear(app.id, if (choice.id == Face.OWN && Hub.apps.pack.isEmpty()) null else choice.id)
-                takeData(now = true)
+                when (choice.id) { PHONE -> setUp(); ALL -> { browse.icons(); icons("") }; else -> wear(choice.id, app) }
             }
             "title" -> {
                 chooser.close()
@@ -809,7 +837,7 @@ class HomeActivity : Activity() {
         if (Habits.aside > 0) Hub.main.postDelayed(drift, Habits.aside * 1_000L)
     }
 
-    /** Left alone for a few seconds, the cards sink almost out of sight and the picture has the screen. They come back quicker than they went. */
+    /** Left alone for a few seconds, everything dims where it is and the picture behind brightens. It comes back quicker than it went. */
     private fun setAside(on: Boolean) {
         if (on == aside) return
         if (on && (resting || chooser.open || browse.open || dock.up || moving || Hub.askWho)) return
@@ -819,17 +847,16 @@ class HomeActivity : Activity() {
         director.aside(on)
         val ms = if (on) 900L else 190L
         val how = if (on) DRIFT else EASE
-        cards.animate().translationY(if (on) SUNK * resources.displayMetrics.widthPixels / 1920f else 0f).alpha(if (on) .8f else 1f).setDuration(ms).setInterpolator(how)
-        words.animate().alpha(if (on) 0f else 1f).setDuration(if (on) 500L else ms).setInterpolator(how)
-        top.buttons(!on, if (on) 500 else 190)
-        scrim.animate().alpha(if (on) .3f else 1f).setDuration(ms).setInterpolator(how)
+        for ((v, dim) in dims) v.animate().alpha(if (on) dim else 1f).setDuration(ms).setInterpolator(how)
     }
 
-    /** Back where they belong, with nobody looking. */
+    /** What each layer keeps of itself: the time can still be read across the room, and the highlight found. */
+    private val dims by lazy { listOf(cards to .62f, words to .6f, top to .8f, scrim to .72f) }
+
+    /** As it was, with nobody looking. */
     private fun standUp() {
         aside = false
-        top.buttons(true)
-        for (v in arrayOf(cards, words, scrim)) { v.animate().cancel(); v.translationY = 0f; v.alpha = 1f }
+        for ((v, _) in dims) { v.animate().cancel(); v.alpha = 1f }
     }
 
     private fun setResting(on: Boolean) {
@@ -877,10 +904,11 @@ class HomeActivity : Activity() {
     private class Group(context: Context) : FrameLayout(context) { override fun hasOverlappingRendering() = false }
 
     private companion object {
-        /** How far the cards sink: enough of them is left to show they're there. */
-        const val SUNK = 238f
         val DRIFT = AccelerateDecelerateInterpolator()
         const val PHONE = "phone"
+        const val ALL = "all"
+        /** Of the icons in a pack. More than this and it's quicker to type a name. */
+        const val MANY = 400
         const val SPEECH = 7
         const val FRONT = 8
         val WHO = setOf("who", "pin")

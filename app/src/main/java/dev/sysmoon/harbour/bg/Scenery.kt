@@ -16,13 +16,14 @@ import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.Net
 import dev.sysmoon.harbour.ui.Scrim
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 
 /**
  * Pictures for behind the cards: from the film or show the highlight is on, but never the picture on its card.
  *
- * Silo can find other pictures for most titles. The first that looks different is fetched and kept at the size of the
- * screen, for a child already shaded to be written on. That happens once for each title, and only while nobody is
+ * Silo can find other pictures for most titles. The first that looks different, fills the screen and is sharp is kept at
+ * the size of the screen, or the sharpest of a few, for a child already shaded to be written on. That happens once for each title, and only while nobody is
  * pressing anything. From then on it only has to be read back.
  */
 class Scenery(private val dir: File, private val gate: QuietGate) {
@@ -116,30 +117,52 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         val images = try { Hub.silo.others(title(card)) } catch (e: HttpFailure) { if (e.code == 404) org.json.JSONArray() else throw e }
         checkNotNull(images) { "the main profile is locked" }
         val own = if (card.art.isEmpty()) null else look(Hub.art.small(card.art, SMALL_W, SMALL_H))
-        var best: Others.Choice? = null
-        var least = Others.SAME
-        var unseen = 0
-        for (c in Others.choices(images).take(8)) {
-            if (!gate.awaitQuiet(stop)) return false
-            val small = preview(c.small)
-            if (small == null) { unseen++; continue }
-            val like = if (own == null) 0f else Others.alike(own, look(small))
-            if (like < least) { best = c; least = like }
-            if (like < Others.DIFFERENT) break
+        // Any that couldn't be looked at might have done, and then this isn't settled.
+        var lost = 0
+        var best: Bitmap? = null
+        var crisp = Others.CRISP
+        val likely = sequence {
+            val close = ArrayList<Pair<Float, Others.Choice>>()
+            for (c in Others.choices(images).take(LOOKS)) {
+                if (!gate.awaitQuiet(stop)) return@sequence
+                val small = preview(c.small)
+                if (small == null) { lost++; continue }
+                val like = if (own == null) 0f else Others.alike(own, look(small))
+                if (like < Others.DIFFERENT) yield(c) else if (like < Others.SAME) close += like to c
+            }
+            if (best == null) yieldAll(close.sortedBy { it.first }.map { it.second })
         }
-        // One that couldn't be looked at might have done, so this isn't settled.
-        check(best != null || unseen == 0) { "$unseen pictures couldn't be fetched" }
-        if (best == null) { missing(key).writeBytes(ByteArray(0)); missing(key).setLastModified(System.currentTimeMillis()); return true }
-        val raw = File(dir, CHOSEN + "raw")
-        try {
-            if (!Net.download(best.big, raw, 12L * 1024 * 1024) { gate.awaitQuiet(stop) }) { check(stop()) { "too big, or cut short" }; return false }
-            val screen = Hub.app.resources.displayMetrics
-            val picture = Art.decode(raw, screen.widthPixels, screen.heightPixels, hardware = false)
-            if (!gate.awaitQuiet(stop)) return false
-            keep(picture, file, child)
-        } finally { raw.delete(); File(raw.path + ".part").delete() }
+        for (c in likely.take(TRIES)) {
+            val found = try { fetch(c.big, stop) } catch (e: IOException) { if ((e as? HttpFailure)?.code != 404) lost++; null } ?: continue
+            val its = crispness(found)
+            if (its >= crisp) { best = found; crisp = its }
+            if (its >= Others.SHARP) break
+        }
+        if (!gate.awaitQuiet(stop)) return false
+        val picture = best
+        check(picture != null || lost == 0) { "$lost pictures couldn't be fetched" }
+        if (picture == null) { missing(key).writeBytes(ByteArray(0)); missing(key).setLastModified(System.currentTimeMillis()); return true }
+        keep(picture, file, child)
         dir.listFiles { f -> f.extension == "jpg" }?.let { l -> if (l.size > MOST) l.sortedBy { it.lastModified() }.take(MOST / 4).forEach { it.delete(); glass(it).delete() } }
         return true
+    }
+
+    /** The picture itself at the size of the screen, or null if it is smaller than it was said to be. */
+    private fun fetch(url: String, stop: () -> Boolean): Bitmap? {
+        val raw = File(dir, CHOSEN + "raw")
+        try {
+            if (!Net.download(url, raw, 12L * 1024 * 1024) { gate.awaitQuiet(stop) }) { if (stop()) return null; throw IOException("too big, or cut short") }
+            val real = BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeFile(raw.path, this) }
+            if (real.outWidth < Others.WIDE || real.outHeight < Others.HIGH) return null
+            val screen = Hub.app.resources.displayMetrics
+            return Art.decode(raw, screen.widthPixels, screen.heightPixels, hardware = false)
+        } finally { raw.delete(); File(raw.path + ".part").delete() }
+    }
+
+    private fun crispness(b: Bitmap): Float {
+        val light = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        for (i in light.indices) light[i].let { light[i] = ((it shr 16 and 255) * 30 + (it shr 8 and 255) * 59 + (it and 255) * 11) / 100 }
+        return Others.crispness(light, b.width, b.height)
     }
 
     private fun preview(url: String): Bitmap? = runCatching { Net.open(url).inputStream.use { it.readBytes() }.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
@@ -163,9 +186,12 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
 
     private companion object {
         /** Goes up when the choosing changes, so that every title is chosen for again. */
-        const val CHOSEN = "1-"
+        const val CHOSEN = "2-"
         const val SMALL_W = 240
         const val SMALL_H = 135
+        /** How many previews to look at for one title, and how many pictures to fetch before giving up on it. */
+        const val LOOKS = 16
+        const val TRIES = 4
         /** About a third of a megabyte each. */
         const val MOST = 200
         /** New pictures turn up, so a title without one is looked at again in a month. */

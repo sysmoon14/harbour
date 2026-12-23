@@ -12,10 +12,10 @@ import kotlin.math.abs
 
 /**
  * Titles on frosted glass: what a collection holds, or what a search finds with
- * the letters to spell it beside them.
+ * the letters to spell it beside them. An icon pack is gone through the same way.
  */
 class Browse(context: Context, pictures: Pictures) : Layer(context) {
-    enum class Kind { COLLECTION, SEARCH }
+    enum class Kind { COLLECTION, SEARCH, ICONS }
 
     var open = false
         private set
@@ -63,6 +63,8 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     fun collection(name: String, about: String) = begin(Kind.COLLECTION, name, Finder(emptyList(), 1, 5), about)
     fun search(speech: Boolean) = begin(Kind.SEARCH, "", Finder(Finding.keys + if (speech) listOf(Finding.SPEAK) else emptyList(), 6, 3, wideFrom = Finding.WIDE), START)
 
+    fun icons() = begin(Kind.ICONS, "", Finder(Finding.keys, 6, 3, wideFrom = Finding.WIDE), "")
+
     private fun begin(what: Kind, name: String, with: Finder, about: String) {
         kind = what
         text = name
@@ -85,7 +87,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     }
 
     /** What has been typed so far. */
-    fun type(next: String) { text = next; if (next.isBlank()) note = START; invalidate() }
+    fun type(next: String) { text = next; if (next.isBlank() && kind == Kind.SEARCH) note = START; invalidate() }
 
     /** [keep] when these are the same results with something changed about them. */
     fun show(next: List<Card>, about: String, keep: Boolean = false) {
@@ -116,7 +118,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         if (a >= 1f && open && !covered) { covered = true; post { if (covered) covering(true) } }
         val all = if (a < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * a).toInt()) else c.save()
         Glass.screen(c)
-        val search = kind == Kind.SEARCH
+        val search = kind != Kind.COLLECTION
         if (search) letters(c)
         val x0 = if (search) 750f else 96f
         if (!search) c.drawText(Kit.cut(text, head, 1000f), 92f, 124f, head)
@@ -157,7 +159,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     }
 
     private fun letters(c: Canvas) {
-        if (text.isEmpty()) { head.color = Kit.MUTED; c.drawText("Search", 92f, 124f, head); head.color = Kit.TEXT }
+        if (text.isEmpty()) { head.color = Kit.MUTED; c.drawText(if (kind == Kind.ICONS) "Find an icon" else "Search", 92f, 124f, head); head.color = Kit.TEXT }
         else {
             // The end of what you typed is the part worth seeing.
             var shown = text

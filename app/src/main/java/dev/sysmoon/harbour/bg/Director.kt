@@ -1,15 +1,18 @@
 package dev.sysmoon.harbour.bg
 
+import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.Drift
 import dev.sysmoon.harbour.core.QuietGate
 import dev.sysmoon.harbour.core.Rotation
 import dev.sysmoon.harbour.core.Scene
 import dev.sysmoon.harbour.core.SceneKind
 import dev.sysmoon.harbour.core.Toys
+import dev.sysmoon.harbour.core.Trail
 import dev.sysmoon.harbour.link.Art
 import dev.sysmoon.harbour.ui.Shade
 import java.io.File
@@ -22,11 +25,12 @@ import java.util.Random
  * The last picture is back within a frame or two of opening. Changes wait for
  * the remote to be still, and an aerial only ever starts from a still picture.
  *
- * While resting it shows your own photos, if you chose any. They give way to a
- * landscape as the menus come back.
+ * While resting it shows your own photos, if you chose any, and Left and Right go
+ * through them. Each moves a little, very slowly. They give way to a landscape as the menus come back.
  *
  * Unless that is turned off, stopping on a film or show puts a picture from it there. Behind everything else is a
- * landscape or, for a child, one of the drawn scenes. Left alone, the cards move aside and the landscapes are back.
+ * landscape or, for a child, one of the drawn scenes. Left alone, the
+ * menus dim: the film's picture stays, and aerials have their turn at the rest.
  */
 class Director(private val view: Backdrop, private val store: Store, private val gate: QuietGate, private val onScene: (Scene?) -> Unit) {
     private val rotation = Rotation(Random())
@@ -34,7 +38,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
     private var still: Scene? = null
     private var stillAt = 0L
     @Volatile private var resting = false
-    /** The cards have moved out of the way, so this is what there is to look at. */
+    /** The menus have dimmed, so this is what there is to look at. */
     private var aside = false
     private var turns = 0
     private val toys = Toybox(Hub.app)
@@ -120,7 +124,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
             schedule(if (staged && !aside) STILL_MS else FIRST_CLIP_MS)
         }
 
-    /** The cards move aside after a while, and the aerials wait for that. */
+    /** The menus dim after a while, and the aerials wait for that. */
     var staged = false
 
     /** A child is watching. */
@@ -149,6 +153,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
     }
 
     fun stop() {
+        if (running && resting) left = SystemClock.uptimeMillis()
         running = false
         scenery.stop()
         settle()
@@ -161,6 +166,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         if (on == resting) return
         resting = on
         aside = false
+        view.drifting(on)
         if (!running) return
         if (on && ownTurn() || !on && still?.kind == SceneKind.OWN) {
             view.stopAerial()
@@ -172,17 +178,24 @@ class Director(private val view: Backdrop, private val store: Store, private val
         settle()
     }
 
-    /** Whether there would be anything to look at with the cards out of the way. */
+    /** Someone wants the next picture, or with -1 the one before. An aerial gives way to it. */
+    fun flip(by: Int) {
+        if (!running || !resting) return
+        view.stopAerial()
+        Hub.main.postDelayed(cover, 1_200)
+        nextStill(ms = QUICK, by = by)
+        schedule(if (ownTurn()) OWN_MS else STILL_MS)
+    }
+
+    /** Whether there would be anything to look at with the menus dimmed. */
     val scenic get() = young || up != null || still != null || view.busy
 
-    /** The cards have moved out of the way, or are coming back. */
+    /** The menus have dimmed, or are coming back. */
     fun aside(on: Boolean) {
         if (on == aside || resting) return
         aside = on
         if (!running) return
         if (on) {
-            // With no landscapes to show, the film's picture is what there is to see.
-            if (up != null && (young || Mode.now() != Mode.PLAIN)) nextStill(first = true)
             if (!view.busy) schedule(if (young) STILL_MS else if (Mode.now().let { it == Mode.MIX || it == Mode.AERIALS }) ASIDE_CLIP_MS else ASIDE_STILL_MS)
         } else if (!view.busy) schedule(STILL_MS)
         settle()
@@ -206,7 +219,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         if (!running) return
         if (!gate.isQuiet()) return schedule(1_000)
         if (up != null && !resting) return schedule(STILL_MS)
-        // While the cards are there a landscape stays put. It has its turn when they've moved.
+        // While someone is choosing a landscape stays put. The next has its turn when the menus have dimmed.
         val left = STILL_MS - (SystemClock.uptimeMillis() - stillAt)
         if (staged && !resting && !aside && still != null && left > 0) return schedule(left)
         store.refill({ !running })
@@ -233,18 +246,28 @@ class Director(private val view: Backdrop, private val store: Store, private val
         onScene(clip)
     }
 
-    private fun nextStill(first: Boolean = false, ms: Int = Backdrop.SLOW) {
+    /** Which picture is wanted, so that those flipped straight past are never opened. */
+    @Volatile private var wanted = 0
+
+    private fun nextStill(first: Boolean = false, ms: Int = Backdrop.SLOW, by: Int = 1) {
         stale = false
+        val turn = ++wanted
+        // The TV's screensaver goes on from the photo the home screen was resting on.
+        val along = if (first && SystemClock.uptimeMillis() - left < 5_000) 0 else by
         val w = view.width.takeIf { it > 0 } ?: view.resources.displayMetrics.widthPixels
         val h = view.height.takeIf { it > 0 } ?: view.resources.displayMetrics.heightPixels
         val shown = shows
-        Hub.io.execute {
+        (if (resting) Hub.scene else Hub.io).execute {
             val ready = store.load()
             val own = ownTurn()
             if (young && !own) return@execute nextToy(first, w, h, shown, ms)
             val last = if (first && !own) ready.firstOrNull { it.key == Hub.prefs.getString("bg.last", null) } else null
-            val scene = if (!own && Mode.now() == Mode.PLAIN) null else last ?: rotation.next(ready, if (own) SceneKind.OWN else SceneKind.PHOTO)
+            val kind = if (own) SceneKind.OWN else SceneKind.PHOTO
+            val scene = if (!own && Mode.now() == Mode.PLAIN) null
+                else if (resting && last == null) ready.mapTo(HashSet()) { it.key }.let { here -> trail.step(along, { it.kind == kind && it.key in here }) { rotation.next(ready, kind) } }
+                else (last ?: rotation.next(ready, kind))?.also { if (resting) trail.put(it) }
             if (scene == null) return@execute clearLater()
+            if (turn != wanted) return@execute
             val file = store.file(scene)
             val picture: Bitmap = try { if (own) Art.frame(file, w, h) else Art.decode(file, w, h) } catch (e: Exception) { store.drop(scene); return@execute }
             // Your own photos only ever show with the menus away, so there is no glass to see them through.
@@ -258,13 +281,24 @@ class Director(private val view: Backdrop, private val store: Store, private val
                 stillAt = SystemClock.uptimeMillis()
                 up = null
                 toy = false
-                view.show(picture, frosted)
+                view.show(picture, frosted, ms = ms, drift = if (resting) drift(own, same = along == 0) else null)
                 // The cards may have come back meanwhile, wanting theirs.
                 if (!own) settle()
                 if (!view.playing) onScene(scene)
                 if (!own) Hub.prefs.edit().putString("bg.last", scene.key).apply()
             }
         }
+    }
+
+    /** The [same] photo on another screen goes on as it was. Someone who has turned animations off on their TV means these too. */
+    private fun drift(own: Boolean, same: Boolean): Drift? {
+        if (!ValueAnimator.areAnimatorsEnabled()) return null
+        val was = drift
+        val now = SystemClock.uptimeMillis()
+        // Still on its way as the next one fades in over it.
+        val ms = (if (own) OWN_MS else STILL_MS) + 2_000
+        val by = if (own) .05f else .1f
+        return (if (was == null) Drift.of(now, ms, by, random) else if (same) was else was.next(now, ms, by, random)).also { drift = it }
     }
 
     /** On a worker. The last one again on the way in, as with the landscapes. */
@@ -297,6 +331,11 @@ class Director(private val view: Backdrop, private val store: Store, private val
     }.let { }
 
     private companion object {
+        /** The photos seen so far, by the home screen and the TV's screensaver alike, and when either last stopped showing them. */
+        val trail = Trail<Scene>()
+        var left = -5_000L
+        var drift: Drift? = null
+        val random = Random()
         const val TOY = "bg.toy"
         /** Long enough that going along a row changes nothing until you stop. */
         const val STOP_MS = 500L
@@ -308,7 +347,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         val NOTHING = Scenery.Found(Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8), null)
         const val FIRST_CLIP_MS = 8_000L
         const val BETWEEN_MS = 45_000L
-        /** Once the cards have settled out of the way, and how often a photo changes while they are. */
+        /** Once the menus have dimmed, and how often a landscape changes while they are. */
         const val ASIDE_CLIP_MS = 1_800L
         const val ASIDE_STILL_MS = 30_000L
         const val STILL_MS = 120_000L

@@ -119,4 +119,29 @@ class BackgroundTest {
         assertEquals(listOf("Reine, Norway"), found.map { it.title })
         assertTrue(found[0].key.endsWith(".mp4"))
     }
+
+    @Test fun `flipping back finds what was there, and past the end finds something new`() {
+        var n = 0
+        val trail = Trail<Int>(4)
+        fun go(by: Int, gone: Int = -1) = trail.step(by, { it != gone }) { ++n }
+        assertEquals(1, go(1)); assertEquals(2, go(1)); assertEquals(1, go(-1)); assertEquals(1, go(0)); assertEquals(2, go(1)); assertEquals(3, go(1))
+        assertEquals("one that has gone since is passed over", 1, go(-1, gone = 2))
+        assertEquals("before the first is something new", 4, go(-1)); assertEquals(1, go(1))
+        trail.put(9); assertEquals(3, go(-1))
+        repeat(9) { go(1) }; val far = n; repeat(3) { go(-1) }; assertEquals("only so many are remembered", far, n); go(-1); assertEquals(far + 1, n)
+        assertEquals("nothing at all to show", null, Trail<Int>().step(1, { true }) { null })
+    }
+
+    @Test fun `a photo moves a little and never leaves an edge bare`() {
+        val r = Random(3); var d = Drift.of(1_000, 20_000, .05f, r)
+        assertEquals(1f, d.size(1_000), 0f); assertEquals(1.025f, d.size(11_000), .001f); assertEquals(1.05f, d.size(21_000), .001f)
+        assertTrue(d.moving(20_999)); assertFalse(d.moving(21_000)); assertEquals("and then it waits", 1.05f, d.size(90_000), .001f)
+        assertEquals("on from where it stood", d.size(11_000), d.held(5_000).size(16_000), .0001f)
+        repeat(50) {
+            val was = d; d = was.next(0, 20_000, .05f, r)
+            assertNotEquals("the other way", was.size(0) < was.size(99_999), d.size(0) < d.size(99_999)); assertNotEquals(was.x, d.x)
+            for (t in 0L..20_000L step 500) assertTrue(d.size(t) in 1f..1.0501f)
+            assertTrue(d.x in 0f..1f && d.y in .25f..<.5f)
+        }
+    }
 }

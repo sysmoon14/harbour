@@ -146,7 +146,7 @@ Each person has their own row, and choosing apps for one changes nobody else's. 
 
 Harbour can use an icon pack: any app that shares its icons the way other launchers expect, such as Projectivy's. Choose one under **App pictures** on the phone page and every app it knows changes. An app it doesn't know keeps its own picture.
 
-For a single app, choose another picture from the pack, on the TV or on your phone, or send a picture of your own from the phone. That app then keeps it whichever pack you use. Pictures are for the whole TV, not for one person.
+For a single app, choose any picture from the pack, or send one of your own from the phone. On the TV, hold OK on the app, then **Change its picture**. The likeliest come first, and **Every icon** finds any of them by name, so an app the pack has never heard of can wear another's. That app then keeps it whichever pack you use. Pictures are for the whole TV, not for one person.
 
 ## The TV's inputs
 
@@ -159,12 +159,14 @@ Film and series lettering comes from Silo and channel badges from Ferry. Black l
 ## Left alone
 
 1. While you're choosing, stopping on a film or show puts another picture from it behind the cards.
-2. After 10 seconds the cards sink to the bottom and the words fade, leaving an aerial view or a landscape. An arrow brings them back and carries on from where you were. OK and Back only bring them back, so nothing starts that you couldn't see.
-3. After 3 minutes the screensaver starts. Any button ends it, and Harbour asks who's watching. The moon at the top of the home screen starts it straight away.
+2. After 10 seconds everything dims where it is, and the picture behind it brightens. Behind Live TV and Apps, aerials play if they are on. Any button brings it all back and does what it always does, except Back, which only brings it back.
+3. After 3 minutes the screensaver starts. Left and right go through the pictures. Any other button ends it, and Harbour asks who's watching. The moon at the top of the home screen starts it straight away.
 
 The gear at the top, then **Backgrounds and screensaver**, changes both times and whether films and shows bring their own pictures: for everyone, only for a child, or for nobody. So does the phone page.
 
-Android has a screensaver of its own as well, for when any app is left alone. If that one is a different app and starts sooner, it is the one you see. To make it Harbour, see below.
+Android has a screensaver of its own as well, one for the whole TV. It starts when any app is left alone for as long as the TV's settings say, over something paused too, but not over something playing. If that one is a different app and starts sooner, it is the one you see on Harbour's home screen as well.
+
+It can be Harbour, which is set up below. Then it shows the same pictures wherever you are and has the same buttons: left and right go through the pictures, and OK or Back goes back to what was underneath. Play goes back and carries on with what was paused. If the home screen was already resting, it goes on from the same picture.
 
 ## Your photos as the screensaver
 
@@ -172,7 +174,7 @@ Connect Immich on the phone page and pick what may be shown: On this day, Favour
 
 Make the API key in Immich under Account settings, API keys, with only these permissions: `asset.read`, `asset.view`, `album.read`, `person.read`, `memory.read`. Harbour cannot change or delete anything with it, and sends it only to the address you typed.
 
-* Photos appear in Harbour's screensaver, and in the TV's own if you make that one Harbour too. They give way to a landscape when the menus come back. The time, date and temperature outside sit beside them.
+* Photos appear in Harbour's screensaver, and in the TV's own if you make that one Harbour too. Each one drifts and grows or shrinks very slowly, unless animations are turned off in the TV's accessibility or developer settings. They give way to a landscape when the menus come back. The time, date and temperature outside sit beside them.
 * The TV keeps 60 screen-sized copies, replaced every day, so nothing waits for the server. A photo removed in Immich is off the TV by the next day. Unpicking an album takes its photos off at once.
 * Archived and locked photos are never asked for. Videos are skipped.
 * Before Immich 3.2, an album search leaves out photos that other people added to a shared album.
@@ -207,8 +209,8 @@ Only the TV's own command line may use these. Other apps can't, and saved keys a
 
 * A button press is arithmetic and one redraw. Nothing on that path touches a disk or a network.
 * Backgrounds are shown only from files already on the TV. New ones download while the remote has been still for a few seconds and Harbour is on screen, or overnight. A button press pauses them; opening an app stops them.
-* A film's picture is looked for once, in the background, and kept. The background only starts to change half a second after you stop moving, and stays as it was if the picture isn't ready.
-* Aerials play on their own video layer behind the menus, wait until the cards have moved aside, and are let go before another app opens.
+* A film's picture is looked for once, in the background, and kept. It has to be at least 1920 by 1080, and Harbour measures how sharp it really is, as a small picture that has been stretched can say it is any size. If the first isn't sharp it looks at a few more and keeps the best. The background only starts to change half a second after you stop moving, and stays as it was if the picture isn't ready.
+* Aerials play on their own video layer behind the menus, wait until the menus have dimmed, and are let go before another app opens.
 * If aerials slow the menus on a TV, Harbour goes back to photos there by itself.
 * The phone page shows the measured time from press to picture.
 
@@ -220,7 +222,7 @@ Backgrounds use at most 700 MB, or a tenth of the free space if that is less.
 |---|---|---|
 | Your photos | Your Immich server | Yours; kept in the app's private storage |
 | A child's scenes | Drawn for Harbour, in `art/scenes` | Part of this project |
-| Films and shows | Other pictures Silo finds for each title, fetched from TMDB. Harbour has to be signed in to Silo as an administrator to be told of them, and changes nothing there | Their makers'; kept in the app's private storage |
+| Films and shows | Other pictures Silo finds for each title, fetched from TMDB and TheTVDB. Harbour has to be signed in to Silo as an administrator to be told of them, and changes nothing there | Their makers'; kept in the app's private storage |
 | Landscapes | Wikimedia Commons, featured landscapes | Free licences; the credit is shown on the resting screen |
 | Aerials | [AerialCommunity](https://github.com/glouel/AerialCommunity), by Joshua Michaels and Hal Bergman | Given for use with the Aerial screensaver project |
 | Aerials | [AerialShots](https://github.com/RobinFrcd/AerialShots), by Robin Fourcade | Given for use with the Aerial screensaver project |

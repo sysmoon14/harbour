@@ -29,6 +29,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -91,11 +92,24 @@ class NightTest {
         val art = (0..4).associateWith { paint(it) }
         val poster = paint(3, 400, 600)
         // Nothing like the others, wherever you look in it: a wall of bricks of all shades.
-        val wide = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888).let { b ->
-            val c = Canvas(b); val shades = java.util.Random(5)
-            for (y in 0 until 9) for (x in 0 until 16) c.drawRect(x * 40f, y * 40f, x * 40f + 40, y * 40f + 40, Paint().apply { color = Color.rgb(40, 60 + shades.nextInt(180), 80) })
-            ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        fun wall(w: Int, h: Int) = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b ->
+            val c = Canvas(b); val k = w / 16f; val shades = java.util.Random(5)
+            for (y in 0 until 9) for (x in 0 until 16) c.drawRect(x * k, y * k, x * k + k, y * k + k, Paint().apply { color = Color.rgb(40, 60 + shades.nextInt(180), 80) })
         }
+        fun file(b: Bitmap) = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val wide = file(wall(1920, 1080))
+        val small = file(wall(640, 360))
+        // The size it should be, but made out of one [by] times smaller.
+        fun stretched(by: Int) = file(Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).also { b ->
+            val sw = 1920 / by; val sh = 1080 / by
+            val from = wall(sw, sh).let { w -> IntArray(sw * sh).also { w.getPixels(it, 0, sw, 0, 0, sw, sh) } }
+            b.setPixels(IntArray(1920 * 1080) { n ->
+                val x = n % 1920; val row = n / 1920 / by * sw; val l = from[row + x / by]; val r = from[row + minOf(sw - 1, x / by + 1)]
+                Color.rgb(40, (Color.green(l) * (by - x % by) + Color.green(r) * (x % by)) / by, 80)
+            }, 0, 1920, 0, 0, 1920, 1080)
+        })
+        val soft = stretched(6)
+        val fair = stretched(2)
         house.picture = art[2]
         homeServer = StandIn(on = house::answer)
         web = StandIn { a ->
@@ -109,6 +123,9 @@ class NightTest {
                 gone -> Answer(503)
                 a.path.startsWith("/art/") -> Answer(200, file = art[a.path.substringAfterLast('/').substringBefore('.').toInt()])
                 a.path == "/wide.png" -> Answer(200, file = wide)
+                a.path == "/small.png" -> Answer(200, file = small)
+                a.path == "/soft.png" -> Answer(200, file = soft)
+                a.path == "/fair.png" -> Answer(200, file = fair)
                 a.path == "/poster.png" -> Answer(200, file = poster)
                 path == "/profiles" -> Answer(200, """{"items":$people}""")
                 path == "/profiles/mum/verify-pin" -> if (slow) { Thread.sleep(900); Answer(200, """{"valid":true,"profile_token":"proof"}""") } else if (JSONObject(a.body).getString("pin") == "2468") Answer(200, """{"valid":true,"profile_token":"proof","expires_at":"2027-01-01T00:00:00Z"}""") else Answer(200, """{"valid":false}""")
@@ -514,6 +531,24 @@ class NightTest {
         assertEquals(listOf(Shade.SOFT, Shade.NONE, Shade.DARK, Shade.SOFT, Shade.DARK), changes)
     }
 
+    @Test fun `a photo only moves with the menus away, and fills the screen while it does`() {
+        val a = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        dev.sysmoon.harbour.ui.Kit.load(a)
+        val behind = Backdrop(a); a.setContentView(behind, android.widget.FrameLayout.LayoutParams(960, 540)); looper.idle()
+        // Every column its own colour, so that any movement shows.
+        val photo = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888).also { b -> b.setPixels(IntArray(960 * 540) { Color.rgb(0, it % 960 / 4, 200) }, 0, 960, 0, 0, 960, 540) }
+        fun now(): Bitmap = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888).also { behind.draw(Canvas(it)) }
+        fun covered(b: Bitmap) = listOf(0 to 0, 959 to 0, 0 to 539, 959 to 539).all { (x, y) -> Color.blue(b.getPixel(x, y)) > 190 }
+        fun wide(b: Bitmap) = Color.green(b.getPixel(959, 270)) - Color.green(b.getPixel(0, 270))
+        fun wait(s: Long) = looper.idleFor(Duration.ofSeconds(s))
+        val drift = dev.sysmoon.harbour.core.Drift(android.os.SystemClock.uptimeMillis(), 20_000, .2f, .8f, .3f, inward = true)
+        behind.drifting(true); behind.show(photo, null, drift = drift); wait(1)
+        val early = now(); wait(10); val half = now()
+        assertTrue("grown", wide(half) < wide(early) - 10); assertTrue(covered(early) && covered(half))
+        behind.drifting(false); val stopped = now(); assertTrue("no jump", stopped.sameAs(half)); wait(5); assertTrue(now().sameAs(half))
+        behind.drifting(true); assertTrue("nor on setting off again", now().sameAs(half)); wait(5); assertTrue(wide(now()) < wide(half) - 5); assertTrue(covered(now()))
+    }
+
     /** A child, with pictures to be had for some of what they watch. */
     private fun child(vararg pictures: Pair<String, List<String>>): Pair<ActivityController<HomeActivity>, Backdrop> {
         people = people.replace(""""name":"Ana Lee",""", """"name":"Ana Lee","is_primary":true,""")
@@ -549,6 +584,24 @@ class NightTest {
         a.key(left, up); Hub.silo.choose("ana"); looper.idle()
         until("the grown-ups' own") { !behind.childs }
         a.key(down, down, right, left); looper.idleFor(Duration.ofSeconds(4)); assertFalse(behind.childs)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `a blurred picture is passed over, whatever size it says it is`() {
+        val (c, behind) = child("bluey" to listOf("small", "soft", "fair", "wide"), "nb" to listOf("small", "soft"), "paddington" to listOf("fair")); val a = c.get()
+        // A child's, that is. A grown-up's copy from before they chose this profile has a g in its name.
+        fun kept(what: String) = File(Hub.app.cacheDir, "behind").listFiles()!!.count { it.extension == what && "-g-" !in it.name }
+        fun fetched(name: String) = asked.count { it.path == "/$name.png" }
+        until("Bluey's, once a sharp one is found") { behind.shade == Shade.NONE }
+        assertTrue("one that would do doesn't stop it looking for a better", fetched("fair") >= 2 && fetched("wide") >= 2)
+        val sharp = File(Hub.app.cacheDir, "behind").listFiles()!!.filter { it.extension == "jpg" }.maxOf { f ->
+            val b = BitmapFactory.decodeFile(f.path); val l = IntArray(b.width * b.height); b.getPixels(l, 0, b.width, 0, 0, b.width, b.height)
+            dev.sysmoon.harbour.core.Others.crispness(IntArray(l.size) { l[it] shr 8 and 255 }, b.width, b.height)
+        }
+        assertTrue("$sharp", sharp > .7f)
+        a.key(right)
+        until("nothing sharp, so a landscape") { behind.shade == Shade.SOFT && kept("none") > 0 }
+        until("with nothing better, the one that would do") { kept("jpg") == 2 }
         c.pause().stop().destroy()
     }
 
@@ -682,7 +735,7 @@ class NightTest {
         a.key(up, right, right, down, right)
         assertEquals(Hub.LIBRARY, nav(a).tab)
         looper.idleFor(Duration.ofMinutes(5))
-        a.key(right)
+        a.key(back)
         fun <T> its(name: String) = HomeActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(a) as T
         assertFalse(chooser(a).open)
         assertEquals("on screen and underneath, the same", nav(a).tab, its<Int>("shownTab")); assertEquals(Hub.CARRY_ON, nav(a).tab)
@@ -835,52 +888,59 @@ class NightTest {
         c.pause().stop().destroy()
     }
 
-    @Test fun `left alone the cards move aside, and then it rests`() {
+    /** How bright the cards, words, top line and shading are. */
+    private fun dims(a: HomeActivity) = listOf("cards", "words", "top", "scrim").map { its<View>(a, it).alpha }
+    private val lit = listOf(1f, 1f, 1f, 1f)
+    private fun dimmed(a: HomeActivity) = dims(a).all { it in .4f..<.9f }
+
+    @Test fun `left alone everything dims where it is, and then it rests`() {
         val (c, a) = ana(); val root = a.window.decorView
         until("something to look at") { behind(a) != null }
-        a.key(right, left); val cards = its<View>(a, "cards"); val words = its<View>(a, "words")
-        looper.idleFor(Duration.ofSeconds(9)); assertEquals(0f, cards.translationY)
+        a.key(right, left); looper.idleFor(Duration.ofSeconds(2)); val was = behind(a)
+        looper.idleFor(Duration.ofSeconds(7)); assertEquals(lit, dims(a))
         looper.idleFor(Duration.ofSeconds(3))
-        assertTrue("sunk", cards.translationY > 200f); assertEquals(0f, words.alpha)
-        assertTrue("the picture stays, as there are no landscapes to show instead", behind(a) != null)
-        still(root, "p3-aside")
-        // OK can't start something nobody can see.
-        a.key(ok); looper.idleFor(Duration.ofSeconds(1))
-        assertNull(shadowOf(a).nextStartedActivity); assertEquals(0f, cards.translationY); assertEquals(1f, words.alpha)
-        assertFalse("and nobody is asked who they are", chooser(a).open)
-        looper.idleFor(Duration.ofSeconds(12)); assertTrue(cards.translationY > 200f)
+        assertTrue("${dims(a)}", dimmed(a)); assertEquals("nothing moves", 0f, its<View>(a, "cards").translationY)
+        still(root, "p3-dimmed")
+        looper.idleFor(Duration.ofSeconds(60)); assertEquals("and the film's picture stays", was, behind(a)); assertNotNull(was)
+        a.key(up); val tabs = nav(a).focus; looper.idleFor(Duration.ofSeconds(12)); assertTrue(dimmed(a))
+        a.key(back); looper.idleFor(Duration.ofSeconds(1)); assertEquals(lit, dims(a)); assertEquals("Back only brings it back", tabs, nav(a).focus)
+        a.key(back); assertEquals("and then goes back", dev.sysmoon.harbour.core.Zone.RAIL, nav(a).focus.zone)
+        looper.idleFor(Duration.ofSeconds(12)); assertTrue(dimmed(a))
         a.key(ok, holdMs = 700); looper.idleFor(Duration.ofSeconds(1))
-        assertFalse("nor does holding it open a menu", chooser(a).open); assertEquals(0f, cards.translationY)
-        looper.idleFor(Duration.ofSeconds(12)); assertTrue(cards.translationY > 200f)
-        a.key(back); assertEquals("nor does Back do anything more", 0, nav(a).card)
-        looper.idleFor(Duration.ofSeconds(12)); a.key(right); looper.idleFor(Duration.ofSeconds(1))
-        assertEquals("an arrow goes straight on", 1, nav(a).card); assertEquals(0f, cards.translationY)
+        assertEquals(lit, dims(a)); assertTrue("it can be seen, so holding OK opens its menu", chooser(a).open)
+        looper.idleFor(Duration.ofSeconds(30)); assertEquals("not under a menu", lit, dims(a))
+        a.key(back); looper.idleFor(Duration.ofSeconds(12)); assertTrue(dimmed(a))
+        a.key(right); looper.idleFor(Duration.ofSeconds(1))
+        assertEquals("an arrow goes straight on", 1, nav(a).card); assertEquals(lit, dims(a))
         looper.idleFor(Duration.ofSeconds(170)); assertFalse(resting(a))
         looper.idleFor(Duration.ofSeconds(15)); assertTrue(resting(a))
-        a.key(right); looper.idleFor(Duration.ofSeconds(1))
-        assertFalse(resting(a)); assertEquals("who", chooser(a).kind); assertTrue(chooser(a).open); assertEquals("where they belong, when it clears", 0f, cards.translationY); assertEquals(1f, words.alpha)
-        looper.idleFor(Duration.ofSeconds(30)); assertEquals("not while it's asking", 0f, cards.translationY)
+        a.key(back); looper.idleFor(Duration.ofSeconds(1))
+        assertFalse(resting(a)); assertEquals("who", chooser(a).kind); assertTrue(chooser(a).open); assertEquals("as it was, when it clears", lit, dims(a))
+        looper.idleFor(Duration.ofSeconds(30)); assertEquals("not while it's asking", lit, dims(a))
+        a.key(back); until("the picture is back") { behind(a) != null }; looper.idleFor(Duration.ofSeconds(12)); assertTrue(dimmed(a))
+        a.key(ok); looper.idleFor(Duration.ofSeconds(1))
+        assertTrue("OK tries what is highlighted, and Silo isn't on this TV", its<Any>(a, "toast").let { t -> t.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(t) as String }.isNotEmpty())
         c.pause().stop().destroy()
     }
 
     @Test fun `either stage can be longer, or never`() {
-        val (c, a) = ana(); val actions = SetupActions { true }; val cards = its<View>(a, "cards")
+        val (c, a) = ana(); val actions = SetupActions { true }
         until("something to look at") { behind(a) != null }
         val state = actions.route("/api/habits", JSONObject().put("aside", 0).put("away", 10)); looper.idle()
         assertEquals(0 to 10, state.getJSONObject("habits").let { it.getInt("aside") to it.getInt("away") })
-        looper.idleFor(Duration.ofMinutes(9)); assertEquals(0f, cards.translationY); assertFalse(resting(a))
+        looper.idleFor(Duration.ofMinutes(9)); assertEquals(lit, dims(a)); assertFalse(resting(a))
         looper.idleFor(Duration.ofMinutes(2)); assertTrue(resting(a))
         a.key(back); a.key(back); until("the picture is back") { behind(a) != null }
         actions.route("/api/habits", JSONObject().put("aside", 5).put("away", 0)); looper.idleFor(Duration.ofSeconds(8))
-        assertTrue("in force at once, with no press", cards.translationY > 200f)
+        assertTrue("in force at once, with no press", dimmed(a))
         actions.route("/api/habits", JSONObject().put("aside", 7).put("art", "NONSENSE")); assertEquals("only what is offered", 5, dev.sysmoon.harbour.bg.Habits.aside)
         looper.idleFor(Duration.ofHours(1)); assertFalse(resting(a))
         c.pause().stop().destroy()
     }
 
-    @Test fun `with nothing behind them the cards stay where they are`() {
+    @Test fun `with nothing behind them the cards stay as they are`() {
         val c = home(); val a = c.get()
-        looper.idleFor(Duration.ofSeconds(60)); assertEquals(0f, its<View>(a, "cards").translationY)
+        looper.idleFor(Duration.ofSeconds(60)); assertEquals(lit, dims(a))
         c.pause().stop().destroy()
     }
 
@@ -941,6 +1001,39 @@ class NightTest {
         Hub.silo.choose("kids"); looper.idle(); assertEquals(listOf("Netflix", "Choose apps"), row())
         assertEquals("app:app.zoom", Hub.prefs.getString("apps.hidden", ""))
         c.pause().stop().destroy()
+    }
+
+    /** A pack with these pictures, as if it had been installed and read. */
+    private fun pack(id: String, vararg pictures: String) {
+        shadowOf(Hub.app.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = id; lastUpdateTime = 5; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = id } })
+        val packs = Hub.packs.javaClass; val opened = packs.declaredClasses.first { it.simpleName == "Opened" }.declaredConstructors.first().apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") (packs.getDeclaredField("opened").apply { isAccessible = true }.get(Hub.packs) as MutableMap<String, Any>)[id] = opened.newInstance(dev.sysmoon.harbour.core.Pack(pictures.map { "" to it }), Hub.app.resources, 5L, { it: String -> it != "never_made" })
+        packs.getDeclaredField("all").apply { isAccessible = true }.set(Hub.packs, listOf(dev.sysmoon.harbour.link.IconPacks.Found(id, "Some Icons")))
+    }
+
+    @Test fun `any icon in a pack can be found from the TV, and worn`() {
+        install("Netflix", "Plex")
+        Hub.apps.javaClass.getDeclaredField("loaded").apply { isAccessible = true }.set(Hub.apps, false); Hub.apps.refresh()
+        until("apps") { "Plex" in row() }
+        val c = home(); val a = c.get(); val root = a.window.decorView; val browse = find(root, dev.sysmoon.harbour.ui.Browse::class.java)
+        @Suppress("UNCHECKED_CAST") fun found() = (browse.javaClass.getDeclaredField("cards").apply { isAccessible = true }.get(browse) as List<Card>).map { it.big }
+        looper.idleFor(Duration.ofSeconds(1))
+        pack("a.pack", "zebra", "youtube", "never_made", "youtube_kids", "apple_tv", "bbc_iplayer")
+        a.key(up, right, right, right, down); a.key(ok, holdMs = 700); a.key(down, down, ok); assertEquals("face", chooser(a).kind)
+        val app = Hub.cards(Hub.APPS).first()
+        a.key(right); assertEquals("Every icon", chooser(a).picked!!.label); a.key(ok); assertTrue(browse.open); assertFalse(chooser(a).open)
+        until("all of them, by name") { found() == listOf("apple tv", "bbc iplayer", "youtube", "youtube kids", "zebra") }
+        shot(root, "p6-icons")
+        for (l in "you") a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.keyCodeFromString("KEYCODE_" + l.uppercase())))
+        until("those called that") { found() == listOf("youtube", "youtube kids") }
+        a.key(back); assertEquals("back to where it was opened", "face", chooser(a).kind); assertTrue(chooser(a).open); assertFalse(browse.open)
+        a.key(right, ok); until("again") { found().size == 5 }
+        a.key(right, right, right, right, right, right); a.key(right, right); assertEquals("youtube", browse.picked!!.title)
+        a.key(back); assertTrue("first back to the letters", browse.typing); a.key(right, left, left, ok)
+        assertFalse(browse.open); assertFalse(chooser(a).open); assertNull(shadowOf(a).nextStartedActivity)
+        assertEquals(dev.sysmoon.harbour.core.Face.pack("a.pack", "apple_tv", 5), Hub.cards(Hub.APPS).first { it.id == app.id }.art)
+        c.pause().stop().destroy()
+        Hub.packs.look()
     }
 
     @Test fun `an app can wear a picture of yours`() {

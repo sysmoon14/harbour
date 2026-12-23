@@ -14,7 +14,10 @@ import org.xmlpull.v1.XmlPullParser
 class IconPacks(private val context: Context) {
     class Found(val id: String, val label: String)
 
-    private class Opened(val pack: Pack, val resources: Resources, val made: Long)
+    private class Opened(val pack: Pack, val resources: Resources, val made: Long, has: (String) -> Boolean) {
+        /** Packs name some pictures that were never put in them. */
+        val pictures by lazy { pack.pictures.filter(has) }
+    }
     private val opened = HashMap<String, Opened>()
 
     /** Every pack there is. They all answer to the names launchers gave them years ago. */
@@ -34,7 +37,7 @@ class IconPacks(private val context: Context) {
             val r = pm.getResourcesForApplication(id)
             // First which picture is for which app, then a longer list some have of every picture.
             val items = read(r, id, "appfilter") + read(r, id, "drawable").map { "" to it.second }
-            Opened(Pack(items), r, made).also { opened[id] = it }
+            Opened(Pack(items), r, made) { where(r, id, it) != 0 }.also { opened[id] = it }
         }.getOrNull()
     }
 
@@ -67,14 +70,21 @@ class IconPacks(private val context: Context) {
     fun faces(app: Card, typed: String = "", most: Int = 24): List<String> = all.flatMap { p ->
         val o = open(p.id) ?: return@flatMap emptyList()
         val meant = face(p.id, app).takeIf { it.isNotEmpty() && typed.isBlank() }
-        listOfNotNull(meant) + (if (typed.isBlank()) Pack.like(o.pack.pictures, app.title) else Pack.find(o.pack.pictures, typed)).map { Face.pack(p.id, it, o.made) }
+        listOfNotNull(meant) + (if (typed.isBlank()) Pack.like(o.pictures, app.title) else Pack.find(o.pictures, typed)).map { Face.pack(p.id, it, o.made) }
     }.distinct().take(most)
+
+    /** Every picture with [typed] in its name, by name if nothing was, and how many there are beyond the first [most]. */
+    fun every(typed: String, most: Int): Pair<List<String>, Int> {
+        val found = all.flatMap { p -> open(p.id)?.let { o -> (if (typed.isBlank()) o.pictures.sortedBy { it.lowercase() } else Pack.find(o.pictures, typed)).map { Face.pack(p.id, it, o.made) } }.orEmpty() }
+        return found.take(most) to found.size
+    }
 
     fun picture(pack: String, name: String): Drawable? {
         val r = open(pack)?.resources ?: return null
-        val id = r.getIdentifier(name, "drawable", pack).takeIf { it != 0 } ?: r.getIdentifier(name, "mipmap", pack)
-        return if (id == 0) null else r.getDrawable(id, null)
+        return where(r, pack, name).let { if (it == 0) null else r.getDrawable(it, null) }
     }
+
+    private fun where(r: Resources, pack: String, name: String) = r.getIdentifier(name, "drawable", pack).takeIf { it != 0 } ?: r.getIdentifier(name, "mipmap", pack)
 
     private companion object {
         val ASKED = listOf("org.adw.launcher.THEMES", "org.adw.launcher.icons.ACTION_PICK_ICON", "com.novalauncher.THEME", "com.gau.go.launcherex.theme")

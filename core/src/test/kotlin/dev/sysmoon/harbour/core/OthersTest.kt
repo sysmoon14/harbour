@@ -9,12 +9,43 @@ class OthersTest {
     private fun image(name: String, type: String = "backdrop", language: String = "xx", width: Int = 3840, at: String = "https://image.tmdb.org/t/p/w300/") =
         """{"type":"$type","url":"$at$name.jpg","language":"$language","width":$width,"height":${width * 9 / 16},"rating":5}"""
 
-    @Test fun `only wide pictures without words, the full-sized ones first`() {
+    @Test fun `only wide pictures without words that fill a screen`() {
         val all = Others.choices(JSONArray(listOf(image("small", width = 1280), image("words", language = "en"), image("poster", type = "poster"), image("tiny", width = 780),
             image("best"), image("best"), image("plain", language = ""), image("inline", at = "data:image/jpeg;base64,"), image("other", at = "https://pictures.example/")).joinToString(",", "[", "]")))
-        assertEquals(listOf("https://image.tmdb.org/t/p/original/best.jpg", "https://image.tmdb.org/t/p/original/plain.jpg", "https://pictures.example/other.jpg", "https://image.tmdb.org/t/p/original/small.jpg"), all.map { it.big })
+        assertEquals(listOf("https://image.tmdb.org/t/p/original/best.jpg", "https://image.tmdb.org/t/p/original/plain.jpg", "https://pictures.example/other.jpg"), all.map { it.big })
         assertEquals("the preview stays small", "https://image.tmdb.org/t/p/w300/best.jpg", all[0].small)
         assertTrue(Others.choices(JSONArray()).isEmpty())
+    }
+
+    @Test fun `the picture itself, and not the preview Silo gives as its address`() {
+        fun whole(at: String, name: String) = Others.choices(JSONArray("[" + image(name, width = 1920, at = "https://artworks.thetvdb.com/banners/$at/") + "]")).single().let { it.small.substringAfter("banners/") to it.big.substringAfter("banners/") }
+        assertEquals("fanart/original/95-17_t.jpg" to "fanart/original/95-17.jpg", whole("fanart/original", "95-17_t"))
+        assertEquals("v4/series/4/backgrounds/64_t.jpg" to "v4/series/4/backgrounds/64.jpg", whole("v4/series/4/backgrounds", "64_t"))
+        assertEquals("only at the end" , "a_t/b.jpg", whole("a_t", "b").second)
+    }
+
+    @Test fun `a small picture stretched is not a sharp one`() {
+        val w = 640; val h = 360
+        /** Boxes of all shades, [by] times as big as they were drawn, with whatever [grain] the camera had. */
+        fun boxes(by: Int, grain: Int = 0): IntArray {
+            val r = java.util.Random(4)
+            val sw = w / by + 2; val sh = h / by + 2
+            val small = IntArray(sw * sh) { 90 }
+            repeat(300) { val x = r.nextInt(sw); val y = r.nextInt(sh); val v = r.nextInt(230); for (j in y until minOf(sh, y + 60 / by)) for (i in x until minOf(sw, x + 60 / by)) small[j * sw + i] = v }
+            return IntArray(w * h) { n ->
+                val x = n % w; val y = n / w; val i = x / by; val j = y / by; val a = x % by / by.toFloat(); val b = y % by / by.toFloat()
+                val top = small[j * sw + i] * (1 - a) + small[j * sw + i + 1] * a
+                val foot = small[(j + 1) * sw + i] * (1 - a) + small[(j + 1) * sw + i + 1] * a
+                (top * (1 - b) + foot * b).toInt() + if (grain > 0) r.nextInt(grain) else 0
+            }
+        }
+        assertTrue(Others.crispness(boxes(1), w, h) > .95f)
+        assertTrue(Others.crispness(boxes(3), w, h) < Others.CRISP)
+        assertTrue("grain put on afterwards doesn't hide it", Others.crispness(boxes(3, grain = 6), w, h) < Others.CRISP)
+        // Most of a portrait is out of focus on purpose.
+        val sharp = boxes(1); val soft = boxes(3)
+        assertTrue(Others.crispness(IntArray(w * h) { if (it % w < w * 2 / 5) sharp[it] else soft[it] }, w, h) > Others.CRISP)
+        assertEquals("nothing in it to be blurred", 1f, Others.crispness(IntArray(w * h) { it % w / 20 }, w, h))
     }
 
     private val w = 240

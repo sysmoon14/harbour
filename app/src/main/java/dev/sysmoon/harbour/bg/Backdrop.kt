@@ -10,10 +10,12 @@ import android.media.MediaPlayer
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import dev.sysmoon.harbour.core.Drift
 import dev.sysmoon.harbour.ui.Glass
 import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Kit
@@ -43,9 +45,12 @@ class Backdrop(context: Context) : FrameLayout(context) {
     /** An aerial is playing, or about to. */
     val busy: Boolean get() = player != null
 
-    /** [frosted] is the same picture as seen through glass, and [shade] what it needs to be written on. */
-    fun show(bitmap: Bitmap, frosted: Bitmap?, shade: Shade = Shade.DARK, ms: Int = SLOW) { still.show(bitmap, ms); Glass.behind(frosted); shaded(shade, ms) }
-    fun clear() { still.show(null, SLOW); Glass.behind(null); shaded(Shade.DARK, SLOW) }
+    /** [frosted] is the same picture as seen through glass, [shade] what it needs to be written on, and [drift] how it moves, if it does. */
+    fun show(bitmap: Bitmap, frosted: Bitmap?, shade: Shade = Shade.DARK, ms: Int = SLOW, drift: Drift? = null) { still.show(bitmap, ms, drift); Glass.behind(frosted); shaded(shade, ms) }
+    fun clear() { still.show(null, SLOW, null); Glass.behind(null); shaded(Shade.DARK, SLOW) }
+
+    /** Whether pictures may move. They only do with the menus away: behind those one stays wherever it had got to, and costs nothing. */
+    fun drifting(on: Boolean) = still.drifting(on)
 
     private var shade = Shade.DARK
     private fun shaded(next: Shade, ms: Int) { if (next != shade) { shade = next; onShade(next, ms) } }
@@ -76,6 +81,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
     companion object {
         /** A change nobody asked for takes its time. */
         const val SLOW = 900
+        private const val DRIFT_MS = 25L
     }
 
     private class Still(context: Context) : View(context) {
@@ -84,18 +90,32 @@ class Backdrop(context: Context) : FrameLayout(context) {
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val mix = Glide(this, 1f, 900)
         private val open = Glide(this, 0f, 900)
+        private var drift: Drift? = null
+        private var driftBefore: Drift? = null
+        /** When everything stopped moving, or nought while it is. */
+        private var held = SystemClock.uptimeMillis()
         private val from = Rect()
         private val to = RectF()
 
         /** Waiting for the last change to finish: a picture can't start from halfway between two others. */
         private var next: (() -> Unit)? = null
 
-        fun show(bitmap: Bitmap?, ms: Int) {
+        fun drifting(on: Boolean) {
+            val now = SystemClock.uptimeMillis()
+            if (on == (held == 0L)) return
+            if (on && held > 0L) { drift = drift?.held(now - held); driftBefore = driftBefore?.held(now - held) }
+            held = if (on) 0L else now
+            invalidate()
+        }
+
+        fun show(bitmap: Bitmap?, ms: Int, drift: Drift?) {
             next = null
             if (bitmap === now) return
-            if (mix.step() < 1f) { next = { show(bitmap, ms) }; return }
+            if (mix.step() < 1f) { next = { show(bitmap, ms, drift) }; return }
             before = now
+            driftBefore = this.drift
             now = bitmap
+            this.drift = drift
             if (before == null) mix.snap(1f) else { mix.snap(0f); mix.to(1f, ms) }
         }
 
@@ -109,17 +129,24 @@ class Backdrop(context: Context) : FrameLayout(context) {
             if (m >= 1f) { before = null; next?.let { post(it); next = null } }
             if (shut <= 0f) return
             // Fading to nothing, the old picture has to go by itself.
-            before?.let { draw(canvas, it, if (now == null) (1f - m) * shut else shut) }
-            now?.let { draw(canvas, it, m * shut) }
+            val at = if (held == 0L) SystemClock.uptimeMillis() else held
+            before?.let { draw(canvas, it, if (now == null) (1f - m) * shut else shut, driftBefore, at) }
+            now?.let { draw(canvas, it, m * shut, drift, at) }
+            // It moves less than a tenth of a point at a time, so half as often as the screen can is plenty.
+            if (held == 0L && drift?.moving(at) == true) postInvalidateDelayed(DRIFT_MS)
         }
 
-        private fun draw(canvas: Canvas, b: Bitmap, alpha: Float) {
+        private fun draw(canvas: Canvas, b: Bitmap, alpha: Float, drift: Drift?, at: Long) {
             paint.alpha = (255 * alpha).toInt()
             val s = maxOf(width / b.width.toFloat(), height / b.height.toFloat())
             val w = (width / s).toInt()
             val h = (height / s).toInt()
             from.set((b.width - w) / 2, (b.height - h) / 2, (b.width + w) / 2, (b.height + h) / 2)
             to.set(0f, 0f, width.toFloat(), height.toFloat())
+            if (drift != null) {
+                val more = drift.size(at) - 1f
+                to.set(-width * drift.x * more, -height * drift.y * more, width * (1f + (1f - drift.x) * more), height * (1f + (1f - drift.y) * more))
+            }
             canvas.drawBitmap(b, from, to, paint)
         }
     }

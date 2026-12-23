@@ -105,6 +105,33 @@ class Rotation(private val random: Random) {
     }
 }
 
+/** What has been shown, so that someone flipping through the photos can go back to one. */
+class Trail<T>(private val most: Int = 60) {
+    private val shown = ArrayList<T>()
+    private var at = -1
+
+    /** This one is up now, after all the rest. */
+    @Synchronized fun put(one: T) { shown.remove(one); shown += one; if (shown.size > most) shown.removeAt(0); at = shown.lastIndex }
+
+    /**
+     * The one [by] along from what is up: -1 for the one before, 0 for the same again. Past either end it is a [fresh]
+     * one, and those no longer [here] are passed over. Null if there is nothing to show.
+     */
+    @Synchronized fun step(by: Int, here: (T) -> Boolean, fresh: () -> T?): T? {
+        val up = shown.getOrNull(at)
+        shown.removeAll { it != up && !here(it) }
+        at = shown.indexOf(up)
+        val to = at + by
+        if (to in shown.indices && here(shown[to])) { at = to; return shown[to] }
+        val new = fresh() ?: return null
+        shown.remove(new)
+        if (by < 0) shown.add(0, new) else shown += new
+        if (shown.size > most) shown.removeAt(if (by < 0) shown.lastIndex else 0)
+        at = shown.indexOf(new)
+        return new
+    }
+}
+
 data class Kept(val key: String, val bytes: Long, val savedAt: Long)
 
 /** Keeps the background store inside its share of the TV's storage. */
@@ -119,6 +146,29 @@ object Shelf {
         var total = kept.sumOf { it.bytes }
         return kept.sortedBy { it.savedAt }.filter {
             if (total <= budget || it.key == onScreen) false else { total -= it.bytes; true }
+        }
+    }
+}
+
+/**
+ * A slow move across a photo, too slow to see happen: it grows or shrinks by [by] over [ms], towards or away from a point
+ * [x], [y] in it, each from 0 to 1. As the point stays where it is, the photo always reaches every edge of the screen.
+ */
+class Drift(private val began: Long, private val ms: Long, private val by: Float, val x: Float, val y: Float, private val inward: Boolean) {
+    fun moving(now: Long) = now - began < ms
+    /** How big it is at [now], where 1 just fills the screen. */
+    fun size(now: Long): Float = ((now - began) / ms.toFloat()).coerceIn(0f, 1f).let { 1f + by * if (inward) it else 1f - it }
+
+    /** The same, having stood still for [ms]. */
+    fun held(ms: Long) = Drift(began + ms, this.ms, by, x, y, inward)
+
+    /** Another, going the other way from this one and somewhere else. Heads are near the top, so it never makes for the bottom. */
+    fun next(now: Long, ms: Long, by: Float, random: Random) = of(now, ms, by, random, !inward, x)
+
+    companion object {
+        fun of(now: Long, ms: Long, by: Float, random: Random, inward: Boolean = true, not: Float = -1f): Drift {
+            val x = listOf(.2f, .5f, .8f).filter { it != not }.let { it[random.nextInt(it.size)] }
+            return Drift(now, ms, by, x, .25f + .25f * random.nextFloat(), inward)
         }
     }
 }

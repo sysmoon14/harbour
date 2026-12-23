@@ -1,13 +1,20 @@
 package dev.sysmoon.harbour.bg
 
 import android.service.dreams.DreamService
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.widget.FrameLayout
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Rest
 import java.util.Date
 
-/** The same backgrounds as the TV's own screensaver, whichever app was open. */
+/**
+ * The same backgrounds as the TV's own screensaver, whichever app was open.
+ *
+ * Left and Right go through the photos. Anything else ends it, and what was
+ * left paused is there again, not knowing a button was pressed.
+ */
 class Screensaver : DreamService() {
     private var director: Director? = null
     private var tick: Runnable? = null
@@ -16,7 +23,8 @@ class Screensaver : DreamService() {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         isFullscreen = true
-        isInteractive = false
+        // Otherwise any button at all would end it.
+        isInteractive = true
         Kit.load(this)
         val rest = Rest(this)
         val backdrop = Backdrop(this)
@@ -33,10 +41,30 @@ class Screensaver : DreamService() {
         Hub.house.watch()
     }
 
+    private var leaving = 0
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val by = Rest.turn(e.keyCode)
+        if (by != null) { if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) director?.flip(by); return true }
+        // The sound is the TV's business, and Play is for whatever is paused underneath.
+        if (Rest.ignores(e.keyCode)) return false
+        if (e.keyCode in PLAYING) { if (e.action == KeyEvent.ACTION_DOWN) wakeUp(); return false }
+        // It goes when the button is let go, or the app underneath would hear the end of a press it never saw begin.
+        if (e.action == KeyEvent.ACTION_DOWN) { if (e.repeatCount == 0) leaving = e.keyCode } else if (leaving == e.keyCode) wakeUp()
+        return true
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean { wakeUp(); return true }
+
     override fun onDreamingStarted() {
         super.onDreamingStarted()
         Hub.gate.hold("dream")
         director?.start()
+    }
+
+    private companion object {
+        val PLAYING = setOf(KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP,
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND)
     }
 
     override fun onDreamingStopped() {

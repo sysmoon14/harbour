@@ -1,6 +1,6 @@
 package dev.sysmoon.harbour.core
 
-/** What the home screen does when nobody is pressing anything: first the cards move aside, then they go altogether. */
+/** What the home screen does when nobody is pressing anything: first everything dims, then it goes altogether. */
 object Idling {
     /** In seconds. Nought is never. */
     val ASIDE = listOf(5, 10, 20, 30, 60, 0)
