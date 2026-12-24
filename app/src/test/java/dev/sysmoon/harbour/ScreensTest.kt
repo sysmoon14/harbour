@@ -124,7 +124,7 @@ class ScreensTest {
         assertNull("a release without a press does nothing", shadowOf(a).nextStartedActivity)
         a.key(KeyEvent.KEYCODE_DPAD_CENTER)
         val sent = shadowOf(a).nextStartedActivity
-        assertEquals("ferry://tvg/BBCOne.uk", sent.dataString); assertEquals("dev.sysmoon.ferry", sent.`package`)
+        assertEquals("ferry://channel/1?tvg=BBCOne.uk", sent.dataString); assertEquals("dev.sysmoon.ferry", sent.`package`)
         looper.idleFor(Duration.ofMinutes(5))
         shot(root, "rest")
         a.key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -146,7 +146,7 @@ class ScreensTest {
         shot(root, "live-popular")
         assertFalse(find(root, Dock::class.java).up)
         a.key(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals("ferry://tvg/c1", shadowOf(a).nextStartedActivity.dataString)
+        assertEquals("ferry://channel/1?tvg=c1", shadowOf(a).nextStartedActivity.dataString)
         c.pause().stop().destroy()
     }
 

@@ -15,6 +15,7 @@
 * The home controls, and the film player's, open smoothly the first time as well, and presses in the player answer sooner.
 * The glass on the home screen is properly frosted: smoother, darker, and coloured by what's behind it.
 * Left alone, the whole screen dims, the background too, and brightens at the first press.
+* A channel card opens exactly the channel it shows, even when two channels share the same guide listing. With Ferry 0.8.3, **TV guide** opens on the channels themselves instead of Ferry's menu.
 
 ## 0.8.0: Films in Harbour itself, to try
 

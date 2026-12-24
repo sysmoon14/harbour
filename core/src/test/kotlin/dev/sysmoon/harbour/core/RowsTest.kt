@@ -79,9 +79,9 @@ class RowsTest {
         assertEquals("kept for next time", shelves, Row.list(Row.json(shelves)))
     }
 
-    @Test fun `ferry favourites open by guide id when there is one`() {
-        val cards = FerryCards.favourites("""[{"id":"a b","name":"BBC One","tvgId":"BBCOne.uk"},{"id":"a b","name":"Odd","tvgId":null}]""")
-        assertEquals(listOf("ferry://tvg/BBCOne.uk", "ferry://channel/a%20b"), cards.map { it.target })
+    @Test fun `a channel opens by its own id, with the guide id for if it has been renamed`() {
+        val cards = FerryCards.favourites("""[{"id":"1f","name":"BBC One","tvgId":"BBC One&HD.uk"},{"id":"a b","name":"Odd","tvgId":null}]""")
+        assertEquals(listOf("ferry://channel/1f?tvg=BBC%20One%26HD.uk", "ferry://channel/a%20b"), cards.map { it.target })
     }
 
     @Test fun `channels say what's on, and move on by themselves`() {

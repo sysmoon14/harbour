@@ -176,7 +176,8 @@ object FerryCards {
             fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
             Card("ferry:" + o.getString("id"), CardKind.CHANNEL, name, "Ferry", hint = "OK tunes in", big = name, colour = COLOURS[i % COLOURS.size],
                 logo = o.optString("logo").takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty(),
-                target = if (tvg != null) "ferry://tvg/" + enc(tvg) else "ferry://channel/" + enc(o.getString("id")))
+                // This very channel: others can have the same guide id, which is only for if the playlist has renamed it.
+                target = "ferry://channel/" + enc(o.getString("id")) + if (tvg != null) "?tvg=" + enc(tvg) else "")
         }
     }
 
