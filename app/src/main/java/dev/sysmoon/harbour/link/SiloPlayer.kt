@@ -75,7 +75,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         Film.choose(about, file)
         val f = Film.of(about) ?: return JSONObject().put("failed", "There's nothing there to play")
         val skills = Talents.of(context)
-        fun start(home: String) = silo.call("/playback/start", person, skills.join(Attempt(id, home, person) { UUID.randomUUID().toString() }.start(f.file, at, null)), proof = proof)
+        fun start(home: String) = silo.call("/playback/start", person, skills.join(Attempt(id, home, person) { UUID.randomUUID().toString() }.start(f.file, at ?: Film.again(about), null)), proof = proof)
         var home = Hub.prefs.getString("silo.home", null) ?: home(person, proof)
         val answer = try { start(home) } catch (e: HttpFailure) {
             // The server was set up afresh since it was last asked who it was.

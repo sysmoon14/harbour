@@ -113,6 +113,18 @@ class Film(
             listOf("overview", "subtitles", "episode_labels").forEach(::remove)
         }
 
+        /**
+         * Where they are in something they have seen before and are watching again. Silo keeps this but, asked to carry on,
+         * only sees that it has been watched and starts it over. Null whenever Silo can be left to know, which it does best:
+         * a film in several parts is counted as one, and only Silo knows which part that comes to.
+         */
+        fun again(o: JSONObject): Double? {
+            val had = o.optJSONObject("user_data") ?: return null
+            val ways = o.optJSONArray("playback_variants") ?: JSONArray()
+            if (!had.optBoolean("played") || (0 until ways.length()).any { ways.getJSONObject(it).optInt("part_count") > 1 }) return null
+            return had.optDouble("position_seconds", 0.0).takeIf { it > 0 }
+        }
+
         /** From Silo's own description of it. Null when there is nothing to play. */
         fun of(o: JSONObject, base: String = ""): Film? {
             val versions = o.optJSONArray("versions") ?: JSONArray()

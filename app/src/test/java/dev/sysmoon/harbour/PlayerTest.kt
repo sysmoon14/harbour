@@ -150,6 +150,9 @@ class PlayerTest {
         "stream":{"url":"/api/v2/stream/s1?n=$plans","protocol":"http_progressive","container":"mkv"},"timeline":{$timeline},"selected_tracks":{"audio":{"id":"","index":$sound}},"effective_recipe":{"video_codec":"hevc","audio_codec":"eac3","audio_channels":6,"height":$tall,"frame_rate":23.976},
         "claims":{"video":{$looks}},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
 
+    /** What Silo says of whether they've seen it, and where they are in it. */
+    private var had = ""
+
     private fun answer(x: Asked): Answer {
         calls += x
         val path = x.path.removePrefix("/api/v2")
@@ -160,7 +163,7 @@ class PlayerTest {
             path == "/playback/capabilities" -> Answer(200, """{"installation_id":"$installation"}""")
             path.endsWith("/trickplay") -> Answer(200, """{"file_id":"42","interval_ms":10000,"thumbnail_width":300,"thumbnail_height":126,"tile_columns":10,"tile_rows":8,"thumbnail_count":150,"sheets":[{"index":0,"url":"/api/v2/sheet/0.jpg?sig=${++signed}"},{"index":1,"url":"/api/v2/sheet/1.jpg?sig=$signed"}]}""")
             path.startsWith("/watch/") -> Answer(200, """{"content_id":"${path.substringAfterLast('/')}","type":"episode","title":"The One","series_title":"Some Show","series_id":"show","season_number":1,"episode_number":${if (path.endsWith("e4")) 4 else 5},"effective_subtitle_mode":"$mode","effective_subtitle_language":"en",
-                "playback_variants":[{"default_file_id":"42"}],"versions":[{"file_id":"42","resolution":"1080p"$about,"credits":{"start_seconds":1400},"audio_tracks":[{"codec":"eac3","channels":6,"language":"en","title":""},{"codec":"aac","channels":2,"language":"en","title":"Commentary"}]}$versions]}""")
+                "playback_variants":[{"default_file_id":"42","part_count":1}]$had,"versions":[{"file_id":"42","resolution":"1080p"$about,"credits":{"start_seconds":1400},"audio_tracks":[{"codec":"eac3","channels":6,"language":"en","title":""},{"codec":"aac","channels":2,"language":"en","title":"Commentary"}]}$versions]}""")
             path.startsWith("/sheet/") || path.startsWith("/still/") || path.startsWith("/art/") -> pictures[path]?.takeIf { !expired || x.query == "sig=2" }?.let { Answer(200, file = it) } ?: Answer(403, "")
             path == "/settings/values/effective" -> Answer(200, """{"items":[{"key":"playback.intro_skip_mode","value":"$intro"},{"key":"playback.auto_skip_recap","value":false}]}""")
             path == "/playback/start" -> if (JSONObject(x.body).getString("installation_id") != installation) Answer(409, "") else Answer(201, decision(0))
@@ -302,6 +305,18 @@ class PlayerTest {
         assertEquals(300.0, JSONObject(said("/playback/s1", "DELETE")[0].body).getDouble("position"), 0.0); assertTrue(p.released)
         until("and the rows are read again") { said("/home/sections").size >= 2 }
         assertTrue(Hub.prefs.getString("silo.last", "")!!.startsWith("Played in Harbour"))
+    }
+
+    @Test fun `something seen before carries on too`() {
+        had = ""","user_data":{"played":true,"position_seconds":700.5}"""
+        open()
+        assertEquals("Silo would start it over", 700.5, JSONObject(said("/playback/start").single().body).getDouble("start_position"), 0.0)
+    }
+
+    @Test fun `something seen before can still start over`() {
+        had = ""","user_data":{"played":true,"position_seconds":700.5}"""
+        open(fresh = true)
+        assertEquals(0.0, JSONObject(said("/playback/start").last().body).getDouble("start_position"), 0.0)
     }
 
     @Test fun `from the beginning, and a server that has been set up afresh`() {

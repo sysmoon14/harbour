@@ -64,6 +64,15 @@ class PlaybackTest {
         assertEquals(0.0, from.getDouble("start_position"), 0.0); assertEquals(2, from.getInt("audio_track_index")); assertEquals("file:42:audio:2", from.getString("audio_track_id"))
     }
 
+    @Test fun `carrying on with something seen before`() {
+        fun place(had: String, parts: Int = 1) = Film.again(JSONObject("""{"playback_variants":[{"part_count":$parts}]$had}"""))
+        assertEquals("Silo would start it over", 4806.0, place(""","user_data":{"played":true,"is_in_progress":true,"position_seconds":4806}""")!!, 0.0)
+        assertNull("seen, and not begun again", place(""","user_data":{"played":true}"""))
+        assertNull("Silo knows where", place(""","user_data":{"played":false,"position_seconds":4806}"""))
+        assertNull("and which part", place(""","user_data":{"played":true,"position_seconds":4806}""", parts = 2))
+        assertNull(place("")); assertNull(Film.again(JSONObject("{}")))
+    }
+
     @Test fun `changing the sound keeps the rest, and isn't a failure`() {
         val p = plan()
         val o = checkNotNull(attempt().again(p, "track_change", 61.5, sound = 0, words = p.words[0]))
