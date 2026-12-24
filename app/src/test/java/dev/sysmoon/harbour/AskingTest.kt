@@ -374,7 +374,7 @@ class AskingTest {
         val now = System.currentTimeMillis()
         fun on(title: String, next: String, stop: Long) = """[{"id":"one","title":"$title","start":${now - 300_000},"stop":$stop,"next":"$next","nextStop":${stop + 300_000}}]"""
         short = on("First", "Second", now + 3_600_000); home()
-        until("the first") { channel().now == "First" }
+        until("the first") { Hub.cards(Hub.LIVE).any { it.now == "First" } }
         fun calls() = asked.count { it.path == "/api/favourites/now" }
         val before = calls()
         looper.idleFor(Duration.ofMinutes(4)); Thread.sleep(200); looper.idle(); assertEquals("nothing has ended, so nothing is asked", before, calls())
