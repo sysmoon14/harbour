@@ -101,6 +101,11 @@ class Art(context: Context) : Pictures {
     /** On a worker. A card's own still, small and readable. */
     fun small(url: String, w: Int, h: Int): Bitmap = decode(save(url), w, h, hardware = false)
 
+    /** Main thread. One picture for most of the screen, which nothing keeps once it has gone from there. */
+    fun wide(url: String, w: Int, h: Int, got: (Bitmap) -> Unit) = Hub.pictures.execute {
+        runCatching { decode(save(url), w, h) }.onSuccess { b -> Hub.main.post { got(b) } }
+    }
+
     fun retryFailed() { asked.clear(); failed.clear() }
     fun trim() = memory.evictAll()
 
@@ -157,7 +162,8 @@ class Art(context: Context) : Pictures {
     /** The still, with the title's own lettering on it when Silo has some. */
     private fun title(card: Card): Drawn? {
         val still = if (card.art.isEmpty()) null else save(card.art)
-        if (still != null && tall(still)) return Drawn(poster(card, still), named = true)
+        // What isn't here yet says how it's going where the name would be, so its card writes both.
+        if (still != null && tall(still)) return Drawn(poster(card, still, card.kind != CardKind.WISH), named = card.kind != CardKind.WISH)
         val words = if (card.logo.isEmpty()) null else runCatching { logo(card.logo, CARD_LOGO_W, CARD_LOGO_H, hardware = false) }.getOrNull()
         if (words == null) return still?.let { Drawn(decode(it, W, H), named = false) }
         val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
@@ -171,7 +177,7 @@ class Art(context: Context) : Pictures {
     private fun tall(file: File) = BitmapFactory.Options().apply { inJustDecodeBounds = true }.let { BitmapFactory.decodeFile(file.path, it); it.outHeight > it.outWidth }
 
     /** Only a poster to go on: shown whole at one end, over a soft copy of itself, with the name beside it. */
-    private fun poster(card: Card, file: File): Bitmap {
+    private fun poster(card: Card, file: File, named: Boolean): Bitmap {
         val soft = decode(file, 64, 36, hardware = false).copy(Bitmap.Config.ARGB_8888, true)
         val pixels = IntArray(64 * 36)
         soft.getPixels(pixels, 0, 64, 0, 0, 64, 36)
@@ -182,6 +188,7 @@ class Art(context: Context) : Pictures {
         c.drawBitmap(soft, null, RectF(0f, 0f, W.toFloat(), H.toFloat()), SMOOTH)
         val wide = H * 2 / 3
         c.drawBitmap(decode(file, wide, H, hardware = false), (W - wide).toFloat(), 0f, null)
+        if (!named) return fast(out)
         val words = Kit.print(31f, Kit.TEXT)
         val room = W - wide - 40f
         val lines = ArrayList<String>()

@@ -20,6 +20,7 @@ import android.view.animation.DecelerateInterpolator
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Sign
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Immich
 import dev.sysmoon.harbour.core.Scene
@@ -472,6 +473,12 @@ class CardArt(private val view: View, private val pictures: Pictures) {
     private val dim = Kit.fill(0xB30A1A5C.toInt())
     private val halo = Kit.stroke(Kit.SUN, 9f)
 
+    // What isn't in the library is a little darker than what is, and says in its corner what can be done about it.
+    private val hush = Kit.fill(0xFF04080F.toInt())
+    private val disc = Kit.fill(0)
+    private val sign = Kit.stroke(Kit.TEXT, 2.8f)
+    private val state = Kit.text(Kit.body, 20f, 0xFFD5DDE6.toInt())
+
     /** The names need measuring again afterwards: ask for new [looks]. */
     fun dress() {
         label.typeface = if (Kit.young) Kit.display else Kit.strong
@@ -488,6 +495,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
     private fun cut(card: Card): String {
         val room = W - if (Kit.young) 48f else 36f
         return when {
+            card.kind == CardKind.WISH -> Kit.cut(card.title, label, room)
             card.now.isNotEmpty() -> Kit.cut(card.now, label, room)
             // Said large on the card already, but for a child a collection's name goes on the strip.
             card.big.isNotEmpty() && card.title == card.big && !(Kit.young && card.kind == CardKind.COLLECTION) -> ""
@@ -528,15 +536,17 @@ class CardArt(private val view: View, private val pictures: Pictures) {
             look.paint.alpha = (255 * seen).toInt()
             c.drawRoundRect(box, R, R, look.paint)
         }
-        val titled = card.kind == CardKind.TITLE || card.kind == CardKind.COLLECTION
-        if (titled && !look.named) c.drawRoundRect(box, R, R, shade)
-        if (look.bitmap == null) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
+        val wish = card.kind == CardKind.WISH
+        val said = wish && card.now.isNotEmpty()
+        val titled = card.kind == CardKind.TITLE || card.kind == CardKind.COLLECTION || wish
+        if (titled && (!look.named || said)) c.drawRoundRect(box, R, R, shade)
+        if (look.bitmap == null && !wish) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
         if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", W - 64f, H - STRIP - 50f, 42f, faint)
         else if (card.kind == CardKind.COLLECTION && !look.named) look.big.asReversed().forEachIndexed { n, s -> c.drawText(s, 20f, H - 22f - n * 38f, big) }
         if (card.now.isNotEmpty() || card.progress >= 0f) {
             c.save()
             c.clipPath(clip)
-            if (card.now.isNotEmpty()) c.drawRect(0f, H - STRIP, W, H, strip)
+            if (card.now.isNotEmpty() && !wish) c.drawRect(0f, H - STRIP, W, H, strip)
             if (card.progress >= 0f) {
                 c.drawRect(0f, H - 7f, W, H, track)
                 bar.color = if (card.kind == CardKind.CHANNEL) Kit.LIVE else Kit.GOLD
@@ -544,8 +554,17 @@ class CardArt(private val view: View, private val pictures: Pictures) {
             }
             c.restore()
         }
-        if (card.now.isNotEmpty()) c.drawText(look.label, 20f, H - 21f, label)
+        if (said) { if (!look.named) c.drawText(look.label, 20f, H - 50f, label); c.drawText(card.now, 20f, H - 20f, state) }
+        else if (card.now.isNotEmpty()) c.drawText(look.label, 20f, H - 21f, label)
         else if (look.label.isNotEmpty() && !look.named && card.kind != CardKind.APP) c.drawText(look.label, 20f, if (card.progress >= 0f) H - 28f else H - 22f, label)
+        if (card.mark != Sign.NONE) {
+            if (wish && lift < 1f) { hush.alpha = (76 * (1f - lift)).toInt(); c.drawRoundRect(box, R, R, hush) }
+            val quiet = card.mark == Sign.WANT
+            disc.color = if (quiet) 0xD1060B14.toInt() else Kit.GOLD
+            sign.color = if (quiet) Kit.TEXT else Kit.INK
+            c.drawCircle(W - 35f, 35f, 23f, disc)
+            Icons.draw(c, when (card.mark) { Sign.WANT -> "plus"; Sign.ASKED -> "tick"; else -> "bell" }, W - 48f, 22f, 26f, sign)
+        }
         if (lift > 0f) {
             ring.alpha = (255 * lift).toInt()
             c.drawRoundRect(-2f, -2f, W + 2f, H + 2f, R + 2f, R + 2f, ring)
@@ -620,7 +639,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
             val s = maxOf(W / b.width, H / b.height)
             fit.setScale(s, s)
             // A badge moves up to make room for the programme's name.
-            fit.postTranslate((W - b.width * s) / 2f, (H - b.height * s) / 2f - if (card.now.isNotEmpty()) STRIP / 2f else 0f)
+            fit.postTranslate((W - b.width * s) / 2f, (H - b.height * s) / 2f - if (card.now.isNotEmpty() && card.kind != CardKind.WISH) STRIP / 2f else 0f)
             setLocalMatrix(fit)
         }
     }

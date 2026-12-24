@@ -6,8 +6,11 @@ import java.net.URI
 import java.net.URLEncoder
 import kotlin.math.roundToInt
 
-/** A [COLLECTION] opens into its own titles rather than playing. */
-enum class CardKind { TITLE, CHANNEL, APP, LINK, COLLECTION, INPUT }
+/** A [COLLECTION] opens into its own titles rather than playing. A [WISH] is something Silo hasn't got. */
+enum class CardKind { TITLE, CHANNEL, APP, LINK, COLLECTION, INPUT, WISH }
+
+/** What a card has in its corner: it could be asked for, it has been, or a reminder is set. */
+enum class Sign { NONE, WANT, ASKED, BELL }
 
 /** One card on the rail, and everything the headline says about it. */
 data class Card(
@@ -29,12 +32,14 @@ data class Card(
     val position: Double = 0.0,
     /** Address of the title's own lettering, or the channel's badge. Empty when there is none. */
     val logo: String = "",
-    /** What a channel is showing, said on the card itself. */
+    /** What a channel is showing, or how far a request has got, said on the card itself. */
     val now: String = "",
     /** What Silo needs to change something about a title. Null for anything else. */
     val silo: SiloFacts? = null,
     /** How good it looks and sounds, best first: see [Quality]. */
     val quality: List<String> = emptyList(),
+    /** Not kept for next time: it is only so while something else says it is. */
+    val mark: Sign = Sign.NONE,
 ) {
     /** The same for as long as the picture is the same. Signed addresses change their query every time they are read. */
     val picture: String get() = if (kind == CardKind.APP) "app:$target" + (if (art.isEmpty()) "" else " $art") else art.substringBefore('?') + "|" + logo.substringBefore('?')
@@ -173,7 +178,6 @@ object FerryCards {
             val o = a.getJSONObject(i)
             val name = o.getString("name")
             val tvg = o.optString("tvgId").takeIf { it.isNotEmpty() && it != "null" }
-            fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
             Card("ferry:" + o.getString("id"), CardKind.CHANNEL, name, "Ferry", hint = "OK tunes in", big = name, colour = COLOURS[i % COLOURS.size],
                 logo = o.optString("logo").takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty(),
                 // This very channel: others can have the same guide id, which is only for if the playlist has renamed it.
@@ -218,6 +222,43 @@ object FerryCards {
         val match = card.title != card.big
         card.copy(meta = "${if (match) card.big else title} \u00b7 until ${clock(stop)}", progress = ((now - start).toFloat() / (stop - start).coerceAtLeast(1)).coerceIn(0f, 1f), now = if (match) card.title else title)
     }
+
+    /** A programme on a channel, on now or coming up. [bell] when there is a reminder for it. */
+    data class Later(val title: String, val start: Long, val stop: Long, val bell: Boolean = false)
+
+    fun later(json: String): List<Later> = objects(json) { Later(it.optString("title"), it.getLong("start"), it.getLong("stop"), it.optBoolean("reminder")) }
+
+    /** What is known already about a channel, to show while Ferry is asked for the rest. */
+    fun known(s: Showing?, now: Long): List<Later> = if (s == null) emptyList() else listOfNotNull(Later(s.title, s.start, s.stop), if (s.next.isEmpty()) null else Later(s.next, s.stop, s.nextStop)).filter { it.stop > now }
+
+    /** A reminder that is set, or has come due. [match] is a football match rather than a programme, and [channel] is then its competition. */
+    data class Bell(val id: String, val channel: String, val title: String, val start: Long, val stop: Long, val match: String = "") {
+        /** What to open for it. */
+        val opens get() = if (match.isEmpty()) "ferry://channel/" + enc(id) else "ferry://football/" + enc(match)
+
+        /** The corner note, two minutes before or whenever the TV was next on. */
+        fun notice(now: Long, clock: (Long) -> String): Notice {
+            val left = start - now
+            val minutes = ((left + 59_999) / 60_000).toInt()
+            val whenAt = when { left < -90_000 -> "Started at ${clock(start)}"; left < 30_000 -> "Starting now"; minutes == 1 -> "In 1 minute"; else -> "In $minutes minutes" }
+            return Notice(title, whenAt + (if (match.isEmpty()) " on $channel" else ", $channel"), "bell:$id$match@$start", stays = Notice.BELL_MS, rank = Notice.SEEN, opens = opens, bell = true)
+        }
+    }
+
+    fun bells(json: String): List<Bell> = objects(json) { o ->
+        Bell(o.optString("channelId"), o.optString("channel"), o.optString("title"), o.getLong("start"), o.getLong("stop"), o.optString("fixtureId").takeIf { it != "null" }.orEmpty())
+    }
+
+    /** The same channels with a bell on those that have a reminder, and a word about what holding OK does. */
+    fun ring(cards: List<Card>, bells: List<Bell>, now: Long, clock: (Long) -> String): List<Card> = cards.map { card ->
+        if (card.kind != CardKind.CHANNEL) return@map card
+        val next = bells.filter { "ferry:" + it.id == card.id && it.stop > now }.minByOrNull { it.start }
+        card.copy(hint = "OK tunes in. Hold OK for what's on later.", mark = if (next == null) Sign.NONE else Sign.BELL,
+            meta = if (next == null) card.meta else listOf(card.meta, "${next.title} at ${clock(next.start)}").filter { it.isNotEmpty() }.joinToString(" \u00b7 "))
+    }
+
+    private fun <T> objects(json: String, of: (JSONObject) -> T): List<T> = JSONArray(json).let { a -> List(a.length()) { of(a.getJSONObject(it)) } }
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     /** Always there, so Live TV works before Ferry is paired. */
     val links = listOf(

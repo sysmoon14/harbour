@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.StrictMode
 import android.os.SystemClock
@@ -30,6 +31,7 @@ import dev.sysmoon.harbour.link.IconPacks
 import dev.sysmoon.harbour.link.ImmichLink
 import dev.sysmoon.harbour.link.SiloLink
 import dev.sysmoon.harbour.link.Updates
+import dev.sysmoon.harbour.link.WishLink
 import dev.sysmoon.harbour.setup.SetupPage
 import java.io.File
 import java.util.concurrent.BlockingQueue
@@ -63,6 +65,7 @@ object Hub {
     lateinit var prefs: SharedPreferences private set
     lateinit var silo: SiloLink private set
     lateinit var ferry: FerryLink private set
+    lateinit var wishes: WishLink private set
     lateinit var house: HouseLink private set
     lateinit var immich: ImmichLink private set
     lateinit var apps: Apps private set
@@ -95,6 +98,8 @@ object Hub {
     var onRest: (() -> Unit)? = null
     fun post(post: Post) { (overlay ?: onHome)?.invoke(post) }
     fun say(notice: Notice) = post(Post.Say(notice))
+    /** Somebody would see it: the TV is on, and there's something to show it with. */
+    val canSay get() = (overlay ?: onHome) != null && app.getSystemService(PowerManager::class.java).isInteractive
 
     /** Nobody has said who is watching since the TV last left the home screen, or went to sleep. */
     var askWho = true
@@ -114,6 +119,8 @@ object Hub {
     val hands: ExecutorService = pool(3, "house", Process.THREAD_PRIORITY_DEFAULT)
     /** Answers while you type, so it never waits behind a queue of pictures. */
     val quick: ExecutorService = pool(1, "search")
+    /** Looking beyond the library, which can take Silo a second or two. It mustn't hold up a search of what's here. */
+    val wish: ExecutorService = pool(1, "wishes")
     /** One more for the background store, so a long download never holds up a row. */
     val slow: ExecutorService = pool(1, "backdrops")
     /** Finding pictures for behind a child's cards. */
@@ -127,6 +134,7 @@ object Hub {
         art = Art(context)
         silo = SiloLink(context)
         ferry = FerryLink()
+        wishes = WishLink(silo)
         house = HouseLink()
         immich = ImmichLink()
         packs = IconPacks(context)
@@ -184,6 +192,9 @@ object Hub {
         apps.refresh()
         silo.refresh()
         ferry.refresh(home = true)
+        ferry.take()
+        wishes.refresh()
+        wishes.watch(soon = true)
         updates.look()
     }
 

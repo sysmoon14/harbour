@@ -87,6 +87,8 @@ class SiloLink(private val context: Context) {
         at = 0
         present()
         refresh()
+        Hub.wishes.refresh()
+        Hub.wishes.watch(soon = true)
     }
 
     /** Checks a PIN with Silo, then chooses them if that is [still] wanted. [answer] gets what went wrong, or null. */

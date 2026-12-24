@@ -38,9 +38,13 @@ class RemoteService : AccessibilityService() {
     private var card: Doorstep? = null
     private val raise = Runnable {
         holding = true
-        // While someone's at the door, holding Home means them.
-        val door = card?.notice?.full.orEmpty()
-        if (door.isEmpty()) toggle() else { away(); close(); Hub.errand = Hub.onHome != null; startActivity(CameraActivity.of(this, door)) }
+        // While someone's at the door, or a note is up about something to watch, holding Home means that.
+        val up = card?.notice
+        when {
+            up == null || up.full.isEmpty() && up.opens.isEmpty() -> toggle()
+            up.full.isNotEmpty() -> { away(); close(); Hub.errand = Hub.onHome != null; startActivity(CameraActivity.of(this, up.full)) }
+            else -> { away(); close(); FrontDoor.follow(this, up.opens) }
+        }
     }
     private val home = Runnable { goHome() }
 
@@ -72,9 +76,11 @@ class RemoteService : AccessibilityService() {
 
     private var listening = false
     private val screen = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) { awake = intent.action == Intent.ACTION_SCREEN_ON; attend() }
+        override fun onReceive(context: Context, intent: Intent) { awake = intent.action == Intent.ACTION_SCREEN_ON; attend(); if (awake) catchUp() }
     }
     private var awake = false
+    /** What came due, or came in, while the TV was off. */
+    private fun catchUp() { Hub.ferry.take(); Hub.wishes.watch(soon = true) }
     private val onData: () -> Unit = { attend() }
 
     private fun attend() {
@@ -120,6 +126,7 @@ class RemoteService : AccessibilityService() {
         registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) })
         awake = getSystemService(PowerManager::class.java).isInteractive
         attend()
+        catchUp()
         if (Hub.updates.back() && awake) Hub.main.post(home)
     }
 

@@ -1,0 +1,175 @@
+package dev.sysmoon.harbour.link
+
+import android.net.Uri
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.Notice
+import dev.sysmoon.harbour.core.Wanted
+import org.json.JSONObject
+import java.time.LocalDate
+
+/**
+ * Asking Silo for what it hasn't got. Everything is asked as whoever is watching, so Silo's own rules
+ * about who may ask, for what, and how often all hold. Never for a child, or someone who hasn't entered their PIN.
+ *
+ * Main thread, except where it says.
+ */
+class WishLink(private val silo: SiloLink) {
+    private val prefs get() = Hub.prefs
+    private val who get() = silo.profile?.takeIf { silo.ready && !silo.young }
+
+    /** Silo takes requests, and from this person. */
+    val on get() = who?.let { prefs.getBoolean("wish.on.${it.id}", false) } == true
+
+    /** What each person has asked for, newest first. */
+    private val mine = HashMap<String, List<Wanted>>()
+    private val seen = HashMap<String, Wanted>()
+    private var at = 0L
+    private var whose = ""
+
+    /** The one a card stands for. */
+    fun of(card: Card): Wanted? = seen[card.id]
+
+    /** What this person is still waiting for. The last list there was, until Silo has been asked again. */
+    fun way(): List<Wanted> {
+        val id = who?.takeIf { on }?.id ?: return emptyList()
+        return mine.getOrPut(id) { runCatching { Wanted.list(prefs.getString("wish.mine.$id", "[]").orEmpty()) }.getOrDefault(emptyList()) }.filter { it.coming }
+    }
+
+    fun cards(all: List<Wanted>, way: Boolean = false): List<Card> {
+        for (w in all) seen[w.id] = w
+        return System.currentTimeMillis().let { now -> all.map { it.card(now, way) } }
+    }
+
+    /** Whether asking is allowed, and how what was asked for is getting on. [now] when someone is looking. */
+    fun refresh(now: Boolean = false, done: () -> Unit = {}) {
+        val p = who ?: return
+        val t = SystemClock.elapsedRealtime()
+        if (whose == p.id && at > 0 && t - at < if (now) 10_000 else 10 * 60_000) return
+        whose = p.id
+        at = t
+        run("Requests", { at = 0 }) {
+            val status = silo.call("/requests/status", p.id, null)
+            val allowed = status.optString("state") == "available" && status.optBoolean("allowed") && status.optBoolean("requests_enabled", true)
+            val list = if (allowed) Wanted.mine(silo.call(MINE, p.id, null)) else emptyList()
+            Hub.main.post {
+                if (prefs.getBoolean("wish.on.${p.id}", false) != allowed) prefs.edit().putBoolean("wish.on.${p.id}", allowed).apply()
+                heard(p, list)
+                done()
+            }
+        }
+    }
+
+    private fun heard(p: Profile, list: List<Wanted>) {
+        mine[p.id] = list
+        val kept = Wanted.json(list.filter { it.coming })
+        if (prefs.getString("wish.mine.${p.id}", "[]") != kept) prefs.edit().putString("wish.mine.${p.id}", kept).apply()
+        arrived(p, list)
+    }
+
+    /** Titles matching [text] that Silo hasn't got. It asks further afield, so this is slower than the library: [still] is asked again before starting. */
+    fun find(text: String, still: () -> Boolean, found: (List<Wanted>) -> Unit) {
+        val p = who?.takeIf { on } ?: return
+        run("Looking further") {
+            if (!still()) return@run
+            val all = Wanted.found(silo.call("/requests/search?q=${Uri.encode(text)}&media_type=all&page=1", p.id, null)).take(MOST)
+            Hub.main.post { if (who?.id == p.id) found(all) }
+        }
+    }
+
+    /** Everything Silo can say about one. Null if it isn't answering. */
+    fun more(w: Wanted, found: (Wanted?) -> Unit) {
+        val p = who ?: return found(null)
+        run("${w.title}", { found(null) }) {
+            val full = Wanted.detail(silo.call("/requests/detail/${w.type}/${w.tmdb}", p.id, null), LocalDate.now())
+            Hub.main.post { if (who?.id == p.id) { val next = full?.copy(poster = full.poster.ifEmpty { w.poster }, backdrop = full.backdrop.ifEmpty { w.backdrop }); next?.let { seen[it.id] = it }; found(next) } }
+        }
+    }
+
+    /** Asks for it, once. Silo can't tell a second try from a second request, so nothing here tries again by itself. */
+    fun ask(w: Wanted, series: List<Int>, done: (String?) -> Unit) {
+        val p = who ?: return done("Nobody is watching")
+        run("Asking for ${w.title}", { done(it) }) {
+            val got = silo.call("/requests", p.id, w.ask(series))
+            val next = Wanted.mine(JSONObject().put("items", org.json.JSONArray().put(got))).firstOrNull() ?: w.copy(state = "pending", mine = true)
+            Hub.main.post {
+                if (next.request.isNotEmpty()) prefs.edit().putStringSet(WAITING, waiting() + "${p.id}|${next.request}").apply()
+                heard(p, listOf(next) + mine[p.id].orEmpty().filter { it.request != next.request })
+                seen[w.id] = w.copy(state = next.state, request = next.request, mine = true, can = false)
+                watch()
+                done(null)
+            }
+        }
+    }
+
+    fun takeBack(w: Wanted, done: (String?) -> Unit) {
+        val p = who ?: return done("Nobody is watching")
+        run("Taking back ${w.title}", { done(it) }) {
+            silo.call("/requests/${Uri.encode(w.request)}/cancel", p.id, JSONObject())
+            Hub.main.post {
+                forget(p, setOf(w.request))
+                heard(p, mine[p.id].orEmpty().filter { it.request != w.request })
+                seen[w.id] = w.copy(state = "", request = "", mine = false, can = true, reason = "")
+                done(null)
+            }
+        }
+    }
+
+    // Saying when something has come. Only on the TV it was asked for on, and only to whoever asked.
+
+    private fun waiting(): Set<String> = prefs.getStringSet(WAITING, null).orEmpty().toSet()
+    private fun forget(p: Profile, requests: Set<String>) = prefs.edit().putStringSet(WAITING, waiting() - requests.map { "${p.id}|$it" }.toSet()).apply()
+    private val look = Runnable { look() }
+
+    /** Asks every few minutes, but only with the TV on and something to wait for. */
+    fun watch(soon: Boolean = false) {
+        Hub.main.removeCallbacks(look)
+        val p = who ?: return
+        if (waiting().any { it.startsWith(p.id + "|") }) Hub.main.postDelayed(look, if (soon) 5_000 else LOOK_MS)
+    }
+
+    private fun look() {
+        if (!Hub.app.getSystemService(PowerManager::class.java).isInteractive) return
+        val p = who ?: return
+        run("How requests are going") { val list = Wanted.mine(silo.call(MINE, p.id, null)); Hub.main.post { heard(p, list) } }
+        watch()
+    }
+
+    private fun arrived(p: Profile, list: List<Wanted>) {
+        val here = waiting().filter { it.startsWith(p.id + "|") }.map { it.substringAfter('|') }
+        if (here.isEmpty()) return
+        val by = list.associateBy { it.request }
+        val over = here.filter { by[it]?.state in OVER }.toMutableSet()
+        // Nobody to show it, or someone else watching: it waits.
+        if (who?.id == p.id && Hub.canSay) for (id in here) by[id]?.takeIf { it.state == "available" }?.let { w ->
+            over += id
+            Hub.say(Notice("${w.title} is ready", "", w.id, image = Wanted.picture(w.backdrop.ifEmpty { w.poster }, Wanted.SMALL), stays = Notice.BELL_MS, rank = Notice.SEEN, opens = if (w.library.isEmpty()) "" else "silo:${w.library}:${w.title}"))
+            silo.freshen()
+        }
+        if (over.isNotEmpty()) forget(p, over)
+    }
+
+    private fun run(what: String, failed: (String) -> Unit = {}, work: () -> Unit) = Hub.wish.execute {
+        try { work() } catch (e: Exception) {
+            Log.w("Harbour", "$what: ${e.message}")
+            val said = when ((e as? HttpFailure)?.code) {
+                429 -> "You've asked for as many as you can for now"
+                409 -> "It has already been asked for, or it's here"
+                403 -> "Silo won't take requests from this profile"
+                else -> "Silo isn't answering"
+            }
+            Hub.main.post { failed(said) }
+        }
+    }
+
+    private companion object {
+        const val MINE = "/requests/mine?limit=50"
+        const val WAITING = "wish.waiting"
+        const val LOOK_MS = 4 * 60_000L
+        const val MOST = 12
+        val OVER = setOf("declined", "cancelled", "failed")
+    }
+}

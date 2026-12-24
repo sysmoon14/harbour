@@ -5,6 +5,7 @@ import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import dev.sysmoon.harbour.HomeActivity
@@ -18,9 +19,15 @@ object FrontDoor {
      * Opens the home screen. When Harbour is the TV's home screen it has to be asked for the way Android does it:
      * asked for by name, Android makes a second copy beside its own.
      */
-    fun open(context: Context) {
+    fun open(context: Context, with: Intent.() -> Unit = {}) {
         val home = if (ours(context)) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(context.packageName) else Intent(context, HomeActivity::class.java)
-        context.startActivity(home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        context.startActivity(home.apply(with).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    }
+
+    /** What a note was about: something in Ferry, or a title in Silo, which opens here with its menu up. */
+    fun follow(context: Context, address: String) {
+        if (address.startsWith("silo:")) return open(context) { putExtra(HomeActivity.ABOUT, address.removePrefix("silo:")) }
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).setPackage("dev.sysmoon.ferry").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     /** Android's own question, whether to use Harbour. False if this TV doesn't have one. */

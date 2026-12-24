@@ -99,6 +99,11 @@
 
         <receiver android:name=".link.Updates$Answer" android:exported="false" />
 
+        <!-- Ferry saying a reminder is due. It carries nothing: Harbour then asks Ferry which, with its own key. -->
+        <receiver android:name=".link.FerryLink$Due" android:exported="true">
+            <intent-filter><action android:name="dev.sysmoon.harbour.REMINDER" /></intent-filter>
+        </receiver>
+
         <service android:name=".bg.NightJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

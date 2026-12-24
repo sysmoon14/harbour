@@ -1,6 +1,10 @@
 package dev.sysmoon.harbour.link
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
 import android.os.SystemClock
+import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.FerryCards
@@ -21,6 +25,8 @@ class FerryLink {
     private var showing = emptyMap<String, FerryCards.Showing>()
     private var popular = FerryCards.Popular(emptyList(), emptyMap())
     private val clock = SimpleDateFormat("HH:mm", Locale.UK)
+    /** The reminders there are. Null until Ferry has said, and for good if it is too old to. */
+    private var bells: List<FerryCards.Bell>? = null
 
     /** [home] is when you have just come back, perhaps from changing your favourites. */
     fun refresh(home: Boolean = false) {
@@ -36,7 +42,8 @@ class FerryLink {
             // An older Ferry doesn't know what's on. The channels are still worth having.
             val on = runCatching { FerryCards.showing(Net.text("$BASE/api/favourites/now", auth)) }.getOrDefault(emptyMap())
             val most = runCatching { FerryCards.popular(Net.text("$BASE/api/popular/now", auth)) }.getOrDefault(FerryCards.Popular(emptyList(), emptyMap()))
-            Hub.main.post { cards = next; showing = on; popular = most; tick() }
+            val set = runCatching { FerryCards.bells(Net.text("$BASE/api/reminders", auth)) }.getOrNull()
+            Hub.main.post { cards = next; showing = on; popular = most; bells = set; tick() }
         }
     }
 
@@ -44,12 +51,62 @@ class FerryLink {
     fun tick() {
         if (cards.isEmpty() && popular.cards.isEmpty()) return
         val now = System.currentTimeMillis()
-        val mine = FerryCards.on(cards, showing, now) { clock.format(Date(it)) } + FerryCards.links
+        val mine = ringed(FerryCards.on(cards, showing, now, ::at), now) + FerryCards.links
         // Only what is still on, and never for a child: what everyone's watching at ten at night isn't for them.
-        val most = if (Hub.silo.young) emptyList() else FerryCards.on(popular.cards, popular.showing, now) { clock.format(Date(it)) }.filter { it.now.isNotEmpty() }
+        val most = if (Hub.silo.young) emptyList() else ringed(FerryCards.on(popular.cards, popular.showing, now, ::at).filter { it.now.isNotEmpty() }, now)
         Hub.lay(Hub.LIVE, if (most.isEmpty()) listOf(Row("only", "", mine)) else listOf(Row("only", "Your channels", mine), Row(POPULAR, "Popular now", most)), save = null)
         // Popular last night is no use this morning, so only your own are kept for next time.
         if (mine != saved) { saved = mine; Hub.keep(Hub.LIVE, listOf(Row("only", "", mine))) }
+    }
+
+    private fun at(t: Long): String = clock.format(Date(t))
+    private fun ringed(cards: List<Card>, now: Long) = bells?.takeIf { !Hub.silo.young }?.let { FerryCards.ring(cards, it, now, ::at) } ?: cards
+
+    // Reminders. Ferry keeps them, so they are the same whether they were set here or in its guide.
+
+    /** What is known already about a channel. */
+    fun known(card: Card): List<FerryCards.Later> = FerryCards.known(popular.showing[card.id] ?: showing[card.id], System.currentTimeMillis())
+        .map { p -> p.copy(bell = bells.orEmpty().any { "ferry:" + it.id == card.id && it.start == p.start }) }
+
+    /** What is on a channel now and next. Null when Ferry can't say, and then whether that's because it is an old one. */
+    fun later(card: Card, found: (List<FerryCards.Later>?, Boolean) -> Unit) = Hub.quick.execute {
+        var old = false
+        val list = try { FerryCards.later(Net.text("$BASE/api/channels/${id(card)}/later", auth)) } catch (e: Exception) {
+            old = (e as? HttpFailure)?.code == 404
+            Log.w("Harbour", "What's on later: ${e.message}")
+            null
+        }
+        Hub.main.post { found(list, old) }
+    }
+
+    /** Sets a reminder or takes it off. */
+    fun remind(card: Card, start: Long, on: Boolean, done: (Boolean) -> Unit) = Hub.quick.execute {
+        val ok = runCatching { Net.text("$BASE/api/reminders", auth, JSONObject().put("channelId", card.id.removePrefix("ferry:")).put("start", start).put("on", on)) }.onFailure { Log.w("Harbour", "Reminder: ${it.message}") }.isSuccess
+        val set = if (ok) runCatching { FerryCards.bells(Net.text("$BASE/api/reminders", auth)) }.getOrNull() else null
+        Hub.main.post { if (set != null) { bells = set; tick() }; done(ok) }
+    }
+
+    private fun id(card: Card) = android.net.Uri.encode(card.id.removePrefix("ferry:"))
+
+    /** Shows whatever has come due. Ferry forgets one once it has been handed over, so not unless somebody would see it. */
+    fun take() {
+        if (token.isEmpty() || !Hub.canSay) return
+        Hub.hands.execute {
+            val due = runCatching { FerryCards.bells(Net.text("$BASE/api/reminders/take", auth, JSONObject())) }.getOrDefault(emptyList())
+            if (due.isEmpty()) return@execute
+            Hub.main.post {
+                val now = System.currentTimeMillis()
+                // A child can be told it's nearly time, but not taken there.
+                due.forEach { b -> Hub.say(b.notice(now, ::at).let { if (Hub.silo.young) it.copy(opens = "") else it }) }
+                bells = bells?.filter { b -> due.none { it.id == b.id && it.start == b.start } }
+                tick()
+            }
+        }
+    }
+
+    /** Ferry says one has come due while something else is on. It doesn't say which, so nothing is lost by anyone hearing it, or pretending to be it. */
+    class Due : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = Hub.ferry.take()
     }
 
     fun pair(pin: String) {

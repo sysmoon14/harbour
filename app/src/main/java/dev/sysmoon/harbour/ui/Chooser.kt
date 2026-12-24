@@ -21,6 +21,8 @@ class Choice(
     val on: Boolean? = null,
     val who: Profile? = null,
     val picture: () -> Bitmap? = { null },
+    /** Said before the label, in a column of its own: a time. */
+    val lead: String = "",
 )
 
 /** Faces to pick from, a PIN to enter, apps to tick, or a short list, on glass over the home screen. */
@@ -32,10 +34,13 @@ class Chooser(context: Context) : Layer(context) {
     var kind = ""
         private set
     val picked: Choice? get() = choices.getOrNull(grid.at)
+    val count get() = choices.size
 
     private var title = ""
     private var hint = ""
     private var shape = Shape.LIST
+    /** How many lines a list has room for, if more are on their way: it doesn't move when they come. */
+    private var room = 0
     private var choices = emptyList<Choice>()
     private var grid = Grid(0, 1)
     private val shade = Glide(this, 0f, 140)
@@ -54,6 +59,7 @@ class Chooser(context: Context) : Layer(context) {
     private val ring = Kit.stroke(Kit.GOLD, 6f)
     private val icon = Kit.stroke(Kit.TEXT, 1.7f)
     private val outline = Kit.stroke(Kit.TEXT, 3f)
+    private val bell = Kit.stroke(Kit.GOLD, 2.4f)
     private val tick = Kit.stroke(Kit.INK, 4.5f)
     private val art = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val box = RectF()
@@ -94,7 +100,8 @@ class Chooser(context: Context) : Layer(context) {
         complaint = ""
     }
 
-    fun show(kind: String, title: String, hint: String, shape: Shape, choices: List<Choice>, start: Int = 0) {
+    fun show(kind: String, title: String, hint: String, shape: Shape, choices: List<Choice>, start: Int = 0, room: Int = 0) {
+        this.room = room
         this.kind = kind
         this.title = title
         this.hint = hint
@@ -112,7 +119,8 @@ class Chooser(context: Context) : Layer(context) {
     fun update(next: List<Choice>, hint: String = this.hint) { choices = next; this.hint = hint; invalidate() }
 
     /** More choices have come. They go after what was there, or where they belong, and the highlight stays on what it was on. */
-    fun fill(next: List<Choice>) {
+    fun fill(next: List<Choice>, hint: String = this.hint) {
+        this.hint = hint
         val on = picked?.id
         choices = next
         grid = Grid(next.size, shape.columns, next.indexOfFirst { it.id == on }.coerceAtLeast(0))
@@ -249,19 +257,30 @@ class Chooser(context: Context) : Layer(context) {
         head.textAlign = Paint.Align.LEFT
         label.textAlign = Paint.Align.LEFT
         quiet.textAlign = Paint.Align.LEFT
-        val top = 540f - choices.size * 46f
+        val top = 540f - maxOf(room, choices.size) * 46f
+        val timed = choices.any { it.lead.isNotEmpty() }
+        val right = if (timed) 1196f else 896f
+        val x = if (timed) 256f else 128f
         c.drawText(Kit.cut(title, head, 1600f), 92f, top - if (hint.isEmpty()) 50f else 92f, head)
         if (hint.isNotEmpty()) c.drawText(Kit.cut(hint, quiet, 1600f), 96f, top - 40f, quiet)
         val at = spot.step()
-        choices.forEachIndexed { i, _ -> c.drawRoundRect(96f, top + i * 92f, 896f, top + i * 92f + 78f, 24f, 24f, plate) }
-        c.drawRoundRect(96f, top + at * 92f, 896f, top + at * 92f + 78f, 24f, 24f, gold)
+        choices.forEachIndexed { i, _ -> c.drawRoundRect(96f, top + i * 92f, right, top + i * 92f + 78f, 24f, 24f, plate) }
+        if (choices.isNotEmpty()) c.drawRoundRect(96f, top + at * 92f, right, top + at * 92f + 78f, 24f, 24f, gold)
         choices.forEachIndexed { i, it ->
-            label.color = if (abs(i - at) < .5f) Kit.ink else Kit.TEXT
-            c.drawText(it.label, 128f, top + i * 92f + 50f, label)
+            val on = abs(i - at) < .5f
+            label.color = if (on) Kit.ink else Kit.TEXT
+            quiet.color = if (on) Kit.ink else Kit.MUTED
+            if (timed) {
+                quiet.textAlign = Paint.Align.LEFT
+                c.drawText(it.lead, 128f, top + i * 92f + 50f, quiet)
+                if (it.on == true) { bell.color = if (on) Kit.ink else Kit.gold; Icons.draw(c, "bell", right - 66f, top + i * 92f + 20f, 38f, bell) }
+            }
+            // A programme's name can be any length, so the note after it has its room first.
+            val end = if (it.note.isEmpty()) if (timed) 90f else 32f else 56f + quiet.measureText(it.note)
+            c.drawText(if (timed) Kit.cut(it.label, label, right - x - end) else it.label, x, top + i * 92f + 50f, label)
             if (it.note.isEmpty()) return@forEachIndexed
             quiet.textAlign = Paint.Align.RIGHT
-            quiet.color = if (abs(i - at) < .5f) Kit.ink else Kit.MUTED
-            c.drawText(Kit.cut(it.note, quiet, 700f - label.measureText(it.label)), 864f, top + i * 92f + 50f, quiet)
+            c.drawText(if (timed) it.note else Kit.cut(it.note, quiet, 700f - label.measureText(it.label)), right - 32f, top + i * 92f + 50f, quiet)
         }
         quiet.color = Kit.MUTED
     }

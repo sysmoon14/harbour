@@ -34,7 +34,7 @@ object Small {
         CardKind.CHANNEL -> if (card.now.isEmpty()) "" else "On now: ${card.now}"
         CardKind.COLLECTION -> card.meta.substringBefore(' ').toIntOrNull()?.let { "$it to choose from" }.orEmpty()
         CardKind.APP -> ""
-        CardKind.LINK, CardKind.INPUT -> card.meta
+        CardKind.LINK, CardKind.INPUT, CardKind.WISH -> card.meta
     }
 
     /** True when the card's hint is about the OK button, which is then drawn rather than written. */
@@ -45,7 +45,7 @@ object Small {
         CardKind.CHANNEL -> "Watch"
         CardKind.COLLECTION -> "Look inside"
         CardKind.APP -> "Open"
-        CardKind.LINK, CardKind.INPUT -> card.hint.removePrefix("OK ").replaceFirstChar(Char::uppercase)
+        CardKind.LINK, CardKind.INPUT, CardKind.WISH -> card.hint.removePrefix("OK ").replaceFirstChar(Char::uppercase)
     }
 
     fun left(seconds: Double): String {

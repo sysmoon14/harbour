@@ -21,12 +21,17 @@ data class Notice(
     /** A bell goes ahead of a washing machine. */
     val rank: Int = 0,
     val colour: Int = GOLD,
+    /** What holding Home opens, when it isn't a camera: a link of Ferry's, or a title in Silo. */
+    val opens: String = "",
+    /** A TV reminder: a bell, with a ring round it that runs down while it stays. */
+    val bell: Boolean = false,
 ) {
     val pictured get() = image.isNotEmpty() || camera.isNotEmpty()
 
     companion object {
         const val STAYS_MS = 12_000L
         const val RING_MS = 20_000L
+        const val BELL_MS = 30_000L
         const val GOLD = 0xFFF2C14E.toInt()
         const val RING = 2
         const val SEEN = 1

@@ -43,6 +43,11 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
     private var head: StaticLayout? = null
     private var body: StaticLayout? = null
     private var hint = ""
+    private var since = 0L
+    private val does = Kit.text(Kit.strong, 25f, Kit.GOLD)
+    private val track = Kit.stroke(0x33FFFFFF, 6f)
+    private val ring = Kit.stroke(Kit.GOLD, 6f)
+    private val bell = Kit.stroke(Kit.GOLD, 2f)
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; Glass.watch(this) }
 
@@ -63,10 +68,13 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
         val same = notice != null && next.tag.isNotEmpty() && notice?.tag == next.tag
         if (!same || notice?.camera != next.camera || notice?.image != next.image) { picture = null; load(next) }
         notice = next
-        hint = if (lone && next.full.isNotEmpty()) "Hold Home to open it" else ""
-        val wide = (W - 2 * SIDE - 34f).toInt()
+        val now = SystemClock.elapsedRealtime()
+        if (!same || next.bell) since = now
+        hint = if (!lone || next.full.isEmpty() && next.opens.isEmpty()) "" else if (next.bell) "Hold Home to watch" else "Hold Home to open it"
+        val wide = (W - 2 * SIDE - if (next.bell) 124f else 34f).toInt()
         head = text(next.title, title, wide, 2)
-        body = if (next.message.isEmpty() && hint.isEmpty()) null else text(listOf(next.message, hint).filter { it.isNotEmpty() }.joinToString("  \u00b7  "), small, wide, 3)
+        // A reminder's button has a line of its own, in gold.
+        body = if (next.bell) text(next.message, small, wide, 2) else if (next.message.isEmpty() && hint.isEmpty()) null else text(listOf(next.message, hint).filter { it.isNotEmpty() }.joinToString("  \u00b7  "), small, wide, 3)
         visibility = VISIBLE
         animate().cancel()
         if (alpha == 0f || !same) { alpha = 0f; translationY = -24f }
@@ -118,6 +126,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
         val k = width / W
         c.scale(k, k)
         val head = head ?: return
+        if (n.bell) return reminder(c, n, head)
         val top = SIDE + if (n.pictured) PH + 20f else 10f
         val tall = top + head.height + (body?.let { it.height + 8f } ?: 0f) + if (n.pictured) 22f else 26f
         // The glass is drawn where it is on the screen, so what shows through is what's behind.
@@ -137,6 +146,29 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
         head.draw(c)
         c.translate(0f, head.height + 8f)
         body?.draw(c)
+    }
+
+    /** A bell in a ring that runs down as it stays, so it can be left to go by itself. */
+    private fun reminder(c: Canvas, n: Notice, head: StaticLayout) {
+        val words = head.height + 8f + (body?.height ?: 0) + if (hint.isEmpty()) 0f else 44f
+        val tall = maxOf(150f, words + 60f)
+        c.save()
+        c.translate(-LEFT, -TOP)
+        Glass.pane(c, LEFT, TOP, LEFT + W, TOP + tall, 40f, lone, raised = false)
+        c.restore()
+        val x = 72f
+        val y = tall / 2f
+        val left = 1f - ((SystemClock.elapsedRealtime() - since) / n.stays.toFloat()).coerceIn(0f, 1f)
+        c.drawCircle(x, y, 43f, track)
+        c.drawArc(x - 43f, y - 43f, x + 43f, y + 43f, -90f, 360f * left, false, ring)
+        Icons.draw(c, "bell", x - 20f, y - 20f, 40f, bell)
+        c.translate(142f, (tall - words) / 2f)
+        head.draw(c)
+        c.translate(0f, head.height + 8f)
+        body?.draw(c)
+        if (hint.isNotEmpty()) c.drawText(hint, 0f, (body?.height ?: 0) + 36f, does)
+        // It moves about a pixel a time, so ten a second is as smooth as sixty, and leaves the film alone.
+        if (left > 0f && visibility == VISIBLE) postInvalidateDelayed(100)
     }
 
     companion object {

@@ -24,9 +24,12 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     var text = ""
         private set
     private var finder = Finder(emptyList(), 1, 5)
-    private var cards = emptyList<Card>()
+    var cards = emptyList<Card>()
+        private set
     private var looks = emptyList<Look>()
     private var note = ""
+    /** What the second group is called. The first is what was asked for, and needs no name. */
+    private var heading = ""
 
     val typing get() = finder.typing
     val key: String? get() = finder.keys.getOrNull(finder.key)
@@ -71,6 +74,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         text = name
         finder = with
         note = about
+        heading = ""
         cards = emptyList()
         looks = emptyList()
         spot.snap(0f); scroll.snap(0f); heat.snap(0f)
@@ -90,28 +94,34 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     /** What has been typed so far. */
     fun type(next: String) { text = next; if (next.isBlank() && kind == Kind.SEARCH) note = START; invalidate() }
 
-    /** [keep] when these are the same results with something changed about them. */
-    fun show(next: List<Card>, about: String, keep: Boolean = false) {
+    /** [keep] when these are the same results with something changed about them. Those after the [first] few go under [heading]. */
+    fun show(next: List<Card>, about: String, keep: Boolean = false, first: Int = next.size, heading: String = "") {
         looks = art.looks(next, cards, looks)
         cards = next
         note = about
-        finder.results(next.size, keep)
+        this.heading = if (first < next.size) heading else ""
+        finder.results(next.size, keep, first)
         aim(jump = !keep)
     }
 
     /** The same title with something changed about it. */
-    fun swap(card: Card) { if (open) show(cards.map { if (it.id == card.id) card else it }, note, keep = true) }
+    fun swap(card: Card) { if (open) show(cards.map { if (it.id == card.id) card else it }, note, keep = true, finder.first, heading) }
 
     fun letters() { finder.letters(); aim(false) }
 
     fun move(dir: Dir): Boolean = finder.move(dir).also { if (it) aim(false) }
 
     private fun aim(jump: Boolean) {
-        val down = (finder.row - 1).coerceIn(0, maxOf(0, (cards.size - 1) / finder.columns - 2)) * ROW
+        val top = (finder.row - 1).coerceIn(0, maxOf(0, finder.rows - 3))
+        val down = top * ROW + if (top > finder.split) gap else 0f
         if (jump) { spot.snap(finder.at.toFloat()); scroll.snap(down) } else { spot.to(finder.at.toFloat()); scroll.to(down) }
         heat.to(if (finder.typing) 0f else 1f)
         invalidate()
     }
+
+    /** Room between the groups for the second one's name. With nothing above it, there is room already. */
+    private val gap get() = if (heading.isEmpty() || finder.first == 0) 0f else HEAD
+    private fun top(i: Int) = finder.row(i).let { TOP + it * ROW + if (i >= finder.first) gap else 0f }
 
     override fun paint(c: Canvas) {
         val a = shade.step()
@@ -147,18 +157,20 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         val at = spot.step()
         val hot = heat.step()
         val down = scroll.step()
+        if (heading.isNotEmpty() && finder.first == 0 && down < 60f) { meta.alpha = (255 * (1f - down / 60f)).toInt(); c.drawText(heading, x0, TOP - 26f, meta); meta.alpha = 255 }
         val clip = c.save()
         c.clipRect(x0 - 60f, TOP - 26f, 1920f, 1080f)
         var last = -1
         for (i in cards.indices) {
-            val y = TOP + i / finder.columns * ROW - down
+            val y = top(i) - down
+            if (i == finder.first && gap > 0f) c.drawText(heading, x0, y - 26f, meta)
             if (y > 1080f || y + CardArt.H < TOP - 40f) continue
             if (i == finder.at && !finder.typing) { last = i; continue }
             // Along a row the highlight slides; between rows it just moves.
-            val near = if (i / finder.columns == at.toInt() / finder.columns) (1f - abs(i - at)).coerceIn(0f, 1f) else 0f
-            art.draw(c, cards[i], looks[i], x0 + i % finder.columns * STEP, y, near * hot)
+            val near = if (finder.row(i) == finder.row(at.toInt())) (1f - abs(i - at)).coerceIn(0f, 1f) else 0f
+            art.draw(c, cards[i], looks[i], x0 + finder.column(i) * STEP, y, near * hot)
         }
-        if (last >= 0) art.draw(c, cards[last], looks[last], x0 + last % finder.columns * STEP, TOP + last / finder.columns * ROW - down, hot)
+        if (last >= 0) art.draw(c, cards[last], looks[last], x0 + finder.column(last) * STEP, top(last) - down, hot)
         c.restoreToCount(clip)
     }
 
@@ -196,12 +208,13 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         }
     }
 
-    private companion object {
-        const val TOP = 214f
-        const val ROW = CardArt.H + 26f
-        const val STEP = CardArt.W + 24f
-        const val KEY = 98f
-        const val TALL = 84f
+    companion object {
+        private const val HEAD = 66f
+        private const val TOP = 214f
+        private const val ROW = CardArt.H + 26f
+        private const val STEP = CardArt.W + 24f
+        private const val KEY = 98f
+        private const val TALL = 84f
         const val START = "Films and shows on Silo, your channels and your apps"
     }
 }

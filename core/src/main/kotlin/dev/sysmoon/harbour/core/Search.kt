@@ -2,7 +2,8 @@ package dev.sysmoon.harbour.core
 
 /**
  * The letters to spell with and the results beside them, as one thing the
- * arrows move around. Without letters it is a plain grid of titles.
+ * arrows move around. Without letters it is a plain grid of titles. The results
+ * can be in two groups, and the second starts on a line of its own.
  */
 class Finder(val keys: List<String>, private val keyColumns: Int, val columns: Int, private val wideFrom: Int = keys.size) {
     /** True while the highlight is on the letters. */
@@ -14,11 +15,21 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
         private set
     var count = 0
         private set
-    val row get() = at / columns
+    /** How many are in the first group. */
+    var first = 0
+        private set
+    val row get() = row(at)
+    val rows get() = if (count == 0) 0 else row(count - 1) + 1
+    /** The line the second group starts on. */
+    val split get() = (first + columns - 1) / columns
 
-    /** New results. The highlight stays on the letters if that is where it was. */
-    fun results(n: Int, keep: Boolean = false) {
+    fun row(i: Int) = if (i < first) i / columns else split + (i - first) / columns
+    fun column(i: Int) = if (i < first) i % columns else (i - first) % columns
+
+    /** New results, the [first] of them in a group of their own. The highlight stays on the letters if that is where it was. */
+    fun results(n: Int, keep: Boolean = false, first: Int = n) {
         count = n
+        this.first = first.coerceIn(0, n)
         at = if (keep) at.coerceIn(0, maxOf(0, n - 1)) else 0
         if (n == 0 && keys.isNotEmpty()) typing = true
     }
@@ -53,18 +64,22 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
     }
 
     private fun browse(dir: Dir): Boolean {
-        if (dir == Dir.LEFT && at % columns == 0) {
+        val col = column(at)
+        if (dir == Dir.LEFT && col == 0) {
             if (keys.isEmpty()) return false
             typing = true
             return true
         }
         val next = when (dir) {
             Dir.LEFT -> at - 1
-            Dir.RIGHT -> if (at % columns < columns - 1) at + 1 else at
-            Dir.UP -> at - columns
-            Dir.DOWN -> if (at + columns < count) at + columns else if (row < (count - 1) / columns) count - 1 else at
+            Dir.RIGHT -> if (at + 1 < count && row(at + 1) == row) at + 1 else at
+            // The one above or below, or the last one of a shorter row.
+            Dir.UP, Dir.DOWN -> {
+                val to = row + if (dir == Dir.UP) -1 else 1
+                (0 until count).lastOrNull { row(it) == to && column(it) <= col } ?: at
+            }
         }
-        if (next !in 0 until count || next == at) return false
+        if (next == at) return false
         at = next
         return true
     }
@@ -104,6 +119,9 @@ object Finding {
             }?.let { it to c }
         }.sortedBy { it.first }.map { it.second }.distinctBy { it.id to it.title }.take(5)
     }
+
+    /** Whether something found for a shorter search still belongs in this one. */
+    fun still(title: String, text: String) = plain(text) in plain(title)
 
     private fun plain(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).filter { it.isLetterOrDigit() || it == ' ' }.trim().replace(Regex(" +"), " ")
 }
