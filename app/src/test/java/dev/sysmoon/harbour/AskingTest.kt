@@ -75,6 +75,7 @@ class AskingTest {
     private val due = CopyOnWriteArrayList<JSONObject>()
     @Volatile private var old = false
     @Volatile private var deaf = false
+    @Volatile private var short: String? = null
     private val start = System.currentTimeMillis() - 900_000
     private val listing = listOf("The Build-up", "City v Rovers", "Highlights of the Week", "Darts from the Hall", "Overnight Golf").mapIndexed { i, t -> Triple(t, start + i * 3_600_000L, start + (i + 1) * 3_600_000L) }
 
@@ -122,7 +123,7 @@ class AskingTest {
             when {
                 x.headers["authorization"] != "Bearer f" -> Answer(401)
                 x.path == "/api/favourites" -> Answer(200, """[{"id":"one","name":"Sport One","tvgId":"SportOne.uk"},{"id":"two","name":"Bravo","tvgId":"Bravo.uk"}]""")
-                x.path == "/api/favourites/now" -> Answer(200, """[{"id":"one","title":"${listing[0].first}","start":${listing[0].second},"stop":${listing[0].third},"next":"${listing[1].first}","nextStop":${listing[1].third}}]""")
+                x.path == "/api/favourites/now" -> short?.let { Answer(200, it) } ?: Answer(200, """[{"id":"one","title":"${listing[0].first}","start":${listing[0].second},"stop":${listing[0].third},"next":"${listing[1].first}","nextStop":${listing[1].third}}]""")
                 x.path == "/api/popular/now" -> Answer(200, "[]")
                 old -> Answer(404)
                 x.path == "/api/channels/one/later" -> Answer(200, JSONArray(listing.map { (t, from, to) -> JSONObject().put("title", t).put("start", from).put("stop", to).put("reminder", bells.any { it.getLong("start") == from }) }).toString())
@@ -367,6 +368,22 @@ class AskingTest {
         // What's on now is for watching.
         key(up, ok); assertFalse(list.open)
         shadowOf(a).nextStartedActivity.let { assertEquals("dev.sysmoon.ferry", it.`package`); assertTrue(it.dataString!!, it.dataString!!.startsWith("ferry://channel/one")) }
+    }
+
+    @Test fun `short programmes don't leave a card with nothing on it`() {
+        val now = System.currentTimeMillis()
+        fun on(title: String, next: String, stop: Long) = """[{"id":"one","title":"$title","start":${now - 300_000},"stop":$stop,"next":"$next","nextStop":${stop + 300_000}}]"""
+        short = on("First", "Second", now + 3_600_000); home()
+        until("the first") { channel().now == "First" }
+        fun calls() = asked.count { it.path == "/api/favourites/now" }
+        val before = calls()
+        looper.idleFor(Duration.ofMinutes(4)); Thread.sleep(200); looper.idle(); assertEquals("nothing has ended, so nothing is asked", before, calls())
+        // The first ends. What's next is already known, and by the time it ends so is what follows.
+        FerryLink::class.java.getDeclaredField("showing").apply { isAccessible = true }.set(Hub.ferry, dev.sysmoon.harbour.core.FerryCards.showing(on("First", "Second", now - 1_000)))
+        short = on("Second", "Third", now + 240_000)
+        looper.idleFor(Duration.ofSeconds(61)); assertEquals("never empty in between", "Second", channel().now)
+        until("asked again") { calls() > before }
+        looper.idleFor(Duration.ofSeconds(1)); assertEquals("Second", channel().now)
     }
 
     @Test fun `if Ferry doesn't take it, the bell goes again`() {

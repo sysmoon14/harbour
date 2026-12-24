@@ -31,7 +31,9 @@ class FerryLink {
     /** [home] is when you have just come back, perhaps from changing your favourites. */
     fun refresh(home: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        if (token.isEmpty() || (at > 0 && now - at < if (home) 20_000 else 10 * 60_000)) return tick()
+        // Only this programme and the next are known, and a child's are over in ten minutes. So once one ends, it's time to ask again.
+        val over = System.currentTimeMillis().let { t -> (showing.values + popular.showing.values).any { t >= it.stop } }
+        if (token.isEmpty() || (at > 0 && now - at < if (home) 20_000 else if (over) 55_000 else 10 * 60_000)) return tick()
         at = now
         Hub.background("Ferry favourites") {
             val next = try { FerryCards.favourites(Net.text("$BASE/api/favourites", auth)) } catch (e: Exception) {

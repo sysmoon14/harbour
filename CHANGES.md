@@ -19,6 +19,7 @@
 * The glass on the home screen is properly frosted: smoother, darker, and coloured by what's behind it.
 * Left alone, the whole screen dims, the background too, and brightens at the first press.
 * A channel card opens exactly the channel it shows, even when two channels share the same guide listing. With Ferry 0.8.3, **TV guide** opens on the channels themselves instead of Ferry's menu.
+* What's on a channel is asked for again as soon as a programme ends, so channels with short programmes always say.
 
 ## 0.8.0: Films in Harbour itself, to try
 
