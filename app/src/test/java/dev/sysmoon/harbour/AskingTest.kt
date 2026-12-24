@@ -13,6 +13,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import dev.sysmoon.harbour.bg.Backdrop
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Post
 import dev.sysmoon.harbour.core.Sign
 import dev.sysmoon.harbour.core.Wanted
@@ -52,6 +54,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class AskingTest {
     private val looper = shadowOf(Looper.getMainLooper())
     private val asked = CopyOnWriteArrayList<Asked>()
+    @Volatile private var slow: Long? = null
     private lateinit var web: StandIn
     private lateinit var ferry: StandIn
     private lateinit var c: ActivityController<HomeActivity>
@@ -126,6 +129,11 @@ class AskingTest {
                 x.path == "/api/favourites/now" -> short?.let { Answer(200, it) } ?: Answer(200, """[{"id":"one","title":"${listing[0].first}","start":${listing[0].second},"stop":${listing[0].third},"next":"${listing[1].first}","nextStop":${listing[1].third}}]""")
                 x.path == "/api/popular/now" -> Answer(200, "[]")
                 old -> Answer(404)
+                x.path == "/api/programmes" -> {
+                    slow?.let { Thread.sleep(it) }
+                    Answer(200, JSONArray(listing.filter { (t, _, _) -> URLDecoder.decode(x.query.substringAfter("q="), "UTF-8").lowercase() in t.lowercase() }.map { (t, from, to) ->
+                        JSONObject().put("channel", JSONObject("""{"id":"one","name":"Sport One","tvgId":"SportOne.uk"}""")).put("title", t).put("start", from).put("stop", to).put("reminder", bells.any { it.getLong("start") == from }) }).toString())
+                }
                 x.path == "/api/channels/one/later" -> Answer(200, JSONArray(listing.map { (t, from, to) -> JSONObject().put("title", t).put("start", from).put("stop", to).put("reminder", bells.any { it.getLong("start") == from }) }).toString())
                 x.path == "/api/channels/two/later" -> Answer(200, "[]")
                 x.path == "/api/reminders" && x.method == "GET" -> Answer(200, JSONArray(bells).toString())
@@ -299,6 +307,61 @@ class AskingTest {
         looper.idleFor(Duration.ofSeconds(5)); Thread.sleep(200); looper.idle()
         assertEquals(2, cards().size)
         assertTrue(asked.none { "/requests" in it.path })
+    }
+
+    @Test fun `what's on TV is in search, to watch now or be reminded of`() {
+        ready()
+        until("the channels") { Hub.cards(Hub.LIVE).size >= 2 }
+        key(find); type("the")
+        until("what's on TV") { cards().count { it.id.startsWith("tv:") } == 3 }
+        assertEquals("the library is first", "silo:", cards().first().id.take(5))
+        val tv = cards().filter { it.id.startsWith("tv:") }
+        assertEquals(listOf("The Build-up", "Highlights of the Week", "Darts from the Hall"), tv.map { it.title })
+        until("and what could be asked for, last") { cards().last().kind == CardKind.WISH }
+        shot("a8-tv-search")
+        fun go(title: String) {
+            val to = cards().indexOfFirst { it.title == title }
+            while (browse.typing) key(right)
+            repeat(30) {
+                val at = cards().indexOf(browse.picked)
+                if (at < to) { if (!browse.move(dev.sysmoon.harbour.core.Dir.RIGHT)) browse.move(dev.sysmoon.harbour.core.Dir.DOWN) }
+                else if (at > to) { browse.move(dev.sysmoon.harbour.core.Dir.LEFT); if (browse.typing) { key(right); browse.move(dev.sysmoon.harbour.core.Dir.UP) } }
+            }
+            assertEquals(title, browse.picked?.title)
+        }
+        go("Highlights of the Week"); key(ok)
+        assertEquals("a bell at once", Sign.BELL, browse.picked?.mark)
+        until("Ferry has it") { bells.size == 1 }
+        assertEquals(listing[2].second, bells.single().getLong("start")); assertTrue("still searching", browse.open)
+        shot("a9-tv-reminder")
+        key(ok); assertEquals(Sign.NONE, browse.picked?.mark); until("taken off") { bells.isEmpty() }
+        // One Ferry didn't take has no bell in the end.
+        deaf = true; key(ok); assertEquals(Sign.BELL, browse.picked?.mark); until("put right") { browse.picked?.mark == Sign.NONE }
+        while (shadowOf(a).nextStartedActivity != null) Unit
+        browse.letters(); go("The Build-up"); key(ok)
+        assertEquals("ferry://channel/one?tvg=SportOne.uk", shadowOf(a).nextStartedActivity.dataString)
+    }
+
+    @Test fun `a slow answer about TV moves nothing from under the highlight`() {
+        ready(); slow = 1_500
+        key(find); type("far"); until("the library") { cards().size >= 2 }
+        until("what could be asked for") { cards().size == 7 }
+        slow = null
+        key(find); type("the"); until("on TV") { cards().any { it.id.startsWith("tv:") } }
+        until("the rest") { cards().last().kind == CardKind.WISH }
+        while (browse.typing) key(right); while (browse.move(dev.sysmoon.harbour.core.Dir.DOWN)) Unit
+        val on = browse.picked!!; val at = cards().indexOf(on)
+        val under = listOf("On TV" to emptyList<Card>(), "Not in your library" to cards().filter { it.kind == CardKind.WISH })
+        val tv = cards().filter { it.id.startsWith("tv:") }; val own = cards() - tv.toSet() - under[1].second.toSet()
+        browse.show(own, "", keep = true, under = under); assertEquals(on, browse.picked); assertTrue(cards().indexOf(on) < at)
+        browse.show(own, "", keep = true, under = listOf("On TV" to tv, under[1])); assertEquals(on, browse.picked); assertEquals(at, cards().indexOf(on))
+    }
+
+    @Test fun `an older Ferry, or a child, has nothing from TV`() {
+        old = true; ready()
+        key(find); type("the"); until("the library") { cards().isNotEmpty() }
+        until("asked for") { cards().last().kind == CardKind.WISH }
+        assertTrue(cards().none { it.id.startsWith("tv:") })
     }
 
     @Test fun `with asking switched off in Silo, search is as it was`() {

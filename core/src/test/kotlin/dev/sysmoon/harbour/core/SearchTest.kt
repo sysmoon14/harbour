@@ -42,7 +42,7 @@ class SearchTest {
     @Test fun `mashing never leaves the grid`() {
         val r = Random(3); val f = Finder(Finding.keys + Finding.SPEAK, 6, 3, Finding.WIDE)
         repeat(20_000) {
-            if (r.nextInt(30) == 0) f.results(r.nextInt(20), r.nextBoolean())
+            if (r.nextInt(30) == 0) f.results(r.nextInt(12), r.nextInt(8), r.nextInt(8), to = if (r.nextBoolean()) f.at else 0)
             f.move(Dir.entries[r.nextInt(4)])
             assertTrue(f.key in f.keys.indices); assertTrue(f.typing || f.at < f.count)
         }

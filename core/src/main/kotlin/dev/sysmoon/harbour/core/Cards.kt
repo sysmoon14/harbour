@@ -4,6 +4,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 import java.net.URLEncoder
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** A [COLLECTION] opens into its own titles rather than playing. A [WISH] is something Silo hasn't got. */
@@ -230,6 +235,30 @@ object FerryCards {
 
     /** What is known already about a channel, to show while Ferry is asked for the rest. */
     fun known(s: Showing?, now: Long): List<Later> = if (s == null) emptyList() else listOfNotNull(Later(s.title, s.start, s.stop), if (s.next.isEmpty()) null else Later(s.next, s.stop, s.nextStop)).filter { it.stop > now }
+
+    /** Something on TV that was searched for, with the card of the channel it's on. */
+    data class Found(val channel: Card, val title: String, val start: Long, val stop: Long, val bell: Boolean = false) {
+        fun card(now: Long, zone: ZoneId): Card {
+            val from = Instant.ofEpochMilli(start).atZone(zone)
+            val days = ChronoUnit.DAYS.between(Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), from.toLocalDate())
+            fun say(pattern: String) = from.format(DateTimeFormatter.ofPattern(pattern, Locale.UK))
+            val clock = say("HH:mm")
+            val on = start <= now
+            return channel.copy(id = "tv:$start:${channel.id}", title = title, mark = if (bell && !on) Sign.BELL else Sign.NONE,
+                progress = if (on) ((now - start).toFloat() / (stop - start).coerceAtLeast(1)).coerceIn(0f, 1f) else -1f,
+                meta = "${channel.title} \u00b7 " + when { on -> "until ${Instant.ofEpochMilli(stop).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))}"; days == 0L -> "today at $clock"; days == 1L -> "tomorrow at $clock"; days < 7 -> "${say("EEEE")} at $clock"; else -> "${say("EEEE d MMMM")} at $clock" },
+                now = when { on -> title; days == 0L -> "$clock $title"; days < 7 -> "${say("EEE")} $clock $title"; else -> "${say("d MMM")} $title" },
+                hint = if (on) "OK tunes in" else if (bell) "Reminder set. OK takes it off." else "OK reminds you")
+        }
+    }
+
+    fun found(json: String): List<Found> {
+        val all = objects(json) { it }
+        return favourites(JSONArray(all.map { it.getJSONObject("channel") }).toString()).zip(all) { c, o -> Found(c.copy(colour = COLOURS[Math.floorMod(c.id.hashCode(), COLOURS.size)]), o.optString("title"), o.getLong("start"), o.getLong("stop"), o.optBoolean("reminder")) }
+    }
+
+    /** Ferry's own name for the channel a card is about. */
+    fun channel(card: Card) = card.id.substringAfter("ferry:")
 
     /** A reminder that is set, or has come due. [match] is a football match rather than a programme, and [channel] is then its competition. */
     data class Bell(val id: String, val channel: String, val title: String, val start: Long, val stop: Long, val match: String = "") {

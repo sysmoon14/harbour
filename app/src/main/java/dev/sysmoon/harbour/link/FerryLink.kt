@@ -67,8 +67,26 @@ class FerryLink {
     // Reminders. Ferry keeps them, so they are the same whether they were set here or in its guide.
 
     /** What is known already about a channel. */
-    fun known(card: Card): List<FerryCards.Later> = FerryCards.known(popular.showing[card.id] ?: showing[card.id], System.currentTimeMillis())
-        .map { p -> p.copy(bell = bells.orEmpty().any { "ferry:" + it.id == card.id && it.start == p.start }) }
+    fun known(card: Card): List<FerryCards.Later> = ("ferry:" + FerryCards.channel(card)).let { id -> FerryCards.known(popular.showing[id] ?: showing[id], System.currentTimeMillis()) }
+        .map { p -> p.copy(bell = belled(card, p.start)) }
+
+    private fun belled(card: Card, start: Long) = bells.orEmpty().any { it.id == FerryCards.channel(card) && it.start == start }
+
+    /** The same programmes with the reminders there are now. */
+    fun belled(found: List<FerryCards.Found>) = if (bells == null) found else found.map { it.copy(bell = belled(it.channel, it.start)) }
+
+    /** What is on TV by that name, now and to come. Not for a child, and nothing at all if Ferry isn't here, or is too old to say. */
+    fun find(text: String, still: () -> Boolean, found: (List<FerryCards.Found>) -> Unit) {
+        if (token.isEmpty() || Hub.silo.young) return
+        Hub.hands.execute {
+            if (!still()) return@execute
+            val list = try { FerryCards.found(Net.text("$BASE/api/programmes?q=${android.net.Uri.encode(text)}", auth)) } catch (e: Exception) {
+                Log.w("Harbour", "What's on TV: ${e.message}")
+                emptyList()
+            }
+            Hub.main.post { if (still()) found(list) }
+        }
+    }
 
     /** What is on a channel now and next. Null when Ferry can't say, and then whether that's because it is an old one. */
     fun later(card: Card, found: (List<FerryCards.Later>?, Boolean) -> Unit) = Hub.quick.execute {
@@ -83,12 +101,12 @@ class FerryLink {
 
     /** Sets a reminder or takes it off. */
     fun remind(card: Card, start: Long, on: Boolean, done: (Boolean) -> Unit) = Hub.quick.execute {
-        val ok = runCatching { Net.text("$BASE/api/reminders", auth, JSONObject().put("channelId", card.id.removePrefix("ferry:")).put("start", start).put("on", on)) }.onFailure { Log.w("Harbour", "Reminder: ${it.message}") }.isSuccess
+        val ok = runCatching { Net.text("$BASE/api/reminders", auth, JSONObject().put("channelId", FerryCards.channel(card)).put("start", start).put("on", on)) }.onFailure { Log.w("Harbour", "Reminder: ${it.message}") }.isSuccess
         val set = if (ok) runCatching { FerryCards.bells(Net.text("$BASE/api/reminders", auth)) }.getOrNull() else null
         Hub.main.post { if (set != null) { bells = set; tick() }; done(ok) }
     }
 
-    private fun id(card: Card) = android.net.Uri.encode(card.id.removePrefix("ferry:"))
+    private fun id(card: Card) = android.net.Uri.encode(FerryCards.channel(card))
 
     /** Shows whatever has come due. Ferry forgets one once it has been handed over, so not unless somebody would see it. */
     fun take() {

@@ -63,6 +63,7 @@ import dev.sysmoon.harbour.ui.TopBar
 import dev.sysmoon.harbour.ui.WishPage
 import dev.sysmoon.harbour.ui.direction
 import java.text.SimpleDateFormat
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 import kotlin.math.sign
@@ -402,7 +403,7 @@ class HomeActivity : Activity() {
         if (page.open) { if (!long) decide(page.press()); return }
         if (browse.open) {
             if (browse.typing) { if (!long) browse.key?.let { if (it == Finding.SPEAK) speak() else spell(it) } }
-            else browse.picked?.let { if (browse.kind == Browse.Kind.ICONS) { browse.close(); wear(it.art) } else if (long) more(it) else open(it) }
+            else browse.picked?.let { if (browse.kind == Browse.Kind.ICONS) { browse.close(); wear(it.art) } else if (long) more(it) else if (!remind(it)) open(it) }
             return
         }
         if (moving) { if (!long) settle(); return }
@@ -558,6 +559,7 @@ class HomeActivity : Activity() {
         val speech = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(packageManager) != null
         asked++
         missing = emptyList()
+        aired = emptyList()
         browse.search(speech)
         showWay()
         Hub.wishes.refresh(now = true, ::showWay)
@@ -566,7 +568,7 @@ class HomeActivity : Activity() {
     /** Before anything is typed: what has been asked for and isn't here yet. */
     private fun showWay() {
         if (!browse.open || browse.kind != Browse.Kind.SEARCH || browse.text.isNotEmpty()) return
-        browse.show(Hub.wishes.cards(Hub.wishes.way(), way = true), Browse.START, keep = true, first = 0, heading = "On its way")
+        browse.show(emptyList(), Browse.START, keep = true, under = listOf("On its way" to Hub.wishes.cards(Hub.wishes.way(), way = true)))
     }
 
     private fun spell(key: String) = lookFor(Finding.typed(browse.text, key))
@@ -576,7 +578,7 @@ class HomeActivity : Activity() {
         asked++
         Hub.main.removeCallbacks(seek)
         Hub.main.removeCallbacks(further)
-        if (text.isBlank() && browse.kind == Browse.Kind.SEARCH) { missing = emptyList(); browse.show(emptyList(), ""); browse.type(text); showWay() } else Hub.main.postDelayed(seek, 220)
+        if (text.isBlank() && browse.kind == Browse.Kind.SEARCH) { missing = emptyList(); aired = emptyList(); browse.show(emptyList(), ""); browse.type(text); showWay() } else Hub.main.postDelayed(seek, 220)
     }
 
     private fun seek() {
@@ -587,13 +589,19 @@ class HomeActivity : Activity() {
         // Channels and apps are on this TV, so they are here at once.
         val here = if (Hub.gone.isEmpty()) Finding.here(text, Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL } + Hub.apps.everything() + Hub.apps.inputs) else emptyList()
         if (text.length < 2) return browse.show(here, "Another letter or two")
+        var ready = false
+        Hub.ferry.find(text, still = { mine == asked && browse.open }) { found ->
+            aired = found
+            if (ready) showFound(keep = true)
+        }
+        // What was found on TV and further afield for fewer letters does until there's an answer for these.
+        missing = missing.filter { Finding.still(it.title, text) }
+        aired = aired.filter { Finding.still(it.title, text) }
         Hub.silo.find(text) { found ->
             if (mine != asked || !browse.open) return@find
-            val all = here + found.orEmpty()
-            library = all
-            said = when { all.isNotEmpty() -> if (all.size == 1) "1 result" else "${all.size} results"; found == null -> "Silo isn't answering"; else -> "Nothing called \u201c$text\u201d" }
-            // What was found further afield for fewer letters does until there's an answer for these.
-            missing = missing.filter { Finding.still(it.title, text) }
+            ready = true
+            library = here + found.orEmpty()
+            none = if (found == null) "Silo isn't answering" else "Nothing called \u201c$text\u201d"
             showFound(keep = false)
             if (Hub.wishes.on) Hub.main.postDelayed(further, if (text.length < 3) 1_200 else 400)
         }
@@ -601,8 +609,28 @@ class HomeActivity : Activity() {
 
     private var library = emptyList<Card>()
     private var missing = emptyList<Wanted>()
-    private var said = ""
-    private fun showFound(keep: Boolean) = browse.show(library + Hub.wishes.cards(missing), said, keep, library.size, "Not in your library")
+    private var aired = emptyList<FerryCards.Found>()
+    private var none = ""
+
+    /** What you have comes first, then what's on TV, then what could be asked for. */
+    private fun showFound(keep: Boolean) {
+        val now = System.currentTimeMillis()
+        val tv = aired.filter { it.stop > now }.map { it.card(now, ZoneId.systemDefault()) }
+        val n = library.size + tv.size
+        browse.show(library, if (n == 0) none else if (n == 1) "1 result" else "$n results", keep, listOf("On TV" to tv, "Not in your library" to Hub.wishes.cards(missing)))
+    }
+
+    /** OK on something that's on TV: watches it if it's on now, or sets a reminder for it. False when it's some other card. */
+    private fun remind(card: Card): Boolean {
+        val now = System.currentTimeMillis()
+        val f = aired.firstOrNull { it.start > now && it.card(now, ZoneId.systemDefault()).id == card.id } ?: return false
+        fun mark(on: Boolean) { aired = aired.map { if (it.start == f.start && it.channel.id == f.channel.id) it.copy(bell = on) else it }; if (finding) showFound(keep = true) }
+        mark(!f.bell)
+        Hub.ferry.remind(card, f.start, !f.bell) { ok -> if (!ok) { mark(f.bell); toast.say("Ferry didn't take that") } }
+        return true
+    }
+
+    private val finding get() = browse.open && browse.kind == Browse.Kind.SEARCH && browse.text.isNotBlank()
 
     /** Once the typing has stopped, what Silo hasn't got goes underneath. The library never waits for it, and nothing above it moves. */
     private val further = Runnable {
@@ -805,7 +833,12 @@ class HomeActivity : Activity() {
             if (chooser.open && chooser.kind == "later" && tuned === card) chooser.update(listings())
         }
         mark(!p.bell)
-        Hub.ferry.remind(card, p.start, !p.bell) { ok -> if (!ok) { mark(p.bell); toast.say("Ferry didn't take that") } }
+        Hub.ferry.remind(card, p.start, !p.bell) { ok ->
+            if (!ok) { mark(p.bell); toast.say("Ferry didn't take that") }
+            // The same programme may be among what was searched for.
+            aired = Hub.ferry.belled(aired)
+            if (finding && aired.isNotEmpty()) showFound(keep = true)
+        }
     }
 
     /** Everything a title can do, for a long press. */

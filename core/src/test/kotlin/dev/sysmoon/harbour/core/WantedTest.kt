@@ -81,19 +81,52 @@ class WantedTest {
     @Test fun `what isn't here starts on a line of its own, and the arrows cross between them`() {
         val f = Finder(emptyList(), 1, 3)
         // Four that are here, and five that aren't.
-        f.results(9, first = 4)
+        f.results(4, 5)
         assertEquals(listOf(0, 0, 0, 1, 2, 2, 2, 3, 3), (0 until 9).map(f::row)); assertEquals(listOf(0, 1, 2, 0, 0, 1, 2, 0, 1), (0 until 9).map(f::column))
-        assertEquals(4, f.rows); assertEquals(2, f.split)
+        assertEquals(4, f.rows); assertEquals(2, f.line(1))
         f.move(Dir.RIGHT); f.move(Dir.RIGHT); assertFalse(f.move(Dir.RIGHT)); assertEquals(2, f.at)
         f.move(Dir.DOWN); assertEquals("the last on a shorter line", 3, f.at)
         assertFalse("the next one is on another line", f.move(Dir.RIGHT))
         f.move(Dir.DOWN); assertEquals(4, f.at); f.move(Dir.RIGHT); f.move(Dir.RIGHT); f.move(Dir.DOWN); assertEquals(8, f.at)
         assertFalse(f.move(Dir.DOWN)); f.move(Dir.UP); assertEquals(5, f.at); f.move(Dir.UP); assertEquals(3, f.at)
         // More arriving underneath moves nothing.
-        f.results(2); f.move(Dir.RIGHT); f.results(6, keep = true, first = 2); assertEquals(1, f.at); f.move(Dir.DOWN); assertEquals(3, f.at)
+        f.results(2); f.move(Dir.RIGHT); f.results(2, 4, to = f.at); assertEquals(1, f.at); f.move(Dir.DOWN); assertEquals(3, f.at)
         // Nothing here at all: the others start at the top.
-        f.results(3, first = 0); assertEquals(0, f.row(0)); assertEquals(1, f.rows)
+        f.results(0, 3); assertEquals(0, f.row(0)); assertEquals(1, f.rows)
     }
+
+    @Test fun `three groups, and an empty one takes no room`() {
+        val f = Finder(emptyList(), 1, 3)
+        f.results(2, 4, 1)
+        assertEquals(listOf(0, 0, 1, 1, 1, 2, 3), (0 until 7).map(f::row)); assertEquals(listOf(0, 0, 1, 1, 1, 1, 2), (0 until 7).map(f::group))
+        repeat(3) { f.move(Dir.DOWN) }; assertEquals(6, f.at)
+        f.results(2, 0, 1); assertEquals(listOf(0, 0, 1), (0 until 3).map(f::row)); assertEquals(2, f.group(2))
+        f.results(0, 0, 2); assertEquals(0, f.row(0)); assertEquals(2, f.group(0)); assertEquals(1, f.rows)
+    }
+
+    // On TV.
+
+    private val zone = java.time.ZoneId.of("Europe/London")
+    private fun at(day: Int, hour: Int, minute: Int = 0) = java.time.ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+
+    @Test fun `a programme says where and when`() {
+        val t = at(24, 20, 30)
+        val found = FerryCards.found("""[{"channel":{"id":"a/b","name":"Dave","tvgId":"dave.uk","logo":"https://l/d.png"},"title":"Top Gear","start":${at(24, 20)},"stop":${at(24, 21)},"reminder":false},
+            {"channel":{"id":"two","name":"BBC Two","tvgId":null,"logo":null},"title":"Top Gear","start":${at(24, 23)},"stop":${at(25, 0)},"reminder":true}]""")
+        val (on, later) = found.map { it.card(t, zone) }
+        assertEquals("Dave \u00b7 until 21:00", on.meta); assertEquals(.5f, on.progress); assertEquals("Top Gear", on.now); assertEquals("Dave", on.big)
+        assertEquals("ferry://channel/a%2Fb?tvg=dave.uk", on.target); assertEquals("a/b", FerryCards.channel(on)); assertEquals("https://l/d.png", on.logo)
+        assertEquals("BBC Two \u00b7 today at 23:00", later.meta); assertEquals("23:00 Top Gear", later.now); assertEquals(Sign.BELL, later.mark); assertEquals(-1f, later.progress)
+        assertTrue(on.id != later.id)
+        val twice = FerryCards.found("""[{"channel":{"id":"x","name":"X"},"title":"A","start":1,"stop":2},{"channel":{"id":"x","name":"X"},"title":"B","start":2,"stop":3}]""")
+        assertEquals("a channel is one colour", twice[0].channel.colour, twice[1].channel.colour)
+        fun said(start: Long) = found[1].copy(start = start, stop = start + 3_600_000).card(t, zone).let { it.meta.substringAfter("\u00b7 ") to it.now }
+        assertEquals("tomorrow at 00:30" to "Fri 00:30 Top Gear", said(at(25, 0, 30)))
+        assertEquals("Tuesday at 21:00" to "Tue 21:00 Top Gear", said(at(29, 21)))
+        assertEquals("Thursday 31 December at 21:00" to "31 Dec Top Gear", said(at(31, 21)))
+    }
+
+    @Test fun `a channel's own card is known by the same name`() = assertEquals("x:1", FerryCards.channel(Card("ferry:x:1", CardKind.CHANNEL, "X", "Ferry")))
 
     // Reminders.
 

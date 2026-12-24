@@ -3,7 +3,7 @@ package dev.sysmoon.harbour.core
 /**
  * The letters to spell with and the results beside them, as one thing the
  * arrows move around. Without letters it is a plain grid of titles. The results
- * can be in two groups, and the second starts on a line of its own.
+ * can be in groups, and each starts on a line of its own.
  */
 class Finder(val keys: List<String>, private val keyColumns: Int, val columns: Int, private val wideFrom: Int = keys.size) {
     /** True while the highlight is on the letters. */
@@ -15,22 +15,29 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
         private set
     var count = 0
         private set
-    /** How many are in the first group. */
-    var first = 0
-        private set
+    /** The first of each group, and the line it is on. */
+    private var starts = intArrayOf(0)
+    private var lines = intArrayOf(0)
     val row get() = row(at)
     val rows get() = if (count == 0) 0 else row(count - 1) + 1
-    /** The line the second group starts on. */
-    val split get() = (first + columns - 1) / columns
 
-    fun row(i: Int) = if (i < first) i / columns else split + (i - first) / columns
-    fun column(i: Int) = if (i < first) i % columns else (i - first) % columns
+    /** The group a result is in. An empty one has none. */
+    fun group(i: Int): Int = starts.indices.last { starts[it] <= i }
+    fun line(group: Int) = lines[group]
+    fun row(i: Int) = group(i).let { lines[it] + (i - starts[it]) / columns }
+    fun column(i: Int) = (i - starts[group(i)]) % columns
 
-    /** New results, the [first] of them in a group of their own. The highlight stays on the letters if that is where it was. */
-    fun results(n: Int, keep: Boolean = false, first: Int = n) {
+    /** New results, so many in each group. The highlight goes to [to], unless it is on the letters: then it stays there. */
+    fun results(vararg sizes: Int, to: Int = 0) {
+        starts = IntArray(sizes.size)
+        lines = IntArray(sizes.size)
+        for (g in 1 until sizes.size) {
+            starts[g] = starts[g - 1] + sizes[g - 1]
+            lines[g] = lines[g - 1] + (sizes[g - 1] + columns - 1) / columns
+        }
+        val n = sizes.sum()
         count = n
-        this.first = first.coerceIn(0, n)
-        at = if (keep) at.coerceIn(0, maxOf(0, n - 1)) else 0
+        at = to.coerceIn(0, maxOf(0, n - 1))
         if (n == 0 && keys.isNotEmpty()) typing = true
     }
 

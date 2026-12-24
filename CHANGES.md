@@ -1,5 +1,9 @@
 # Changes
 
+## Next
+
+* Search finds programmes. Under your library, **On TV** has what's on now or coming up by that name, with the channel and the time. OK watches what's on now, or sets a reminder for something later. This needs the next Ferry, and is never on a child's screen.
+
 ## 0.8.1: Ask for what's missing, and TV reminders
 
 * Search looks beyond your library. Films and shows Silo hasn't got come underneath, with a plus in the corner. OK shows what it is, and asks for it: a film, or just the series you pick. It works if requests are set up in Silo, by Silo's own rules for each person, and never on a child's screen.

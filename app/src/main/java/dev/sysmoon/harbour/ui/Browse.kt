@@ -28,8 +28,8 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         private set
     private var looks = emptyList<Look>()
     private var note = ""
-    /** What the second group is called. The first is what was asked for, and needs no name. */
-    private var heading = ""
+    /** What was found in groups, by name. The first is what was asked for, and needs none. */
+    private var groups = emptyList<Pair<String, List<Card>>>()
 
     val typing get() = finder.typing
     val key: String? get() = finder.keys.getOrNull(finder.key)
@@ -74,7 +74,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         text = name
         finder = with
         note = about
-        heading = ""
+        groups = emptyList()
         cards = emptyList()
         looks = emptyList()
         spot.snap(0f); scroll.snap(0f); heat.snap(0f)
@@ -94,18 +94,25 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     /** What has been typed so far. */
     fun type(next: String) { text = next; if (next.isBlank() && kind == Kind.SEARCH) note = START; invalidate() }
 
-    /** [keep] when these are the same results with something changed about them. Those after the [first] few go under [heading]. */
-    fun show(next: List<Card>, about: String, keep: Boolean = false, first: Int = next.size, heading: String = "") {
-        looks = art.looks(next, cards, looks)
-        cards = next
+    /** [keep] when these are the same results with something changed about them: the highlight stays on the one it was on. Others go [under] them, by name. */
+    fun show(next: List<Card>, about: String, keep: Boolean = false, under: List<Pair<String, List<Card>>> = emptyList()) {
+        val was = cards.getOrNull(finder.at)?.id
+        groups = listOf("" to next) + under.filter { it.second.isNotEmpty() }
+        val all = groups.flatMap { it.second }
+        looks = art.looks(all, cards, looks)
+        cards = all
         note = about
-        this.heading = if (first < next.size) heading else ""
-        finder.results(next.size, keep, first)
+        val to = if (!keep) 0 else if (all.getOrNull(finder.at)?.id == was) finder.at else all.indexOfFirst { it.id == was }.takeIf { it >= 0 } ?: finder.at
+        finder.results(*IntArray(groups.size) { groups[it].second.size }, to = to)
         aim(jump = !keep)
     }
 
     /** The same title with something changed about it. */
-    fun swap(card: Card) { if (open) show(cards.map { if (it.id == card.id) card else it }, note, keep = true, finder.first, heading) }
+    fun swap(card: Card) {
+        if (!open || groups.isEmpty()) return
+        val next = groups.map { (name, list) -> name to list.map { if (it.id == card.id) card else it } }
+        show(next[0].second, note, keep = true, next.drop(1))
+    }
 
     fun letters() { finder.letters(); aim(false) }
 
@@ -113,15 +120,15 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
 
     private fun aim(jump: Boolean) {
         val top = (finder.row - 1).coerceIn(0, maxOf(0, finder.rows - 3))
-        val down = top * ROW + if (top > finder.split) gap else 0f
+        val down = top * ROW + HEAD * groups.indices.count { headed(it) && finder.line(it) < top }
         if (jump) { spot.snap(finder.at.toFloat()); scroll.snap(down) } else { spot.to(finder.at.toFloat()); scroll.to(down) }
         heat.to(if (finder.typing) 0f else 1f)
         invalidate()
     }
 
-    /** Room between the groups for the second one's name. With nothing above it, there is room already. */
-    private val gap get() = if (heading.isEmpty() || finder.first == 0) 0f else HEAD
-    private fun top(i: Int) = finder.row(i).let { TOP + it * ROW + if (i >= finder.first) gap else 0f }
+    /** Whether a group needs room above it for its name. With nothing above it, there is room already. */
+    private fun headed(group: Int) = groups[group].first.isNotEmpty() && finder.line(group) > 0
+    private fun top(i: Int) = finder.group(i).let { g -> TOP + finder.row(i) * ROW + HEAD * (0..g).count(::headed) }
 
     override fun paint(c: Canvas) {
         val a = shade.step()
@@ -157,13 +164,15 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         val at = spot.step()
         val hot = heat.step()
         val down = scroll.step()
-        if (heading.isNotEmpty() && finder.first == 0 && down < 60f) { meta.alpha = (255 * (1f - down / 60f)).toInt(); c.drawText(heading, x0, TOP - 26f, meta); meta.alpha = 255 }
+        val names = groups.takeIf { cards.isNotEmpty() }?.getOrNull(finder.group(0))?.first.orEmpty()
+        if (names.isNotEmpty() && down < 60f) { meta.alpha = (255 * (1f - down / 60f)).toInt(); c.drawText(names, x0, TOP - 26f, meta); meta.alpha = 255 }
         val clip = c.save()
         c.clipRect(x0 - 60f, TOP - 26f, 1920f, 1080f)
         var last = -1
         for (i in cards.indices) {
             val y = top(i) - down
-            if (i == finder.first && gap > 0f) c.drawText(heading, x0, y - 26f, meta)
+            val g = finder.group(i)
+            if (headed(g) && (i == 0 || finder.group(i - 1) != g)) c.drawText(groups[g].first, x0, y - 26f, meta)
             if (y > 1080f || y + CardArt.H < TOP - 40f) continue
             if (i == finder.at && !finder.typing) { last = i; continue }
             // Along a row the highlight slides; between rows it just moves.
