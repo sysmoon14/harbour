@@ -13,8 +13,8 @@ android {
         applicationId = "dev.sysmoon.harbour"
         minSdk = 28
         targetSdk = 35
-        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 33
-        versionName = System.getenv("HARBOUR_VERSION") ?: "0.10.1"
+        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 34
+        versionName = System.getenv("HARBOUR_VERSION") ?: "0.11.0"
     }
 
     // One fixed key, so every build installs over the last. It isn't in the repository: without it, builds use your own debug key.

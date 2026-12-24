@@ -1,5 +1,16 @@
 # Changes
 
+## 0.11.0: Who's that?
+
+While something plays in Harbour:
+
+- Press Up for the chapters, then Up again for the cast, with their faces. Cast is in the Down menu too.
+- Press OK on someone to see what else you have with them in it. What you've already seen comes first, with a tick, so you can tell where you know them from.
+- Press OK on one of those to watch it now, or to put it on your watchlist. Your place in what's playing is kept.
+- Nothing is looked up until you open the chapters or the menu, so things start as quickly as before.
+
+For a series it's the main cast, as Silo doesn't say who is in each episode.
+
 ## 0.10.1: Carrying on, and voice search
 
 * Something you've watched before and are part way through again carries on from where you were. It used to start over.
