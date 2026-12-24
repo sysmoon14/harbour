@@ -17,6 +17,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -40,7 +41,7 @@ import dev.sysmoon.harbour.ui.direction
  * Still pictures appear at once and keep coming until the video is ready, and
  * come back if it fails. The film behind stops by itself, as for any app.
  */
-@UnstableApi
+@OptIn(UnstableApi::class)
 class CameraActivity : Activity() {
     private lateinit var stage: FrameLayout
     private lateinit var video: SurfaceView

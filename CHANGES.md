@@ -6,6 +6,7 @@
 * While watching, OK brings up the controls and the film carries on. OK again pauses it, with a large mark in the middle to say so. Play and pause on the remote still act at once.
 * Carrying on after a pause goes back 3 seconds, for sound systems that miss the first words. Choose 2, 3, 5 or 10 seconds, or off, on each TV: from the gear at the top, or the set-up page on your phone.
 * Coming back from something you started from Carry on, the highlight is on it, wherever in the row it now is.
+* Letting one episode run into the next no longer ends with being asked who's watching.
 * The film player can be turned on and off from the set-up page as well.
 * The film player has a new look. The picture and logo stay on the screen from the moment you press OK until the film begins, chapters have bigger pictures, skipping shows a strip of what's to either side, the list of choices is a small menu in the corner, and the next episode has a card with its own picture.
 * Films start sooner, and leaving one is quicker. Harbour is also as quick straight after an update as it is a week later: until now Android left each new version slow until it got round to it some night. That begins with the update after this one.
