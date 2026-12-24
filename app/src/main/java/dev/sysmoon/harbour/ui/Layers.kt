@@ -93,11 +93,13 @@ class Scrim(context: Context) : Layer(context) {
     }
 
     internal companion object {
-        val DARK by lazy { listOf(
+        private val DARK by lazy(::dark)
+        /** A set of its own for each who draws it: a worker making glass and the screen would otherwise change each other's. */
+        fun dark() = listOf(
             Fall(0f, 1080f, true, listOf(0xE604080F, 0xAA04080F, 0x1F04080F, 0x0004080F), listOf(0f, .34f, .68f, 1f)),
             Fall(460f, 1080f, false, listOf(0x0004080F, 0xD204080F, 0xF004080F), listOf(0f, .58f, 1f)),
             // For the weather and the time, over a bright sky.
-            Fall(0f, 210f, false, listOf(0x9904080F, 0x6604080F, 0x0004080F), listOf(0f, .5f, 1f))) }
+            Fall(0f, 210f, false, listOf(0x9904080F, 0x6604080F, 0x0004080F), listOf(0f, .5f, 1f)))
         /** For a photograph with a child's words on it, which could be any colour. */
         val DEEP by lazy { listOf(
             Fall(0f, 1080f, true, listOf(0xB8081454, 0x80081454, 0x00081454), listOf(0f, .24f, .54f)),

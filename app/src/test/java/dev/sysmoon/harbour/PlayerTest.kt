@@ -347,6 +347,12 @@ class PlayerTest {
         a.window.callback = told
     }
 
+    @Test fun `the menu has the opening screen to itself`() {
+        open(); assertTrue(curtain.up); assertFalse(curtain.bare)
+        until("known") { key(down); panel.open }; assertTrue("nothing of the opening is left behind it", curtain.bare)
+        key(back); assertFalse(panel.open); assertFalse(curtain.bare)
+    }
+
     @Test fun `the controls are drawn once before they're wanted, and not so anyone would see`() {
         open(); looper.idleFor(Duration.ofMillis(400))
         val before = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888); val after = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
@@ -436,8 +442,10 @@ class PlayerTest {
         until("the next one") { players.size == 2 && p.played.isNotEmpty() }
         until("the last one is over") { said("/playback/s1", "DELETE").isNotEmpty() }
         assertEquals(1500.0, JSONObject(said("/playback/s1", "DELETE").single().body).getDouble("position"), 0.0); assertTrue(said("/watch/e5").isNotEmpty())
+        rest(); assertFalse("still watching, so nobody has come home", Hub.askWho)
         // That was the last.
         p.picture(); until("looked for") { said("/seasons").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1)); p.become(Player.STATE_ENDED); assertTrue(a.isFinishing)
+        c.pause().stop(); until("and now they've gone somewhere else") { Hub.askWho }
     }
 
     @Test fun `what can't be decoded is asked for some other way, and then left to Silo`() {

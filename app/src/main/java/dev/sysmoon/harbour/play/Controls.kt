@@ -431,7 +431,7 @@ class Panel(context: Context) : Layer(context) {
     override fun dress() { gold.color = Kit.gold; invalidate() }
 
     fun show(kind: String, title: String, choices: List<Choice>, from: Int = 0) {
-        if (!open) onOpen(true)
+        val new = !open
         this.kind = kind
         this.title = title
         this.choices = choices
@@ -439,6 +439,7 @@ class Panel(context: Context) : Layer(context) {
         spot.snap(at.toFloat())
         top.snap(wanted())
         shown.to(1f)
+        if (new) onOpen(true)
         invalidate()
     }
 

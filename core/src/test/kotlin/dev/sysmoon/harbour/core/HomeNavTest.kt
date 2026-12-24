@@ -129,6 +129,10 @@ class HomeNavTest {
         // Watched for long enough, it stays first, and what comes next takes its place.
         n.setRows(0, listOf(row("carry", "boats-4", "film", "other"))); n.setRows(0, listOf(row("carry", "boats-5", "film", "other"))); assertEquals(0, n.card)
         n.held = "film"; n.setRows(0, listOf(row("carry", "film", "boats-5"))); n.move(Dir.UP); n.setRows(0, listOf(row("carry", "boats-5", "film"))); assertEquals("they've gone on to something else", 0, n.card)
+        // Played from the first place without a press, and then somewhere else.
+        n.reset(); n.setRows(0, listOf(row("carry", "farm-2", "film", "other"))); n.held = "farm-2"
+        n.setRows(0, listOf(row("carry", "film", "other", "farm-3"))); assertEquals(2, n.card); assertEquals("counted from where it's seen to be", Focus(Zone.RAIL, 2), n.focus)
+        n.move(Dir.LEFT); assertEquals(1, n.card)
     }
 
     @Test fun `the highlight goes where its card goes`() {

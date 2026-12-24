@@ -277,6 +277,7 @@ class PlayerActivity : Activity() {
         val n = now
         if (!isFinishing && n != null) left = Left(n.film.id, n.film.file, place(), paused, SystemClock.elapsedRealtime(), !getSystemService(PowerManager::class.java).isInteractive)
         end()
+        tells.execute { runCatching { counter.left() } }
         super.onStop()
         if (!isFinishing && left == null) finish()
     }

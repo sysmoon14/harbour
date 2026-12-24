@@ -244,6 +244,8 @@ class TvScreensTest {
         val first = installer.mySessions.single().sessionId
         val no = Intent().putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_INVALID)
         Updates.Answer().onReceive(a, no)
+        // Off the main thread: it's the whole build again. Waited for without hearing that empty answer.
+        Thread.getAllStackTraces().keys.filter { it.name == "update" }.forEach { it.join(10_000) }
         val second = installer.mySessions.single().sessionId
         if (android.os.Build.VERSION.SDK_INT > 30) { assertEquals("newer ones are sent the build alone", first, second); assertTrue("wouldn't" in said.last()); return }
         assertNotEquals("it was asked again", first, second)

@@ -32,6 +32,7 @@ class Booth : ContentProvider() {
                 out.putString("body", player.ask(arg.orEmpty(), said("method"), body(), said("person"), x.getString("proof"), x.getBoolean("able")).toString())
             } catch (e: HttpFailure) { out.putInt("code", e.code) } catch (e: Exception) { out.putInt("code", -1) }
             "over" -> player.over(arg.orEmpty(), body(), said("person"), x.getString("proof"), said("note"))
+            "left" -> player.left()
             // Opening another app is for the main thread, and this waits to hear whether it could.
             "hand" -> CountDownLatch(1).let { done ->
                 Hub.main.post { out.putBoolean("ok", runCatching { player.hand(arg.orEmpty(), said("title"), x.getDouble("at"), said("person")) }.getOrDefault(false)); done.countDown() }
@@ -91,6 +92,8 @@ class Counter(private val context: Context) {
     fun over(session: String, body: JSONObject?, person: String, proof: String?, note: String) {
         call("over", session, Bundle().apply { putString("body", body?.toString()); putString("person", person); putString("proof", proof); putString("note", note) })
     }
+
+    fun left() { call("left", null) }
 
     fun hand(film: String, title: String, at: Double, person: String): Boolean =
         call("hand", film, Bundle().apply { putString("title", title); putDouble("at", at); putString("person", person) })?.getBoolean("ok") == true

@@ -99,16 +99,15 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
             if (session.isNotEmpty() && body != null) runCatching { silo.call("/playback/${Uri.encode(session)}", person, body, "DELETE", proof) }.onFailure { Log.w("Harbour", "Stopping the film: ${it.message}") }
             Hub.main.post { silo.freshen() }
         }, "silo stop").start()
-        Hub.main.post {
-            if (note.isNotEmpty()) silo.note(note)
-            // Left for somewhere other than home, so coming home later is coming home.
-            if (Hub.onHome == null) Hub.askWho = true
-        }
+        if (note.isNotEmpty()) Hub.main.post { silo.note(note) }
     }
+
+    /** The player has gone from the screen, and not just on to another film. If that was for somewhere other than home, coming home later is coming home. */
+    fun left() { Hub.main.post { if (Hub.onHome == null) Hub.askWho = true } }
 
     /** What the player couldn't manage, Silo's own app takes over, from the same place. False if it isn't on this TV. */
     fun hand(film: String, title: String, at: Double, person: String): Boolean {
         val who = silo.profiles.firstOrNull { it.id == person } ?: return false
-        return silo.play(Card("player", CardKind.TITLE, title, "Silo", target = film, position = at, silo = SiloFacts(film, "")), who)
+        return silo.play(Card("player", CardKind.TITLE, title, "Silo", target = film, position = at, silo = SiloFacts(film, "")), who).also { if (it) Hub.askWho = true }
     }
 }

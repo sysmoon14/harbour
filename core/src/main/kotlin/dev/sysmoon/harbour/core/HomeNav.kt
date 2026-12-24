@@ -166,9 +166,9 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
 
     /** Rows can shrink under the highlight when fresh data lands. */
     private fun settle() {
-        // Nobody has pressed anything yet, so wait on the first card as soon as there is one.
+        // Nobody has pressed anything yet, so wait on the first card as soon as there is one, or on what they've just been watching.
         if (!touched) {
-            focus = if (rows[0].isNotEmpty()) Focus(Zone.RAIL, 0) else Focus(Zone.TABS, 0)
+            focus = if (rows[0].isNotEmpty()) Focus(Zone.RAIL, card) else Focus(Zone.TABS, 0)
             return
         }
         val n = size(focus.zone)

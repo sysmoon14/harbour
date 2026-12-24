@@ -186,8 +186,10 @@ class Updates(private val context: Context) {
         if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
             Log.w("Harbour", "Update: $status ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
             val plain = given.takeIf { status == PackageInstaller.STATUS_FAILURE_INVALID }
-            if (plain != null && runCatching { hand(plain, null) }.isSuccess) { busy = true; return }
-            answer(if (status == PackageInstaller.STATUS_FAILURE_CONFLICT) "That build has a different key, so Android won't put it over this one" else "Android wouldn't install the update")
+            if (plain != null) {
+                busy = true
+                Thread({ if (runCatching { hand(plain, null) }.isFailure) Hub.main.post { busy = false; answer(REFUSED) } }, "update").start()
+            } else answer(if (status == PackageInstaller.STATUS_FAILURE_CONFLICT) "That build has a different key, so Android won't put it over this one" else REFUSED)
         }
     }
 
@@ -202,6 +204,7 @@ class Updates(private val context: Context) {
     var front: Activity? = null
 
     companion object {
+        private const val REFUSED = "Android wouldn't install the update"
         private const val BACK = "update.back"
         private const val ASKED = "update.asked"
         /** Long enough to find a switch. After that it's someone coming home. */

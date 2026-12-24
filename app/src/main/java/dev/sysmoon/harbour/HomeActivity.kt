@@ -188,6 +188,8 @@ class HomeActivity : Activity() {
         super.onResume()
         Hub.errand = false
         speaking = false
+        // Back before it had even covered this, so it never began.
+        playing = null
         if (curtain.visibility != View.GONE) uncover()
         // Here and not in onStart: Home can come before the next app has covered this screen, which pauses it without ever stopping it.
         Hub.silo.cameHome()

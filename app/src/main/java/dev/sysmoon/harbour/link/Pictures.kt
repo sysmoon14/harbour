@@ -328,7 +328,7 @@ class Art(context: Context) : Pictures {
         fun frosted(from: Bitmap, shade: Shade): Bitmap {
             val stamp = Bitmap.createScaledBitmap(from, FROST_W, FROST_H, true).let { if (it.config == Bitmap.Config.HARDWARE || !it.isMutable) it.copy(Bitmap.Config.ARGB_8888, true) else it }
             val dark = shade == Shade.DARK
-            if (dark) Canvas(stamp).let { c -> c.scale(FROST_W / 1920f, FROST_H / 1080f); Scrim.DARK.forEach { it.draw(c, .55f) } }
+            if (dark) Canvas(stamp).let { c -> c.scale(FROST_W / 1920f, FROST_H / 1080f); Scrim.dark().forEach { it.draw(c, .55f) } }
             val pixels = IntArray(FROST_W * FROST_H)
             stamp.getPixels(pixels, 0, FROST_W, 0, 0, FROST_W, FROST_H)
             val glass = if (dark) Blur.frost(pixels, FROST_W, FROST_H, 4, 1.5f, 0xFF0A1322.toInt(), .29f, .045f) else Blur.frost(pixels, FROST_W, FROST_H, 4, 1.45f, 0, .14f, 0f)
