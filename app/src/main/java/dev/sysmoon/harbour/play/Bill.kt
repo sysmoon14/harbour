@@ -21,7 +21,7 @@ import kotlin.math.abs
 /** Who's in the film, along the bottom as its chapters are, and what else there is with one of them in it. */
 class Bill(context: Context, private val picture: (String) -> Bitmap?, private val missing: (String) -> Boolean) : Layer(context) {
     /** A row of pictures of one size, with a highlight that moves along it. */
-    private inner class Line(val w: Float, val h: Float, val shown: Int) {
+    private inner class Line(val w: Float, val h: Float, val shown: Int, val top: Float) {
         val step = w + 24f
         var count = 0
         var at = 0
@@ -38,7 +38,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
             spot.snap(0f)
             scroll.snap(0f)
             stills.clear(); since.clear()
-            repeat(n) { stills += Still(); since += 0L }
+            repeat(n) { stills += Still(top); since += 0L }
         }
 
         fun move(right: Boolean) {
@@ -65,8 +65,9 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     private var below = ""
     var onOpen: (Boolean) -> Unit = {}
 
-    private val people = Line(214f, 250f, 7)
-    private val films = Line(500f, 281f, 3)
+    /** Heads are near the top of a portrait, so that end is kept. */
+    private val people = Line(214f, 250f, 7, .12f)
+    private val films = Line(500f, 281f, 3, .5f)
     val face: Actor? get() = if (who == null) faces?.getOrNull(people.at) else null
     val film: Card? get() = if (who != null) others?.getOrNull(films.at) else null
 
@@ -152,7 +153,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         val t = turn.step()
         if (t < 1f) seen(c, 1f - t, "Cast", faces?.getOrNull(people.at)?.let(::whole).orEmpty()) { row(c, people, faces?.size ?: BLANKS) { i, lift -> face(c, i, lift) } }
         val w = who
-        if (t > 0f && w != null) seen(c, t, "Also with ${w.name}", "") { row(c, films, others?.size ?: BLANKS) { i, lift -> film(c, i, lift) } }
+        if (t > 0f && w != null) seen(c, t, "Also with ${w.name}", film?.takeIf { title.measureText(it.title) > room(year(it)) }?.title.orEmpty()) { row(c, films, others?.size ?: BLANKS) { i, lift -> film(c, i, lift) } }
         c.restoreToCount(all)
     }
 
@@ -221,14 +222,18 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
             c.drawRoundRect(0f, 0f, films.w, films.h, round, round, under)
             val side = if (Kit.young) 30f else 24f
             val low = films.h - if (Kit.young) 34f else 30f
-            val year = o.meta.take(4).takeIf { y -> y.length == 4 && y.all(Char::isDigit) }.orEmpty()
+            val year = year(o)
             c.drawText(year, films.w - side - time.measureText(year), low, time)
-            c.drawText(Kit.cut(o.title, title, films.w - side * 2 - 20f - time.measureText(year)), side, low, title)
+            c.drawText(Kit.cut(o.title, title, room(year)), side, low, title)
             // They've seen this one.
             if (Cast.known(o)) { c.drawCircle(films.w - 42f, 42f, 21f, gold); Icons.draw(c, "tick", films.w - 56f, 28f, 28f, tick) }
         }
         edge(c, films, lift)
     }
+
+    private fun year(o: Card) = o.meta.take(4).takeIf { y -> y.length == 4 && y.all(Char::isDigit) }.orEmpty()
+    /** What a title has beside its [year]. */
+    private fun room(year: String) = films.w - (if (Kit.young) 60f else 48f) - 20f - time.measureText(year)
 
     internal companion object {
         const val R = 20f

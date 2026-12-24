@@ -624,6 +624,7 @@ class PlayerTest {
         assertEquals("one they've seen, before the newest", "Snow at Christmas", bill.film!!.title); until("their pictures") { drawn(); said("/still/5.jpg").isNotEmpty() }; rest(); shot("player-cast-films")
         val found = mutableListOf(bill.film!!.title); repeat(5) { key(right); bill.film!!.title.let { if (it !in found) found += it } }
         assertEquals("not the show that's on", listOf("Snow at Christmas", "Tides", "Harbour Lights", "The Long Road to the Very Edge of the World"), found)
+        rest(); shot("player-cast-films-end")
         // Back the way they came.
         key(back); assertNull(bill.who); assertEquals("Ada Vale", bill.face!!.name); key(down); assertTrue(strip.open); assertFalse(bill.open); key(down); assertFalse(strip.open || panel.open); key(up, 2); key(back); assertFalse(bill.open || strip.open || a.isFinishing)
         assertEquals("only asked once", 1, said("/catalog/items/e4").size); assertTrue(p.going)

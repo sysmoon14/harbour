@@ -18,8 +18,8 @@ import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Layer
 import kotlin.math.abs
 
-/** A picture made ready to fill a shape, cutting off what hangs over. */
-class Still {
+/** A picture made ready to fill a shape, cutting off what hangs over: [top] is how much of that comes from the top. */
+class Still(private val top: Float = .5f) {
     private var from: Bitmap? = null
     private var wide = 0f
     private val fit = Matrix()
@@ -32,7 +32,7 @@ class Still {
             wide = w
             val s = maxOf(w / b.width, h / b.height)
             fit.setScale(s, s)
-            fit.postTranslate((w - b.width * s) / 2f, (h - b.height * s) / 2f)
+            fit.postTranslate((w - b.width * s) / 2f, (h - b.height * s) * top)
             paint.shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(fit) }
         }
         paint.alpha = (255 * seen).toInt()
