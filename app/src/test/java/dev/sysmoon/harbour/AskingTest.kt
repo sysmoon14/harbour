@@ -1,6 +1,10 @@
 package dev.sysmoon.harbour
 
+import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -8,7 +12,10 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import android.os.Bundle
 import android.os.Looper
+import android.speech.RecognitionService
+import android.speech.SpeechRecognizer
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -41,6 +48,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSpeechRecognizer
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URLDecoder
@@ -362,6 +370,69 @@ class AskingTest {
         key(find); type("the"); until("the library") { cards().isNotEmpty() }
         until("asked for") { cards().last().kind == CardKind.WISH }
         assertTrue(cards().none { it.id.startsWith("tv:") })
+    }
+
+    // Speaking instead of typing.
+
+    private val app get() = org.robolectric.RuntimeEnvironment.getApplication()
+    private val ear get() = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+    private val lit get() = Browse::class.java.getDeclaredField("ear").apply { isAccessible = true }.get(browse) as String?
+    private val told get() = find(dev.sysmoon.harbour.ui.Toast::class.java).let { v -> v.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(v) as String }
+    private fun said(sure: String, maybe: String = "") = Bundle().apply {
+        putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(sure)); if (maybe.isNotEmpty()) putStringArrayList("android.speech.extra.UNSTABLE_TEXT", arrayListOf(maybe))
+    }
+
+    /** On the microphone, on a TV that has something to listen with. */
+    private fun microphone(allowed: Boolean = true) {
+        val by = ComponentName("some.voice", "some.voice.Ear")
+        shadowOf(app.packageManager).run { addServiceIfNotPresent(by); addIntentFilterForService(by, IntentFilter(RecognitionService.SERVICE_INTERFACE)) }
+        if (allowed) shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        ready(); key(find); key(*IntArray(7) { down }); assertEquals(dev.sysmoon.harbour.core.Finding.SPEAK, browse.key)
+    }
+
+    @Test fun `what's said is looked for as it's being said`() {
+        microphone(); key(ok); looper.idle()
+        assertEquals("not yet", "One moment", lit); assertEquals("nobody else's screen", null, shadowOf(a).nextStartedActivityForResult)
+        ear.triggerOnReadyForSpeech(Bundle()); ear.triggerOnRmsChanged(8f); looper.idle(); assertEquals("Listening", lit); shot("a9-listening")
+        ear.triggerOnPartialResults(said("Far", " fr")); looper.idle(); assertEquals("far fr", browse.text); assertEquals("still on", "", lit)
+        ear.triggerOnPartialResults(said("Far")); looper.idle(); assertEquals("far", browse.text)
+        until("found before they've finished") { cards().size >= 2 }; assertEquals("", lit); shot("a9-hearing")
+        val heard = ear
+        ear.triggerOnResults(said("Far away.")); looper.idle()
+        assertEquals("far away", browse.text); assertNull(lit); assertTrue("the microphone is let go", heard.isDestroyed)
+        until("and found again") { asked.any { "q=far+away" in it.query || "q=far%20away" in it.query } }
+    }
+
+    @Test fun `nothing heard is said, and leaves what was typed`() {
+        microphone(); repeat(7) { key(up) }; key(ok); val was = browse.text; repeat(7) { key(down) }
+        key(ok); looper.idle(); ear.triggerOnReadyForSpeech(Bundle()); ear.triggerOnError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT); looper.idle()
+        assertNull(lit); assertEquals(was, browse.text); assertTrue(told, told.startsWith("I didn't catch that"))
+        key(ok); looper.idle(); ear.triggerOnError(SpeechRecognizer.ERROR_CLIENT); looper.idle(); assertEquals("This TV's voice search isn't working", told)
+        // Something that never answers doesn't leave it lit for good.
+        key(ok); looper.idle(); assertEquals("One moment", lit); looper.idleFor(Duration.ofSeconds(7)); assertNull(lit); assertTrue(told, told.startsWith("The microphone didn't start"))
+        // Still letting go of the last time: once more, by itself.
+        key(ok); looper.idle(); val first = ShadowSpeechRecognizer.getLatestSpeechRecognizer(); ear.triggerOnError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY); looper.idleFor(Duration.ofSeconds(1))
+        assertTrue(first !== ShadowSpeechRecognizer.getLatestSpeechRecognizer()); assertEquals("One moment", lit)
+    }
+
+    @Test fun `it stops listening for anything else`() {
+        microphone()
+        fun on(): org.robolectric.shadows.ShadowSpeechRecognizer { while (browse.key != dev.sysmoon.harbour.core.Finding.SPEAK) key(down); key(ok); looper.idle(); ear.triggerOnReadyForSpeech(Bundle()); looper.idle(); assertEquals("Listening", lit); return ear }
+        on().let { key(back); assertTrue("Back only stops that", browse.open); assertNull(lit); assertTrue(it.isDestroyed) }
+        on().let { key(up, ok); assertNull("typing instead", lit); assertTrue(it.isDestroyed); it.triggerOnResults(said("Too late")); looper.idle(); assertFalse("late" in browse.text) }
+        on().let { it.triggerOnPartialResults(said("far")); looper.idle(); until("found") { cards().size >= 2 }; while (browse.typing) key(right); assertFalse("still on while they look", it.isDestroyed)
+            assertTrue("found one", browse.picked != null); key(ok); looper.idle(); assertTrue("chosen", it.isDestroyed); assertNull(lit) }
+        if (page.open) key(back); browse.letters(); browse.type("")
+        on().let { c.pause(); assertNull("another app", lit); assertTrue(it.isDestroyed); c.resume() }
+    }
+
+    @Test fun `Android asks first, once`() {
+        microphone(allowed = false); val none = ShadowSpeechRecognizer.getLatestSpeechRecognizer()
+        key(ok); looper.idle(); assertTrue("not before it may", none === ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        val ask = shadowOf(a).lastRequestedPermission; assertEquals(listOf(Manifest.permission.RECORD_AUDIO), ask.requestedPermissions.toList())
+        a.onRequestPermissionsResult(ask.requestCode, ask.requestedPermissions, intArrayOf(PackageManager.PERMISSION_DENIED)); looper.idle()
+        assertNull(lit); assertTrue(told, "microphone is switched off" in told)
+        a.onRequestPermissionsResult(ask.requestCode, ask.requestedPermissions, intArrayOf(PackageManager.PERMISSION_GRANTED)); looper.idle(); assertEquals("One moment", lit)
     }
 
     @Test fun `with asking switched off in Silo, search is as it was`() {

@@ -92,6 +92,27 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
     }
 }
 
+/** What was said to the search page, or why nothing was. The numbers are Android's. */
+object Heard {
+    const val NOTHING = "I didn't catch that. Press the microphone to try again."
+    const val SILENT = "The microphone didn't start. Press it to try again."
+    const val BROKEN = "This TV's voice search isn't working"
+    const val REFUSED = "This TV didn't let Harbour listen"
+    const val DENIED = "The microphone is switched off for Harbour in Android's settings"
+
+    fun why(error: Int): String = when (error) {
+        1, 2, 4 -> "Voice search can't get through to Google"
+        3 -> "The microphone isn't working"
+        6, 7 -> NOTHING
+        // Harbour only listens once it may, so this is the TV's doing and not their settings.
+        9 -> REFUSED
+        else -> BROKEN
+    }
+
+    /** As it would have been typed. */
+    fun plain(said: String) = said.lowercase().trim().trimEnd('.', ',', '?', '!').take(Finding.MOST)
+}
+
 /** What has been typed, and the things on this TV it matches. */
 object Finding {
     const val SPACE = "space"

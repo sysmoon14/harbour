@@ -7,6 +7,12 @@ import org.junit.Test
 import java.util.Random
 
 class SearchTest {
+    @Test fun `what's said is as if it had been typed`() {
+        assertEquals("home alone", Heard.plain(" Home Alone. ")); assertEquals("who's afraid", Heard.plain("Who's afraid?")); assertEquals(Finding.MOST, Heard.plain("la ".repeat(60)).length)
+        assertEquals(listOf(Heard.NOTHING, Heard.NOTHING, Heard.REFUSED, Heard.BROKEN), listOf(6, 7, 9, 5).map(Heard::why))
+        assertEquals("the network", Heard.why(1), Heard.why(2)); assertEquals("The microphone isn't working", Heard.why(3))
+    }
+
     private fun Finder.go(vararg d: Dir) = d.forEach { move(it) }
 
     @Test fun `right off the letters goes to the results, and left comes back to the same letter`() {

@@ -1,5 +1,12 @@
 # Changes
 
+## 0.10.1: Carrying on, and voice search
+
+* Something you've watched before and are part way through again carries on from where you were. It used to start over.
+* Voice search listens on the search page itself, and the words appear as you say them. It used to go through Google's own voice screen, which some TVs refuse. Android asks once whether Harbour may use the microphone, and it's only on while the microphone is lit.
+* If voice search doesn't work, Harbour says why.
+* A channel's card moves on to the next programme the moment one ends.
+
 ## 0.10.0: Photos from either side
 
 * On the photo screensaver, upright photos are in a frame, and take turns on the left and the right. Each floats in from its own edge as the last one leaves by the other, and the clock crosses to the side that's free. When and where it was taken is underneath. Wide photos still fill the screen.

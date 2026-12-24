@@ -40,6 +40,9 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     private val spot = Glide(this, 0f, 130)
     private val scroll = Glide(this, 0f, 170)
     private val heat = Glide(this, 0f, 110)
+    private val loud = Glide(this, 0f, 90)
+    /** While it's listening: what to say in place of what was typed, or nothing once there are words. */
+    private var ear: String? = null
     private val head = Kit.text(Kit.display, 60f, Kit.TEXT, -1.5f)
     private val title = Kit.text(Kit.strong, 32f, Kit.TEXT)
     private val meta = Kit.text(Kit.body, 27f, Kit.MUTED)
@@ -78,6 +81,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         cards = emptyList()
         looks = emptyList()
         spot.snap(0f); scroll.snap(0f); heat.snap(0f)
+        ear = null
         open = true
         visibility = VISIBLE
         shade.to(1f)
@@ -90,6 +94,10 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         shade.to(0f)
         invalidate()
     }
+
+    /** The microphone is on, with [prompt] where the words will go. Null is off. */
+    fun listen(prompt: String?) { ear = prompt; if (prompt == null) loud.snap(0f); invalidate() }
+    fun loud(level: Float) = loud.to(level)
 
     /** What has been typed so far. */
     fun type(next: String) { text = next; if (next.isBlank() && kind == Kind.SEARCH) note = START; invalidate() }
@@ -184,7 +192,8 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     }
 
     private fun letters(c: Canvas) {
-        if (text.isEmpty()) { head.color = Kit.MUTED; c.drawText(if (kind == Kind.ICONS) "Find an icon" else "Search", 92f, 124f, head); head.color = Kit.TEXT }
+        val prompt = ear.orEmpty().ifEmpty { if (text.isNotEmpty()) "" else if (kind == Kind.ICONS) "Find an icon" else "Search" }
+        if (prompt.isNotEmpty()) { head.color = Kit.MUTED; c.drawText(prompt, 92f, 124f, head); head.color = Kit.TEXT }
         else {
             // The end of what you typed is the part worth seeing.
             var shown = text
@@ -194,7 +203,8 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
             c.drawRoundRect(x, 76f, x + 5f, 132f, 2f, 2f, gold)
         }
         finder.keys.forEachIndexed { i, k ->
-            val on = finder.typing && i == finder.key
+            val listening = ear != null && k == Finding.SPEAK
+            val on = finder.typing && i == finder.key || listening
             val wide = i >= Finding.WIDE
             val col = if (wide) (i - Finding.WIDE) % 3 * 2 else i % 6
             val row = if (wide) 6 + (i - Finding.WIDE) / 3 else i / 6
@@ -202,6 +212,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
             val x = 96f + col * KEY
             val y = TOP + row * TALL
             val w = across * KEY - 10f
+            if (listening) (4f + 12f * loud.step()).let { r -> gold.alpha = 90; c.drawRoundRect(x - r, y - r, x + w + r, y + TALL - 10f + r, 20f + r, 20f + r, gold); gold.alpha = 255 }
             c.drawRoundRect(x, y, x + w, y + TALL - 10f, 20f, 20f, if (on) gold else plate)
             letter.color = if (on) Kit.INK else Kit.TEXT
             icon.color = letter.color

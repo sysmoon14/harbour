@@ -1,9 +1,11 @@
 package dev.sysmoon.harbour
 
+import android.Manifest
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.net.Uri
 import android.os.Bundle
@@ -33,6 +35,7 @@ import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.FerryCards
 import dev.sysmoon.harbour.core.Finding
+import dev.sysmoon.harbour.core.Heard
 import dev.sysmoon.harbour.core.HomeNav
 import dev.sysmoon.harbour.core.Idling
 import dev.sysmoon.harbour.core.Rewind
@@ -41,6 +44,7 @@ import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.core.Zone
 import dev.sysmoon.harbour.link.Apps
+import dev.sysmoon.harbour.link.Ears
 import dev.sysmoon.harbour.link.FrontDoor
 import dev.sysmoon.harbour.link.Inputs
 import dev.sysmoon.harbour.link.Profile
@@ -213,6 +217,7 @@ class HomeActivity : Activity() {
 
     /** Runs before the next app appears, so it gets the video decoder and the network to itself. */
     override fun onPause() {
+        deafen()
         director.stop()
         Hub.gate.release("home")
         // Asked but not answered: whatever comes next, even another copy of this screen, has to ask again.
@@ -250,6 +255,7 @@ class HomeActivity : Activity() {
         if (Hub.askWho || chooser.open && chooser.kind in WHO) return
         chooser.close()
         page.close()
+        deafen()
         browse.close()
         moving = false
         if (nav.reset()) draw()
@@ -264,6 +270,7 @@ class HomeActivity : Activity() {
         if (Hub.silo.locked) return false
         Hub.askWho = false
         page.close()
+        deafen()
         browse.close()
         chooser.close()
         takeData(now = true)
@@ -348,6 +355,7 @@ class HomeActivity : Activity() {
                 if (!down) return true
                 if (chooser.open) { if (chooser.kind == "pin") whosWatching() else if (chooser.kind == "idle") settings(at = "idle") else { chooser.close(); takeData(now = true) } }
                 else if (page.open) page.close()
+                else if (ears.on) deafen()
                 else if (browse.open) {
                     if (browse.kind != Browse.Kind.COLLECTION && !browse.typing) browse.letters()
                     else { browse.close(); if (browse.kind == Browse.Kind.ICONS) facing?.let(::chooseFace) }
@@ -403,7 +411,7 @@ class HomeActivity : Activity() {
         if (page.open) { if (!long) decide(page.press()); return }
         if (browse.open) {
             if (browse.typing) { if (!long) browse.key?.let { if (it == Finding.SPEAK) speak() else spell(it) } }
-            else browse.picked?.let { if (browse.kind == Browse.Kind.ICONS) { browse.close(); wear(it.art) } else if (long) more(it) else if (!remind(it)) open(it) }
+            else browse.picked?.let { deafen(); if (browse.kind == Browse.Kind.ICONS) { browse.close(); wear(it.art) } else if (long) more(it) else if (!remind(it)) open(it) }
             return
         }
         if (moving) { if (!long) settle(); return }
@@ -556,7 +564,8 @@ class HomeActivity : Activity() {
     private val seek = Runnable { seek() }
 
     private fun search() {
-        val speech = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(packageManager) != null
+        deafen()
+        val speech = ears.can || Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(packageManager) != null
         asked++
         missing = emptyList()
         aired = emptyList()
@@ -571,7 +580,7 @@ class HomeActivity : Activity() {
         browse.show(emptyList(), Browse.START, keep = true, under = listOf("On its way" to Hub.wishes.cards(Hub.wishes.way(), way = true)))
     }
 
-    private fun spell(key: String) = lookFor(Finding.typed(browse.text, key))
+    private fun spell(key: String) { deafen(); lookFor(Finding.typed(browse.text, key)) }
 
     private fun lookFor(text: String) {
         browse.type(text)
@@ -676,11 +685,42 @@ class HomeActivity : Activity() {
         }
     }
 
+    /** The words appear as they're said, and what they find comes up as if they'd been typed. */
+    private val ears by lazy { Ears(this, object : Ears.Screen {
+        override fun ready() = browse.listen("Listening")
+        override fun loud(level: Float) = browse.loud(level)
+        override fun words(text: String) { browse.listen(""); lookFor(text) }
+        override fun over(why: String?) { browse.listen(null); why?.let(toast::say) }
+    }) }
+
+    private fun deafen() { if (ears.on) { ears.hush(); browse.listen(null) } }
+
+    /** The microphone was pressed: starts listening, or if it is already, that's all they have to say. */
+    private fun speak() {
+        if (ears.on) return ears.enough()
+        if (!ears.can) return askTv()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return listen()
+        Hub.errand = true
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MICROPHONE)
+    }
+
+    private fun listen() { browse.listen("One moment"); ears.listen() }
+
+    override fun onRequestPermissionsResult(request: Int, names: Array<out String>, answers: IntArray) {
+        super.onRequestPermissionsResult(request, names, answers)
+        // No answer at all is Back.
+        if (request != MICROPHONE || answers.isEmpty() || !browse.open || browse.kind != Browse.Kind.SEARCH) return
+        if (answers[0] == PackageManager.PERMISSION_GRANTED) listen() else toast.say(Heard.DENIED)
+    }
+
     /** Another app is listening for this screen. Only an answer from it counts as never having left. */
     private var speaking = false
+    private var spokeAt = 0L
 
-    private fun speak() {
+    /** For a TV that only lets its own screen listen. */
+    private fun askTv() {
         speaking = true
+        spokeAt = SystemClock.uptimeMillis()
         val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH).putExtra(RecognizerIntent.EXTRA_PROMPT, "What would you like to watch?")
         @Suppress("DEPRECATION") runCatching { startActivityForResult(ask, SPEECH) }.onFailure { speaking = false; toast.say("This TV can't listen") }
     }
@@ -691,9 +731,11 @@ class HomeActivity : Activity() {
         // Turned down before anyone could have read it means Android won't ask. The TV's own list still works.
         if (request == FRONT) return if (result == RESULT_OK) toast.say("This TV now opens on Harbour") else if (SystemClock.uptimeMillis() - askedAt < 1_200) set("other") else Unit
         if (request != SPEECH) return
-        val said = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
+        val said = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        // Gone sooner than anyone could have spoken, or thought better of it.
+        if (said == null) return if (SystemClock.uptimeMillis() - spokeAt < 1_200) toast.say(Heard.BROKEN) else Unit
         if (speaking) Hub.askWho = false
-        if (browse.open) lookFor(said.lowercase().take(Finding.MOST))
+        if (browse.open) lookFor(Heard.plain(said))
     }
 
     private fun lookInside(card: Card) {
@@ -1164,6 +1206,7 @@ class HomeActivity : Activity() {
         /** Of the icons in a pack. More than this and it's quicker to type a name. */
         const val MANY = 400
         const val SPEECH = 7
+        const val MICROPHONE = 9
         const val FRONT = 8
         val WHO = setOf("who", "pin")
         val EASE = DecelerateInterpolator(2f)

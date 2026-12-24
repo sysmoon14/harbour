@@ -35,6 +35,8 @@ class FerryLink {
         val over = System.currentTimeMillis().let { t -> (showing.values + popular.showing.values).any { t >= it.stop } }
         if (token.isEmpty() || (at > 0 && now - at < if (home) 20_000 else if (over) 55_000 else 10 * 60_000)) return tick()
         at = now
+        // What follows is known already, so nothing waits for the answer.
+        tick()
         Hub.background("Ferry favourites") {
             val next = try { FerryCards.favourites(Net.text("$BASE/api/favourites", auth)) } catch (e: Exception) {
                 // Ferry may still be waking up with the TV.

@@ -65,6 +65,8 @@ The phone page can also give a child's profile only Silo: no Live TV, no Apps, a
 
 The magnifying glass at the top, or the remote's search button. Results come as you type or speak: Silo's films and shows for whoever is watching, Ferry's channels, and apps on the TV.
 
+To speak, press the microphone under the letters and wait for **Listening**. The words appear as you say them. Android asks the first time whether Harbour may use the microphone. Harbour only listens while the microphone is lit, keeps nothing, and leaves turning speech into words to the TV's own voice service, which is usually Google's.
+
 Under those, **On TV** is what Ferry's guide has by that name, on now or coming up, on the channels you show in Ferry. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. This needs Ferry 0.9.0 or later, and it's never on a child's screen.
 
 ## Playing on the right profile
