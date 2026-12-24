@@ -123,6 +123,7 @@ class Controls(context: Context) : Layer(context) {
     private val note = Kit.text(Kit.body, 25f, Kit.MUTED)
     private val small = Kit.text(Kit.strong, 24f, Kit.GOLD)
     private val name = Kit.text(Kit.strong, 30f, Kit.TEXT)
+    private val hour = Kit.text(Kit.strong, 30f, Kit.TEXT).apply { fontFeatureSettings = "tnum" }
     private val foot = Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, 0x0004080F, 0xE604080F.toInt(), Shader.TileMode.CLAMP) }
     private val track = Kit.fill(0x3DFFFFFF)
     private val loaded = Kit.fill(0x52FFFFFF)
@@ -164,10 +165,22 @@ class Controls(context: Context) : Layer(context) {
         if (up == on) return
         up = on
         shown.to(if (on) 1f else 0f)
+        removeCallbacks(tick)
+        if (on) tick.run()
         mark()
         onUp(on)
         invalidate()
     }
+
+    /** What time it is. */
+    internal var wall: () -> Long = System::currentTimeMillis
+
+    /** Nothing else moves while it's paused, so the time has to see to itself. */
+    private val tick: Runnable = object : Runnable {
+        override fun run() { invalidate(); postDelayed(this, 60_000 - wall() % 60_000) }
+    }
+
+    override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
 
     /** Paused is said large, unless there's something else on the screen to look at. */
     private fun mark() = held.to(if (up && !playing) 1f else 0f)
@@ -186,7 +199,7 @@ class Controls(context: Context) : Layer(context) {
                 val all = c.saveLayerAlpha(0f, 0f, 1920f, 1080f, 1)
                 stopped(c, 1f)
                 bar(c)
-                who?.let { badge.draw(c, it, face, !hold || it.picture.isEmpty()) }
+                top(c)
                 c.restoreToCount(all)
             }
         }
@@ -197,11 +210,9 @@ class Controls(context: Context) : Layer(context) {
             val all = if (a < 1f) c.saveLayerAlpha(0f, 600f, 1920f, 1080f, (255 * a).toInt()) else c.save()
             bar(c)
             c.restoreToCount(all)
-            who?.let { w ->
-                val top = if (a < 1f) c.saveLayerAlpha(1000f, 40f, 1920f, 120f, (255 * a).toInt()) else c.save()
-                badge.draw(c, w, face, !hold || w.picture.isEmpty())
-                c.restoreToCount(top)
-            }
+            val top = if (a < 1f) c.saveLayerAlpha(0f, 40f, 1920f, 120f, (255 * a).toInt()) else c.save()
+            top(c)
+            c.restoreToCount(top)
         }
         val j = jump.step()
         if (j > 0f) skippable(c, j)
@@ -209,6 +220,14 @@ class Controls(context: Context) : Layer(context) {
         if (o > 0f) after(c, o)
         if (!waiting || quietly || target != null) return
         if (turning) spin(c) else postInvalidateDelayed(PATIENT)
+    }
+
+    /** The time on the left, and who's watching on the right. */
+    private fun top(c: Canvas) {
+        val time = HOUR.format(Date(wall()))
+        Glass.pane(c, 96f, 48f, 152f + hour.measureText(time), 112f, 32f, lone = true)
+        c.drawText(time, 124f, 91f, hour)
+        who?.let { badge.draw(c, it, face, !hold || it.picture.isEmpty()) }
     }
 
     private fun bar(c: Canvas) {
@@ -232,7 +251,7 @@ class Controls(context: Context) : Layer(context) {
         val left = "-" + Skip.clock(length - to)
         c.drawText(left, 1824f, LOW, clock)
         quiet.textAlign = Paint.Align.RIGHT
-        c.drawText("Ends at ${HOUR.format(Date(System.currentTimeMillis() + ((length - to) * 1000).toLong()))}", 1824f - clock.measureText(left) - 40f, LOW, quiet)
+        c.drawText("Ends at ${HOUR.format(Date(wall() + ((length - to) * 1000).toLong()))}", 1824f - clock.measureText(left) - 40f, LOW, quiet)
         quiet.textAlign = Paint.Align.LEFT
         if (target == null) return ways(c)
         val said = parts.getOrNull(Parts.at(parts, to))?.name.orEmpty()

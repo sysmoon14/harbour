@@ -1,8 +1,9 @@
 # Changes
 
-## Next
+## 0.9.0: Search finds what's on TV
 
-* Search finds programmes. Under your library, **On TV** has what's on now or coming up by that name, with the channel and the time. OK watches what's on now, or sets a reminder for something later. This needs the next Ferry, and is never on a child's screen.
+* Search finds programmes. Under your library, **On TV** has what's on now or coming up by that name, with the channel and the time. OK watches what's on now, or sets a reminder for something later. This needs Ferry 0.9.0, and is never on a child's screen.
+* While watching, the time is at the top left with the controls. It and "Ends at" keep up while you're paused.
 
 ## 0.8.1: Ask for what's missing, and TV reminders
 

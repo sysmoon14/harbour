@@ -65,7 +65,7 @@ The phone page can also give a child's profile only Silo: no Live TV, no Apps, a
 
 The magnifying glass at the top, or the remote's search button. Results come as you type or speak: Silo's films and shows for whoever is watching, Ferry's channels, and apps on the TV.
 
-Under those, **On TV** is what Ferry's guide has by that name, on now or coming up, on the channels you show in Ferry. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. This needs a Ferry that knows how to look (after 0.8.4), and it's never on a child's screen.
+Under those, **On TV** is what Ferry's guide has by that name, on now or coming up, on the channels you show in Ferry. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. This needs Ferry 0.9.0 or later, and it's never on a child's screen.
 
 ## Playing on the right profile
 

@@ -333,6 +333,19 @@ class PlayerTest {
         key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); assertFalse(p.going); key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); assertTrue(p.going)
     }
 
+    @Test fun `the time is with the controls, and keeps going while it's paused`() {
+        watching(); val began = android.os.SystemClock.uptimeMillis(); val at = 1_798_140_000_000 + 37_000
+        controls.wall = { at + android.os.SystemClock.uptimeMillis() - began }
+        fun corner() = Bitmap.createBitmap(300, 80, Bitmap.Config.ARGB_8888).also { b -> b.eraseColor(0xFF405060.toInt()); controls.draw(Canvas(b).apply { translate(0f, -40f) }) }
+        corner(); val bare = corner() // the first is the rehearsal
+        key(ok); key(ok); assertFalse(p.going); looper.idleFor(Duration.ofSeconds(1)); val before = corner(); assertFalse("there it is", before.sameAs(bare)); shot("player-time")
+        looper.idleFor(Duration.ofSeconds(5)); assertTrue(before.sameAs(corner()))
+        val asked = org.robolectric.Shadows.shadowOf(controls); asked.clearWasInvalidated()
+        looper.idleFor(Duration.ofSeconds(30)); assertTrue("it's drawn again on the minute", asked.wasInvalidated()); assertFalse(before.sameAs(corner()))
+        // And nothing goes on behind a film once they've gone.
+        key(ok); looper.idleFor(Duration.ofSeconds(10)); assertFalse(controls.up); assertTrue(bare.sameAs(corner()))
+    }
+
     @Test fun `the TV stays on while a film does, and each press doesn't ask it again`() {
         watching()
         val keep = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
