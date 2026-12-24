@@ -139,6 +139,7 @@ class PlayerTest {
     private val pictures by lazy {
         (0..1).associate { s -> "/sheet/$s.jpg" to picture(3000, 1008) { for (i in 0 until 80) { save(); translate(i % 10 * 300f, i / 10 * 126f); clipRect(0f, 0f, 300f, 126f); drawColor(shade(s * 80 + i)); drawText("${s * 80 + i}", 110f, 85f, ink(0xFFFFFFFF.toInt())); restore() } } } +
             (0 until 9).associate { n -> "/still/$n.jpg" to picture(640, 360) { drawColor(shade(n * 3)); drawCircle(420f, 150f, 90f, ink(0xFFE8C08A.toInt())) } } +
+            (0 until 8).associate { n -> "/face/$n.jpg" to picture(320, 480) { drawColor(shade(n * 5 + 2)); drawCircle(160f, 200f, 82f, ink(0xFFEFC9A4.toInt())); drawRoundRect(40f, 320f, 280f, 560f, 90f, 90f, ink(shade(n * 5 + 4))) } } +
             ("/art/logo.png" to picture(900, 300, Bitmap.CompressFormat.PNG) { drawText("SOME SHOW", 60f, 190f, ink(0xFFF2C14E.toInt(), 130f)) }) +
             ("/art/nell.png" to picture(256, 256, Bitmap.CompressFormat.PNG) { drawColor(0xFFB85C8A.toInt()); drawCircle(128f, 110f, 50f, ink(0xFFF6D7C3.toInt())) })
     }
@@ -149,6 +150,11 @@ class PlayerTest {
     private fun decision(sound: Int) = if (refuse) """{"outcome":"adaptation_unavailable","session_id":"s1","terminal":{"reason":"transcode_disabled","message":"This film needs converting","retryable":false}}""" else """{"outcome":"playable","session_id":"s1","playback_plan":{"plan_id":"plan-${++plans}","plan_attempt_key":"v3:$plans","session_id":"s1","delivery":"$delivery",
         "stream":{"url":"/api/v2/stream/s1?n=$plans","protocol":"http_progressive","container":"mkv"},"timeline":{$timeline},"selected_tracks":{"audio":{"id":"","index":$sound}},"effective_recipe":{"video_codec":"hevc","audio_codec":"eac3","audio_channels":6,"height":$tall,"frame_rate":23.976},
         "claims":{"video":{$looks}},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
+
+    /** Who's in it, as Silo has it, and whether it has anything to say about them. */
+    @Volatile private var billed = listOf("Ada Vale" to "The Keeper", "Bo Marsh" to "Captain Fell", "Cleo Hart" to "Young Wren", "Dan Osei" to "The Postman", "Edie Lund" to "Mother", "Finn Adair" to "Constable Pike", "Greta Moss" to "", "Hal Brandt-Williamson" to "The Man in the Long Grey Coat", "Ivy Stone" to "Nurse")
+    @Volatile private var silent = false
+    private fun title(id: String, name: String, type: String, year: Int, more: String = "") = """{"content_id":"$id","type":"$type","title":"$name","year":$year,"backdrop_url":"/api/v2/still/${year % 9}.jpg?sig=1"$more}"""
 
     /** What Silo says of whether they've seen it, and where they are in it. */
     private var had = ""
@@ -165,6 +171,12 @@ class PlayerTest {
             path.startsWith("/watch/") -> Answer(200, """{"content_id":"${path.substringAfterLast('/')}","type":"episode","title":"The One","series_title":"Some Show","series_id":"show","season_number":1,"episode_number":${if (path.endsWith("e4")) 4 else 5},"effective_subtitle_mode":"$mode","effective_subtitle_language":"en",
                 "playback_variants":[{"default_file_id":"42","part_count":1}]$had,"versions":[{"file_id":"42","resolution":"1080p"$about,"credits":{"start_seconds":1400},"audio_tracks":[{"codec":"eac3","channels":6,"language":"en","title":""},{"codec":"aac","channels":2,"language":"en","title":"Commentary"}]}$versions]}""")
             path.startsWith("/sheet/") || path.startsWith("/still/") || path.startsWith("/art/") -> pictures[path]?.takeIf { !expired || x.query == "sig=2" }?.let { Answer(200, file = it) } ?: Answer(403, "")
+            silent && path.startsWith("/catalog") -> Answer(500, "")
+            path == "/catalog/items/harbour-lights" -> Answer(200, """{"content_id":"harbour-lights","type":"series","play_content_id":"hl3","cast":[]}""")
+            path.startsWith("/catalog/items/") -> Answer(200, """{"content_id":"e4","cast":[${billed.mapIndexed { i, (n, c) -> """{"person_id":"${i + 1}","name":"$n","character":"$c","order":$i${if (i == 6) "" else ""","photo_url":"/api/v2/face/$i.jpg?sig=1""""}}""" }.joinToString(",")}]}""")
+            path == "/catalog" -> Answer(200, """{"items":[${if ("person_id=1&" !in x.query) "" else listOf(title("tides", "Tides", "movie", 2024), title("show", "Some Show", "series", 2023), title("harbour-lights", "Harbour Lights", "series", 2021), title("snow", "Snow at Christmas", "movie", 1994, ""","runtime":103,"user_state":{"played":true}"""), title("long", "The Long Road to the Very Edge of the World", "movie", 1988)).joinToString(",")}]}""")
+            path.startsWith("/watchlist/") -> Answer(204, "")
+            path.startsWith("/face/") -> pictures[path]?.let { Answer(200, file = it) } ?: Answer(404, "")
             path == "/settings/values/effective" -> Answer(200, """{"items":[{"key":"playback.intro_skip_mode","value":"$intro"},{"key":"playback.auto_skip_recap","value":false}]}""")
             path == "/playback/start" -> if (JSONObject(x.body).getString("installation_id") != installation) Answer(409, "") else Answer(201, decision(0))
             path.endsWith("/replan") -> Answer(200, decision(JSONObject(x.body).getJSONObject("selected_tracks").getJSONObject("audio").getInt("index")))
@@ -596,6 +608,56 @@ class PlayerTest {
         c.newIntent(Hub.silo.player.open(card, Hub.silo.profile!!, false)); assertNull(controls.logo); assertFalse(controls.hold)
         // One that can't be had doesn't leave them wondering.
         c.newIntent(Hub.silo.player.open(named.copy(logo = "${silo.url}/api/v2/art/gone.png"), Hub.silo.profile!!, false)); assertTrue(controls.hold); until("the name") { !controls.hold }; assertNull(controls.logo)
+    }
+
+    private val bill get() = find(dev.sysmoon.harbour.play.Bill::class.java)!!
+    private val told get() = find(dev.sysmoon.harbour.ui.Toast::class.java)!!.let { v -> v.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(v) as String }
+
+    @Test fun `up again is who's in it, and what else they're in`() {
+        about = chapters; watching(); assertEquals("nothing's asked until they might want to know", 0, said("/catalog/items/e4").size)
+        key(up); until("somewhere to go") { strip.above == "Cast" }; rest(300); shot("player-chapters-cast")
+        key(up); assertTrue(bill.open); assertFalse("one thing at a time", strip.open || controls.up); assertEquals("Ada Vale", bill.face!!.name)
+        until("their faces") { drawn(); said("/face/1.jpg").isNotEmpty() && said("/face/5.jpg").isNotEmpty() }; rest(); shot("player-cast")
+        key(right, 7); assertEquals("Hal Brandt-Williamson", bill.face!!.name); rest(300); shot("player-cast-end"); key(right, 5); assertEquals("Ivy Stone", bill.face!!.name); key(left, 12); assertEquals("Ada Vale", bill.face!!.name)
+        assertTrue("the film hasn't stopped for any of it", p.going && p.sought.isEmpty())
+        key(ok); assertEquals("Ada Vale", bill.who!!.name); assertNull(bill.film); until("what they're in") { bill.film != null }
+        assertEquals("one they've seen, before the newest", "Snow at Christmas", bill.film!!.title); until("their pictures") { drawn(); said("/still/5.jpg").isNotEmpty() }; rest(); shot("player-cast-films")
+        val found = mutableListOf(bill.film!!.title); repeat(5) { key(right); bill.film!!.title.let { if (it !in found) found += it } }
+        assertEquals("not the show that's on", listOf("Snow at Christmas", "Tides", "Harbour Lights", "The Long Road to the Very Edge of the World"), found)
+        // Back the way they came.
+        key(back); assertNull(bill.who); assertEquals("Ada Vale", bill.face!!.name); key(down); assertTrue(strip.open); assertFalse(bill.open); key(down); assertFalse(strip.open || panel.open); key(up, 2); key(back); assertFalse(bill.open || strip.open || a.isFinishing)
+        assertEquals("only asked once", 1, said("/catalog/items/e4").size); assertTrue(p.going)
+        key(up, 2); looper.idleFor(Duration.ofSeconds(21)); assertFalse("they've walked off", bill.open)
+    }
+
+    @Test fun `something of theirs, for later or for now`() {
+        about = chapters; watching(); p.position = 200_000; key(down); until("in the menu") { said("/catalog/items/e4").isNotEmpty() }; choose("cast"); assertTrue(bill.open); assertFalse(panel.open)
+        until("here") { bill.face != null }; key(ok); until("what they're in") { bill.film != null }
+        key(ok); assertEquals("other", panel.kind); assertEquals("watch", panel.picked!!.id); shot("player-cast-ask"); assertEquals("it takes more than leaning on OK", 1, players.size)
+        key(back); assertFalse(panel.open); assertTrue("still where they were", bill.film != null && bill.open); key(ok); key(left); assertFalse(panel.open); key(ok); key(down); key(ok)
+        until("said") { told == "On your watchlist" }; assertEquals("PUT", said("/watchlist/snow").single().method); assertTrue(bill.film!!.silo!!.listed); assertTrue(bill.open && p.going)
+        // A show, which is whichever episode comes next.
+        key(right, 2); assertEquals("Harbour Lights", bill.film!!.title); key(ok, 2); until("the other one") { players.size == 2 && p.played.isNotEmpty() }
+        assertTrue(players[0].released); assertFalse(bill.open || panel.open); assertEquals("its place is kept", 200.0, run { until("Silo knows") { said("/playback/s1", "DELETE").isNotEmpty() }; JSONObject(said("/playback/s1", "DELETE").first().body).getDouble("position") }, 1.0)
+        assertEquals("/api/v2/watch/hl3", calls.last { "/watch/" in it.path && !it.path.endsWith("trickplay") }.path); p.picture(); looper.idleFor(Duration.ofMillis(400)); assertTrue(p.going)
+    }
+
+    @Test fun `nobody known, nobody answering`() {
+        about = chapters; silent = true; watching(); key(up, 2); assertTrue(bill.open); until("tried") { said("/catalog/items/e4").isNotEmpty() }; rest(); shot("player-cast-none"); assertNull(bill.face); key(ok); assertTrue(bill.open); assertNull(bill.who)
+        silent = false; key(back); key(up); until("tried again") { strip.above == "Cast" }; key(up); key(right); key(ok); until("said") { said("/catalog").size == 1 }; rest(); assertNull("nothing else", bill.film); shot("player-cast-nothing-else"); key(ok); assertFalse(panel.open)
+        key(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD); assertFalse("they want the film", bill.open); assertNotNull(controls.target)
+    }
+
+    @Test fun `a film nobody has written the cast of doesn't offer it`() {
+        about = chapters; billed = emptyList(); watching(); key(up); until("asked") { said("/catalog/items/e4").isNotEmpty() }; rest(); assertEquals("", strip.above); key(up); assertTrue(strip.open); assertFalse(bill.open)
+        key(down, 2); repeat(9) { assertTrue(panel.picked!!.id != "cast"); key(down) }
+    }
+
+    @Test fun `a child's cast`() {
+        about = chapters
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Profile("p1", "Nell", false, "\uD83E\uDD8A", child = true), false)).setup()
+        until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }; p.picture(); looper.idleFor(Duration.ofMillis(400)); key(up, 2)
+        until("their faces") { drawn(); said("/face/1.jpg").isNotEmpty() }; rest(); shot("player-child-cast"); key(ok); until("what they're in") { bill.film != null }; until("a picture") { drawn(); said("/still/5.jpg").isNotEmpty() }; rest(); shot("player-child-cast-films")
     }
 
     @Test fun `a child's chapters`() {

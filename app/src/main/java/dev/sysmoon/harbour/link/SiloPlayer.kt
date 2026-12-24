@@ -11,11 +11,16 @@ import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Attempt
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Cast
+import dev.sysmoon.harbour.core.Actor
 import dev.sysmoon.harbour.core.Film
 import dev.sysmoon.harbour.core.Rewind
+import dev.sysmoon.harbour.core.SiloCards
 import dev.sysmoon.harbour.core.SiloFacts
+import dev.sysmoon.harbour.play.Frames
 import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.play.Talents
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -54,9 +59,9 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     fun look(person: String, logo: String): Pair<File?, File?> = Hub.art.lettering(logo) to silo.profiles.firstOrNull { it.id == person }?.let(Hub.art::faceFile)
 
     /** Asks for [film] on [person]'s behalf, and gives the name to collect the answer by. [at] null carries on from where they were, and [file] empty is whichever Silo would choose. */
-    fun begin(film: String, person: String, at: Double?, proof: String? = null, file: String = ""): String {
+    fun begin(film: String, person: String, at: Double?, proof: String? = null, file: String = "", show: Boolean = false): String {
         val id = UUID.randomUUID().toString()
-        val task = FutureTask { opening(id, film, person, at, proof, file) }
+        val task = FutureTask { opening(id, if (show) episode(film, person, proof) else film, person, at, proof, file) }
         asked.clear()
         asked[id] = task
         Thread(task, "silo film").start()
@@ -66,6 +71,23 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** On a worker. Waits for what [begin] found out: the film, and how Silo says to play it. Null if this app has been restarted since. */
     fun answer(id: String): JSONObject? = asked[id]?.let { t ->
         runCatching { t.get(40, TimeUnit.SECONDS) }.getOrElse { e -> JSONObject().put("failed", (e.cause ?: e).let { if (it is HttpFailure) "Silo answered ${it.code}" else "Silo isn't answering" }) }
+    }
+
+    /** The one of a show to play next. */
+    private fun episode(show: String, person: String, proof: String?): String =
+        silo.call("/catalog/items/${Uri.encode(show)}", person, null, proof = proof).optString("play_content_id").ifEmpty { show }
+
+    // On a worker, both. Silo says far more about each than would fit through to the player, so only what it shows is sent on.
+
+    fun faces(film: String, person: String, proof: String?): List<Actor> {
+        val began = SystemClock.elapsedRealtime()
+        return Cast.of(silo.call(Cast.ask(Uri.encode(film)), person, null, proof = proof), silo.base).also { Log.i("Harbour", "Who's in it, ${it.size} of them, after ${SystemClock.elapsedRealtime() - began} ms") }
+    }
+
+    fun others(face: String, person: String, proof: String?): List<Card> {
+        val began = SystemClock.elapsedRealtime()
+        return SiloCards.titles(silo.call(Cast.others(Uri.encode(face)) + "&backdrop_width=${Frames.WIDE}&logo_width=${Art.LOGO_W}", person, null, proof = proof).optJSONArray("items") ?: JSONArray(), silo.base)
+            .also { Log.i("Harbour", "What else they're in, ${it.size} of them, after ${SystemClock.elapsedRealtime() - began} ms") }
     }
 
     private fun opening(id: String, film: String, person: String, at: Double?, proof: String?, file: String): JSONObject {

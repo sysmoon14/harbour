@@ -1,0 +1,249 @@
+package dev.sysmoon.harbour.play
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Shader
+import android.os.SystemClock
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.Cast
+import dev.sysmoon.harbour.core.Actor
+import dev.sysmoon.harbour.core.railStart
+import dev.sysmoon.harbour.ui.Glide
+import dev.sysmoon.harbour.ui.Icons
+import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Layer
+import kotlin.math.abs
+
+/** Who's in the film, along the bottom as its chapters are, and what else there is with one of them in it. */
+class Bill(context: Context, private val picture: (String) -> Bitmap?, private val missing: (String) -> Boolean) : Layer(context) {
+    /** A row of pictures of one size, with a highlight that moves along it. */
+    private inner class Line(val w: Float, val h: Float, val shown: Int) {
+        val step = w + 24f
+        var count = 0
+        var at = 0
+        private var start = 0
+        val spot = Glide(this@Bill, 0f, 130)
+        val scroll = Glide(this@Bill, 0f, 150)
+        val stills = ArrayList<Still>()
+        val since = ArrayList<Long>()
+
+        fun fill(n: Int) {
+            count = n
+            at = 0
+            start = 0
+            spot.snap(0f)
+            scroll.snap(0f)
+            stills.clear(); since.clear()
+            repeat(n) { stills += Still(); since += 0L }
+        }
+
+        fun move(right: Boolean) {
+            val to = (at + if (right) 1 else -1).coerceIn(0, maxOf(0, count - 1))
+            if (to == at) return
+            at = to
+            start = railStart(start, at, shown)
+            spot.to(at.toFloat())
+            scroll.to(start * step)
+        }
+    }
+
+    var open = false
+        private set
+    /** Null until Silo has said. */
+    private var faces: List<Actor>? = null
+    private var others: List<Card>? = null
+    /** Whose other films are showing. */
+    var who: Actor? = null
+        private set
+    /** Instead of a row, why there isn't one. */
+    private var note = ""
+    /** What down goes back to. */
+    private var below = ""
+    var onOpen: (Boolean) -> Unit = {}
+
+    private val people = Line(214f, 250f, 7)
+    private val films = Line(500f, 281f, 3)
+    val face: Actor? get() = if (who == null) faces?.getOrNull(people.at) else null
+    val film: Card? get() = if (who != null) others?.getOrNull(films.at) else null
+
+    private val shown = Glide(this, 0f, 170)
+    /** From the faces to the films. */
+    private val turn = Glide(this, 0f, 160)
+    private val head = Kit.text(Kit.display, 40f, Kit.TEXT, -.5f)
+    private val name = Kit.text(Kit.strong, 26f, Kit.TEXT)
+    private val part = Kit.text(Kit.body, 23f, Kit.MUTED)
+    private val title = Kit.text(Kit.strong, 30f, Kit.TEXT)
+    private val time = Kit.text(Kit.body, 26f, Kit.TEXT)
+    private val said = Kit.text(Kit.body, 28f, Kit.MUTED)
+    private val small = Kit.text(Kit.strong, 25f, Kit.TEXT)
+    private val initials = Kit.text(Kit.display, 64f, 0x80FFFFFF.toInt()).apply { textAlign = Paint.Align.CENTER }
+    private val foot = footing()
+    private val under = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, films.h - 160f, 0f, films.h, 0x0004080F, 0xE004080F.toInt(), Shader.TileMode.CLAMP) }
+    private val blank = Kit.fill(0xFF1B2F4A.toInt())
+    private val gold = Kit.fill(Kit.gold)
+    private val tick = Kit.stroke(Kit.ink, 2.6f)
+    private val arrow = Kit.stroke(Kit.TEXT, 2f)
+    private val ring = Kit.stroke(Kit.gold, 6f)
+    /** A child's have a chunky white frame, as on their home screen. */
+    private val frame = Kit.stroke(Kit.TEXT, 7f)
+    private var round = R
+
+    override fun dress() {
+        ring.color = Kit.gold
+        gold.color = Kit.gold
+        tick.color = Kit.ink
+        ring.strokeWidth = if (Kit.young) 9f else 6f
+        round = if (Kit.young) 34f else R
+        invalidate()
+    }
+
+    /** The faces, or somewhere for them to go if they aren't known yet. */
+    fun show(faces: List<Actor>?, below: String) {
+        this.below = below
+        if (faces !== this.faces || faces == null) { this.faces = faces; people.fill(faces?.size ?: 0) }
+        who = null
+        note = ""
+        turn.snap(0f)
+        if (!open) { open = true; onOpen(true) }
+        shown.to(1f)
+        invalidate()
+    }
+
+    /** What Silo said. Nobody at all, and [why]. */
+    fun fill(faces: List<Actor>, why: String) {
+        if (!open || this.faces != null) return
+        this.faces = faces
+        people.fill(faces.size)
+        note = if (faces.isEmpty()) why else ""
+        invalidate()
+    }
+
+    fun ask(face: Actor) { who = face; others = null; note = ""; films.fill(0); turn.to(1f); invalidate() }
+
+    /** What there is with [of] in it, if that's still who they want. */
+    fun answer(of: Actor, all: List<Card>, why: String) {
+        if (who != of) return
+        others = all
+        films.fill(all.size)
+        note = if (all.isEmpty()) why else ""
+        invalidate()
+    }
+
+    /** The same film with something changed about it. */
+    fun swap(card: Card) { others = others?.map { if (it.id == card.id) card else it } }
+
+    /** From one of them back to all of them. False if that's where it was. */
+    fun back(): Boolean { if (who == null) return false; who = null; note = ""; turn.to(0f); invalidate(); return true }
+
+    fun close() { if (!open) return; open = false; shown.to(0f); onOpen(false); invalidate() }
+
+    fun move(right: Boolean) { (if (who == null) people else films).move(right); invalidate() }
+
+    override fun paint(c: Canvas) {
+        val a = shown.step()
+        if (a <= 0f) return
+        val all = if (a < 1f) c.saveLayerAlpha(0f, 480f, 1920f, 1080f, (255 * a).toInt()) else c.save()
+        c.drawRect(0f, 480f, 1920f, 1080f, foot)
+        c.translate(0f, (1f - a) * 50f)
+        val t = turn.step()
+        if (t < 1f) seen(c, 1f - t, "Cast", faces?.getOrNull(people.at)?.let(::whole).orEmpty()) { row(c, people, faces?.size ?: BLANKS) { i, lift -> face(c, i, lift) } }
+        val w = who
+        if (t > 0f && w != null) seen(c, t, "Also with ${w.name}", "") { row(c, films, others?.size ?: BLANKS) { i, lift -> film(c, i, lift) } }
+        c.restoreToCount(all)
+    }
+
+    private inline fun seen(c: Canvas, a: Float, what: String, more: String, draw: () -> Unit) {
+        val all = if (a < 1f) c.saveLayerAlpha(0f, 480f, 1920f, 1080f, (255 * a).toInt()) else c.save()
+        c.drawText(Kit.cut(what, head, 1300f), 96f, TOP - 40f, head)
+        if (more.isNotEmpty()) (96f + head.measureText(what) + 24f).let { x -> c.drawText(Kit.cut(more, said, 1560f - x), x, TOP - 41f, said) }
+        if (note.isNotEmpty()) c.drawText(note, 96f, TOP + 24f, said) else draw()
+        // Back to the chapters, or to everyone.
+        val down = if (who != null) "Cast" else below
+        if (down.isNotEmpty()) way(c, "down", down, small, arrow)
+        c.restoreToCount(all)
+    }
+
+    /** The highlighted one last: it's larger, and its picture is the one to fetch first. */
+    private inline fun row(c: Canvas, l: Line, count: Int, draw: (Int, Float) -> Unit) {
+        val x0 = 96f - l.scroll.step()
+        val s = l.spot.step()
+        for (i in 0 until count) if (i != l.at) one(c, l, i, x0, lift(l, i, s), draw)
+        if (l.at < count) one(c, l, l.at, x0, lift(l, l.at, s), draw)
+    }
+
+    private fun lift(l: Line, i: Int, s: Float) = if (l.count == 0) 0f else (1f - abs(i - s)).coerceIn(0f, 1f)
+
+    private inline fun one(c: Canvas, l: Line, i: Int, x0: Float, lift: Float, draw: (Int, Float) -> Unit) {
+        val x = x0 + i * l.step
+        if (x > 1920f || x + l.w < 0f) return
+        c.save()
+        c.translate(x, TOP)
+        if (lift > 0f) (1f + .03f * lift).let { c.scale(it, it, l.w / 2f, l.h / 2f) }
+        draw(i, lift)
+        c.restore()
+    }
+
+    /** The picture at [url] in its place, coming in gently the first time. */
+    private fun still(c: Canvas, l: Line, i: Int, url: String): Boolean {
+        val b = if (i < l.count && url.isNotEmpty()) picture(url) else null
+        if (i < l.count) { if (b == null) l.since[i] = 0L else if (l.since[i] == 0L) l.since[i] = SystemClock.uptimeMillis() }
+        val seen = if (b == null) 0f else ((SystemClock.uptimeMillis() - l.since[i]) / 140f).coerceIn(0f, 1f)
+        if (seen < 1f) c.drawRoundRect(0f, 0f, l.w, l.h, round, round, blank)
+        if (b != null) { l.stills[i].draw(c, b, l.w, l.h, round, seen); if (seen < 1f) postInvalidateOnAnimation() }
+        return b != null
+    }
+
+    private fun edge(c: Canvas, l: Line, lift: Float) {
+        if (Kit.young) c.drawRoundRect(3f, 3f, l.w - 3f, l.h - 3f, round - 3f, round - 3f, frame)
+        if (lift > 0f) { ring.alpha = (255 * lift).toInt(); c.drawRoundRect(-3f, -3f, l.w + 3f, l.h + 3f, round + 3f, round + 3f, ring) }
+    }
+
+    private fun face(c: Canvas, i: Int, lift: Float) {
+        val f = faces?.getOrNull(i)
+        if (!still(c, people, i, f?.picture.orEmpty()) && f != null && (f.picture.isEmpty() || missing(f.picture))) c.drawText(f.name.split(' ').filter { it.isNotEmpty() }.let { listOf(it.first(), it.last()).take(it.size) }.joinToString("") { it.take(1) }.uppercase(), people.w / 2f, people.h / 2f + 22f, initials)
+        edge(c, people, lift)
+        if (f == null) return
+        c.drawText(Kit.cut(f.name, name, people.w + 10f), 2f, people.h + 38f, name)
+        c.drawText(Kit.cut(f.part, part, people.w + 10f), 2f, people.h + 68f, part)
+    }
+
+    /** Who that is in full, if there wasn't room for it under their picture. */
+    private fun whole(f: Actor) = if (maxOf(name.measureText(f.name), part.measureText(f.part)) <= people.w + 10f) "" else listOf(f.name, f.part).filter { it.isNotEmpty() }.joinToString("  \u00b7  ")
+
+    private fun film(c: Canvas, i: Int, lift: Float) {
+        val o = others?.getOrNull(i)
+        still(c, films, i, o?.art.orEmpty())
+        if (o != null) {
+            c.drawRoundRect(0f, 0f, films.w, films.h, round, round, under)
+            val side = if (Kit.young) 30f else 24f
+            val low = films.h - if (Kit.young) 34f else 30f
+            val year = o.meta.take(4).takeIf { y -> y.length == 4 && y.all(Char::isDigit) }.orEmpty()
+            c.drawText(year, films.w - side - time.measureText(year), low, time)
+            c.drawText(Kit.cut(o.title, title, films.w - side * 2 - 20f - time.measureText(year)), side, low, title)
+            // They've seen this one.
+            if (Cast.known(o)) { c.drawCircle(films.w - 42f, 42f, 21f, gold); Icons.draw(c, "tick", films.w - 56f, 28f, 28f, tick) }
+        }
+        edge(c, films, lift)
+    }
+
+    internal companion object {
+        const val R = 20f
+        const val TOP = 712f
+        /** Places for pictures that aren't here yet. */
+        const val BLANKS = 8
+
+        /** What's under a row along the bottom, so it can be read over any film. */
+        fun footing() = Paint().apply { shader = LinearGradient(0f, 480f, 0f, 1080f, intArrayOf(0x0004080F, 0xA604080F.toInt(), 0xE604080F.toInt()), floatArrayOf(0f, .36f, 1f), Shader.TileMode.CLAMP) }
+
+        /** At the right of a row's name: which button leads somewhere from here, and where. */
+        fun way(c: Canvas, way: String, where: String, words: Paint, arrow: Paint) {
+            val x = 1824f - words.measureText(where)
+            Icons.draw(c, way, x - 40f, TOP - 67f, 28f, arrow)
+            c.drawText(where, x, TOP - 44f, words)
+        }
+    }
+}

@@ -31,7 +31,7 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
     private val queue = object : LinkedBlockingDeque<Runnable>() { override fun offer(e: Runnable) = offerFirst(e) }
     private val hand = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, queue) { r -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 6); r.run() }, "film pictures") }.apply { prestartAllCoreThreads() }
 
-    private val kept = LruCache<String, Bitmap>(48)
+    private val kept = LruCache<String, Bitmap>(64)
     private val asked = HashSet<String>()
     private val failed = HashSet<String>()
 
@@ -133,23 +133,27 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
     /** The picture for [part]: its own, or one cut from the film. */
     fun of(part: Part): Bitmap? {
         if (hand.isShutdown) return null
-        val key: String
-        val make: () -> Bitmap
-        if (part.picture.isNotEmpty()) {
-            key = part.picture.substringBefore('?')
-            make = { ImageDecoder.decodeBitmap(ImageDecoder.createSource(save(part.picture))) { d, i, _ -> if (i.size.width > WIDE) d.setTargetSize(WIDE, maxOf(1, i.size.height * WIDE / i.size.width)) } }
-        } else {
-            val p = list() ?: return null
-            val spot = p.at(part.glimpse) ?: return null
-            key = "p${spot.n}"
-            make = { piece(p, spot) }
-        }
+        if (part.picture.isNotEmpty()) return fetch(part.picture.substringBefore('?'), ::trouble) { whole(part.picture) }
+        val p = list() ?: return null
+        val spot = p.at(part.glimpse) ?: return null
+        return fetch("p${spot.n}", ::trouble) { piece(p, spot) }
+    }
+
+    /** A picture that isn't from the film. One that can't be had says nothing about those that are. */
+    fun at(url: String): Bitmap? = if (hand.isShutdown) null else fetch(url.substringBefore('?'), { e, _ -> Log.w("Harbour", "A picture: ${e.message}") }) { whole(url) }
+
+    /** It isn't coming. */
+    fun missing(url: String) = url.substringBefore('?') in failed
+
+    private fun whole(url: String) = ImageDecoder.decodeBitmap(ImageDecoder.createSource(save(url))) { d, i, _ -> if (i.size.width > WIDE) d.setTargetSize(WIDE, maxOf(1, i.size.height * WIDE / i.size.width)) }
+
+    private fun fetch(key: String, wrong: (Throwable, Int) -> Unit, make: () -> Bitmap): Bitmap? {
         kept.get(key)?.let { return it }
         if (key in failed || !asked.add(key)) return null
         val mine = turn
         hand.execute {
             if (mine != turn) return@execute
-            val b = runCatching(make).onFailure { trouble(it, mine) }.getOrNull()
+            val b = runCatching(make).onFailure { wrong(it, mine) }.getOrNull()
             main.post {
                 if (mine != turn) return@post
                 asked -= key

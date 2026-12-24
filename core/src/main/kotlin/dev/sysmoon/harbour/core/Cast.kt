@@ -1,0 +1,37 @@
+package dev.sysmoon.harbour.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Someone in a film: [part] is who they are in it, and [id] is what Silo knows them by. */
+data class Actor(val id: String, val name: String, val part: String, val picture: String)
+
+/** Who's in a film, and what else there is with them in it. */
+object Cast {
+    /** In the order they're billed. Past this many nobody has a line. */
+    const val MOST = 30
+    /** A larger picture than this is never drawn. */
+    const val WIDE = 320
+
+    fun ask(film: String) = "/catalog/items/$film?photo_width=$WIDE"
+
+    fun of(o: JSONObject, base: String): List<Actor> = o.optJSONArray("cast").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
+        .filter { it.said("person_id").isNotEmpty() && it.said("name").isNotEmpty() }
+        // Someone who plays two parts is still only one face.
+        .groupBy { it.said("person_id") }.values.take(MOST)
+        .map { all -> all.first().let { o -> Actor(o.said("person_id"), o.said("name").trim(), all.map { it.said("character").trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", "), SiloCards.address(base, o.said("photo_url"))) } }
+
+    fun others(person: String) = "/catalog?source=person&person_id=$person&type=video&sort=-release_date&limit=$MOST&skip_total=true"
+
+    /** Not what's on now, whose [film] and [show] these are. What they've seen comes first, as that's where they'll know them from. */
+    fun others(all: List<Card>, film: String, show: String): List<Card> =
+        all.filter { it.silo?.id != film && (show.isEmpty() || it.silo?.id != show) }.distinctBy { it.id }.sortedByDescending(::known)
+
+    /** Whether they've seen it, or some of it. */
+    fun known(card: Card) = card.silo?.seen == true || card.position > 0
+
+    fun json(faces: List<Actor>): String = JSONArray().apply { faces.forEach { put(JSONObject().put("i", it.id).put("n", it.name).put("c", it.part).put("p", it.picture)) } }.toString()
+    fun list(json: String): List<Actor> = JSONArray(json).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { Actor(it.getString("i"), it.getString("n"), it.getString("c"), it.getString("p")) }
+
+    private fun JSONObject.said(key: String) = optString(key).takeIf { it != "null" }.orEmpty()
+}

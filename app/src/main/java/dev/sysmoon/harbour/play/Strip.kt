@@ -63,7 +63,12 @@ class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(co
     private val head = Kit.text(Kit.display, 40f, Kit.TEXT, -.5f)
     private val name = Kit.text(Kit.strong, 30f, Kit.TEXT)
     private val time = Kit.text(Kit.body, 26f, Kit.TEXT)
-    private val foot = Paint().apply { shader = LinearGradient(0f, 480f, 0f, 1080f, intArrayOf(0x0004080F, 0xA604080F.toInt(), 0xE604080F.toInt()), floatArrayOf(0f, .36f, 1f), Shader.TileMode.CLAMP) }
+    private val small = Kit.text(Kit.strong, 25f, Kit.TEXT)
+    private val arrow = Kit.stroke(Kit.TEXT, 2f)
+    /** What up goes on to, if anything. */
+    var above = ""
+        set(v) { if (field != v) { field = v; if (open) invalidate() } }
+    private val foot = Bill.footing()
     private val blank = Kit.fill(0xFF1B2F4A.toInt())
     /** For words on a picture. */
     private val under = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, H - 160f, 0f, H, 0x0004080F, 0xE004080F.toInt(), Shader.TileMode.CLAMP) }
@@ -128,6 +133,7 @@ class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(co
         c.drawRect(0f, 480f, 1920f, 1080f, foot)
         c.translate(0f, (1f - a) * 50f)
         c.drawText(title, 96f, TOP - 40f, head)
+        if (above.isNotEmpty()) Bill.way(c, "up", above, small, arrow)
         val x0 = 96f - scroll.step()
         val s = spot.step()
         for (i in parts.indices) if (i != at) tile(c, i, x0 + i * STEP, (1f - abs(i - s)).coerceIn(0f, 1f))

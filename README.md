@@ -80,6 +80,7 @@ Choosing a film opens Silo, finds its SiloCast receiver on this TV, and asks it 
 * OK brings up the controls, and OK again pauses. Left and right skip, with a picture of where you'll land.
 * After a pause it goes back 3 seconds, so a sound system that has gone to sleep doesn't miss anything. **After a pause, go back**, under the gear, changes that for each TV.
 * Up opens the chapters, or even scenes where a film has no good ones.
+* Up again shows who's in it, with their faces. OK on someone shows what else you have with them in it, starting with what you've seen, which has a tick. OK on one of those plays it instead, or puts it on your watchlist. For a series it's the main cast, as Silo doesn't say who is in each episode.
 * Down has subtitles, sound, the next episode, a sleep timer, other versions, and playing it in Silo's app instead.
 
 It leaves out Silo's picture quality and zoom, sound delay, subtitle styles and timing, finding subtitles online, and being controlled from Silo's phone app.
@@ -223,7 +224,7 @@ Only the TV's own command line may use these. Other apps can't, and saved keys a
 * A button press is arithmetic and one redraw. Nothing on that path touches a disk or a network.
 * Backgrounds are shown only from files already on the TV. New ones download while the remote has been still for a few seconds and Harbour is on screen, or overnight. A button press pauses them; opening an app stops them.
 * A film's picture is looked for once, in the background, and kept. It has to be at least 1920 by 1080, and Harbour measures how sharp it really is, as a small picture that has been stretched can say it is any size. If the first isn't sharp it looks at a few more and keeps the best. The background only starts to change half a second after you stop moving, and stays as it was if the picture isn't ready.
-* The film player starts asking Silo how to play something while its screen is still opening, and gets a line open to the server before there's anything to fetch. Chapter pictures are fetched once the film is well under way, or when you ask for them.
+* The film player starts asking Silo how to play something while its screen is still opening, and gets a line open to the server before there's anything to fetch. Chapter pictures are fetched once the film is well under way, or when you ask for them. Who's in it is only looked up when you open the chapters or the menu.
 * Skips land on the nearest whole picture in the film, when there is one within a few seconds, so there is nothing to work through before it can be shown. In films with subtitles inside, the library's own list of those pictures has the subtitles' places mixed in with them; Harbour takes them out. Only subtitles you've chosen are read at all.
 * The first time anything is drawn costs a TV's graphics chip several times what it does after that. So the home controls are drawn once, too faintly to be seen, when nobody has pressed anything for a moment, and the player's while the film is still on its way.
 * A skip hangs up on what was being fetched instead of waiting for it, and the next piece comes down a line that was opened when you pressed the button.

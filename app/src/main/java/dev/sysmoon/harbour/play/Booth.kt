@@ -9,7 +9,11 @@ import android.os.Bundle
 import android.os.DeadObjectException
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.Cast
+import dev.sysmoon.harbour.core.Actor
 import dev.sysmoon.harbour.link.HttpFailure
 import org.json.JSONObject
 import java.util.concurrent.CountDownLatch
@@ -26,11 +30,13 @@ class Booth : ContentProvider() {
         val out = Bundle()
         when (method) {
             "answer" -> out.putString("body", player.answer(arg.orEmpty())?.toString())
-            "begin" -> out.putString("body", player.begin(arg.orEmpty(), said("person"), if (x.containsKey("at")) x.getDouble("at") else null, x.getString("proof"), said("file")))
+            "begin" -> out.putString("body", player.begin(arg.orEmpty(), said("person"), if (x.containsKey("at")) x.getDouble("at") else null, x.getString("proof"), said("file"), x.getBoolean("show")))
             "look" -> player.look(arg.orEmpty(), said("logo")).let { (logo, face) -> out.putString("logo", logo?.path); out.putString("face", face?.path) }
             "ask" -> try {
                 out.putString("body", player.ask(arg.orEmpty(), said("method"), body(), said("person"), x.getString("proof"), x.getBoolean("able")).toString())
             } catch (e: HttpFailure) { out.putInt("code", e.code) } catch (e: Exception) { out.putInt("code", -1) }
+            "faces" -> out.putString("body", runCatching { Cast.json(player.faces(arg.orEmpty(), said("person"), x.getString("proof"))) }.onFailure { Log.w("Harbour", "Who's in it: ${it.message}") }.getOrNull())
+            "others" -> out.putString("body", runCatching { Card.json(player.others(arg.orEmpty(), said("person"), x.getString("proof"))) }.onFailure { Log.w("Harbour", "What else they're in: ${it.message}") }.getOrNull())
             "over" -> player.over(arg.orEmpty(), body(), said("person"), x.getString("proof"), said("note"))
             "left" -> player.left()
             // Opening another app is for the main thread, and this waits to hear whether it could.
@@ -77,8 +83,9 @@ class Counter(private val context: Context) {
 
     fun answer(id: String): JSONObject? = call("answer", id)?.getString("body")?.let(::JSONObject)
 
-    fun begin(film: String, person: String, at: Double?, proof: String?, file: String = ""): String? =
-        call("begin", film, Bundle().apply { putString("person", person); putString("proof", proof); putString("file", file); if (at != null) putDouble("at", at) })?.getString("body")
+    /** [show] when it's a whole show, and Silo knows which episode is next. */
+    fun begin(film: String, person: String, at: Double?, proof: String?, file: String = "", show: Boolean = false): String? =
+        call("begin", film, Bundle().apply { putString("person", person); putString("proof", proof); putString("file", file); putBoolean("show", show); if (at != null) putDouble("at", at) })?.getString("body")
 
     /** Where to find the film's lettering, and the face of whoever is watching. Null for whichever there isn't. */
     fun look(person: String, logo: String): Pair<String?, String?> = call("look", person, Bundle().apply { putString("logo", logo) }).let { it?.getString("logo") to it?.getString("face") }
@@ -88,6 +95,14 @@ class Counter(private val context: Context) {
         val b = call("ask", path, Bundle().apply { putString("method", method); putString("body", body?.toString()); putString("person", person); putString("proof", proof); putBoolean("able", able) }) ?: throw HttpFailure(-1, "Harbour isn't answering")
         return JSONObject(b.getString("body") ?: throw HttpFailure(b.getInt("code"), "Silo answered ${b.getInt("code")}"))
     }
+
+    private fun who(person: String, proof: String?) = Bundle().apply { putString("person", person); putString("proof", proof) }
+
+    /** Who's in [film]. Null if Silo didn't say. */
+    fun faces(film: String, person: String, proof: String?): List<Actor>? = call("faces", film, who(person, proof))?.getString("body")?.let(Cast::list)
+
+    /** Everything there is with [face] in it, that [person] may see. Null if Silo didn't say. */
+    fun others(face: String, person: String, proof: String?): List<Card>? = call("others", face, who(person, proof))?.getString("body")?.let(Card::list)
 
     fun over(session: String, body: JSONObject?, person: String, proof: String?, note: String) {
         call("over", session, Bundle().apply { putString("body", body?.toString()); putString("person", person); putString("proof", proof); putString("note", note) })
