@@ -18,10 +18,12 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.bg.Sheet
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Sign
 import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.Frame
 import dev.sysmoon.harbour.core.Immich
 import dev.sysmoon.harbour.core.Scene
 import dev.sysmoon.harbour.core.SceneKind
@@ -762,10 +764,25 @@ class Rest(context: Context) : Layer(context) {
     var time = ""
         set(v) { if (field != v) { field = v; invalidate() } }
     var day = ""
-        set(v) { if (field != v) { field = v; drift = (drift + 1) % 5; invalidate() } }
-    private var place = ""
-    private var credit = ""
+        set(v) { if (field != v) { field = v; nudge(); place(ifSeen(Sheet.SLIDE)) } }
+
+    /** What is said about a picture. By a [frame] it goes underneath, and otherwise in the corner away from the clock. */
+    private class Words(val first: String, val second: String, val frame: Frame?, val right: Boolean, val drift: Int)
+    private var words = Words("", "", null, true, 0)
+    private var old: Words? = null
+    private var oldSeen = 0f
+
+    /** The clock is on the right, as the photo is on the left. */
+    private var right = false
+    /** So that nothing stays on the same spot for hours. */
     private var drift = 0
+    private fun nudge() { drift = (drift + 1) % 5 }
+
+    private val x = Glide(this, EDGE, 0)
+    private val y = Glide(this, 0f, 0)
+    private val dark = Glide(this, 1f, 0)
+    /** From one picture's words to the next: the old go first, and the new come as their photo arrives. */
+    private val turn = Glide(this, 1f, 0)
 
     /** The time, and the date with the weather by it. */
     fun at(now: Date) {
@@ -773,30 +790,83 @@ class Rest(context: Context) : Layer(context) {
         day = listOfNotNull(DAY.format(now), Hub.house.weather?.words).joinToString("  \u00b7  ")
     }
 
-    /** A landscape's name and maker, or when and where one of your photos was taken. */
-    fun show(scene: Scene?) {
+    /**
+     * A landscape's name and maker, or when and where one of your photos was taken. The clock crosses to the [right], or back,
+     * in the time the photo takes.
+     */
+    fun show(scene: Scene?, frame: Frame? = null, right: Boolean = false, ms: Int = 0) {
         val (first, second) = if (scene?.kind == SceneKind.OWN) Immich.caption(scene, LocalDate.now()) else scene?.title.orEmpty() to scene?.credit.orEmpty()
-        place = first
-        credit = second
-        drift = (drift + 1) % 5
+        oldSeen = arrived(turn.value)
+        old = words
+        nudge()
+        words = Words(first, second, frame, !right, drift)
+        this.right = right
+        val slide = ifSeen(ms)
+        turn.snap(if (slide > 0) 0f else 1f)
+        turn.to(1f, slide, ease = Glide.EVEN)
+        place(slide)
+        // A framed photo has something dark enough behind it already, or nearly.
+        go(dark, if (frame == null) 1f else .5f, slide)
         invalidate()
     }
+
+    /** Out of sight there is nothing to see move. */
+    private fun ifSeen(ms: Int) = if (visibility == VISIBLE && alpha > 0f) ms else 0
+    private fun go(what: Glide, to: Float, ms: Int) = if (ms > 0) what.to(to, ms, ease = Glide.SWEEP) else what.snap(to)
+    private fun arrived(t: Float) = ((t - COME) / (1f - COME)).coerceIn(0f, 1f)
+
+    private fun place(ms: Int) {
+        val across = maxOf(clock.measureText(time) - LEAN, date.measureText(day))
+        go(x, if (right) 1920f - EDGE - drift * 14f - across else EDGE + drift * 14f, ms)
+        go(y, -drift * 9f, ms)
+    }
+
+    override fun dress() { place(0); super.dress() }
 
     private val clock = Kit.text(Kit.display, 200f, Kit.TEXT, -6f).apply { fontFeatureSettings = "tnum" }
     private val date = Kit.text(Kit.body, 40f, Kit.TEXT)
     private val where = Kit.text(Kit.strong, 26f, Kit.TEXT)
     private val who = Kit.text(Kit.body, 22f, Kit.MUTED)
+    private val whoAlpha = who.alpha
     private val foot = Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, 0x0004080F, 0xB804080F.toInt(), Shader.TileMode.CLAMP) }
 
     override fun paint(c: Canvas) {
+        foot.alpha = (255 * dark.step()).toInt()
         c.drawRect(0f, 620f, 1920f, 1080f, foot)
-        c.translate(drift * 14f, -drift * 9f)
-        c.drawText(time, 88f, 910f, clock)
-        c.drawText(day, 96f, 980f, date)
-        where.textAlign = Paint.Align.RIGHT
-        who.textAlign = Paint.Align.RIGHT
-        c.drawText(Kit.cut(place, where, 760f), 1760f, 946f, where)
-        c.drawText(Kit.cut(credit, who, 760f), 1760f, 980f, who)
+        val x = x.step()
+        val y = y.step()
+        c.drawText(time, x - LEAN, 910f + y, clock)
+        c.drawText(day, x, 980f + y, date)
+        val t = turn.step()
+        if (t < GO) old?.let { write(c, it, oldSeen * (1f - t / GO)) }
+        write(c, words, arrived(t))
+    }
+
+    private fun write(c: Canvas, w: Words, seen: Float) {
+        if (seen <= 0f) return
+        where.alpha = (255 * seen).toInt()
+        who.alpha = (whoAlpha * seen).toInt()
+        val f = w.frame
+        if (f == null) {
+            // Going the other way from the clock, so both stay clear of their edges.
+            val at = if (w.right) 1760f + w.drift * 14f else 160f - w.drift * 14f
+            where.textAlign = if (w.right) Paint.Align.RIGHT else Paint.Align.LEFT
+            who.textAlign = where.textAlign
+            c.drawText(Kit.cut(w.first, where, 760f), at, 946f - w.drift * 9f, where)
+            c.drawText(Kit.cut(w.second, who, 760f), at, 980f - w.drift * 9f, who)
+            return
+        }
+        // One line, in the middle, no wider than there is room for on the photo's nearer side.
+        val middle = f.x + f.width / 2
+        val most = 2 * (minOf(middle, 1920f - middle) - 48f)
+        val rest = if (w.second.isEmpty()) "" else "  \u00b7  " + w.second
+        val after = who.measureText(rest)
+        val first = Kit.cut(w.first, where, most - after)
+        val from = middle - (where.measureText(first) + after) / 2
+        where.textAlign = Paint.Align.LEFT
+        who.textAlign = Paint.Align.LEFT
+        c.drawText(first, from, f.y + f.height + 48f, where)
+        c.drawText(rest, from + where.measureText(first), f.y + f.height + 48f, who)
     }
 
     companion object {
@@ -805,6 +875,13 @@ class Rest(context: Context) : Layer(context) {
 
         /** Turning the sound down shouldn't end anything. */
         fun ignores(key: Int) = key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN || key == KeyEvent.KEYCODE_VOLUME_MUTE
+
+        private const val EDGE = 96f
+        /** Large figures have room on their left, so they start sooner to look level with the date. */
+        private const val LEAN = 8f
+        /** When the old words have gone, and when the new begin to come. */
+        private const val GO = .2f
+        private const val COME = .6f
 
         private val HOUR = SimpleDateFormat("HH:mm", Locale.UK)
         private val DAY = SimpleDateFormat("EEEE d MMMM", Locale.UK)

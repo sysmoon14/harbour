@@ -113,14 +113,14 @@ object Immich {
     }
 }
 
-/** Where a photo goes on a screen it wasn't shaped for. */
-data class Fit(val width: Int, val height: Int, val x: Int, val y: Int, val fills: Boolean) {
+/** How big to open a photo for a screen it wasn't shaped for, and where on it that goes. One to be [framed] goes in a [Frame]. */
+data class Fit(val width: Int, val height: Int, val x: Int, val y: Int, val fills: Boolean, val framed: Boolean = false) {
     companion object {
         /**
          * Photos near the screen's shape fill it, losing more from the bottom than
          * the top, because that is where the heads are. Upright photos are shown
-         * whole on the right, leaving the left for the clock. Panoramas are shown
-         * whole across the middle.
+         * whole in a frame, leaving room beside it for the clock. Panoramas are
+         * shown whole across the middle.
          */
         fun of(w: Int, h: Int, screenW: Int, screenH: Int): Fit {
             val shape = w / h.toFloat()
@@ -130,11 +130,28 @@ data class Fit(val width: Int, val height: Int, val x: Int, val y: Int, val fill
                 val th = maxOf(screenH, Math.round(h * s))
                 return Fit(tw, th, -(tw - screenW) / 2, -((th - screenH) * .3f).toInt(), true)
             }
-            val s = minOf(screenW / w.toFloat(), screenH / h.toFloat())
+            val upright = shape < 1.2f
+            val most = Frame.MOST * screenH / 1080f
+            val s = if (upright) most / maxOf(w, h) else screenW / w.toFloat()
             val tw = Math.round(w * s).coerceIn(1, screenW)
             val th = Math.round(h * s).coerceIn(1, screenH)
-            return Fit(tw, th, if (shape < 1.2f) screenW - tw else 0, (screenH - th) / 2, false)
+            return if (upright) Fit(tw, th, 0, 0, false, true) else Fit(tw, th, 0, (screenH - th) / 2, false)
         }
+    }
+}
+
+/** A framed photo's place on a screen 1920 by 1080: clear of the edges on one side, with the clock's room on the other. */
+data class Frame(val width: Float, val height: Float, val left: Boolean) {
+    val x = if (left) MARGIN else 1920f - MARGIN - width
+    val y = TOP + (MOST - height) / 2
+    /** How far across it has to go to be out of sight by its own edge, with its shadow. */
+    val away = (MARGIN + width + 220f) * if (left) -1 else 1
+
+    companion object {
+        /** The tallest and the widest it can be. Underneath there is room for when and where. */
+        const val MOST = 920f
+        const val TOP = 60f
+        const val MARGIN = 96f
     }
 }
 

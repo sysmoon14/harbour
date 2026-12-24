@@ -1,5 +1,6 @@
 package dev.sysmoon.harbour.bg
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -47,9 +48,15 @@ class Backdrop(context: Context) : FrameLayout(context) {
     /** An aerial is playing, or about to. */
     val busy: Boolean get() = player != null
 
-    /** [frosted] is the same picture as seen through glass, [shade] what it needs to be written on, and [drift] how it moves, if it does. */
-    fun show(bitmap: Bitmap, frosted: Bitmap?, shade: Shade = Shade.DARK, ms: Int = SLOW, drift: Drift? = null) { still.show(bitmap, ms, drift); Glass.behind(frosted); shaded(shade, ms) }
-    fun clear() { still.show(null, SLOW, null); Glass.behind(null); shaded(Shade.DARK, SLOW) }
+    /**
+     * [frosted] is the same picture as seen through glass, [shade] what it needs to be written on, and [drift] how it moves, if it does.
+     * [framed] is a photo to go in front of it, and is then what moves. [began] is told once the last change is out of the way and
+     * this one sets off, with how long anything crossing the screen takes: nought if nothing should.
+     */
+    fun show(bitmap: Bitmap, frosted: Bitmap?, shade: Shade = Shade.DARK, ms: Int = SLOW, drift: Drift? = null, framed: Framed? = null, began: (Int) -> Unit = {}) {
+        still.show(bitmap, ms, drift, framed, began); Glass.behind(frosted); shaded(shade, ms)
+    }
+    fun clear() { still.show(null, SLOW, null, null) {}; Glass.behind(null); shaded(Shade.DARK, SLOW) }
 
     /** Whether pictures may move. They only do with the menus away: behind those one stays wherever it had got to, and costs nothing. */
     fun drifting(on: Boolean) = still.drifting(on)
@@ -95,6 +102,9 @@ class Backdrop(context: Context) : FrameLayout(context) {
         private val open = Glide(this, 0f, 900)
         private var drift: Drift? = null
         private var driftBefore: Drift? = null
+        /** Framed photos in front, the latest last. The others are on their way out. */
+        private val sheets = ArrayList<Sheet>(3)
+        private var front: Sheet? = null
         /** When everything stopped moving, or nought while it is. */
         private var held = SystemClock.uptimeMillis()
         private val from = Rect()
@@ -108,18 +118,26 @@ class Backdrop(context: Context) : FrameLayout(context) {
             if (on == (held == 0L)) return
             if (on && held > 0L) { drift = drift?.held(now - held); driftBefore = driftBefore?.held(now - held) }
             held = if (on) 0L else now
+            // The menus are coming back, and nothing should be crossing the screen behind them.
+            if (!on) for (s in sheets) s.fade(160)
             invalidate()
         }
 
-        fun show(bitmap: Bitmap?, ms: Int, drift: Drift?) {
+        fun show(bitmap: Bitmap?, ms: Int, drift: Drift?, framed: Framed?, began: (Int) -> Unit) {
             next = null
             if (bitmap === now) return
-            if (mix.step() < 1f) { next = { show(bitmap, ms, drift) }; return }
+            if (mix.step() < 1f) { next = { show(bitmap, ms, drift, framed, began) }; return }
             before = now
-            driftBefore = this.drift
+            driftBefore = this.drift.takeIf { front == null }
             now = bitmap
             this.drift = drift
+            val fade = if (before == null) 0 else ms
+            // Someone who has turned animations off on their TV means these too.
+            val slide = if (fade == 0 || !ValueAnimator.areAnimatorsEnabled()) 0 else if (ms < SLOW) Sheet.QUICK else Sheet.SLIDE
+            front?.leave(slide, ms)
+            front = framed?.let { Sheet(this, it, drift, slide, fade) }?.also(sheets::add)
             if (before == null) mix.snap(1f) else { mix.snap(0f); mix.to(1f, ms) }
+            began(slide)
         }
 
         fun reveal(aerial: Boolean) = open.to(if (aerial) 1f else 0f)
@@ -134,7 +152,14 @@ class Backdrop(context: Context) : FrameLayout(context) {
             // Fading to nothing, the old picture has to go by itself.
             val at = if (held == 0L) SystemClock.uptimeMillis() else held
             before?.let { draw(canvas, it, if (now == null) (1f - m) * shut else shut, driftBefore, at) }
-            now?.let { draw(canvas, it, m * shut, drift, at) }
+            now?.let { draw(canvas, it, m * shut, drift.takeIf { front == null }, at) }
+            if (sheets.isNotEmpty()) {
+                canvas.save()
+                canvas.scale(width / 1920f, width / 1920f)
+                for (s in sheets) s.draw(canvas, shut, at)
+                canvas.restore()
+                sheets.removeAll { it.gone }
+            }
             // It moves less than a tenth of a point at a time, so half as often as the screen can is plenty.
             if (held == 0L && drift?.moving(at) == true) postInvalidateDelayed(DRIFT_MS)
         }
@@ -205,7 +230,7 @@ private class AerialPlayer(
         }
     }
 
-    private fun finish(failed: Boolean) { main.post { if (!over) onEnd(failed) } }
+    private fun finish(failed: Boolean) { main.post { if (!over) { showing = false; onEnd(failed) } } }
 
     fun release(then: () -> Unit = {}) {
         over = true

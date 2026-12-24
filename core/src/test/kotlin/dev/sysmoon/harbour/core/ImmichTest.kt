@@ -67,8 +67,10 @@ class ImmichTest {
     @Test fun `every shape finds its place`() {
         assertEquals(Fit(1920, 1440, 0, -108, true), Fit.of(4032, 3024, 1920, 1080))
         assertEquals(Fit(1920, 1080, 0, 0, true), Fit.of(3840, 2160, 1920, 1080))
-        assertEquals("upright, whole, on the right", Fit(810, 1080, 1110, 0, false), Fit.of(3024, 4032, 1920, 1080))
-        assertEquals("square", Fit(1080, 1080, 840, 0, false), Fit.of(2000, 2000, 1920, 1080))
+        assertEquals("upright, whole, for a frame", Fit(690, 920, 0, 0, false, true), Fit.of(3024, 4032, 1920, 1080))
+        assertEquals("sharp on a sharper screen", Fit(1380, 1840, 0, 0, false, true), Fit.of(3024, 4032, 3840, 2160))
+        assertEquals("square", Fit(920, 920, 0, 0, false, true), Fit.of(2000, 2000, 1920, 1080))
+        assertEquals("only just upright", Fit(920, 773, 0, 0, false, true), Fit.of(2380, 2000, 1920, 1080))
         assertEquals("panorama", Fit(1920, 480, 0, 300, false), Fit.of(8000, 2000, 1920, 1080))
     }
 
@@ -109,5 +111,15 @@ class ImmichTest {
         assertEquals("all of it before any again", 1000, shown.take(1000).toSet().size)
         // On this day is short, and changes: all of it is always there.
         val day = (5000..5005).map(::s); assertTrue(Immich.draw(listOf(album, day), 300, here.mapTo(HashSet()) { it.key }, rotation.seen()).containsAll(day))
+    }
+
+    @Test fun `a frame keeps to its side, and goes right out of sight by its own edge`() {
+        for ((w, h) in listOf(690f to 920f, 920f to 920f, 920f to 773f, 425f to 920f)) {
+            val l = Frame(w, h, true); val r = Frame(w, h, false)
+            assertEquals(96f, l.x); assertEquals(1824f, r.x + w)
+            assertTrue("room for the clock", r.x >= 900 && l.x + w <= 1020)
+            assertTrue("and for the words underneath", l.y >= 60 && l.y + h <= 980)
+            assertTrue("out of sight, though tilted and with a shadow", l.x + w + l.away < -200 && r.x + r.away > 2120)
+        }
     }
 }

@@ -271,7 +271,7 @@ class ImmichTest {
         val last = home.shown(); val move = latest()
         c.pause()
         val dream = Robolectric.buildService(dev.sysmoon.harbour.bg.Screensaver::class.java).create().get()
-        val saver = Director(dev.sysmoon.harbour.bg.Backdrop(a), Hub.backdrops, Hub.gate) {}.also { it.rest(true); it.start() }
+        val saver = Director(dev.sysmoon.harbour.bg.Backdrop(a), Hub.backdrops, Hub.gate) { _, _, _, _ -> }.also { it.rest(true); it.start() }
         dev.sysmoon.harbour.bg.Screensaver::class.java.getDeclaredField("director").apply { isAccessible = true }.set(dream, saver)
         until("the same photo") { saver.shown() != null }; assertEquals(last, saver.shown()); assertEquals("moving on from where it was", move, saver.moving())
         key({ assertTrue(dream.dispatchKeyEvent(it)) }, right); until("which can be gone through too") { saver.shown().let { it != null && it != last } }
@@ -282,6 +282,42 @@ class ImmichTest {
         c.resume(); assertTrue(resting())
         key(a::dispatchKeyEvent, KeyEvent.KEYCODE_BACK); looper.idle(); assertFalse(resting())
         c.pause().stop().destroy()
+    }
+
+    @Test fun `upright photos take turns at either side, and the clock has the other`() {
+        page("/api/immich", JSONObject().put("url", immich()).put("key", "secret-key"))
+        choose("today", "album:$coast")
+        until("photos") { own().size == 7 }
+        class Told(val scene: Scene, val frame: dev.sysmoon.harbour.core.Frame?, val right: Boolean, val ms: Int)
+        val a = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        dev.sysmoon.harbour.ui.Kit.load(a)
+        fun saver(told: ArrayList<Told>): Director {
+            val behind = dev.sysmoon.harbour.bg.Backdrop(a); a.setContentView(behind); looper.idle()
+            return Director(behind, Hub.backdrops, Hub.gate) { s, f, r, ms -> if (s != null) told += Told(s, f, r, ms) }.also { it.rest(true); it.start() }
+        }
+        val told = ArrayList<Told>()
+        val one = saver(told)
+        until("the first") { told.size == 1 }
+        assertEquals("nothing to cross over from", 0, told[0].ms)
+        while (told.size < 12) { val n = told.size; looper.idleFor(Duration.ofSeconds(1)); one.flip(1); until("photo ${n + 1}") { told.size > n } }
+        for (t in told) assertEquals("odd ones are upright", t.scene.url.last().digitToInt() % 2 == 1, t.frame != null)
+        val framed = told.filter { it.frame != null }
+        assertTrue(framed.size in 3..11)
+        for ((x, y) in framed.zipWithNext()) assertEquals("each on the other side from the last", x.frame!!.left, !y.frame!!.left)
+        for (t in framed) assertEquals("the clock where the photo isn't", t.frame!!.left, t.right)
+        for ((x, y) in told.zipWithNext()) if (y.frame == null) assertEquals("a wide one leaves the clock alone", x.right, y.right)
+        assertTrue("quicker when asked for", told.drop(1).all { it.ms == dev.sysmoon.harbour.bg.Sheet.QUICK })
+        // Left by itself, it takes its time.
+        val n = told.size
+        until("the next by itself") { Thread.sleep(20); told.size > n }
+        assertEquals(dev.sysmoon.harbour.bg.Sheet.SLIDE, told[n].ms)
+        // Another screen takes over the photo that is up, where it is.
+        one.stop()
+        val last = told.last(); val more = ArrayList<Told>()
+        val two = saver(more)
+        until("the same one") { more.size == 1 }
+        assertEquals(last.scene, more[0].scene); assertEquals(last.frame, more[0].frame); assertEquals(last.right, more[0].right); assertEquals(0, more[0].ms)
+        two.stop()
     }
 
     /** Glass remembers what was last behind it, and that may have been another test's picture. */

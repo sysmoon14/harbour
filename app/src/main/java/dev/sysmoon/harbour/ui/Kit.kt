@@ -1,5 +1,6 @@
 package dev.sysmoon.harbour.ui
 
+import android.animation.TimeInterpolator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -9,6 +10,8 @@ import android.text.TextPaint
 import android.view.KeyEvent
 import android.view.View
 import android.view.animation.AnimationUtils
+import android.view.animation.LinearInterpolator
+import android.view.animation.PathInterpolator
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Pen
 import dev.sysmoon.harbour.core.Strokes
@@ -200,15 +203,17 @@ class Glide(private val view: View, start: Float, private var ms: Int) {
     private var from = start
     private var started = 0L
     private var gentle = false
+    private var ease: TimeInterpolator? = null
     var target = start
         private set
     var value = start
         private set
 
-    /** [gentle] sets off slowly as well as arriving slowly: for something leaving, rather than answering a press. */
-    fun to(next: Float, ms: Int = this.ms, gentle: Boolean = false) {
+    /** [gentle] sets off slowly as well as arriving slowly: for something leaving, rather than answering a press. Or it goes by an [ease] of its own. */
+    fun to(next: Float, ms: Int = this.ms, gentle: Boolean = false, ease: TimeInterpolator? = null) {
         if (next == target) return
         this.gentle = gentle
+        this.ease = ease
         this.ms = ms
         from = value
         target = next
@@ -228,8 +233,14 @@ class Glide(private val view: View, start: Float, private var ms: Int) {
         if (value == target) return value
         val t = ((AnimationUtils.currentAnimationTimeMillis() - started) / ms.toFloat()).coerceIn(0f, 1f)
         val rest = 1f - t
-        value = if (t >= 1f) target else from + (target - from) * if (gentle) t * t * (3f - 2f * t) else 1f - rest * rest * rest
+        value = if (t >= 1f) target else from + (target - from) * (ease?.getInterpolation(t) ?: if (gentle) t * t * (3f - 2f * t) else 1f - rest * rest * rest)
         if (value != target) view.postInvalidateOnAnimation()
         return value
+    }
+
+    companion object {
+        /** For something that crosses the screen: slowly off, and settling as it arrives. */
+        val SWEEP = PathInterpolator(.6f, 0f, .2f, 1f)
+        val EVEN = LinearInterpolator()
     }
 }

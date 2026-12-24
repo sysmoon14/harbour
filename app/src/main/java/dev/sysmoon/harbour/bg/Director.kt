@@ -7,6 +7,7 @@ import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.Drift
+import dev.sysmoon.harbour.core.Frame
 import dev.sysmoon.harbour.core.QuietGate
 import dev.sysmoon.harbour.core.Scene
 import dev.sysmoon.harbour.core.SceneKind
@@ -31,7 +32,7 @@ import java.util.Random
  * landscape or, for a child, one of the drawn scenes. Left alone, the
  * menus dim: the film's picture stays, and aerials have their turn at the rest.
  */
-class Director(private val view: Backdrop, private val store: Store, private val gate: QuietGate, private val onScene: (Scene?) -> Unit) {
+class Director(private val view: Backdrop, private val store: Store, private val gate: QuietGate, private val onScene: (Scene?, Frame?, Boolean, Int) -> Unit) {
     private val rotation = store.rotation
     private var running = false
     private var still: Scene? = null
@@ -98,7 +99,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
                 // A child's has its shading in it already.
                 view.show(found.picture, found.frosted, if (young) Shade.NONE else Shade.DARK, if (fresh) Backdrop.SLOW else QUICK)
                 if (view.busy) { view.stopAerial(); Hub.main.postDelayed(cover, 1_200); schedule(STILL_MS) }
-                onScene(null)
+                tell(null)
             }
         }
     }
@@ -251,8 +252,11 @@ class Director(private val view: Backdrop, private val store: Store, private val
             Hub.main.postDelayed(cover, 1_200)
             schedule(if (own) OWN_MS else if (mode == Mode.AERIALS) 4_000 else BETWEEN_MS)
         }
-        onScene(clip)
+        tell(clip, ms = if (ValueAnimator.areAnimatorsEnabled()) Sheet.SLIDE else 0)
     }
+
+    /** What is up now, for the words over it. Among your photos the clock keeps to the side the last upright one left it. */
+    private fun tell(scene: Scene?, frame: Frame? = null, ms: Int = 0) = onScene(scene, frame, onLeft && ownTurn(), ms)
 
     /** Which picture is wanted, so that those flipped straight past are never opened. */
     @Volatile private var wanted = 0
@@ -277,7 +281,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
             if (scene == null) return@execute clearLater()
             if (turn != wanted) return@execute
             val file = store.file(scene)
-            val picture: Bitmap = try { if (own) Art.frame(file, w, h) else Art.decode(file, w, h) } catch (e: Exception) { store.drop(scene); return@execute }
+            val (picture, framed) = try { if (own) Art.own(file, w, h).let { it.behind to it.framed } else Art.decode(file, w, h) to null } catch (e: Exception) { store.drop(scene); return@execute }
             // Your own photos only ever show with the menus away, so there is no glass to see them through.
             val frosted = if (own) null else runCatching { Art.frosted(file, Shade.DARK) }.getOrNull()
             Hub.main.post {
@@ -289,10 +293,14 @@ class Director(private val view: Backdrop, private val store: Store, private val
                 stillAt = SystemClock.uptimeMillis()
                 up = null
                 toy = false
-                view.show(picture, frosted, ms = ms, drift = if (resting) drift(own, same = along == 0) else null)
+                // Upright ones take turns at either side. The same one again stays where it was.
+                if (framed != null && along != 0) onLeft = !onLeft
+                val clear = !view.playing
+                view.show(picture, frosted, ms = ms, drift = if (resting) drift(own, same = along == 0) else null, framed = framed?.on(onLeft)) { slide ->
+                    if (clear) tell(scene, framed?.frame, slide)
+                }
                 // The cards may have come back meanwhile, wanting theirs.
                 if (!own) settle()
-                if (!view.playing) onScene(scene)
                 if (!own) Hub.prefs.edit().putString("bg.last", scene.key).apply()
             }
         }
@@ -320,7 +328,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
             this.toy = true
             view.show(picture, frosted, Shade.SOFT, ms)
             settle()
-            onScene(null)
+            tell(null)
             Hub.prefs.edit().putString(TOY, toy.name).apply()
         }
     }
@@ -335,7 +343,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         up = null
         toy = false
         view.clear()
-        onScene(null)
+        tell(null)
     }.let { }
 
     private companion object {
@@ -343,6 +351,8 @@ class Director(private val view: Backdrop, private val store: Store, private val
         val trail = Trail<Scene>()
         var left = -5_000L
         var drift: Drift? = null
+        /** The last upright photo was on the left. */
+        var onLeft = true
         val random = Random()
         const val TOY = "bg.toy"
         /** Long enough that going along a row changes nothing until you stop. */

@@ -26,6 +26,7 @@ import dev.sysmoon.harbour.core.Blur
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Face
+import dev.sysmoon.harbour.bg.Framed
 import dev.sysmoon.harbour.core.Fit
 import dev.sysmoon.harbour.core.Marks
 import dev.sysmoon.harbour.core.Row
@@ -346,11 +347,11 @@ class Art(context: Context) : Pictures {
         private const val FROST_H = 54
 
         /**
-         * One of your own photos made ready for the whole screen: filling it, or
-         * whole over a soft copy of itself. All of it happens here, once, so on
-         * screen it is a single picture like any other.
+         * One of your own photos made ready: filling the screen, or whole in front of
+         * a soft copy of itself. All of it happens here, once. An upright one is kept
+         * apart from what is behind it, as it moves.
          */
-        fun frame(file: File, w: Int, h: Int): Bitmap {
+        fun own(file: File, w: Int, h: Int): Own {
             var fit = Fit(w, h, 0, 0, true)
             val photo = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, info, _ ->
                 fit = Fit.of(info.size.width, info.size.height, w, h)
@@ -358,11 +359,18 @@ class Art(context: Context) : Pictures {
                 if (fit.fills) d.crop = Rect(-fit.x, -fit.y, w - fit.x, h - fit.y)
                 else d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
-            if (fit.fills) return photo
+            if (fit.fills) return Own(photo, null)
+            // Stretching something this small is no work to draw, and there is nothing in it to lose.
+            if (fit.framed) return Own(soft(photo, .55f), Framed(photo.copy(Bitmap.Config.HARDWARE, false) ?: photo, 1920f / w))
             val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(out)
-            val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
-            // Behind: the photo filling a stamp-sized screen, softened, then stretched.
+            c.drawBitmap(soft(photo, .62f), null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+            c.drawBitmap(photo, fit.x.toFloat(), fit.y.toFloat(), null)
+            return Own(out.copy(Bitmap.Config.HARDWARE, false) ?: out, null)
+        }
+
+        /** The photo filling a small screen, softened, and with this much of its [light]. The glass's way of doing it leaves no steps in a plain sky. */
+        private fun soft(photo: Bitmap, light: Float): Bitmap {
             val sw = 96
             val sh = 54
             val stamp = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
@@ -372,14 +380,10 @@ class Art(context: Context) : Pictures {
             // Halving first keeps a big reduction from sparkling.
             var small = photo
             while (small.width > pw * 2 && small.height > ph * 2) small = Bitmap.createScaledBitmap(small, small.width / 2, small.height / 2, true)
-            Canvas(stamp).drawBitmap(small, null, RectF((sw - pw) / 2, (sh - ph) / 2, (sw + pw) / 2, (sh + ph) / 2), smooth)
+            Canvas(stamp).drawBitmap(small, null, RectF((sw - pw) / 2, (sh - ph) / 2, (sw + pw) / 2, (sh + ph) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
             val pixels = IntArray(sw * sh)
             stamp.getPixels(pixels, 0, sw, 0, 0, sw, sh)
-            Blur.soften(pixels, sw, sh, 4, .62f)
-            stamp.setPixels(pixels, 0, sw, 0, 0, sw, sh)
-            c.drawBitmap(stamp, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), smooth)
-            c.drawBitmap(photo, fit.x.toFloat(), fit.y.toFloat(), null)
-            return out.copy(Bitmap.Config.HARDWARE, false) ?: out
+            return Bitmap.createBitmap(Blur.frost(pixels, sw, sh, 4, 1.15f, 0, 1f - light, 0f), sw * 4, sh * 4, Bitmap.Config.ARGB_8888)
         }
     }
 }
@@ -526,3 +530,6 @@ class Apps(private val context: Context) {
         val CHOOSE = Card("apps:choose", CardKind.LINK, "Choose apps", "Apps", "Pick which apps are on this row", "OK opens the list", big = "Choose apps", colour = 0xFF1B2F4A.toInt(), target = "harbour:apps")
     }
 }
+
+/** One of your own photos: a picture for the whole screen and, for an upright one, the photo itself to go in front. */
+class Own(val behind: Bitmap, val framed: Framed?)

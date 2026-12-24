@@ -1,5 +1,11 @@
 # Changes
 
+## 0.10.0: Photos from either side
+
+* On the photo screensaver, upright photos are in a frame, and take turns on the left and the right. Each floats in from its own edge as the last one leaves by the other, and the clock crosses to the side that's free. When and where it was taken is underneath. Wide photos still fill the screen.
+* What's behind an upright photo is smoother, without steps in a plain sky.
+* With aerials among your photos, the words for an aerial no longer stay up over the photo after it.
+
 ## 0.9.0: Search finds what's on TV
 
 * Search finds programmes. Under your library, **On TV** has what's on now or coming up by that name, with the channel and the time. OK watches what's on now, or sets a reminder for something later. This needs Ferry 0.9.0, and is never on a child's screen.
