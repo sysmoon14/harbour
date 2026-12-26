@@ -113,8 +113,15 @@ class CardsTest {
     private fun Intent.film() = getStringExtra("film") to getStringExtra("person")
     private fun next(what: String): Intent { var i: Intent? = null; until(what) { i = started().lastOrNull(); i != null }; return i!! }
     private fun listening() = until("hearing about cards") { house.waiting == 1 && Hub.tags.able }
+    private fun <T> Any.its(name: String): T { @Suppress("UNCHECKED_CAST") return javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this) as T }
+    /** Every card read so far has reached Harbour, however slow the machine. */
+    private fun heard() {
+        val known = Hub.tags.its<Any>("rule").its<Map<String, Long>>("last")
+        until("every card was heard") { house.reads.all { (card, at) -> (known[card] ?: 0) >= at } }
+        looper.idleFor(Duration.ofMillis(50))
+    }
     /** Long enough for something to have come of it, if it was going to. */
-    private fun quiet(why: String) { repeat(25) { looper.idleFor(Duration.ofMillis(30)); Thread.sleep(12) }; assertEquals(why, emptyList<Any>(), started().map { it.film() }) }
+    private fun quiet(why: String) { if (house.waiting > 0) heard(); repeat(25) { looper.idleFor(Duration.ofMillis(30)); Thread.sleep(12) }; assertEquals(why, emptyList<Any>(), started().map { it.film() }) }
     /** The player, up and in front, as Android would say. */
     private fun inFront(on: Boolean) = shadowOf(Hub.app.getSystemService(android.app.ActivityManager::class.java)).setProcesses(if (!on) emptyList() else
         listOf(android.app.ActivityManager.RunningAppProcessInfo("dev.sysmoon.harbour:player", 9, emptyArray()).apply { importance = android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND }))
@@ -132,12 +139,12 @@ class CardsTest {
         assertTrue(i.getBooleanExtra("child", false))
         assertTrue("whoever comes back to the home screen is asked", Hub.askWho)
         until("Silo asked for it") { asked.any { it.path.endsWith("/watch/movie-1") && it.headers["x-profile-id"] == "nell" } }
-        repeat(8) { house.scan("04-AA") }
+        repeat(8) { house.again("04-AA") }
         quiet("it's lying on the reader")
         house.scan("04-BB")
         assertEquals("a different one wins", "movie-2" to "nell", next("the other film").film())
         // Both on the reader now, taking turns.
-        repeat(6) { house.scan("04-AA"); house.scan("04-BB") }
+        repeat(6) { house.again("04-AA"); house.again("04-BB") }
         quiet("two left there together")
     }
 
@@ -177,7 +184,7 @@ class CardsTest {
         listening()
         quiet("it was there before the TV came on")
         assertTrue(house.asked.any { it.startsWith("history") })
-        house.scan("04-BB")
+        house.again("04-BB")
         quiet("and still is")
         Hub.house.unwatch(); looper.idleFor(Duration.ofSeconds(61))
         until("off again") { house.waiting == 0 }
@@ -295,21 +302,21 @@ class CardsTest {
         Hub.prefs.edit().putBoolean("cards.on", false).commit()
         a.key(ok, 700); repeat(12) { a.key(down); assertFalse("nothing about cards where there's no reader", chooser.picked!!.id == "tag") }; a.key(KeyEvent.KEYCODE_BACK)
         Hub.prefs.edit().putBoolean("cards.on", true).commit()
-        house.scan("04-CC", reader = "a new one", ago = 5_000)
+        house.scan("04-CC", reader = "a new one", ago = 5_000); heard()
         menu(0)
         assertEquals("a film is only ever itself", "stop", chooser.picked!!.id)
         // One left there from before isn't the one they're about to tap, until they lift it.
-        repeat(4) { house.scan("04-CC", reader = "a new one", ago = 4_000L - it * 1_000) }
-        looper.idleFor(Duration.ofMillis(300)); Thread.sleep(100); looper.idleFor(Duration.ofMillis(300))
+        repeat(4) { house.again("04-CC", reader = "a new one") }
+        heard()
         assertTrue("still waiting", chooser.open)
         house.scan("04-NEW", reader = "a new one")
         until("it's on") { !chooser.open }
         assertEquals("movie-2", Hub.tags.all.last().let { assertEquals("04-NEW", it.id); it.plays })
         quiet("that tap was for putting it on, not for playing it")
         assertEquals("so that's this TV's reader now", "a new one", Hub.tags.reader)
-        house.scan("04-NEW", reader = "a new one", ago = -1_000)
+        house.again("04-NEW", reader = "a new one")
         quiet("it hasn't been lifted yet")
-        house.scan("04-NEW", reader = "a new one", ago = -5_000)
+        house.again("04-NEW", reader = "a new one", after = 4_000)
         assertEquals("trying it out straight away", "movie-2", next("the film").film().first)
         Hub.silo.player.left()
         // An episode, which most likely means its show, on a card with something on it already.

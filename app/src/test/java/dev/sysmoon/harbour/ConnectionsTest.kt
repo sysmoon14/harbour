@@ -211,6 +211,21 @@ class ConnectionsTest {
         Hub.prefs.edit().remove("ha.url").remove("ha.token").remove("ha.chips").commit(); Hub.house.restart()
     }
 
+    @Test fun `a line that was given up on while connecting doesn't take the new one's place`() {
+        Hub.prefs.edit().putString("ha.url", house()).putString("ha.token", "ha-token").putString("ha.chips", "light.den_lamp").putString("ha.weather", "").commit()
+        home.slow = 1_500
+        Hub.house.restart(); Hub.house.watch()
+        until("the first is being put through") { home.slow == 0L }
+        Hub.house.restart()
+        until("the second is up") { home.listening == 1 }
+        // The first comes through at last, and nobody wants it any more.
+        repeat(100) { looper.idleFor(Duration.ofMillis(5)); Thread.sleep(20) }
+        assertEquals(1, home.listening)
+        Hub.house.unwatch(); looper.idleFor(Duration.ofSeconds(61))
+        until("nothing is left open") { home.listening == 0 }
+        Hub.prefs.edit().remove("ha.url").remove("ha.token").remove("ha.chips").remove("ha.weather").commit(); Hub.house.restart()
+    }
+
     @Test fun `silo sign-in, rows, a new token, and changing profile`() {
         unlock()
         assertEquals("ABCD-1234", page("/api/silo", JSONObject().put("url", silo())).second.getJSONObject("silo").getString("code"))

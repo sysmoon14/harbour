@@ -112,10 +112,8 @@ class HouseLink {
     private var running = false
 
     private fun end() {
-        run++
         running = false
-        val w = wire
-        wire = null
+        val w = synchronized(this) { run++; wire.also { wire = null } }
         if (w != null) Hub.background("Closing Home Assistant") { w.close() }
     }
 
@@ -155,8 +153,8 @@ class HouseLink {
         val doors = watched.values.flatten().flatMap { listOf(it.camera, it.full) }.filter { it.isNotEmpty() }
         var own: Wire? = null
         try { Wire.open(url, "/api/websocket").use { w ->
-            wire = w
-            if (run != mine) return
+            // Told to stop, or to start again, while it was still being put through: then the line to close next time is the newer one.
+            synchronized(this) { if (run != mine) return; wire = w }
             while (true) {
                 val m = JSONObject(w.receive() ?: throw IOException("Closed"))
                 when (m.getString("type")) {

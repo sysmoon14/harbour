@@ -109,6 +109,8 @@ class PretendHouse(private val token: String = "ha-token") {
     val states = LinkedHashMap<String, JSONObject>()
     val asked = CopyOnWriteArrayList<String>()
     @Volatile var broken = false
+    /** How long the next line takes to be put through. Only that one. */
+    @Volatile var slow = 0L
     /** Lights that are really plugs: they say they can dim, and only ever go on and off. */
     val plugs = CopyOnWriteArrayList<String>()
     /** What every camera sees. */
@@ -120,8 +122,14 @@ class PretendHouse(private val token: String = "ha-token") {
     val history = java.util.concurrent.ConcurrentHashMap<String, CopyOnWriteArrayList<String>>()
     @Volatile var forgetful = false
     /** A card is held to a reader, now or [ago] milliseconds ago, whether or not anyone is listening. */
-    fun scan(card: String, reader: String = "reader-1", ago: Long = 0) {
-        val at = java.time.Instant.ofEpochMilli(System.currentTimeMillis() - ago).atOffset(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSxxx"))
+    fun scan(card: String, reader: String = "reader-1", ago: Long = 0) = read(card, reader, System.currentTimeMillis() - ago)
+    /** It's read again, [after] that many milliseconds more, however long the machine running this has taken over it. */
+    fun again(card: String, reader: String = "reader-1", after: Long = 1_000) = read(card, reader, reads.getValue("$reader $card") + after)
+    /** When each reader last read each card. */
+    val reads = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private fun read(card: String, reader: String, time: Long) {
+        reads.merge("$reader $card", time, ::maxOf)
+        val at = java.time.Instant.ofEpochMilli(time).atOffset(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSxxx"))
         val id = "tag." + card.lowercase().replace('-', '_')
         history.getOrPut(id) { CopyOnWriteArrayList() } += at
         put(id, at, """{"tag_id":"$card","last_scanned_by_device_id":"$reader","friendly_name":"Tag $card"}""")
@@ -154,7 +162,7 @@ class PretendHouse(private val token: String = "ha-token") {
 
     fun answer(x: Asked): Answer {
         if (broken) return Answer(502, "")
-        if (x.path == "/api/websocket") return Answer(101, talk = ::converse)
+        if (x.path == "/api/websocket") { val wait = synchronized(this) { slow.also { slow = 0 } }; Thread.sleep(wait); return Answer(101, talk = ::converse) }
         if (x.headers["authorization"] != "Bearer $token") return Answer(401, "")
         if (x.path == "/api/template") return Answer(200, when {
             "states.camera" in x.body -> """["camera.front", "Front", "den", 2, "d1"]${"\n"}["camera.bell", "Bell", "den", 0, "d2"]"""
