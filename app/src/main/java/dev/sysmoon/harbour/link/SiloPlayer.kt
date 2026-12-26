@@ -17,6 +17,7 @@ import dev.sysmoon.harbour.core.Film
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.SiloCards
 import dev.sysmoon.harbour.core.SiloFacts
+import dev.sysmoon.harbour.core.Tag
 import dev.sysmoon.harbour.play.Frames
 import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.play.Talents
@@ -47,7 +48,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     private val asked = ConcurrentHashMap<String, FutureTask<JSONObject>>()
 
     /** Finding out what the TV can do takes a moment, so it's done before anyone wants a film. */
-    fun warm() { if (on) Hub.background("What this TV can play") { Talents.of(context) } }
+    fun warm() { if (on || Hub.tags.on) Hub.background("What this TV can play") { Talents.of(context) } }
 
     /** Main thread. Silo is asked at once, while the player is still getting itself on screen. [behind] is where there may be a picture for it to open with. */
     fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList()): Intent {
@@ -55,13 +56,25 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind, behind, silo.base)
     }
 
+    /** Main thread. What's on a card, which always plays here: Silo's own app would want to know who's watching. */
+    fun open(tag: Tag, who: Profile, behind: List<File>): Intent {
+        val c = tag.card
+        val id = begin(tag.plays, who.id, null, silo.proof(who.id), show = tag.show && tag.next, any = if (tag.show && !tag.next) tag.type else "")
+        return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), 0.0, c?.logo.orEmpty(), rewind, behind, silo.base)
+    }
+
+    /** What is on, or on its way: the film itself, the show it's from, and what was asked for. */
+    @Volatile private var playing = emptySet<String>()
+    fun has(id: String) = id in playing
+
     /** On a worker. The film's own lettering and the face of whoever is watching, which the home screen has already. */
     fun look(person: String, logo: String): Pair<File?, File?> = Hub.art.lettering(logo) to silo.profiles.firstOrNull { it.id == person }?.let(Hub.art::faceFile)
 
-    /** Asks for [film] on [person]'s behalf, and gives the name to collect the answer by. [at] null carries on from where they were, and [file] empty is whichever Silo would choose. */
-    fun begin(film: String, person: String, at: Double?, proof: String? = null, file: String = "", show: Boolean = false): String {
+    /** Asks for [film] on [person]'s behalf, and gives the name to collect the answer by. [at] null carries on from where they were, and [file] empty is whichever Silo would choose. With [show] it's the next episode of one, and with [any], a "series" or "season", whichever comes up. */
+    fun begin(film: String, person: String, at: Double?, proof: String? = null, file: String = "", show: Boolean = false, any: String = ""): String {
         val id = UUID.randomUUID().toString()
-        val task = FutureTask { opening(id, if (show) episode(film, person, proof) else film, person, at, proof, file) }
+        playing = setOf(film)
+        val task = FutureTask { opening(id, if (any.isNotEmpty()) draw(film, any, person, proof) else if (show) episode(film, person, proof) else film, person, at, proof, file, film) }
         asked.clear()
         asked[id] = task
         Thread(task, "silo film").start()
@@ -77,6 +90,14 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     private fun episode(show: String, person: String, proof: String?): String =
         silo.call("/catalog/items/${Uri.encode(show)}", person, null, proof = proof).optString("play_content_id").ifEmpty { show }
 
+    /** Any one of a show, which is Silo's to pick: it doesn't pick the same one twice running. */
+    private fun draw(show: String, kind: String, person: String, proof: String?): String {
+        val o = silo.call("/shuffles", person, JSONObject().put("scope", JSONObject().put("kind", kind).put("id", show)), proof = proof)
+        // Only the one was wanted, and nothing waits for this.
+        Hub.background("Finished choosing") { silo.call("/shuffles/${Uri.encode(o.getString("id"))}", person, null, "DELETE", proof) }
+        return o.getJSONObject("current").getString("content_id")
+    }
+
     // On a worker, both. Silo says far more about each than would fit through to the player, so only what it shows is sent on.
 
     fun faces(film: String, person: String, proof: String?): List<Actor> {
@@ -90,12 +111,14 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
             .also { Log.i("Harbour", "What else they're in, ${it.size} of them, after ${SystemClock.elapsedRealtime() - began} ms") }
     }
 
-    private fun opening(id: String, film: String, person: String, at: Double?, proof: String?, file: String): JSONObject {
+    private fun opening(id: String, film: String, person: String, at: Double?, proof: String?, file: String, wanted: String): JSONObject {
         val began = SystemClock.elapsedRealtime()
         val about = silo.call("/watch/${Uri.encode(film)}", person, null, proof = proof)
         val known = SystemClock.elapsedRealtime()
         Film.choose(about, file)
         val f = Film.of(about) ?: return JSONObject().put("failed", "There's nothing there to play")
+        // Unless something else has been asked for since.
+        if (asked.containsKey(id)) playing = setOf(wanted, film, f.series)
         val skills = Talents.of(context)
         fun start(home: String) = silo.call("/playback/start", person, skills.join(Attempt(id, home, person) { UUID.randomUUID().toString() }.start(f.file, at ?: Film.again(about), null)), proof = proof)
         var home = Hub.prefs.getString("silo.home", null) ?: home(person, proof)
@@ -125,7 +148,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     }
 
     /** The player has gone from the screen, and not just on to another film. If that was for somewhere other than home, coming home later is coming home. */
-    fun left() { Hub.main.post { if (Hub.onHome == null) Hub.askWho = true } }
+    fun left() { playing = emptySet(); Hub.main.post { if (Hub.onHome == null) Hub.askWho = true } }
 
     /** What the player couldn't manage, Silo's own app takes over, from the same place. False if it isn't on this TV. */
     fun hand(film: String, title: String, at: Double, person: String): Boolean {

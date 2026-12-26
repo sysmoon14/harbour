@@ -143,6 +143,43 @@ Turn on **Show notifications on this TV** on the phone page. The TV joins Home A
 
 Turning it off on the phone page stops them. To remove the TV from Home Assistant as well, delete its device there, under the Mobile App integration.
 
+## Cards for a reader
+
+With an NFC reader by the TV that Home Assistant knows about, such as an ESPHome one, a card can play a film. Hold it to the reader and the film starts, over whatever is on.
+
+* Turn on **Play cards on this TV** on the phone page. Then hold OK on a film or show, choose **Put it on a card**, and tap the card. That also says which reader is this TV's, so one in another room doesn't play here.
+* A card for a show plays any episode, or the next one if you choose that instead.
+* A card left on the reader plays once, and so do two left there together. To play one again, take it off for ten seconds first. A card for what's already on does nothing.
+* Cards play as one person, without asking who's watching: a child, if there is one in Silo. It can't be someone with a PIN. The phone page changes who, lists what's on each card, and can have cards ignored while something in Home Assistant is on, such as a games console.
+* They always play in Harbour's own player, whatever this TV does with other films.
+
+Harbour hears about a card over the line to Home Assistant it already has open, so there is nothing to set up there. That line closes when the TV is off. To have a card turn the TV on, add an automation that does only that, and Harbour plays the card when it wakes:
+
+```yaml
+mode: queued
+triggers:
+  - trigger: event
+    event_type: tag_scanned
+    event_data:
+      device_id: 0123456789abcdef     # the reader's device in Home Assistant
+conditions:
+  - condition: state
+    entity_id: media_player.den_tv
+    state: "off"
+  # Only a card just put down. Without this, one left on the reader would keep turning the TV back on.
+  - condition: template
+    value_template: >
+      {% set seen = states.tag | selectattr('attributes.tag_id', 'eq', trigger.event.data.tag_id)
+         | map(attribute='state') | first | default('') | as_datetime(none) %}
+      {{ seen is none or now() - seen > timedelta(seconds=10) }}
+actions:
+  - action: media_player.turn_on
+    target:
+      entity_id: media_player.den_tv
+```
+
+Harbour looks at Home Assistant's history to tell a card that turned the TV on from one that has been lying there all day.
+
 ## Live TV
 
 Ferry's favourites show their badges, what's on now and how far through it is. The programme needs a Ferry with `/api/favourites/now`; an older one shows just the channels.

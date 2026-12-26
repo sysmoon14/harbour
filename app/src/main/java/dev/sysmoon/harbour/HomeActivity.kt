@@ -41,6 +41,7 @@ import dev.sysmoon.harbour.core.Idling
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.SiloFacts
+import dev.sysmoon.harbour.core.Tag
 import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.core.Zone
 import dev.sysmoon.harbour.link.Apps
@@ -233,6 +234,7 @@ class HomeActivity : Activity() {
         Hub.house.unwatch()
         Hub.onHome = null
         Hub.onRest = null
+        Hub.tags.waiting = null
         if (Hub.updates.front === this) Hub.updates.front = null
         if (!Hub.errand || !getSystemService(PowerManager::class.java).isInteractive) Hub.askWho = true
         doorstep.away()
@@ -822,6 +824,7 @@ class HomeActivity : Activity() {
                 about?.let { act(choice.id, it) }
             }
             "later" -> tune(choice.id)
+            "tag" -> if (choice.id == "way") { ways = ways.drop(1) + ways.first(); chooser.update(cardChoices()) } else { chooser.close(); takeData(now = true) }
             "apps" -> {
                 Hub.apps.show(everyApp.first { it.id == choice.id }, choice.on == false)
                 chooser.update(ticks())
@@ -895,6 +898,7 @@ class HomeActivity : Activity() {
             if (card.position > 0) Choice("start", "Play from the beginning") else null,
             if (Hub.silo.player.on && card.target.isNotEmpty()) Choice("silo", "Play it in Silo") else null,
             Choice("page", "Open its page in Silo"),
+            if (Hub.tags.able) Choice("tag", "Put it on a card") else null,
             if (f.type == "movie" || f.type == "series") Choice("want", if (f.listed) "Take off your watchlist" else "Add to your watchlist") else null,
             if (show) null else Choice("seen", if (f.seen) "Mark as not watched" else "Mark as watched"),
             // Silo hides the whole show until you watch some of it again.
@@ -911,12 +915,44 @@ class HomeActivity : Activity() {
             "play" -> open(card)
             "start" -> open(card.copy(position = 0.0), fresh = true)
             "silo" -> { director.stop(); if (Hub.silo.play(card, checkNotNull(Hub.silo.profile))) playing = card else toast.say("Silo isn't on this TV") }
+            "tag" -> putOnCard(card)
             "page" -> runCatching { startActivity(Hub.silo.page(card)) }.onFailure { toast.say("Silo wouldn't open") }
             "want" -> Hub.silo.want(card, !f.listed, said(if (f.listed) "Off your watchlist" else "On your watchlist", f.copy(listed = !f.listed)))
             "seen" -> Hub.silo.seen(card, !f.seen, said(if (f.seen) "Marked as not watched" else "Marked as watched", f.copy(seen = !f.seen)))
             "drop" -> { Hub.silo.drop(card, said("Off Carry on until you play it again", null)); takeData(now = true) }
         }
     }
+
+    // Putting something on a card for the reader.
+
+    /** What each tap of the card would play, the likeliest first. */
+    private var ways = emptyList<Pair<String, Tag>>()
+
+    private fun putOnCard(card: Card) {
+        val f = card.silo ?: return
+        // An episode is how a show turns up on Carry on, so it's probably the show they mean.
+        val show = if (f.type == "episode") f.series else if (f.type == "movie") "" else f.id
+        val kind = if (f.type == "season") "season" else "series"
+        // What's here describes the episode, so the show is looked up.
+        val known = card.takeIf { f.type != "episode" }
+        ways = listOfNotNull(
+            if (show.isEmpty()) null else "Any episode" to Tag("", show, kind, card = known),
+            if (show.isEmpty()) null else "The next episode" to Tag("", show, kind, next = true, card = known),
+            if (f.type == "movie" || f.type == "episode") "Just this" to Tag("", f.id, f.type, card = card) else null)
+        chooser.show("tag", "Tap the card on the reader", "${card.title} goes on it", Chooser.Shape.LIST, cardChoices(), if (ways.size > 1) 1 else 0)
+        Hub.tags.waiting = { id, by ->
+            if (!chooser.open || chooser.kind != "tag") false else {
+                val had = Hub.tags.put(ways.first().second.copy(id = id), by)
+                chooser.close()
+                takeData(now = true)
+                val was = had?.takeIf { it.plays != ways.first().second.plays }?.card?.title.orEmpty()
+                toast.say("${card.title} is on that card now" + if (was.isEmpty()) "" else ", instead of $was")
+                true
+            }
+        }
+    }
+
+    private fun cardChoices() = listOfNotNull(if (ways.size > 1) Choice("way", "Each tap plays", ways.first().first) else null, Choice("stop", "Not now"))
 
     /** Moves the held app one place, taking the highlight with it. */
     private fun shift(dir: Dir) {

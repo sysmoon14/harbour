@@ -102,7 +102,9 @@ class Talk(private val from: java.io.DataInputStream, private val to: OutputStre
  * shapes, and like the real one it only tells you about what you asked to hear.
  */
 class PretendHouse(private val token: String = "ha-token") {
-    private class Listener(val talk: Talk, val id: Int, val entities: Set<String>)
+    private class Listener(val talk: Talk, val id: Int, val entities: Set<String>, val domains: Set<String> = emptySet()) {
+        fun hears(entity: String) = entity in entities || entity.substringBefore('.') in domains
+    }
     private val listeners = CopyOnWriteArrayList<Listener>()
     val states = LinkedHashMap<String, JSONObject>()
     val asked = CopyOnWriteArrayList<String>()
@@ -111,7 +113,19 @@ class PretendHouse(private val token: String = "ha-token") {
     val plugs = CopyOnWriteArrayList<String>()
     /** What every camera sees. */
     var picture: ByteArray? = null
-    val listening get() = listeners.size
+    /** How many are hearing about what they chose, and how many about every card. */
+    val listening get() = listeners.count { it.domains.isEmpty() }
+    val waiting get() = listeners.count { it.domains.isNotEmpty() }
+    /** Every time each card was read, and whether anyone may ask. */
+    val history = java.util.concurrent.ConcurrentHashMap<String, CopyOnWriteArrayList<String>>()
+    @Volatile var forgetful = false
+    /** A card is held to a reader, now or [ago] milliseconds ago, whether or not anyone is listening. */
+    fun scan(card: String, reader: String = "reader-1", ago: Long = 0) {
+        val at = java.time.Instant.ofEpochMilli(System.currentTimeMillis() - ago).atOffset(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSxxx"))
+        val id = "tag." + card.lowercase().replace('-', '_')
+        history.getOrPut(id) { CopyOnWriteArrayList() } += at
+        put(id, at, """{"tag_id":"$card","last_scanned_by_device_id":"$reader","friendly_name":"Tag $card"}""")
+    }
     /** Registrations by webhook, and who is hearing messages on them. */
     val registered = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
     private val readers = CopyOnWriteArrayList<Listener>()
@@ -135,7 +149,7 @@ class PretendHouse(private val token: String = "ha-token") {
             if (lost.isNotEmpty()) diff.put("-", JSONObject().put("a", JSONArray(lost)))
             JSONObject().put("c", JSONObject().put(id, diff))
         }
-        listeners.filter { id in it.entities }.forEach { l -> runCatching { l.talk.say(JSONObject().put("id", l.id).put("type", "event").put("event", event)) } }
+        listeners.filter { it.hears(id) }.forEach { l -> runCatching { l.talk.say(JSONObject().put("id", l.id).put("type", "event").put("event", event)) } }
     }
 
     fun answer(x: Asked): Answer {
@@ -152,6 +166,13 @@ class PretendHouse(private val token: String = "ha-token") {
         })
         if (x.path.startsWith("/api/camera_proxy/")) { asked += "still ${x.path.substringAfterLast('/')} ${x.query}"; return Answer(if (picture == null) 500 else 200, file = picture) }
         if (x.path == "/api/mobile_app/registrations") { val hook = "hook-${registered.size + 1}"; registered[hook] = JSONObject(x.body); return Answer(201, """{"webhook_id":"$hook","cloudhook_url":null,"remote_ui_url":null,"secret":null}""") }
+        if (x.path.startsWith("/api/history/period/")) {
+            asked += "history ${x.query}"
+            if (forgetful) return Answer(404, "")
+            val id = x.query.substringAfter("filter_entity_id=").substringBefore('&')
+            val from = x.path.substringAfterLast('/')
+            return Answer(200, "[[" + history[id].orEmpty().filter { java.time.OffsetDateTime.parse(it).toInstant() >= java.time.Instant.parse(from) }.joinToString(",") { """{"state":"$it","last_changed":"$it"}""" } + "]]")
+        }
         if (x.path == "/washing.jpg") return Answer(200, file = picture)
         val (domain, service) = x.path.removePrefix("/api/services/").split('/').takeIf { it.size == 2 } ?: return Answer(404, "")
         asked += "$domain.$service ${x.body}"
@@ -172,7 +193,7 @@ class PretendHouse(private val token: String = "ha-token") {
         t.say(JSONObject().put("type", "auth_required").put("ha_version", "2026.12.2"))
         if (t.hear().optString("access_token") != token) return t.say(JSONObject().put("type", "auth_invalid").put("message", "Invalid access token"))
         t.say(JSONObject().put("type", "auth_ok").put("ha_version", "2026.12.2"))
-        var mine: Listener? = null
+        val mine = ArrayList<Listener>()
         var reader: Listener? = null
         try {
             while (true) {
@@ -186,13 +207,15 @@ class PretendHouse(private val token: String = "ha-token") {
                         if (known) reader = Listener(t, id, emptySet()).also { readers += it }
                     }
                     "subscribe_entities" -> synchronized(states) {
-                        val ids = m.getJSONArray("entity_ids").let { a -> List(a.length()) { a.getString(it) } }.toSet()
+                        fun words(a: JSONArray?) = if (a == null) emptySet() else List(a.length()) { a.getString(it) }.toSet()
+                        val one = Listener(t, id, words(m.optJSONArray("entity_ids")), words(m.optJSONObject("include")?.optJSONArray("domains")))
                         t.say(JSONObject().put("id", id).put("type", "result").put("success", true).put("result", JSONObject.NULL))
-                        t.say(JSONObject().put("id", id).put("type", "event").put("event", JSONObject().put("a", JSONObject().also { all -> ids.forEach { e -> states[e]?.let { all.put(e, it) } } })))
-                        mine = Listener(t, id, ids).also { listeners += it }
+                        t.say(JSONObject().put("id", id).put("type", "event").put("event", JSONObject().put("a", JSONObject().also { all -> states.forEach { (e, s) -> if (one.hears(e)) all.put(e, s) } })))
+                        mine += one
+                        listeners += one
                     }
                 }
             }
-        } finally { mine?.let { listeners -= it }; reader?.let { readers -= it } }
+        } finally { listeners -= mine.toSet(); reader?.let { readers -= it } }
     }
 }

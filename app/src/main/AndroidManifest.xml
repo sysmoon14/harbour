@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Saying what to look for on the search page. Only while its microphone is lit, and Android asks the first time. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Ends a screensaver when a card is tapped. Harbour never keeps the TV awake with it. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

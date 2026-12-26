@@ -31,6 +31,7 @@ import dev.sysmoon.harbour.link.IconPacks
 import dev.sysmoon.harbour.link.ImmichLink
 import dev.sysmoon.harbour.link.SiloLink
 import dev.sysmoon.harbour.link.Updates
+import dev.sysmoon.harbour.link.TagLink
 import dev.sysmoon.harbour.link.WishLink
 import dev.sysmoon.harbour.setup.SetupPage
 import java.io.File
@@ -66,6 +67,7 @@ object Hub {
     lateinit var silo: SiloLink private set
     lateinit var ferry: FerryLink private set
     lateinit var wishes: WishLink private set
+    lateinit var tags: TagLink private set
     lateinit var house: HouseLink private set
     lateinit var immich: ImmichLink private set
     lateinit var apps: Apps private set
@@ -135,6 +137,7 @@ object Hub {
         silo = SiloLink(context)
         ferry = FerryLink()
         wishes = WishLink(silo)
+        tags = TagLink()
         house = HouseLink()
         immich = ImmichLink()
         packs = IconPacks(context)
@@ -195,6 +198,7 @@ object Hub {
         ferry.take()
         wishes.refresh()
         wishes.watch(soon = true)
+        tags.fill()
         updates.look()
     }
 

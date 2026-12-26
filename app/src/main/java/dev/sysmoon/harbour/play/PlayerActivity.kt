@@ -343,6 +343,8 @@ class PlayerActivity : Activity() {
             main.post {
                 if (mine != turn || gone) { if (n != null) stop(n, null, ""); return@post }
                 if (pressed > 0) steps += ", Silo $told ms"
+                // A show was asked for, and this is the one of it that wouldn't play.
+                if (n == null) o.optJSONObject("film")?.optString("content_id")?.takeIf { it.isNotEmpty() }?.let { intent.putExtra(FILM, it) }
                 if (n != null) begun(n) else giveUp(o.optString("failed").ifEmpty { no })
             }
         }

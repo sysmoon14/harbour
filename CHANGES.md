@@ -1,5 +1,14 @@
 # Changes
 
+## 0.12.0: Cards
+
+With a card reader by the TV that Home Assistant knows about, a tap of a card plays a film in Harbour, over whatever is on.
+
+- Turn on **Play cards on this TV** on the set-up page on your phone. Then hold OK on a film or show, choose **Put it on a card**, and tap the card. For a show, it's any episode or the next one.
+- A card left on the reader plays once, however long it stays, and two left together don't fight. A card for what's already on does nothing.
+- Cards play as a child, if Silo has one, without asking who's watching. The set-up page changes who, lists what's on each card, and can ignore cards while something in Home Assistant is on.
+- A card can turn the TV on too, with a small automation in Home Assistant. The README has one to copy.
+
 ## 0.11.0: Who's that?
 
 While something plays in Harbour:

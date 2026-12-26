@@ -17,6 +17,7 @@ import dev.sysmoon.harbour.core.Idling
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.Notice
 import dev.sysmoon.harbour.core.SceneKind
+import dev.sysmoon.harbour.core.Tag
 import dev.sysmoon.harbour.link.FrontDoor
 import dev.sysmoon.harbour.link.ImmichLink
 import dev.sysmoon.harbour.link.SiloLink
@@ -62,6 +63,13 @@ class SetupActions(private val closed: () -> Boolean) {
                 Hub.main.post { Hub.house.restart() }
             }
             "/api/dims" -> o.getString("light").takeIf { it.startsWith("light.") && House.ENTITY.matches(it) }?.let { light -> onMain { Hub.house.dims(light, o.getBoolean("on")) } }
+            // Cards for a reader by the TV. Only what is sent is changed.
+            "/api/cards" -> onMain {
+                val t = Hub.tags
+                fun said(key: String) = if (o.has(key)) o.getString(key) else null
+                val cards = o.optJSONArray("cards")?.let { Tag.list(it.toString()) } ?: said("remove")?.let { id -> t.all.filter { it.id != id } }
+                t.change(cards, if (o.has("on")) o.getBoolean("on") else null, said("who"), said("unless"), said("reader"))
+            }
             // Just as it would look, but nobody has to go outside.
             "/api/callers/test" -> Caller.of(o)?.let { c -> onMain { Hub.say(Notice.of(c)) } }
             // Empty means none at all.
@@ -178,6 +186,8 @@ class SetupActions(private val closed: () -> Boolean) {
                 .put("rewind", Hub.silo.player.rewind).put("rewinds", choices(Rewind.ALL.map { it to Rewind.said(it) }))
                 .put("ask", Hub.prefs.getBoolean("who.ask", true)).put("only", Hub.prefs.getBoolean("child.only", false)).put("rows", JSONArray(Hub.shelves[Hub.LIBRARY].map { "${it.title} (${it.cards.size})" })).put("carry", Hub.cards(Hub.CARRY_ON).size)
                 .put("profile", Hub.silo.profile?.id).put("profiles", JSONArray().apply { Hub.silo.profiles.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("pin", it.pin).put("child", it.child)) } }))
+            .put("cards", JSONObject().put("on", Hub.tags.on).put("who", Hub.tags.who?.id).put("unless", Hub.tags.unless).put("reader", Hub.tags.reader)
+                .put("all", JSONArray(Hub.tags.all.map { JSONObject().put("id", it.id).put("title", it.card?.title ?: it.plays).put("how", if (!it.show) "" else if (it.next) "The next episode" else "Any episode") })))
             .put("ferry", !Hub.prefs.getString("ferry.token", "").isNullOrEmpty())
             .put("backgrounds", JSONObject().put("mode", Hub.prefs.getString("bg.mode", Mode.MIX.name)).put("slow", Hub.prefs.getBoolean("bg.slow", false))
                 .put("note", listOf(SceneKind.PHOTO, SceneKind.AERIAL).mapNotNull { Hub.prefs.getString("bg.note.$it", null) }.joinToString(". "))

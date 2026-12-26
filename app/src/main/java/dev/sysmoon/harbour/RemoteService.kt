@@ -76,7 +76,7 @@ class RemoteService : AccessibilityService() {
 
     private var listening = false
     private val screen = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) { awake = intent.action == Intent.ACTION_SCREEN_ON; attend(); if (awake) catchUp() }
+        override fun onReceive(context: Context, intent: Intent) { awake = intent.action == Intent.ACTION_SCREEN_ON; if (awake) Hub.tags.woke(); attend(); if (awake) catchUp() }
     }
     private var awake = false
     /** What came due, or came in, while the TV was off. */

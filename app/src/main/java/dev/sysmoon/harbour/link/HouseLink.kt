@@ -39,7 +39,7 @@ class HouseLink {
     @Volatile var plain = emptySet<String>()
         private set
     val callers get() = runCatching { Caller.list(Hub.prefs.getString("ha.callers", "").orEmpty()) }.getOrDefault(emptyList())
-    /** True when this TV should hear about the door, or messages, even with nobody looking at its controls. */
+    /** True when this TV should hear about the door, messages, or cards, even with nobody looking at its controls. */
     var guarding = false
         private set
     /** Home Assistant may send this TV notifications. */
@@ -92,7 +92,7 @@ class HouseLink {
 
     /** Reads what the settings say, once, so asking later costs nothing. */
     private fun settled() {
-        guarding = callers.any { it.on } || told
+        guarding = callers.any { it.on } || told || Hub.tags.on
         plain = Hub.prefs.getString("ha.plain", "").orEmpty().split(',').filterTo(HashSet()) { it.isNotEmpty() }
     }
 
@@ -151,6 +151,7 @@ class HouseLink {
         val looks = cameras
         val watched = callers.filter { it.on }.groupBy { it.sensor }
         val outside = outside()
+        val unless = Hub.tags.unless
         val doors = watched.values.flatten().flatMap { listOf(it.camera, it.full) }.filter { it.isNotEmpty() }
         var own: Wire? = null
         try { Wire.open(url, "/api/websocket").use { w ->
@@ -164,20 +165,31 @@ class HouseLink {
                     "auth_ok" -> break
                 }
             }
-            w.send(JSONObject().put("id", 1).put("type", "subscribe_entities").put("entity_ids", JSONArray((order + looks + doors + watched.keys + listOf(outside).filter { it.isNotEmpty() }).distinct())).toString())
+            w.send(JSONObject().put("id", 1).put("type", "subscribe_entities").put("entity_ids", JSONArray((order + looks + doors + watched.keys + listOf(outside, unless).filter { it.isNotEmpty() }).distinct())).toString())
             own = w
             synchronized(replies) { hangUp(); questions = 1; line = w }
             val letters = if (told) subscribe(w) else -1
+            // Every card there is, and any there will be.
+            val cards = send(w, JSONObject().put("type", "subscribe_entities").put("include", JSONObject().put("domains", JSONArray(listOf("tag")))))
+            var reads: HouseStates? = null
             val states = HouseStates()
             while (run == mine) {
                 val m = JSONObject(w.receive() ?: throw IOException("Closed"))
                 if (m.optInt("id") == letters) { letter(mine, m); continue }
+                if (m.optInt("id") == cards) {
+                    // A Home Assistant too old to be asked this way says no, and there are no cards.
+                    val e = m.optJSONObject("event") ?: continue
+                    reads?.let { Hub.tags.read(it, it.take(e).filter { (id, before) -> before != it[id]?.optString("state") }.keys) }
+                        ?: HouseStates().let { reads = it; Hub.tags.opened(it, it.take(e).keys) { path -> Net.text(url + path, auth) } }
+                    continue
+                }
                 if (m.optString("type") == "result") { replies.remove(m.optInt("id"))?.complete(m); continue }
                 if (m.optInt("id") != 1 || m.optString("type") != "event") continue
                 val changed = states.take(m.getJSONObject("event"))
                 val chips = order.mapNotNull { id -> states[id]?.let { House.chip(it, room, plain = id in plain) } }
                 val seen = (looks + doors).distinct().mapNotNull { id -> states[id]?.let { House.camera(it, room) } }
                 val sky = states[outside]?.let(Weather::of)
+                if (unless in changed) Hub.tags.busy(states[unless]?.optString("state"))
                 val news = changed.flatMap { (id, before) -> watched[id].orEmpty().filter { doorkeeper.news(it, checkNotNull(states[id]), before) } }
                 Hub.main.post { if (run == mine) { heard(chips, changed.keys, seen.associateBy { it.entity }); Hub.cameras = seen.filter { it.entity in looks }; if (sky != weather) { weather = sky; Hub.changed() }; news.forEach { Hub.say(Notice.of(it)) } } }
             }
@@ -194,11 +206,10 @@ class HouseLink {
 
     // Notifications. Home Assistant treats this TV as it would a phone with its app on, and sends over the line already open.
 
-    private fun subscribe(w: Wire): Int = synchronized(replies) {
-        val id = ++questions
-        w.send(JSONObject().put("id", id).put("type", "mobile_app/push_notification_channel").put("webhook_id", post).put("support_confirm", false).toString())
-        id
-    }
+    private fun subscribe(w: Wire): Int = send(w, JSONObject().put("type", "mobile_app/push_notification_channel").put("webhook_id", post).put("support_confirm", false))
+
+    /** Asks for something that goes on answering, and gives the number its answers will have. */
+    private fun send(w: Wire, o: JSONObject): Int = synchronized(replies) { (++questions).also { w.send(o.put("id", it).toString()) } }
 
     private fun letter(mine: Int, m: JSONObject) {
         if (m.optString("type") == "event") {
