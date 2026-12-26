@@ -47,11 +47,11 @@ data class Tag(
 class Reader {
     private val last = HashMap<String, Long>()
 
-    /** A card has just been read. */
-    @Synchronized fun tapped(id: String, at: Long): Boolean {
+    /** A card has just been read. [away] is how long it must have been off the reader to count again. */
+    @Synchronized fun tapped(id: String, at: Long, away: Long = AWAY): Boolean {
         val before = last[id]
         if (before == null || at > before) last[id] = at
-        return before == null || at - before > AWAY
+        return before == null || at - before > away
     }
 
     /**
@@ -66,6 +66,8 @@ class Reader {
 
     companion object {
         const val AWAY = 10_000L
+        /** Enough to tell a card that was lifted and put back from one lying there, for someone standing at the reader setting it up. */
+        const val LIFTED = 2_500L
         /** Long enough for a TV to wake, find its network and ask. */
         const val RECENT = 30_000L
         /** How far back to look for when a card was put down. */

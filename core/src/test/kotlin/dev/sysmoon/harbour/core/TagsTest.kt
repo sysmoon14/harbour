@@ -17,6 +17,12 @@ class TagsTest {
         assertEquals(listOf(0.0 to "a"), taps(*lying("a", 0.0, 3_600.0).toTypedArray()))
     }
 
+    @Test fun `setting one up, lifting it for a moment is enough`() {
+        val r = Reader()
+        assertTrue(r.tapped("a", 0)); assertFalse(r.tapped("a", 1_500, Reader.LIFTED)); assertFalse(r.tapped("a", 3_000, Reader.LIFTED))
+        assertTrue(r.tapped("a", 6_000, Reader.LIFTED)); assertFalse(r.tapped("a", 10_000))
+    }
+
     @Test fun `two cards left together are one tap each, not a fight`() {
         val both = (lying("a", 0.0, 90.0, 0.7) + lying("b", 0.3, 90.0, 0.7)).sortedBy { it.first }
         assertEquals(listOf(0.0 to "a", 0.3 to "b"), taps(*both.toTypedArray()))

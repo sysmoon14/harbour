@@ -295,13 +295,23 @@ class CardsTest {
         Hub.prefs.edit().putBoolean("cards.on", false).commit()
         a.key(ok, 700); repeat(12) { a.key(down); assertFalse("nothing about cards where there's no reader", chooser.picked!!.id == "tag") }; a.key(KeyEvent.KEYCODE_BACK)
         Hub.prefs.edit().putBoolean("cards.on", true).commit()
+        house.scan("04-CC", reader = "a new one", ago = 5_000)
         menu(0)
         assertEquals("a film is only ever itself", "stop", chooser.picked!!.id)
+        // One left there from before isn't the one they're about to tap, until they lift it.
+        repeat(4) { house.scan("04-CC", reader = "a new one", ago = 4_000L - it * 1_000) }
+        looper.idleFor(Duration.ofMillis(300)); Thread.sleep(100); looper.idleFor(Duration.ofMillis(300))
+        assertTrue("still waiting", chooser.open)
         house.scan("04-NEW", reader = "a new one")
         until("it's on") { !chooser.open }
         assertEquals("movie-2", Hub.tags.all.last().let { assertEquals("04-NEW", it.id); it.plays })
         quiet("that tap was for putting it on, not for playing it")
         assertEquals("so that's this TV's reader now", "a new one", Hub.tags.reader)
+        house.scan("04-NEW", reader = "a new one", ago = -1_000)
+        quiet("it hasn't been lifted yet")
+        house.scan("04-NEW", reader = "a new one", ago = -5_000)
+        assertEquals("trying it out straight away", "movie-2", next("the film").film().first)
+        Hub.silo.player.left()
         // An episode, which most likely means its show, on a card with something on it already.
         menu(1)
         assertEquals("stop", chooser.picked!!.id)

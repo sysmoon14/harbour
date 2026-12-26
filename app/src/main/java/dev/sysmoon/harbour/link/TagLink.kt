@@ -43,7 +43,9 @@ class TagLink {
     private var heard = false
 
     /** A card is being given something to play: the next one tapped is for that. Says whether it was wanted. Main thread. */
-    var waiting: ((id: String, reader: String) -> Boolean)? = null
+    @Volatile var waiting: ((id: String, reader: String) -> Boolean)? = null
+    /** The card last put on, and when. They'll want to see it work. */
+    @Volatile private var taught = "" to 0L
 
     // What Home Assistant says. On its own thread.
 
@@ -63,8 +65,8 @@ class TagLink {
 
     /** Cards that have just been read. */
     fun read(states: HouseStates, changed: Set<String>) {
-        for (r in changed.mapNotNull { read(states, it) }) if (rule.tapped(r.where, r.at)) {
-            val at = SystemClock.elapsedRealtime()
+        val at = SystemClock.elapsedRealtime()
+        for (r in changed.mapNotNull { read(states, it) }) if (rule.tapped(r.where, r.at, if (waiting != null || r.id == taught.first && at - taught.second < 60_000) Reader.LIFTED else Reader.AWAY)) {
             Hub.main.post { tapped(r.id, r.reader, at) }
         }
     }
@@ -148,6 +150,7 @@ class TagLink {
         val had = all.firstOrNull { it.id == tag.id }
         // Whoever it is stands in front of this TV, so that reader is its own.
         if (by.isNotEmpty()) Hub.prefs.edit().putString("cards.reader", by).apply()
+        taught = tag.id to SystemClock.elapsedRealtime()
         filled = 0
         keep(all.filter { it.id != tag.id } + tag.copy(card = tag.card?.copy(position = 0.0, progress = -1f)))
         return had
