@@ -151,6 +151,8 @@ With an NFC reader by the TV that Home Assistant knows about, such as an ESPHome
 * A card for a show plays any episode, or the next one if you choose that instead.
 * A card left on the reader plays once, and so do two left there together. To play one again, take it off for ten seconds first. A card for what's already on does nothing.
 * Cards play as one person, without asking who's watching: a child, if there is one in Silo. It can't be someone with a PIN. The phone page changes who, lists what's on each card, and can have cards ignored while something in Home Assistant is on, such as a games console.
+* Ignoring is only for whatever else is on the TV. Over Harbour's home screen, or something playing in Harbour, a card always plays, even if the console has been left on. A card that is ignored says so on the TV, and can be tapped again straight away.
+* If a card turned the TV on, its film is made ready and then waits for the screen to light, eight seconds after the TV came on. Change that on the phone page if yours is quicker or slower. Leaving that film goes to Harbour's home screen.
 * They always play in Harbour's own player, whatever this TV does with other films.
 
 Harbour hears about a card over the line to Home Assistant it already has open, so there is nothing to set up there. That line closes when the TV is off. To have a card turn the TV on, add an automation that does only that, and Harbour plays the card when it wakes:

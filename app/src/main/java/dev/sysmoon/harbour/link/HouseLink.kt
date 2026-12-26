@@ -187,7 +187,7 @@ class HouseLink {
                 val chips = order.mapNotNull { id -> states[id]?.let { House.chip(it, room, plain = id in plain) } }
                 val seen = (looks + doors).distinct().mapNotNull { id -> states[id]?.let { House.camera(it, room) } }
                 val sky = states[outside]?.let(Weather::of)
-                if (unless in changed) Hub.tags.busy(states[unless]?.optString("state"))
+                if (unless in changed) states[unless].let { Hub.tags.busy(it?.optString("state"), it?.optJSONObject("attributes")?.optString("friendly_name").orEmpty()) }
                 val news = changed.flatMap { (id, before) -> watched[id].orEmpty().filter { doorkeeper.news(it, checkNotNull(states[id]), before) } }
                 Hub.main.post { if (run == mine) { heard(chips, changed.keys, seen.associateBy { it.entity }); Hub.cameras = seen.filter { it.entity in looks }; if (sky != weather) { weather = sky; Hub.changed() }; news.forEach { Hub.say(Notice.of(it)) } } }
             }

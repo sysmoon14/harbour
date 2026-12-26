@@ -23,6 +23,12 @@ class TagsTest {
         assertTrue(r.tapped("a", 6_000, Reader.LIFTED)); assertFalse(r.tapped("a", 10_000))
     }
 
+    @Test fun `how long a card has been off the reader`() {
+        val r = Reader()
+        assertNull("never seen", r.off("a", 1_000)); assertEquals(3_000L, r.off("a", 4_000)); assertEquals("told out of turn", -2_000L, r.off("a", 2_000))
+        assertEquals("counted from the latest", 500L, r.off("a", 4_500)); assertNull("each on its own", r.off("b", 4_600))
+    }
+
     @Test fun `two cards left together are one tap each, not a fight`() {
         val both = (lying("a", 0.0, 90.0, 0.7) + lying("b", 0.3, 90.0, 0.7)).sortedBy { it.first }
         assertEquals(listOf(0.0 to "a", 0.3 to "b"), taps(*both.toTypedArray()))

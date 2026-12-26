@@ -39,6 +39,7 @@ a{color:var(--gold)}pre{white-space:pre-wrap;word-break:break-all;background:var
 #toast.on{opacity:1}#toast.bad{background:var(--red)}
 #gone{background:var(--red);color:var(--ink);border-radius:14px;padding:14px 18px;margin-top:14px;font-weight:600}
 [hidden]{display:none!important}
+#deck{margin-top:14px}
 </style>
 <main>
 <h1 id="title">Harbour</h1>
@@ -74,7 +75,8 @@ a{color:var(--gold)}pre{white-space:pre-wrap;word-break:break-all;background:var
 <label class="pick first"><input type="checkbox" id="play-cards"><span>Play cards on this TV</span></label>
 <div id="cards-on" hidden><p>To set one up, hold OK on a film or show on the TV, choose Put it on a card, then tap the card. One left on the reader plays once. To play it again, take it off for ten seconds first.</p>
 <label>Cards play as<select id="cards-who"></select></label>
-<label id="unless-l" hidden>Ignore cards while this is on<select id="unless"></select></label>
+<label id="unless-l" hidden>Ignore cards over other apps while this is on<select id="unless"></select></label>
+<label>If a card turns the TV on, start the film<select id="cards-wait"></select></label>
 <div id="deck"></div></div></div></details>
 
 <details id="d-notes"><summary><h2>Notifications</h2><span class="tag" id="t-notes"></span></summary><div><p>Messages from your Home Assistant automations, in the corner of this TV. Turning this on adds the TV to Home Assistant's devices.</p>
@@ -171,7 +173,7 @@ function show(s) {
   const c = s.cards, anyone = s.silo.profiles.filter(p => !p.pin);
   tag('t-cards', c.on, c.all.length ? many(c.all.length, 'card') : 'On', 'Off');
   $('cards-on').hidden = !c.on; $('play-cards').checked = c.on; $('play-cards').disabled = !h.token;
-  options($('cards-who'), anyone.map(p => [p.id, p.name]), c.who); if (!busy($('unless'))) $('unless').value = c.unless;
+  options($('cards-who'), anyone.map(p => [p.id, p.name]), c.who); if (!busy($('unless'))) $('unless').value = c.unless; options($('cards-wait'), listed(c.waits), c.wait);
   $('deck').replaceChildren(...[...c.all].sort((a, b) => a.title.localeCompare(b.title)).map(k => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Remove'}); b.dataset.card = k.id; b.setAttribute('aria-label', 'Remove ' + k.title); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: k.title}), k.how ? el('small', {textContent: k.how}) : null), b) }));
   $('callers-home').hidden = s.home || !h.token;
   if (!$('ha-url').value) $('ha-url').value = h.url;
@@ -359,6 +361,7 @@ saves('early', '/api/updates', e => ({early: e.checked}));
 saves('profile', '/api/profile', e => ({id: e.value}));
 saves('play-cards', '/api/cards', e => ({on: e.checked}));
 saves('cards-who', '/api/cards', e => ({who: e.value}));
+saves('cards-wait', '/api/cards', e => ({wait: +e.value}));
 saves('unless', '/api/cards', e => ({unless: e.value}));
 on('deck', 'click', e => { const id = e.target.dataset.card; if (id) set('/api/cards', {remove: id}) });
 saves('sky', '/api/weather', e => ({entity: e.value}));

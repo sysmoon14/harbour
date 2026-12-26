@@ -1,5 +1,12 @@
 # Changes
 
+## 0.12.1: Cards over Harbour
+
+- A card always plays when Harbour's home screen, or something playing in Harbour, is what's on the TV. If you'd chosen to ignore cards while a games console is on, one that had been left on stopped them there too.
+- A card that is ignored now says so on the TV, and why. You can tap it again straight away, instead of waiting ten seconds.
+- When a card turns the TV on, the film waits until the screen has lit up, so you don't miss the start. It waits until eight seconds after the TV came on, which you can change on the set-up page. Nothing else waits.
+- Leaving a film whose card turned the TV on goes to Harbour's home screen, not to whichever input the TV was last on.
+
 ## 0.12.0: Cards
 
 With a card reader by the TV that Home Assistant knows about, a tap of a card plays a film in Harbour, over whatever is on.

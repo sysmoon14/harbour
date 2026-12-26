@@ -45,6 +45,7 @@ class CardsTest {
     private lateinit var silo: StandIn
     private lateinit var home: StandIn
     private val notes = CopyOnWriteArrayList<String>()
+    private val said = CopyOnWriteArrayList<String>()
     @Volatile private var draws = 0
     private val picture = ByteArrayOutputStream().also { Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.PNG, 90, it) }.toByteArray()
 
@@ -80,7 +81,7 @@ class CardsTest {
             .putString("ha.url", home.url).putString("ha.token", "ha-token").commit()
         Hub.silo.loadProfiles()
         until("signed in") { Hub.silo.profiles.size == 3 }
-        Hub.overlay = { p -> if (p is Post.Say) notes += p.notice.title }
+        Hub.overlay = { p -> if (p is Post.Say) { notes += p.notice.title; said += p.notice.message } }
         awake(true)
         set("""{"cards":[{"id":"04-AA","plays":"movie-1"},{"id":"04-BB","plays":"movie-2"},{"id":"04-CC","plays":"series-1"},{"id":"04-DD","plays":"series-1","next":true}],"reader":"reader-1","on":true}""")
         Hub.house.watch()
@@ -90,6 +91,7 @@ class CardsTest {
         Hub.overlay = null
         Hub.silo.player.left()
         Hub.tags.waiting = null
+        Hub.onHome = null
         awake(true)
         set("""{"cards":[],"reader":"","unless":"","on":false}""")
         Hub.house.unwatch()
@@ -190,8 +192,17 @@ class CardsTest {
         until("off again") { house.waiting == 0 }
         house.scan("04-AA", ago = 4_000); house.scan("04-AA", ago = 3_000); house.scan("04-BB", ago = 2_000)
         Hub.tags.woke(); Hub.house.watch()
-        assertEquals("a tap is why it's on", "movie-1", next("the film that woke it").film().first)
+        val i = next("the film that woke it")
+        assertEquals("a tap is why it's on", "movie-1", i.film().first)
+        val on = android.os.SystemClock.elapsedRealtime()
+        assertTrue("it waits for the screen", i.getLongExtra(PlayerActivity.LIT, 0) in on + 1..on + 8_000)
+        assertTrue("and nobody was watching anything before it", i.getBooleanExtra(PlayerActivity.ALONE, false))
         quiet("once")
+        assertEquals("only what there is to choose from", 8, set("""{"wait":3}""").getInt("wait"))
+        assertEquals(0, set("""{"wait":0}""").getInt("wait"))
+        until("connected again") { house.waiting == 1 }
+        house.scan("04-CC")
+        next("another, now that it's on").let { assertFalse(it.hasExtra(PlayerActivity.LIT)); assertFalse(it.getBooleanExtra(PlayerActivity.ALONE, true)) }
     }
 
     @Test fun `without any history a recent read is taken for a tap`() {
@@ -211,7 +222,7 @@ class CardsTest {
         quiet("a TV that's off stays off")
         awake(true)
         Hub.tags.woke()
-        assertEquals("movie-1", next("the film").film().first)
+        next("the film").let { assertEquals("movie-1", it.film().first); assertTrue(it.hasExtra(PlayerActivity.LIT) && it.getBooleanExtra(PlayerActivity.ALONE, false)) }
         awake(false)
         house.scan("04-BB")
         quiet("off")
@@ -229,6 +240,7 @@ class CardsTest {
         looper.idleFor(Duration.ofSeconds(1))
         house.scan("04-AA")
         quiet("someone is playing games")
+        assertEquals("and it says so", listOf("That card didn't play" to "Home Assistant says Games is on. Open Harbour, then tap it again."), notes.zip(said))
         house.put("input_boolean.games", "off", """{"friendly_name":"Games"}""")
         house.scan("04-BB")
         assertEquals("movie-2", next("done with that").film().first)
@@ -239,6 +251,44 @@ class CardsTest {
         Hub.tags.woke(); Hub.house.watch()
         assertEquals("the console was left on, but the TV wasn't", "series-1", next("the show").film().first)
         assertEquals("only what could be such a thing", "input_boolean.games", set("""{"unless":"not an entity"}""").getString("unless"))
+    }
+
+    @Test fun `over Harbour itself a card always plays, whatever has been left running`() {
+        house.put("input_boolean.games", "on", """{"friendly_name":"Games"}""")
+        house.scan("04-ZZ", ago = 90_000_000)
+        set("""{"unless":"input_boolean.games"}""")
+        until("connected again") { house.waiting == 1 && house.listening == 1 }
+        looper.idleFor(Duration.ofSeconds(1))
+        // Something else is on the TV. The card is held back, and says so once however long it lies there.
+        house.scan("04-AA")
+        quiet("they could be playing")
+        repeat(3) { house.again("04-AA") }
+        house.again("04-AA", after = 4_000)
+        quiet("they still could")
+        assertEquals(listOf("That card didn't play"), notes)
+        house.scan("04-BB")
+        quiet("nor any other")
+        assertEquals("told about that one too", 2, notes.size)
+        // They open Harbour and try again, without counting to ten.
+        Hub.onHome = {}
+        house.again("04-AA", after = 4_000)
+        assertEquals("movie-1" to "nell", next("the film").film())
+        Hub.onHome = null
+        // One after another, over what the last one started.
+        inFront(true)
+        house.scan("04-CC")
+        assertEquals("series-1", next("the show").film().first)
+        house.again("04-BB", after = 15_000)
+        assertEquals("movie-2", next("the other film").film().first)
+        Hub.silo.player.left()
+        house.again("04-BB", after = 4_000)
+        quiet("one that has played needs its ten seconds")
+        assertEquals("nothing more to say", 2, notes.size)
+        // They leave the film for the game.
+        inFront(false)
+        house.again("04-AA", after = 15_000)
+        quiet("back in the game")
+        assertEquals(3, notes.size)
     }
 
     @Test fun `another room's reader, an empty card and cards turned off`() {

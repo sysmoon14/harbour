@@ -6,17 +6,21 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.bg.Screensaver
 import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.Dawn
 import dev.sysmoon.harbour.core.House
 import dev.sysmoon.harbour.core.HouseStates
 import dev.sysmoon.harbour.core.Notice
 import dev.sysmoon.harbour.core.Reader
 import dev.sysmoon.harbour.core.SiloCards
 import dev.sysmoon.harbour.core.Tag
+import dev.sysmoon.harbour.play.PlayerActivity
 import org.json.JSONArray
 import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Cards for a reader by the TV. Home Assistant hears the reader and says so over the line that is already open, and what's
@@ -29,8 +33,10 @@ class TagLink {
     val on get() = Hub.prefs.getBoolean("cards.on", false)
     /** Home Assistant's name for this TV's own reader: the one its cards are put on with. Another room's is none of its business. */
     val reader get() = Hub.prefs.getString("cards.reader", "").orEmpty()
-    /** While this is on in Home Assistant, somebody is busy with the TV and cards wait. */
+    /** While this is on in Home Assistant, somebody is busy with the TV and cards don't play over what they're doing. */
     val unless get() = Hub.prefs.getString("cards.unless", "").orEmpty()
+    /** How long this TV's screen takes to light, in seconds. A card that turned it on waits for that. */
+    val wait get() = Hub.prefs.getInt("cards.wait", Dawn.USUAL)
     @Volatile private var busy = false
 
     /** Whose profile cards play on. Nobody is there to enter a PIN, so never someone who has one. */
@@ -61,13 +67,20 @@ class TagLink {
         Reader.time(s.optString("state"))?.let { Read(entity, a.optString("tag_id"), by, it) }?.takeIf { it.id.isNotEmpty() }
     }
 
-    fun busy(state: String?) { busy = state == "on" }
+    /** [name] is what Home Assistant calls whatever they're busy with. */
+    fun busy(state: String?, name: String = "") { busy = state == "on"; with = name }
+    @Volatile private var with = ""
+    /** Cards that came to nothing because of that, and when. Trying one again needs only a moment off the reader. */
+    private val held = ConcurrentHashMap<String, Long>()
 
     /** Cards that have just been read. */
     fun read(states: HouseStates, changed: Set<String>) {
         val at = SystemClock.elapsedRealtime()
-        for (r in changed.mapNotNull { read(states, it) }) if (rule.tapped(r.where, r.at, if (waiting != null || r.id == taught.first && at - taught.second < 60_000) Reader.LIFTED else Reader.AWAY)) {
-            Hub.main.post { tapped(r.id, r.reader, at) }
+        for (r in changed.mapNotNull { read(states, it) }) {
+            val off = rule.off(r.where, r.at) ?: Long.MAX_VALUE
+            val soon = waiting != null || r.id == taught.first && at - taught.second < 60_000
+            val again = !soon && off <= Reader.AWAY && held[r.id]?.let { at - it < 60_000 } == true
+            if (off > if (soon || again) Reader.LIFTED else Reader.AWAY) Hub.main.post { tapped(r.id, r.reader, at, again = again) }
         }
     }
 
@@ -110,22 +123,33 @@ class TagLink {
         wokeAt = SystemClock.elapsedRealtime()
         val (tag, at) = pending ?: return
         pending = null
-        if (wokeAt - at < Reader.RECENT) play(tag, at)
+        if (wokeAt - at < Reader.RECENT) play(tag, at, first = true)
     }
 
-    /** [heard] is when, by this TV's own clock, and [woke] if that was before the TV was up and listening. */
-    private fun tapped(id: String, by: String, heard: Long, woke: Boolean = false) {
+    /**
+     * [heard] is when, by this TV's own clock, and [woke] if that was before the TV was up and listening. [again] is another go so
+     * soon after one that came to nothing that it could be the card lying there, so there's no sense in telling them twice.
+     */
+    private fun tapped(id: String, by: String, heard: Long, woke: Boolean = false, again: Boolean = false) {
         if (waiting?.invoke(id, by) == true) return
         if (!on || reader.isNotEmpty() && by != reader) return
         val tag = all.firstOrNull { it.id == id }
         if (!Hub.app.getSystemService(PowerManager::class.java).isInteractive) { pending = tag?.let { it to heard }; return }
-        // If a tap is what turned the TV on, nobody was busy with it.
-        if (busy && !(woke && heard - wokeAt < Reader.RECENT)) return Unit.also { Log.i("Harbour", "A card waits: the TV is in use") }
+        // If a tap is what turned the TV on, nobody was busy with it. Nor are they if what's on it is Harbour, whatever has been left running.
+        val first = woke && heard - wokeAt < Reader.RECENT
+        if (busy && !first && !here()) {
+            Log.i("Harbour", "A card didn't play: the TV is in use")
+            if (again) return
+            held[id] = heard
+            return Hub.say(Notice("That card didn't play", "${if (with.isEmpty()) "The TV is in use" else "Home Assistant says $with is on"}. Open Harbour, then tap it again.", "card"))
+        }
+        held.clear()
         if (tag == null) return if (reader.isEmpty()) Unit else Hub.say(Notice("Nothing on this card yet", "Hold OK on a film or show, then choose Put it on a card.", "card"))
-        play(tag, heard)
+        play(tag, heard, first)
     }
 
-    private fun play(tag: Tag, heard: Long) {
+    /** [first] if this is what the TV was turned on for. */
+    private fun play(tag: Tag, heard: Long, first: Boolean) {
         val who = who ?: return Hub.say(Notice("That card can't play yet", "Sign in to Silo first, in Harbour's settings.", "card"))
         if (!Hub.silo.ready) return
         if (playing(tag)) return Unit.also { Log.i("Harbour", "A card for what's already on") }
@@ -134,14 +158,20 @@ class TagLink {
         val began = SystemClock.elapsedRealtime()
         // A screensaver would stay on top of it.
         @Suppress("DEPRECATION") runCatching { Hub.app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "harbour:card").acquire(1_000) }
-        runCatching { Hub.app.startActivity(Hub.silo.player.open(tag, who, listOf(picture(tag)))) }
+        runCatching { Hub.app.startActivity(Hub.silo.player.open(tag, who, listOf(picture(tag))).putExtra(PlayerActivity.ALONE, first).apply { if (wokeAt > 0 && wait > 0) putExtra(PlayerActivity.LIT, wokeAt + wait * 1_000L) }) }
             .onFailure { Log.w("Harbour", "A card couldn't open its film", it) }
         Log.i("Harbour", "A card opened its film ${SystemClock.elapsedRealtime() - heard} ms after it was heard of, ${SystemClock.elapsedRealtime() - began} of them here")
     }
 
     /** What's on it is on already. The player says when it goes, unless it fell over, so whether it's there counts too. */
-    private fun playing(tag: Tag): Boolean = Hub.silo.player.has(tag.plays) &&
-        Hub.app.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().any { it.processName.endsWith(":player") && it.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE }
+    private fun playing(tag: Tag): Boolean = Hub.silo.player.has(tag.plays) && watching()
+
+    /** Something is playing in Harbour, or paused, and it's what's on the screen. */
+    private fun watching(): Boolean = Hub.app.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty()
+        .any { it.processName.endsWith(":player") && it.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE }
+
+    /** Harbour is what's on the screen: its home screen, its screensaver, or something playing in it. */
+    private fun here(): Boolean = Hub.onHome != null || Screensaver.up || watching()
 
     // Changing them. On the main thread.
 
@@ -157,12 +187,13 @@ class TagLink {
     }
 
     /** Everything at once, for set-up. Null leaves a thing as it is. */
-    fun change(cards: List<Tag>? = null, on: Boolean? = null, who: String? = null, unless: String? = null, reader: String? = null) {
+    fun change(cards: List<Tag>? = null, on: Boolean? = null, who: String? = null, unless: String? = null, reader: String? = null, wait: Int? = null) {
         val e = Hub.prefs.edit()
         on?.let { e.putBoolean("cards.on", it) }
         who?.let { id -> if (Hub.silo.profiles.any { it.id == id && !it.pin }) e.putString("cards.who", id) }
         unless?.let { if (it.isEmpty() || House.ENTITY.matches(it)) e.putString("cards.unless", it) }
         reader?.let { e.putString("cards.reader", it) }
+        wait?.takeIf { it in Dawn.ALL }?.let { e.putInt("cards.wait", it) }
         e.apply()
         busy = false
         filled = 0

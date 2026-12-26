@@ -147,6 +147,12 @@ class PlayerActivity : Activity() {
     /** Whether they've pressed anything since this one began, and when it was there to be seen. */
     private var touched = false
     private var began = 0L
+    /** When the screen will be lit, if the TV has only just come on: Android is up seconds before there's anything to see. The film is made ready meanwhile, and waits. */
+    private var lit = 0L
+    private val dark get() = SystemClock.elapsedRealtime() < lit
+    private val light = Runnable { player?.playWhenReady = !paused; if (seen) raise() }
+    /** This is what the TV was turned on for, so there's nothing behind it that anyone was watching. */
+    private var alone = false
     // Something to skip: which, since where in the film, and what has been skipped by itself or waved away.
     private var skips = Skips()
     private var inside: Mark? = null
@@ -236,6 +242,8 @@ class PlayerActivity : Activity() {
         left = null
         paused = false
         rewind = intent.getIntExtra(REWIND, 0)
+        lit = intent.getLongExtra(LIT, 0L)
+        if (intent.getBooleanExtra(ALONE, false)) alone = true
         pressed = intent.getLongExtra(PRESSED, 0L)
         steps = "screen ${SystemClock.elapsedRealtime() - pressed} ms"
         Tap.ready(intent.getStringExtra(SERVER).orEmpty())
@@ -289,10 +297,13 @@ class PlayerActivity : Activity() {
         if (!isFinishing && left == null) finish()
     }
 
-    /** Back to the home screen: the one behind this, just as it was. If it fell over during the film there isn't one, so a new one. */
+    /**
+     * Back to the home screen: the one behind this, just as it was. If it fell over during the film there isn't one, so a new one. A card
+     * plays over whatever is on, and goes back to that, unless it's what turned the TV on: that would only be the input it was last left on.
+     */
     private fun leave() {
         val behind = runCatching { getSystemService(ActivityManager::class.java).appTasks.map { it.taskInfo } }.getOrNull()
-        if (behind != null && behind.none { it.numActivities > 0 && it.baseActivity?.className == HomeActivity::class.java.name })
+        if (alone || behind != null && behind.none { it.numActivities > 0 && it.baseActivity?.className == HomeActivity::class.java.name })
             startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(HomeActivity.AS_IT_WAS, true))
         finish()
     }
@@ -449,7 +460,9 @@ class PlayerActivity : Activity() {
         suit(plan.rate) {
             if (mine != turn || player !== p) return@suit
             p.setMediaItem(MediaItem.Builder().setUri(plan.url).apply { if (plan.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build(), (from * 1000).toLong())
-            p.playWhenReady = !paused
+            main.removeCallbacks(light)
+            if (dark) main.postDelayed(light, lit - SystemClock.elapsedRealtime())
+            p.playWhenReady = !paused && !dark
             p.prepare()
         }
         main.removeCallbacks(tick)
@@ -479,6 +492,17 @@ class PlayerActivity : Activity() {
         main.postDelayed({ hear.go() }, 2_500)
     }
 
+    /** The film is there, and so is a screen to see it on. */
+    private fun raise() {
+        began = SystemClock.uptimeMillis()
+        // The film speaks for itself, unless this is coming back to one.
+        val opened = curtain.up
+        curtain.lift()
+        controls.quietly = false
+        if (!opened || controls.up || paused) wake()
+        main.postDelayed(ahead, 15_000)
+    }
+
     private val watcher = object : Player.Listener {
         override fun onRenderedFirstFrame() {
             if (seen) return
@@ -491,13 +515,7 @@ class PlayerActivity : Activity() {
             }
             Log.i("Harbour", "Film: $note ($steps). ${n.plan.way}, ${n.plan.why}: ${n.plan.picture}")
             pressed = 0
-            began = SystemClock.uptimeMillis()
-            // The film speaks for itself, unless this is coming back to one.
-            val opened = curtain.up
-            curtain.lift()
-            controls.quietly = false
-            if (!opened || controls.up || paused) wake()
-            main.postDelayed(ahead, 15_000)
+            if (!dark) raise()
         }
 
         override fun onTimelineChanged(all: Timeline, why: Int) {
@@ -623,6 +641,7 @@ class PlayerActivity : Activity() {
         main.removeCallbacks(tick)
         main.removeCallbacks(report)
         main.removeCallbacks(ahead)
+        main.removeCallbacks(light)
         // Some decoders are slow to let go. That isn't something going wrong with the film.
         player?.removeListener(watcher)
         player?.release()
@@ -737,7 +756,7 @@ class PlayerActivity : Activity() {
         if (on && !paused) moved = false
         if (!on && paused) over(n)
         paused = on
-        player?.playWhenReady = !on
+        player?.playWhenReady = !on && !dark
         controls.playing = !on
         wake()
         tell(n)
@@ -1143,6 +1162,10 @@ class PlayerActivity : Activity() {
         private const val PRESSED = "pressed"
         private const val REWIND = "rewind"
         private const val BEHIND = "behind"
+        /** For a card that turned the TV on: when there will be a screen to see it on, by the clock that counts from when the TV started. */
+        const val LIT = "lit"
+        /** And that nobody was watching anything before it. */
+        const val ALONE = "alone"
         /** How often Silo hears where they've got to. */
         private const val EVERY = 10_000L
         /** After this many episodes with nobody touching the remote, the next one waits to be asked for. */

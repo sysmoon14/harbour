@@ -11,6 +11,7 @@ import dev.sysmoon.harbour.bg.Habits
 import dev.sysmoon.harbour.bg.Idle
 import dev.sysmoon.harbour.bg.Mode
 import dev.sysmoon.harbour.core.Caller
+import dev.sysmoon.harbour.core.Dawn
 import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.House
 import dev.sysmoon.harbour.core.Idling
@@ -68,7 +69,7 @@ class SetupActions(private val closed: () -> Boolean) {
                 val t = Hub.tags
                 fun said(key: String) = if (o.has(key)) o.getString(key) else null
                 val cards = o.optJSONArray("cards")?.let { Tag.list(it.toString()) } ?: said("remove")?.let { id -> t.all.filter { it.id != id } }
-                t.change(cards, if (o.has("on")) o.getBoolean("on") else null, said("who"), said("unless"), said("reader"))
+                t.change(cards, if (o.has("on")) o.getBoolean("on") else null, said("who"), said("unless"), said("reader"), if (o.has("wait")) o.getInt("wait") else null)
             }
             // Just as it would look, but nobody has to go outside.
             "/api/callers/test" -> Caller.of(o)?.let { c -> onMain { Hub.say(Notice.of(c)) } }
@@ -186,7 +187,7 @@ class SetupActions(private val closed: () -> Boolean) {
                 .put("rewind", Hub.silo.player.rewind).put("rewinds", choices(Rewind.ALL.map { it to Rewind.said(it) }))
                 .put("ask", Hub.prefs.getBoolean("who.ask", true)).put("only", Hub.prefs.getBoolean("child.only", false)).put("rows", JSONArray(Hub.shelves[Hub.LIBRARY].map { "${it.title} (${it.cards.size})" })).put("carry", Hub.cards(Hub.CARRY_ON).size)
                 .put("profile", Hub.silo.profile?.id).put("profiles", JSONArray().apply { Hub.silo.profiles.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("pin", it.pin).put("child", it.child)) } }))
-            .put("cards", JSONObject().put("on", Hub.tags.on).put("who", Hub.tags.who?.id).put("unless", Hub.tags.unless).put("reader", Hub.tags.reader)
+            .put("cards", JSONObject().put("on", Hub.tags.on).put("who", Hub.tags.who?.id).put("unless", Hub.tags.unless).put("reader", Hub.tags.reader).put("wait", Hub.tags.wait).put("waits", choices(Dawn.ALL.map { it to Dawn.said(it) }))
                 .put("all", JSONArray(Hub.tags.all.map { JSONObject().put("id", it.id).put("title", it.card?.title ?: it.plays).put("how", if (!it.show) "" else if (it.next) "The next episode" else "Any episode") })))
             .put("ferry", !Hub.prefs.getString("ferry.token", "").isNullOrEmpty())
             .put("backgrounds", JSONObject().put("mode", Hub.prefs.getString("bg.mode", Mode.MIX.name)).put("slow", Hub.prefs.getBoolean("bg.slow", false))

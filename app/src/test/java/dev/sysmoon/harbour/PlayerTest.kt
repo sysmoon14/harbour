@@ -535,6 +535,41 @@ class PlayerTest {
         p.picture(); c.pause().stop(); looper.idleFor(Duration.ofMinutes(6)); c.start(); assertTrue("not a film nobody remembers", a.isFinishing)
     }
 
+    /** As a card opens it that has just turned the TV on, whose screen lights in [ms]. */
+    private fun waking(ms: Long) {
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Hub.silo.profile!!, false)
+            .putExtra(PlayerActivity.LIT, android.os.SystemClock.elapsedRealtime() + ms).putExtra(PlayerActivity.ALONE, true)).setup()
+        until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }
+    }
+
+    @Test fun `a film whose card turned the TV on waits for the screen to light`() {
+        waking(20_000)
+        assertEquals("made ready all the same", 1, p.prepared); assertFalse(p.going)
+        p.picture(); looper.idleFor(Duration.ofSeconds(2))
+        assertFalse("nobody can see it yet", p.going); assertTrue("and there's its name when they can", curtain.up)
+        looper.idleFor(Duration.ofSeconds(20))
+        assertTrue(p.going); assertFalse(curtain.up || controls.up)
+        // It leaves nothing behind: there's only the input the TV was last on.
+        val home = android.content.ComponentName(RuntimeEnvironment.getApplication(), HomeActivity::class.java)
+        shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.app.ActivityManager::class.java)).setAppTasks(listOf(org.robolectric.shadows.ShadowAppTask.newInstance().also { shadowOf(it).setTaskInfo(android.app.ActivityManager.RecentTaskInfo().apply { baseActivity = home; numActivities = 1 }) }))
+        key(back); assertTrue(a.isFinishing)
+        assertEquals(listOf(home.className), generateSequence { shadowOf(a).nextStartedActivity }.mapNotNull { it.component?.className }.toList())
+    }
+
+    @Test fun `a slow film isn't kept waiting any longer by the screen, and one they've paused stays paused`() {
+        waking(8_000)
+        looper.idleFor(Duration.ofSeconds(9))
+        assertTrue("whenever it comes", p.going); assertTrue(curtain.up)
+        p.picture(); looper.idleFor(Duration.ofMillis(400)); assertFalse(curtain.up)
+        c.pause().stop().destroy()
+        waking(20_000)
+        p.picture(); key(KeyEvent.KEYCODE_MEDIA_PAUSE); looper.idleFor(Duration.ofSeconds(21))
+        assertFalse(p.going); assertFalse(curtain.up); assertTrue("and says so", controls.up)
+        key(ok); assertTrue(p.going)
+        c.pause().stop().destroy()
+        waking(-5_000); assertTrue("the screen is lit already", p.going)
+    }
+
     @Test fun `there is always a home to go back to`() {
         val home = android.content.ComponentName(RuntimeEnvironment.getApplication(), HomeActivity::class.java)
         val tasks = shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.app.ActivityManager::class.java))

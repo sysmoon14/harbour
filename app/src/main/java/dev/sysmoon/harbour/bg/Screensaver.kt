@@ -58,16 +58,21 @@ class Screensaver : DreamService() {
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
+        up = true
         Hub.gate.hold("dream")
         director?.start()
     }
 
-    private companion object {
-        val PLAYING = setOf(KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP,
+    companion object {
+        /** It's what's on the screen. Main thread. */
+        var up = false
+            private set
+        private val PLAYING = setOf(KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP,
             KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND)
     }
 
     override fun onDreamingStopped() {
+        up = false
         director?.stop()
         Hub.gate.release("dream")
         super.onDreamingStopped()

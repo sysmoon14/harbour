@@ -37,6 +37,14 @@ data class Tag(
     }
 }
 
+/** When a film may begin if a card is what turned the TV on, in seconds from then. The sound is ready well before the screen has lit up. */
+object Dawn {
+    /** Nought is as soon as there's a film. */
+    val ALL = listOf(0, 5, 6, 7, 8, 9, 10, 12, 15)
+    const val USUAL = 8
+    fun said(n: Int) = if (n == 0) "As soon as it's ready" else "$n seconds after the TV comes on"
+}
+
 /**
  * Which reads of a card are taps.
  *
@@ -47,12 +55,15 @@ data class Tag(
 class Reader {
     private val last = HashMap<String, Long>()
 
-    /** A card has just been read. [away] is how long it must have been off the reader to count again. */
-    @Synchronized fun tapped(id: String, at: Long, away: Long = AWAY): Boolean {
+    /** A card has just been read. How long it had been off the reader, or null if it has never been seen before. */
+    @Synchronized fun off(id: String, at: Long): Long? {
         val before = last[id]
         if (before == null || at > before) last[id] = at
-        return before == null || at - before > away
+        return before?.let { at - it }
     }
+
+    /** The same, as whether that makes it a tap. [away] is how long it must have been off the reader to count again. */
+    fun tapped(id: String, at: Long, away: Long = AWAY): Boolean = off(id, at).let { it == null || it > away }
 
     /**
      * What Home Assistant says about a card when the line to it opens: only when it was [last read][at]. True if that could have been a tap
@@ -66,7 +77,7 @@ class Reader {
 
     companion object {
         const val AWAY = 10_000L
-        /** Enough to tell a card that was lifted and put back from one lying there, for someone standing at the reader setting it up. */
+        /** Enough to tell a card that was lifted and put back from one lying there, for someone standing at the reader: setting it up, or trying again. */
         const val LIFTED = 2_500L
         /** Long enough for a TV to wake, find its network and ask. */
         const val RECENT = 30_000L
