@@ -75,7 +75,7 @@ class LeavingTest {
 
     private fun due(t: Title) = LocalDate.now().plusDays(t.days).toString() + "T12:00:00Z"
     private fun graph(x: Asked): Answer {
-        if (dead) { asked += "dead"; throw java.io.IOException("gone") }
+        if (dead) { asked += "dead"; Thread.sleep(slow); throw java.io.IOException("gone") }
         if (x.path != "/graphql") return Answer(404, "")
         if (x.headers["authorization"] != "Bearer ska_good") return Answer(401, """{"error":"no"}""")
         val o = JSONObject(x.body); val q = o.getString("query")
@@ -233,8 +233,9 @@ class LeavingTest {
 
     @Test fun `it isn't kept if Scryer doesn't say so`() {
         home(); onto(Hub.LIBRARY); key(down)
-        dead = true; hold(); key(ok); assertTrue(card("The Quiet Shore").leaves!!.kept)
-        until("the tick comes off") { !card("The Quiet Shore").leaves!!.kept }
+        // It takes a moment to refuse, or on a busy machine the tick has gone again before anyone looks.
+        slow = 700; dead = true; hold(); key(ok); assertTrue(card("The Quiet Shore").leaves!!.kept)
+        until("the tick comes off") { !card("The Quiet Shore").leaves!!.kept }; slow = 0
         assertEquals("Scryer didn't answer. The Quiet Shore isn't kept yet.", told); rest(); shot("leaving-refused")
         dead = false; may = false; hold(); key(ok); until("off again") { !card("The Quiet Shore").leaves!!.kept }; assertTrue(titles[0].tags.isEmpty())
         may = true; hold(); key(ok); until("third time") { "keep" in titles[0].tags }; assertTrue(card("The Quiet Shore").leaves!!.kept)
@@ -256,7 +257,7 @@ class LeavingTest {
         key(up, left); rest(); shot("leaving-grid")
         // Something new, or gone, doesn't move them while they're being gone through.
         titles[2].listed = false; Hub.leaving.refresh(now = true); rest(3_000); assertEquals(13, choices.size)
-        dead = true; key(ok); assertEquals(true, chooser.picked!!.on); until("not that one") { chooser.picked!!.on == false }; assertTrue(told, told.startsWith("Scryer didn't answer. ")); dead = false
+        slow = 700; dead = true; key(ok); assertEquals(true, chooser.picked!!.on); until("not that one") { chooser.picked!!.on == false }; slow = 0; assertTrue(told, told.startsWith("Scryer didn't answer. ")); dead = false
         key(back); assertFalse(chooser.open); assertTrue(card("Snowbound").leaves!!.kept)
     }
 
@@ -302,7 +303,7 @@ class LeavingTest {
         assertTrue(page.now!!.buttons.any { it.label == "Kept" }); assertEquals("", page.now!!.going)
         key(right); assertEquals("keep", (page.pick as DetailsPage.Pick.Do).id); key(ok); until("let go") { titles[1].tags.isEmpty() }
         assertTrue(page.now!!.buttons.any { it.label == "Keep it" }); assertTrue(page.now!!.going, page.now!!.going.startsWith("Leaves ")); rest(); shot("leaving-page")
-        dead = true; key(ok); assertTrue(page.now!!.buttons.any { it.label == "Kept" }); until("put back") { page.now!!.buttons.any { it.label == "Keep it" } }; dead = false
+        slow = 700; dead = true; key(ok); assertTrue(page.now!!.buttons.any { it.label == "Kept" }); until("put back") { page.now!!.buttons.any { it.label == "Keep it" } }; dead = false; slow = 0
         key(back, back, back); rest()
         // Part way through, with a trailer: as many buttons as there ever are.
         onto(Hub.LIBRARY); key(down, right, right, right, right, right); key(ok); until("the lot") { page.now?.buttons?.size == 7 }
