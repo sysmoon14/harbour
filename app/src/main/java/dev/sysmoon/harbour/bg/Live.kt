@@ -51,9 +51,9 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     private var turn = 0
     private val again = Runnable { ask() }
 
-    /** How well it's keeping up, and whether anything can be done about it if it isn't. */
+    /** How well it's keeping up, and the [turn] that has already been seen to for that, or had nothing to be done about it. */
     private val supply = Supply { SystemClock.elapsedRealtime() }
-    private var resigned = false
+    private var seenTo = -1
     /** Something they should still be told once there's a picture again. */
     private var word = ""
     fun word(): String = word.also { word = "" }
@@ -287,7 +287,6 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         tried.clear()
         before.clear()
         supply.afresh()
-        resigned = false
         word = ""
         letGo()
     }
@@ -351,19 +350,20 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     private fun ranDry(still: Boolean) {
         val c = card ?: return
         val s = stream ?: return
-        if (!watched || paused || tape != null || resigned) return
+        if (!watched || paused || tape != null || seenTo == turn) return
         val lines = lines()
         if (!supply.ranDry(lines, still)) return
-        resigned = true
         val mine = turn
-        Hub.live.stream(c, tried + s.id, chosen = true, Supply.EASY, still = { mine == turn && watched && !paused }) { found, _ ->
-            if (found == null || mine != turn || !watched || paused) return@stream
+        seenTo = mine
+        Hub.live.stream(c, tried + s.id, chosen = true, Supply.EASY, still = { mine == turn && watched }) { found, _ ->
+            if (found == null || mine != turn || !watched) return@stream
+            // It can be looked for again if it's no better when they're back.
+            if (paused) { seenTo = -1; return@stream }
             Log.w("Harbour", "${c.big}: $lines lines, and it keeps running dry")
             slow(c)
             Hub.live.happened.tryEmit(Payloads.event("failover", "channel" to c.big.ifEmpty { c.title }, "reason" to "it kept running dry", "from_stream" to tried.size + 1, "to_stream" to tried.size + 2))
             tried += s.id
             supply.afresh()
-            resigned = false
             stream = null
             showing = false
             view.drop()

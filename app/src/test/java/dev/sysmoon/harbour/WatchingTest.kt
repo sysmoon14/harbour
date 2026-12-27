@@ -848,6 +848,16 @@ class WatchingTest {
         Live.trust(channels.first { it.id == "live:bbc1" })
     }
 
+    @Test fun `one that drops while it's being looked into can still give way to HD later`() {
+        val best = inFourK()
+        best.runsDry(); best.runsDry(); best.trouble(Snag.DROPPED)
+        until("the same one again", 50) { played.size == 3 }; assertEquals("bbc1-4k", played[2].stream.id)
+        played[2].picture(fourK = true); pass(3_000)
+        played[2].runsDry(); pass(6_000); played[2].runsDry()
+        until("HD after all", 50) { played.size == 4 }; assertEquals("bbc1-hd", played[3].stream.id)
+        Live.trust(channels.first { it.id == "live:bbc1" })
+    }
+
     @Test fun `with nothing easier to go to, one that runs dry is left to it`() {
         streams = { listOf("$it-1") }
         behind(); key(ok); played[0].picture(); pass(500)

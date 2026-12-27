@@ -94,7 +94,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     private var fromMatch = false
 
     init {
-        director.onLive = { up -> if (up && full && aim == null) banner.show(airing(), director.word()); if (page.open) page.picture = shown(); lively() }
+        director.onLive = { up -> val word = if (up) director.word() else ""; if (up && full && aim == null) banner.show(airing(), word); if (page.open) page.picture = shown(); lively() }
         director.said = ::told
         backdrop.said = { if (it.isEmpty() || on != null && !page.open) views.lines.found(it) }
         backdrop.learnt = { if (full) banner.change(airing()); if (panel.kind == "menu") panel.show("menu", "", menu(), menu().indexOfFirst { it.id == panel.picked?.id }.coerceAtLeast(0)) }
