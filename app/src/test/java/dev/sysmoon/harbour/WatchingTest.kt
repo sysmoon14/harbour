@@ -76,6 +76,7 @@ class WatchingTest {
         override fun find(text: String) = emptyList<FerryCards.Found>()
         override fun later(id: String) = emptyList<FerryCards.Later>()
         override fun remind(id: String, start: Long, on: Boolean) = Unit
+        override fun channel(id: String) = if (id == "film4") channel("film4", "Film4") else null
         override fun take() = emptyList<FerryCards.Bell>()
     }
     private lateinit var c: ActivityController<HomeActivity>
@@ -270,6 +271,32 @@ class WatchingTest {
         assertFalse(played[0].gone)
         assertTrue(played[0].loud)
         assertEquals(1, played.size)
+    }
+
+    @Test fun `after hours without a press it asks, and then gives the stream back`() {
+        watching()
+        pass(3_600_000L - 60_000)
+        assertFalse(banner.up)
+        pass(61_000)
+        assertTrue(banner.up)
+        key(right)
+        pass(5 * 60_000)
+        assertTrue("somebody is there", Hub.watching)
+        pass(3_600_000L)
+        assertFalse("nobody is", Hub.watching)
+        pass(5 * 60_000)
+        assertTrue(playing.isEmpty())
+    }
+
+    @Test fun `a reminder puts its channel on, whatever is there already`() {
+        watching()
+        c.newIntent(android.content.Intent(android.content.Intent.ACTION_MAIN).putExtra(HomeActivity.CHANNEL, "film4"))
+        until("it's on") { banner.about == "ferry:film4" && played.size == 2 }
+        assertEquals("film4-1", played[1].stream.id)
+        assertTrue(played[1].loud && played[0].gone && Hub.watching)
+        c.newIntent(android.content.Intent(android.content.Intent.ACTION_MAIN).putExtra(HomeActivity.CHANNEL, "nothing"))
+        pass(500)
+        assertTrue("one that has gone changes nothing", Hub.watching && !played[1].gone)
     }
 
     @Test fun `the last channel is a card of its own`() {

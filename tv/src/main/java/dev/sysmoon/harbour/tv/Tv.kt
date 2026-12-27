@@ -89,6 +89,8 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
     // ---- What's on
 
     suspend fun favourites(): List<ChannelEntity> = db.channels().favourites()
+    suspend fun channel(id: String): ChannelEntity? = db.channels().get(id)
+    suspend fun called(name: String): ChannelEntity? = db.channels().byName(name)
 
     suspend fun nowOn(channels: List<ChannelEntity>): List<OnNow> {
         val now = System.currentTimeMillis()

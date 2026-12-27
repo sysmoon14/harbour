@@ -180,7 +180,7 @@ class HomeActivity : Activity() {
         director.clear = { !browse.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up }
         window.addOnFrameMetricsAvailableListener(Frames(), Handler(frames.looper))
         takeData()
-        Hub.main.post { NightJob.plan(this); arrived(intent) }
+        Hub.main.post { NightJob.plan(this); summoned(intent) || arrived(intent) }
     }
 
     override fun onStart() {
@@ -259,6 +259,7 @@ class HomeActivity : Activity() {
     /** Home pressed while already here: back to the first card. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (summoned(intent)) return
         // Home from a channel is the menus, with the channel still behind them.
         if (watching != null) return leave()
         // It was here all along after all, so it stays where they left it.
@@ -273,6 +274,17 @@ class HomeActivity : Activity() {
         browse.close()
         moving = false
         if (nav.reset()) draw()
+    }
+
+    /** Home was held on a reminder: here is its channel. */
+    private fun summoned(intent: Intent): Boolean {
+        val id = intent.getStringExtra(CHANNEL) ?: return false
+        intent.removeExtra(CHANNEL)
+        if (Hub.silo.locked) return false
+        if (resting) setResting(false)
+        Hub.askWho = false
+        Hub.ferry.channel(id) { card -> if (card == null) toast.say("That channel isn't here any more") else if (!isFinishing) watch(card) }
+        return true
     }
 
     /** Home was held on a note saying something has come: here it is, with everything that can be done with it. */
@@ -1057,6 +1069,17 @@ class HomeActivity : Activity() {
             menu.animate().alpha(0f).setStartDelay(0).setDuration(140).withEndAction { if (watching != null) menu.visibility = View.INVISIBLE }
         }
         banner.show(channel, stays = !director.onAir)
+        lasting()
+    }
+
+    /** Hours without a press, and it gives the TV account its stream back rather than play all night. */
+    private val still = Runnable { watching?.let { banner.show(it, "Still watching? Press any button to carry on.", stays = true); Hub.main.postDelayed(gone, ANSWER_MS) } }
+    private val gone = Runnable { leave() }
+    private fun lasting() {
+        Hub.main.removeCallbacks(still)
+        Hub.main.removeCallbacks(gone)
+        val hours = Hub.ferry.patience
+        if (watching != null && hours > 0) Hub.main.postDelayed(still, hours * 3_600_000L)
     }
 
     /** The menus come back over it. [quietly] when nobody will see that. */
@@ -1064,6 +1087,7 @@ class HomeActivity : Activity() {
         val was = watching ?: return
         watching = null
         Hub.watching = false
+        lasting()
         Hub.main.removeCallbacks(landing)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         banner.away(if (quietly) 0 else 100)
@@ -1080,6 +1104,7 @@ class HomeActivity : Activity() {
     private fun viewing(e: KeyEvent): Boolean {
         val on = watching ?: return false
         val first = e.repeatCount == 0
+        if (first) lasting()
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> hop(1)
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> hop(-1)
@@ -1362,6 +1387,10 @@ class HomeActivity : Activity() {
         const val AS_IT_WAS = "as_it_was"
         /** A title that has come, as its id in Silo and its name. */
         const val ABOUT = "about"
+        /** A channel to put on, as its id. */
+        const val CHANNEL = "channel"
+        /** To answer whether anybody is still watching. */
+        const val ANSWER_MS = 120_000L
         /** As many as fit without the list touching the top of the screen. */
         const val MOST_LATER = 7
         /** Whatever was on last. */

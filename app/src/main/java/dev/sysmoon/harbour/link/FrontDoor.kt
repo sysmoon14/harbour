@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import dev.sysmoon.harbour.HomeActivity
+import dev.sysmoon.harbour.Hub
 
 /** Which app this TV opens on: after a power cut, an update, or Back out of an app. */
 object FrontDoor {
@@ -24,9 +25,11 @@ object FrontDoor {
         context.startActivity(home.apply(with).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
 
-    /** What a note was about: something in Ferry, or a title in Silo, which opens here with its menu up. */
+    /** What a note was about: a channel, something else in Ferry, or a title in Silo, which opens here with its menu up. */
     fun follow(context: Context, address: String) {
         if (address.startsWith("silo:")) return open(context) { putExtra(HomeActivity.ABOUT, address.removePrefix("silo:")) }
+        val channel = Uri.parse(address).takeIf { it.scheme == "ferry" && it.host == "channel" }?.lastPathSegment
+        if (channel != null && Hub.ferry.here) return open(context) { putExtra(HomeActivity.CHANNEL, channel) }
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).setPackage("dev.sysmoon.ferry").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 

@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.link
 
 import android.content.Context
+import android.media.AudioManager
 import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -36,6 +38,8 @@ interface Telly {
     fun find(text: String): List<FerryCards.Found>
     fun later(id: String): List<FerryCards.Later>
     fun remind(id: String, start: Long, on: Boolean)
+    /** One channel, for a reminder about it. */
+    fun channel(id: String): Card?
     /** Reminders that have come due. Taking them means showing them. */
     fun take(): List<FerryCards.Bell>
 }
@@ -65,30 +69,36 @@ class OwnTv(private val context: Context) : Telly {
     fun start() {
         if (!on || starting?.isActive == true) return
         starting = scope.launch {
-            val t = made ?: Tv(context, busy()).also {
+            val t = made ?: Tv(context, busy).also {
                 made = it
                 it.start()
                 launch { it.reminders.fired.collect { Hub.main.post { Hub.ferry.take() } } }
             }
-            var first = true
+            // What is here already doesn't wait to hear from Ferry, which may be busy, or gone.
+            if (on && t.ready()) here(t)
             while (on) {
-                try { bring(t) } catch (e: Exception) { Log.w("Harbour", "Bringing channels across: ${e.message}"); if (!t.ready()) note = "Ferry isn't answering" }
+                if (!ready || !busy.first()) try { bring(t) } catch (e: Exception) { Log.w("Harbour", "Bringing channels across: ${e.message}"); if (!t.ready()) note = "Ferry isn't answering" }
                 // The channels take seconds to arrive, and the guide minutes.
                 var tries = 0
                 while (on && !t.ready() && tries++ < 120) delay(1_000)
-                val was = ready
-                ready = on && t.ready()
-                if (ready) note = ""
-                if (ready && (!was || first)) Hub.main.post { Hub.ferry.changed() }
-                first = false
+                if (on && t.ready()) here(t)
                 delay(if (ready) 15 * 60_000L else 60_000L)
             }
         }
     }
 
+    private suspend fun here(t: Tv) {
+        patience = t.settings.idleStopHours()
+        note = ""
+        if (ready) return
+        ready = true
+        Hub.main.post { Hub.ferry.changed() }
+    }
+
     /** What is set up in Ferry, if it has changed since last time. */
     private suspend fun bring(t: Tv) {
         if (!Hub.ferry.paired) return
+        reminders(t)
         val text = Net.text("${FerryLink.BASE}/api/export?secrets=1", Hub.ferry.auth, readTimeout = 60_000)
         val e: FerryExport = MovingIn.read(text)
         val said = "$MOVE ${e.hashCode()}"
@@ -98,8 +108,25 @@ class OwnTv(private val context: Context) : Telly {
         Hub.prefs.edit().putString("live.own.from", said).apply()
     }
 
-    /** Someone is watching something here or has just pressed a button, so the guide can wait. */
-    private fun busy(): Flow<Boolean> = flow { while (true) { emit(Hub.watching || Hub.gate.quietFor() < QUIET_MS); delay(5_000) } }.distinctUntilChanged()
+    /** Reminders set in Ferry, so they're still here when it isn't. Football is Ferry's to follow for now. */
+    private suspend fun reminders(t: Tv) {
+        if (!t.ready()) return
+        val set = Hub.prefs.getStringSet("live.own.bells", null).orEmpty()
+        val theirs = FerryCards.bells(Net.text("${FerryLink.BASE}/api/reminders", Hub.ferry.auth)).filter { it.match.isEmpty() }
+        // Only once each: one taken off here stays off.
+        for (b in theirs) if (b.key !in set) t.called(b.channel)?.let { t.remind(it.id, b.start, true) }
+        Hub.prefs.edit().putStringSet("live.own.bells", theirs.map { it.key }.toSet()).apply()
+    }
+
+    /** Someone is watching something, here or in any other app, or has just pressed a button, so the guide can wait. */
+    private val busy: Flow<Boolean> = flow {
+        val sound = context.getSystemService(AudioManager::class.java)
+        while (true) { emit(Hub.watching || Hub.gate.quietFor() < QUIET_MS || sound.isMusicActive); delay(5_000) }
+    }.distinctUntilChanged()
+
+    /** This many hours without a press, and it asks whether anyone is still watching. Never, if it's none. */
+    @Volatile var patience = 0
+        private set
 
     private fun <T> ask(what: suspend Tv.() -> T): T = runBlocking { tv.what() }
 
@@ -121,6 +148,7 @@ class OwnTv(private val context: Context) : Telly {
     override fun failed(id: String, stream: String) = ask { failed(id, stream) }
     override fun find(text: String) = ask { find(text) }.map { FerryCards.Found(card(Math.floorMod(it.channel.id.hashCode(), 6), it.channel), it.title, it.start, it.stop, it.reminder) }
     override fun later(id: String) = ask { later(id) }.map { FerryCards.Later(it.title, it.start, it.stop, it.reminder) }
+    override fun channel(id: String) = ask { channel(id) }?.let { card(0, it) }
     override fun remind(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on) }) { "That programme isn't in the guide any more" }
     override fun take() = tv.reminders.take().map { FerryCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty()) }
 

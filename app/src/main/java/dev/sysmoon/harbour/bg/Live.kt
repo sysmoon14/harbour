@@ -65,6 +65,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     /** Puts it on, with its sound. One already playing behind its card carries on where it is. */
     fun watch(next: Card) {
         if (!with(next)) { if (card != null) stop(); card = next; since = SystemClock.uptimeMillis() }
+        Hub.main.removeCallbacks(again)
         keeping = Keeping()
         watched = true
         wanted = true

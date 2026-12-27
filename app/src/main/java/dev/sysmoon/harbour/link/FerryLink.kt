@@ -84,6 +84,7 @@ class FerryLink {
         override fun find(text: String) = FerryCards.found(Net.text("$BASE/api/programmes?q=${enc(text)}", auth))
         override fun later(id: String) = FerryCards.later(Net.text("$BASE/api/channels/${enc(id)}/later", auth))
         override fun remind(id: String, start: Long, on: Boolean) { Net.text("$BASE/api/reminders", auth, JSONObject().put("channelId", id).put("start", start).put("on", on)) }
+        override fun channel(id: String): Card? = null
         override fun take() = FerryCards.bells(Net.text("$BASE/api/reminders/take", auth, JSONObject()))
         private fun enc(s: String) = android.net.Uri.encode(s)
     }
@@ -94,6 +95,8 @@ class FerryLink {
     private val telly: Telly get() = pretend ?: if (own.ready) own else away
     /** Channels play here, rather than in Ferry. */
     val here get() = pretend != null || own.ready
+    /** Hours without a press before asking whether anyone is still watching. */
+    val patience get() = if (pretend != null) 1 else own.patience
     /** There is nowhere to get channels from. */
     private val none get() = token.isEmpty() && !here
 
@@ -171,10 +174,13 @@ class FerryLink {
         if (none || !Hub.canSay) return
         Hub.tuner.execute {
             val from = telly
-            // Football is still Ferry's to follow.
-            val due = runCatching { from.take() }.getOrDefault(emptyList()) + if (from === away || !paired) emptyList() else runCatching { away.take() }.getOrDefault(emptyList()).filter { it.match.isNotEmpty() }
-            if (due.isEmpty()) return@execute
+            // While it's here, Ferry has some of its own, football above all.
+            val all = runCatching { from.take() }.getOrDefault(emptyList()) + if (from === away || !paired) emptyList() else runCatching { away.take() }.getOrDefault(emptyList())
+            if (all.isEmpty()) return@execute
             Hub.main.post {
+                // The two don't come due at quite the same moment.
+                val due = all.filter { rung.add(it.key) }
+                if (due.isEmpty()) return@post
                 val now = System.currentTimeMillis()
                 // A child can be told it's nearly time, but not taken there.
                 due.forEach { b -> Hub.say(b.notice(now, ::at).let { if (Hub.silo.young) it.copy(opens = "") else it }) }
@@ -183,6 +189,11 @@ class FerryLink {
             }
         }
     }
+
+    private val rung = HashSet<String>()
+
+    /** The channel a reminder is about. */
+    fun channel(id: String, found: (Card?) -> Unit) = Hub.tuner.execute { val card = runCatching { telly.channel(id) }.getOrNull(); Hub.main.post { found(card) } }
 
     /** Ferry says one has come due while something else is on. It doesn't say which, so nothing is lost by anyone hearing it, or pretending to be it. */
     class Due : BroadcastReceiver() {
