@@ -2,7 +2,7 @@
 
 ## 0.16.4: Without Ferry
 
-- Switching Ferry off in Android's settings now counts the same as uninstalling it: Harbour answers its old links and takes over with Home Assistant straight away.
+- Switching Ferry off in Android's settings now counts the same as uninstalling it: Harbour answers its old links straight away.
 - The TV guide's hints read properly when there's more than one of them.
 
 ## 0.16.3: Clearer logos
