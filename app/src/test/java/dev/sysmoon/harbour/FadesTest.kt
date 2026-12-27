@@ -4,6 +4,10 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.HardwareRenderer
+import android.graphics.PixelFormat
+import android.graphics.RenderNode
+import android.media.ImageReader
 import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
@@ -13,6 +17,7 @@ import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Sign
 import dev.sysmoon.harbour.core.Weather
 import dev.sysmoon.harbour.link.Profile
+import dev.sysmoon.harbour.ui.DetailsPage
 import dev.sysmoon.harbour.ui.Drawn
 import dev.sysmoon.harbour.ui.Headline
 import dev.sysmoon.harbour.ui.Kit
@@ -34,6 +39,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
+import kotlin.math.abs
 
 /** What a fade costs the graphics chip: nothing is painted that can't be seen, and nothing can be seen that isn't painted. */
 @RunWith(RobolectricTestRunner::class)
@@ -130,5 +136,31 @@ class FadesTest {
         shown.face = picture(Color.RED)
         assertFalse("it has", again())
         top.profile = Profile("q", "Nell", false); assertFalse("someone who hasn't got one", again())
+    }
+
+    /** By way of the code a TV draws with. There is no graphics chip here to keep anything, so this is about how it looks, and not how quick it is. */
+    @Test @Config(sdk = [34]) fun `the picture behind a film's page looks the same kept as it does drawn`() {
+        val page = DetailsPage(a, Shown(), { null }, { false }); a.setContentView(page, FrameLayout.LayoutParams(1920, 1080)); looper.idle()
+        val art = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED); Canvas(this).drawCircle(900f, 200f, 150f, Kit.fill(Color.WHITE)) }
+        page.open(Card("a", CardKind.TITLE, "The Lantern", "Silo", "2021"), art)
+        fun drawn() = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).also { page.draw(Canvas(it)) }
+        repeat(4) { drawn(); pass(400) }
+        val node = RenderNode("root").apply { setPosition(0, 0, 1920, 1080) }
+        ImageReader.newInstance(1920, 1080, PixelFormat.RGBA_8888, 2).use { screen ->
+            val chip = HardwareRenderer().apply { setSurface(screen.surface); setContentRoot(node) }
+            fun shown(): Bitmap {
+                try { page.draw(node.beginRecording()) } finally { node.endRecording() }
+                assertEquals(HardwareRenderer.SYNC_OK, chip.createRenderRequest().setWaitForPresent(true).syncAndDraw())
+                return screen.acquireNextImage().use { i -> Bitmap.createBitmap(i.planes[0].rowStride / 4, 1080, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(i.planes[0].buffer) } }
+            }
+            fun kept() = (DetailsPage::class.java.getDeclaredField("kept").apply { isAccessible = true }.get(page) as RenderNode).hasDisplayList()
+            fun apart(x: Bitmap, y: Bitmap) = (0 until 1080 step 9).maxOf { v -> (0 until 1920 step 7).maxOf { u -> val p = x.getPixel(u, v); val q = y.getPixel(u, v); maxOf(abs(Color.red(p) - Color.red(q)), abs(Color.green(p) - Color.green(q)), abs(Color.blue(p) - Color.blue(q))) } }
+            assertTrue(apart(drawn(), shown()) <= 2); assertTrue(kept())
+            // Another picture of it has come, and then they've gone.
+            page.picture(page.now!!, art.copy(Bitmap.Config.ARGB_8888, true).apply { eraseColor(Color.BLUE) })
+            shown(); pass(400); assertTrue(apart(drawn(), shown()) <= 2); assertTrue("it's the new one", Color.blue(shown().getPixel(1800, 300)) > 200)
+            page.close(); shown(); pass(400); shown(); assertFalse("nothing is kept for a page that's closed", kept())
+            chip.destroy()
+        }
     }
 }
