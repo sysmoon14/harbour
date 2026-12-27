@@ -95,7 +95,13 @@ class Fame(val known: List<Role>, private val parts: Map<String, String>, privat
     }
 
     /** One line of what TMDB says they've been in, and how much of an impression it will have made. */
-    private class Credit(val role: Role, val score: Double, val votes: Int, val self: Boolean, val cartoon: Boolean)
+    private class Credit(val role: Role, val score: Double, val votes: Int, val self: Boolean, val cartoon: Boolean) {
+        // Each is held up against every other, so it's taken apart once and not for each of them: on a TV that took seconds.
+        val stem by lazy(LazyThreadSafetyMode.NONE) { stem(role.title) }
+        val title by lazy(LazyThreadSafetyMode.NONE) { words(role.title) }
+        val back by lazy(LazyThreadSafetyMode.NONE) { title.reversed() }
+        val names by lazy(LazyThreadSafetyMode.NONE) { names(role.part) }
+    }
 
     companion object {
         /** After this many it's only the library's turn. */
@@ -163,7 +169,7 @@ class Fame(val known: List<Role>, private val parts: Map<String, String>, privat
         }
 
         /** Who they were, without how they were it. */
-        private fun tidy(part: String) = part.replace(Regex("\\s*\\((voice|uncredited|singing voice|motion capture)[^)]*\\)", RegexOption.IGNORE_CASE), "").trim()
+        private fun tidy(part: String) = part.replace(HOW, "").trim()
 
         // A series of films. TMDB doesn't say which belong together, but someone who was the same person in them, or whose titles start the same way, was in a series.
 
@@ -184,23 +190,22 @@ class Fame(val known: List<Role>, private val parts: Map<String, String>, privat
         }
 
         private fun linked(a: Credit, b: Credit): Boolean {
-            val s = stem(a.role.title)
-            if (s.length >= 4 && s == stem(b.role.title)) return true
-            val here = words(a.role.title)
-            val there = words(b.role.title)
-            fun alike(a: List<String>, b: List<String>) = a.zip(b).takeWhile { it.first == it.second }.map { it.first }
+            if (a.stem.length >= 4 && a.stem == b.stem) return true
+            val here = a.title
+            val there = b.title
+            fun alike(a: List<String>, b: List<String>): List<String> { var n = 0; while (n < a.size && n < b.size && a[n] == b[n]) n++; return a.subList(0, n) }
             val start = alike(here, there).sumOf { it.length } >= 4
             // Clash of the Titans, and Wrath of them.
-            val end = alike(here.reversed(), there.reversed()).filter { it !in COMMON }.sumOf { it.length } >= 5
+            val end = alike(a.back, b.back).filter { it !in COMMON }.sumOf { it.length } >= 5
             val cartoons = a.cartoon && b.cartoon
-            return names(a.role.part).any { x -> names(b.role.part).any { y ->
+            return a.names.any { x -> b.names.any { y ->
                 // A cartoon with someone from a film in it isn't one of those films.
                 if (x.all { it in ANYONE }) false else if (a.cartoon == b.cartoon && same(x, y)) true else if (start) within(x, y) || within(y, x)
                 else x == y && (end || within(x, here).let { h -> within(x, there).let { t -> h && t || cartoons && (h || t) } })
             } }
         }
 
-        private fun within(short: List<String>, long: List<String>) = short.any { it !in ANYONE } && long.windowed(short.size).any { it == short }
+        private fun within(short: List<String>, long: List<String>) = short.any { it !in ANYONE } && (0..long.size - short.size).any { at -> short.indices.all { long[at + it] == short[it] } }
 
         /** Two ways to write one name. A name has more than one word, or there would be a lot of Jacks who were the same Jack. */
         private fun same(a: List<String>, b: List<String>): Boolean {
@@ -211,11 +216,11 @@ class Fame(val known: List<Role>, private val parts: Map<String, String>, privat
         /** "Tony Stark / Iron Man" is two names, and they're one of them everywhere. */
         private fun names(part: String): List<List<String>> = part.split('/', ',').map(::words).filter { it.isNotEmpty() }
 
-        private fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() && it != "the" && it != "and" && it != "'" }
+        private fun words(s: String) = s.lowercase().split(BETWEEN).filter { it.isNotEmpty() && it != "the" && it != "and" && it != "'" }
 
         /** What a title is called before it says which of them it is. */
         private fun stem(title: String): String {
-            val cut = title.split(Regex(":| [-\u2013\u2014] | and the ", RegexOption.IGNORE_CASE))[0]
+            val cut = title.split(BEFORE)[0]
             return words(cut).dropLastWhile { w -> w.all(Char::isDigit) || w in NUMERALS || w == "part" || w == "vol" || w == "volume" || w == "chapter" }.ifEmpty { words(title) }.joinToString(" ")
         }
 
@@ -267,6 +272,10 @@ class Fame(val known: List<Role>, private val parts: Map<String, String>, privat
         /** In a cartoon there can be dozens. */
         private const val PARTS = 3
         private val SELF = Regex("^(self|himself|herself|themselves|themself|host|presenter)\\b", RegexOption.IGNORE_CASE)
+        private val HOW = Regex("\\s*\\((voice|uncredited|singing voice|motion capture)[^)]*\\)", RegexOption.IGNORE_CASE)
+        private val BETWEEN = Regex("[^\\p{L}\\p{N}']+")
+        /** What comes between the name of a series and which of them it is. */
+        private val BEFORE = Regex(":| [-\u2013\u2014] | and the ", RegexOption.IGNORE_CASE)
         /** The only one with a name nobody puts in the titles. */
         private const val BOND = "James Bond"
         /** Words a name doesn't end with. */
