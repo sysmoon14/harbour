@@ -145,8 +145,12 @@ class Chooser(context: Context) : Layer(context) {
         invalidate()
     }
 
-    /** Only the tiles are ever taller than the screen. */
-    private fun wanted() = if (shape != Shape.TILES) 0f else (grid.row - 1).coerceIn(0, maxOf(0, (choices.size - 1) / shape.columns - 2)) * ROW
+    /** How far down it has gone, for tiles and lists taller than the screen. */
+    private fun wanted() = when (shape) {
+        Shape.TILES -> (grid.row - 1).coerceIn(0, maxOf(0, (choices.size - 1) / shape.columns - 2)) * ROW
+        Shape.LIST -> (grid.at - FIT / 2).coerceIn(0, maxOf(0, choices.size - FIT)) * LINE
+        else -> 0f
+    }
 
     override fun paint(c: Canvas) {
         val a = shade.step()
@@ -257,16 +261,22 @@ class Chooser(context: Context) : Layer(context) {
         head.textAlign = Paint.Align.LEFT
         label.textAlign = Paint.Align.LEFT
         quiet.textAlign = Paint.Align.LEFT
-        val top = 540f - maxOf(room, choices.size) * 46f
+        val top = 540f - minOf(FIT, maxOf(room, choices.size)) * LINE / 2f
+        val down = scroll.step()
         val timed = choices.any { it.lead.isNotEmpty() }
         val right = if (timed) 1196f else 896f
         val x = if (timed) 256f else 128f
         c.drawText(Kit.cut(title, head, 1600f), 92f, top - if (hint.isEmpty()) 50f else 92f, head)
         if (hint.isNotEmpty()) c.drawText(Kit.cut(hint, quiet, 1600f), 96f, top - 40f, quiet)
         val at = spot.step()
-        choices.forEachIndexed { i, _ -> c.drawRoundRect(96f, top + i * 92f, right, top + i * 92f + 78f, 24f, 24f, plate) }
+        val rows = c.save()
+        if (choices.size > FIT) c.clipRect(0f, top - 6f, 1920f, 1080f)
+        c.translate(0f, -down)
+        val seen = (down / LINE).toInt()..minOf(choices.lastIndex, ((down + 1080f - top) / LINE).toInt())
+        for (i in seen) c.drawRoundRect(96f, top + i * 92f, right, top + i * 92f + 78f, 24f, 24f, plate)
         if (choices.isNotEmpty()) c.drawRoundRect(96f, top + at * 92f, right, top + at * 92f + 78f, 24f, 24f, gold)
-        choices.forEachIndexed { i, it ->
+        for (i in seen) {
+            val it = choices[i]
             val on = abs(i - at) < .5f
             label.color = if (on) Kit.ink else Kit.TEXT
             quiet.color = if (on) Kit.ink else Kit.MUTED
@@ -278,15 +288,19 @@ class Chooser(context: Context) : Layer(context) {
             // A programme's name can be any length, so the note after it has its room first.
             val end = if (it.note.isEmpty()) if (timed) 90f else 32f else 56f + quiet.measureText(it.note)
             c.drawText(if (timed) Kit.cut(it.label, label, right - x - end) else it.label, x, top + i * 92f + 50f, label)
-            if (it.note.isEmpty()) return@forEachIndexed
+            if (it.note.isEmpty()) continue
             quiet.textAlign = Paint.Align.RIGHT
             c.drawText(if (timed) it.note else Kit.cut(it.note, quiet, 700f - label.measureText(it.label)), right - 32f, top + i * 92f + 50f, quiet)
         }
+        c.restoreToCount(rows)
         quiet.color = Kit.MUTED
     }
 
     companion object {
         private const val ROW = Rail.H + 24f
+        private const val LINE = 92f
+        /** Lines of a list there's room for under its name. */
+        private const val FIT = 9
         const val PIN = 4
         private val PAD = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back")
     }

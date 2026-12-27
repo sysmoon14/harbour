@@ -13,12 +13,14 @@ import dev.sysmoon.harbour.tv.data.FootballPicks
 import dev.sysmoon.harbour.tv.data.MatchFinder
 import dev.sysmoon.harbour.tv.data.MatchState
 import dev.sysmoon.harbour.tv.data.PopularNow
+import dev.sysmoon.harbour.tv.data.ProgrammeEntity
 import dev.sysmoon.harbour.tv.data.ReminderManager
 import dev.sysmoon.harbour.tv.data.ReminderRules
 import dev.sysmoon.harbour.tv.data.Settings
 import dev.sysmoon.harbour.tv.data.SkyLineup
 import dev.sysmoon.harbour.tv.data.SkyMatcher
 import dev.sysmoon.harbour.tv.data.TvDatabase
+import dev.sysmoon.harbour.tv.data.XtreamClient
 import dev.sysmoon.harbour.tv.data.epgKey
 import dev.sysmoon.harbour.tv.data.streamKey
 import dev.sysmoon.harbour.tv.play.NowPlaying
@@ -118,11 +120,19 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
         return found(text.trim(), listings, channels, reminders.reminders.value.map { it.epgKey to it.start }.toSet(), now, 12)
     }
 
-    /** False when that programme isn't in the guide any more. */
-    suspend fun remind(id: String, start: Long, on: Boolean): Boolean {
+    /** False when that programme isn't in the guide any more. With [every], it's for each showing from now on, or for none of them. */
+    suspend fun remind(id: String, start: Long, on: Boolean, every: Boolean = false): Boolean {
         val channel = channel(id) ?: return false
-        val programme = db.programmes().upcoming(channel.epgKey, System.currentTimeMillis(), 200).firstOrNull { it.start == start } ?: return false
-        reminders.set(channel, programme, on)
+        val programme = db.programmes().window(listOf(channel.epgKey), start, start + 1).firstOrNull { it.start == start }
+        if (!on) {
+            // What was to be shown may have gone from the guide since, but the reminder can still be taken off.
+            val r = reminders.reminders.value.firstOrNull { it.epgKey == channel.epgKey && it.start == start }
+            if (every) (rules.rules.value.firstOrNull { it.key == r?.rule } ?: programme?.let { rules.ruleFor(channel, it) })?.let { rules.remove(it) }
+            if (r != null) reminders.cancel(r)
+            return true
+        }
+        if (programme == null) return false
+        if (every) rules.add(channel, programme) else reminders.set(channel, programme, true)
         return true
     }
 
@@ -209,6 +219,26 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
             else full = true
         }
         return Choice(null, full)
+    }
+
+    /**
+     * What [id] showed from [start] until [stop], from the provider's recording of it, beginning at [at]. Another of the channel's streams
+     * may be the one that's recorded. Null when none of them is.
+     */
+    suspend fun replay(id: String, start: Long, stop: Long, at: Long = start): Playable? {
+        val c = channel(id) ?: return null
+        val all = if (id.startsWith(EXACTLY)) listOf(c) else listOf(c) + streams(c)
+        val s = all.firstOrNull { it.catchupDays > 0 } ?: return null
+        // It can only be asked for from a whole minute on.
+        val from = start + (at - start).coerceAtLeast(0) / 60_000 * 60_000
+        val url = XtreamClient.timeshiftUrl(s.streamUrl, from, stop, db.sources().get(s.sourceId)?.serverTimezone) ?: return null
+        return Playable(s.id, url)
+    }
+
+    /** What [id] showed next after something that ended at [stop]. */
+    suspend fun follows(id: String, stop: Long): ProgrammeEntity? {
+        val c = channel(id) ?: return null
+        return db.programmes().window(listOf(c.epgKey), stop - 60_000, stop + 6 * 3_600_000L).sortedBy { it.start }.firstOrNull { it.start >= stop - 60_000 }
     }
 
     /** [stream] wouldn't play, so it moves down [id]'s list for a while. */

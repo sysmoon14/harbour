@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.core
 
-enum class Zone { TOP, TABS, RAIL, ROOM }
+/** From the top of the screen to the bottom. The corner is where a channel carries on, if one is. */
+enum class Zone { CORNER, TOP, TABS, RAIL, ROOM }
 enum class Dir { LEFT, RIGHT, UP, DOWN }
 data class Focus(val zone: Zone, val index: Int)
 
@@ -27,6 +28,7 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     private val lastCard = Array(tabCount) { HashMap<String, Int>() }
     private val hidden = BooleanArray(tabCount)
     private var room = false
+    private var corner = false
     private var touched = false
     /** What they've just been watching. It was put first, but if they hardly began it's going back to where it was. Until the next press. */
     var held = ""
@@ -77,6 +79,12 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         settle()
     }
 
+    /** Whether a channel is carrying on in the corner. */
+    fun setCorner(there: Boolean) {
+        corner = there
+        if (!there && focus.zone == Zone.CORNER) focus = Focus(Zone.TOP, 0)
+    }
+
     /** Tabs this person doesn't have. The first is always there. */
     fun hideTabs(gone: Set<Int>) {
         for (i in 1 until tabCount) hidden[i] = i in gone
@@ -86,8 +94,9 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         settle()
     }
 
-    /** Puts the highlight on [id], if it's in the row that is showing. */
+    /** Puts the highlight on [id], if it's in the row that is showing. From the corner it goes back to the cards whether or not it is. */
     fun point(id: String) {
+        if (focus.zone == Zone.CORNER) focus = Focus(Zone.RAIL, card).takeIf { row != null } ?: Focus(Zone.TABS, tab)
         val r = row ?: return
         val at = r.cards.indexOf(id)
         if (at < 0) return
@@ -134,14 +143,17 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     }
 
     private fun step(by: Int) {
+        // It's at the far end of the top row, if a little lower.
+        if (focus.zone == Zone.CORNER) { if (by < 0) focus = Focus(Zone.TOP, topCount - 1); return }
         var i = focus.index + by
+        if (focus.zone == Zone.TOP && i >= topCount && corner) { focus = Focus(Zone.CORNER, 0); return }
         while (focus.zone == Zone.TABS && i in hidden.indices && hidden[i]) i += by
         if (i < 0 || i >= size(focus.zone)) return
         focus = Focus(focus.zone, i)
         when (focus.zone) {
             Zone.TABS -> { tab = i; onRow[i] = 0 }
             Zone.RAIL -> row?.let { lastCard[tab][it.id] = i }
-            Zone.TOP, Zone.ROOM -> Unit
+            Zone.CORNER, Zone.TOP, Zone.ROOM -> Unit
         }
     }
 
@@ -163,13 +175,14 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     }
 
     private fun enter(zone: Zone) = when (zone) {
-        Zone.TOP -> Focus(zone, 0)
+        Zone.CORNER, Zone.TOP -> Focus(zone, 0)
         Zone.TABS -> Focus(zone, tab)
         Zone.RAIL -> Focus(zone, card)
         Zone.ROOM -> Focus(zone, 0)
     }
 
     private fun size(zone: Zone) = when (zone) {
+        Zone.CORNER -> if (corner) 1 else 0
         Zone.TOP -> topCount
         Zone.TABS -> tabCount
         Zone.RAIL -> row?.count ?: 0

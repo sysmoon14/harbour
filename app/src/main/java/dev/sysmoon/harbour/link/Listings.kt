@@ -54,8 +54,7 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     fun open(channel: String?) {
         nav.toNow()
         if (channel == null || !nav.find(channel)) {
-            // It's in none of the shorter ones, or one that isn't showing. The list with everything has it if any does.
-            if (channel != null) (kept.entries.firstOrNull { (id, all) -> id != RECENT && all.any { it.id == channel } }?.key ?: ALL).let { if (nav.choose(it)) load(afresh = true, on = channel) }
+            if (channel != null) seek(channel)
             nav.choose(false)
         }
         refresh()
@@ -74,6 +73,17 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     fun goTo(at: Long) { nav.goTo(at); want() }
     fun number(n: Int) = nav.number(n).also { want() }
     fun hop(by: Int): Station? = nav.hop(by).also { want() }
+    fun now() { nav.toNow(); want() }
+
+    /** The channel called [id], wherever it's known from. */
+    fun station(id: String): Station? = nav.dial?.takeIf { it.id == id } ?: nav.rows.firstOrNull { it.id == id } ?: kept.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } }
+
+    /** To [channel] in whichever list has it: it's in none of the shorter ones, or one that isn't showing. The list with everything has it if any does. */
+    fun seek(channel: String) {
+        val list = kept.entries.firstOrNull { (id, all) -> id != RECENT && all.any { it.id == channel } }?.key ?: ALL
+        if (nav.choose(list)) load(afresh = true, on = channel)
+    }
+
     fun tick(was: Long) { nav.tick(was); want() }
 
     /** One of the provider's own categories, after the others. */

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.SurfaceHolder
 import androidx.annotation.OptIn
@@ -13,11 +14,17 @@ import androidx.media3.common.ColorInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -29,10 +36,14 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import dev.sysmoon.harbour.core.LiveTv
+import dev.sysmoon.harbour.core.Signal
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
+import dev.sysmoon.harbour.core.Track
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Something silent on the video layer behind the menus. All of it happens on one thread of its own, as letting go of a video
@@ -57,6 +68,30 @@ abstract class Clip(protected val holder: SurfaceHolder) : SurfaceHolder.Callbac
     /** Somebody is there. If something else took the sound away, this has it back. */
     fun nudge() { if (loud) worker.post { if (!over) carryOn() } }
     protected open fun carryOn() = Unit
+
+    // What somebody watching can do with it. All of it returns at once.
+
+    /** Stopped where it is, until they're back. */
+    @Volatile var held = false
+        private set
+    fun hold(on: Boolean) { if (held != on) { held = on; worker.post { if (!over) holding() } } }
+    protected open fun holding() = Unit
+    /** How far into it this has got, and how long it is if it can jump about, in milliseconds. */
+    open val at: Long get() = 0
+    open val length: Long get() = 0
+    /** More of it is still coming. */
+    open val coming: Boolean get() = true
+    open fun seek(to: Long) = Unit
+    open val sounds: List<Track> get() = emptyList()
+    open val words: List<Track> get() = emptyList()
+    open fun hear(track: String) = Unit
+    /** Null is no subtitles. */
+    open fun read(track: String?) = Unit
+    open val signal: Signal get() = Signal()
+    /** Subtitles, on the main thread. */
+    var said: (List<Cue>) -> Unit = {}
+    /** Its [signal] or its tracks have changed. Main thread. */
+    var learnt: () -> Unit = {}
 
     fun open(): Clip = apply {
         holder.addCallback(this)
@@ -105,12 +140,67 @@ class LivePlayer(
     private val onEnd: (Snag) -> Unit,
 ) : Clip(holder), Player.Listener {
     private var player: ExoPlayer? = null
-    private val late = Runnable { finish(if (showing) Snag.DROPPED else Snag.LATE) }
+    private val late = Runnable { if (!held) finish(if (showing) Snag.DROPPED else Snag.LATE) }
+
+    @Volatile override var at = 0L
+        private set
+    @Volatile override var length = 0L
+        private set
+    @Volatile override var coming = true
+        private set
+    @Volatile override var sounds = emptyList<Track>()
+        private set
+    @Volatile override var words = emptyList<Track>()
+        private set
+    @Volatile override var signal = Signal()
+        private set
+    /** Once a second while somebody's watching, and by itself, so nobody ever has to wait to be told. */
+    private val look: Runnable = Runnable { look(); if (!over && loud) worker.postDelayed(again, LOOK_MS) }
+    private val again = Runnable { look.run() }
+
+    private fun look() {
+        val p = player ?: return
+        at = p.currentPosition.coerceAtLeast(0)
+        length = if (p.isCurrentMediaItemSeekable && !p.isCurrentMediaItemLive && p.duration > 0) p.duration else 0
+        coming = p.isLoading
+        val v = p.videoFormat
+        val a = p.audioFormat
+        signal = Signal(p.videoSize.width, p.videoSize.height, v?.frameRate?.takeIf { it > 0 } ?: 0f, meter.rate(), ColorInfo.isTransferHdr(v?.colorInfo),
+            v?.sampleMimeType?.let(::codec).orEmpty(), a?.sampleMimeType?.let(::codec).orEmpty(), a?.channelCount?.takeIf { it > 0 } ?: 0, p.videoDecoderCounters?.droppedBufferCount ?: 0, p.totalBufferedDuration)
+    }
+    private val meter = Meter()
+
+    override fun holding() {
+        worker.removeCallbacks(late)
+        player?.playWhenReady = !held
+        look()
+    }
+
+    override fun seek(to: Long) { worker.post { if (!over) { player?.seekTo(to); at = to } } }
+    override fun hear(track: String) = choose(C.TRACK_TYPE_AUDIO, track)
+    override fun read(track: String?) = choose(C.TRACK_TYPE_TEXT, track)
+
+    private fun choose(type: Int, track: String?) {
+        worker.post {
+            val p = player ?: return@post
+            val b = p.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
+            val (g, t) = track?.split('/')?.mapNotNull(String::toIntOrNull)?.takeIf { it.size == 2 }?.let { it[0] to it[1] } ?: (-1 to -1)
+            val group = p.currentTracks.groups.getOrNull(g)
+            if (type == C.TRACK_TYPE_TEXT) reading = group != null
+            b.setTrackTypeDisabled(type, group == null)
+            if (group != null) b.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, t))
+            p.trackSelectionParameters = b.build()
+            if (group == null) main.post { if (!over) said(emptyList()) }
+        }
+    }
+    private var reading = false
+
+    override fun onCues(all: CueGroup) { if (loud) all.cues.let { main.post { if (!over) said(it) } } }
 
     override fun begin() {
         if (player != null) return
         try {
-            val http = DefaultHttpDataSource.Factory().setUserAgent(stream.agent).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(LATE_MS).setReadTimeoutMs(LATE_MS)
+            val http = DefaultHttpDataSource.Factory().setTransferListener(meter).setUserAgent(stream.agent).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(LATE_MS).setReadTimeoutMs(LATE_MS)
             // Channels often have no complete picture for seconds at a time, so it starts from the next best, as Ferry does.
             val kinds = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
             val p = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
@@ -140,22 +230,29 @@ class LivePlayer(
         p.setAudioAttributes(SOUND, on)
         p.videoChangeFrameRateStrategy = if (on) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !on).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !on).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on || !reading)
             .apply { if (on) clearVideoSizeConstraints() else setMaxVideoSize(1920, 1080) }.build()
         // Losing the sound to something else pauses it. Nothing behind the menus is ever paused.
         if (!on) p.playWhenReady = true
+        worker.removeCallbacks(again)
+        if (on) look.run()
     }
 
-    override fun carryOn() { player?.playWhenReady = true }
+    override fun carryOn() { player?.playWhenReady = !held }
 
     override fun end() {
         worker.removeCallbacks(late)
+        worker.removeCallbacks(again)
         player?.release()
         player = null
     }
 
     override fun onTracksChanged(tracks: Tracks) {
         if (tracks.groups.isEmpty()) return
+        sounds = tracks(tracks, C.TRACK_TYPE_AUDIO)
+        words = tracks(tracks, C.TRACK_TYPE_TEXT)
+        look()
+        main.post { if (!over) learnt() }
         val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
         // Radio, or something this TV has no decoder for.
         if (video.isEmpty()) return finish(Snag.NONE)
@@ -167,7 +264,8 @@ class LivePlayer(
         if (size.width == 0 || size.height == 0) return
         if (size.height > 1080) grand = true
         val ratio = size.width * size.pixelWidthHeightRatio / size.height
-        main.post { if (!over) onShape(ratio) }
+        look()
+        main.post { if (!over) { onShape(ratio); learnt() } }
     }
 
     override fun onRenderedFirstFrame() {
@@ -178,12 +276,15 @@ class LivePlayer(
     override fun onPlaybackStateChanged(state: Int) {
         if (!showing) { if (state == Player.STATE_ENDED) finish(Snag.LATE); return }
         worker.removeCallbacks(late)
-        if (state == Player.STATE_BUFFERING) worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
+        if (state == Player.STATE_BUFFERING && !held) worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
         if (state == Player.STATE_ENDED) finish(Snag.DROPPED)
     }
 
     override fun onPlayerError(e: PlaybackException) {
         Log.w("Harbour", "Channel: ${e.errorCodeName}")
+        // It fell too far behind what's being sent. There's nothing wrong with it, so it goes to where that has got to.
+        if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player?.let { it.seekToDefaultPosition(); return it.prepare() }
+        look()
         finish(if (showing) Snag.DROPPED else snag(e))
     }
 
@@ -194,6 +295,34 @@ class LivePlayer(
 
     companion object {
         private val SOUND = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+
+        private const val LOOK_MS = 1_000L
+
+        /** The different tracks of one kind there are to choose from. The same one at several qualities is one. */
+        private fun tracks(all: Tracks, type: Int): List<Track> {
+            val out = ArrayList<Track>()
+            all.groups.forEachIndexed { g, group ->
+                if (group.type == type) for (t in 0 until group.length) {
+                    if (!group.isTrackSupported(t)) continue
+                    val f = group.getTrackFormat(t)
+                    val language = f.language?.takeIf { it != "und" }?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.UK).ifBlank { it } }
+                    val name = listOfNotNull(f.label ?: language,
+                        if (type == C.TRACK_TYPE_AUDIO) when (f.channelCount) { 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> null } else null,
+                        if (f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO != 0) "describes the picture" else null,
+                        if (f.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0) "for hard of hearing" else null)
+                        .joinToString(" \u00b7 ").ifEmpty { "Track ${out.size + 1}" }
+                    val track = Track("$g/$t", name, group.isTrackSelected(t))
+                    val same = out.indexOfFirst { it.name == name }
+                    if (same < 0) out += track else if (track.on) out[same] = track
+                }
+            }
+            return out
+        }
+
+        private fun codec(mime: String) = when (val kind = mime.substringAfterLast('/')) {
+            "avc" -> "H.264"; "hevc" -> "H.265"; "mpeg2" -> "MPEG-2"; "av01" -> "AV1"; "mp4a-latm" -> "AAC"; "ac3" -> "Dolby Digital"; "eac3", "eac3-joc" -> "Dolby Digital Plus"; "mpeg", "mpeg-L2" -> "MPEG"
+            else -> kind.uppercase()
+        }
 
         /** No picture for this long means there won't be one. */
         const val LATE_MS = 8_000
@@ -211,6 +340,29 @@ class LivePlayer(
             override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
                 if (generateSequence<Throwable>(info.exception) { it.cause }.any { it is HttpDataSource.InvalidResponseCodeException || it is java.net.ProtocolException }) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
+    }
+}
+
+/** How fast a channel is arriving: what came in the last ten seconds or so. */
+@OptIn(UnstableApi::class)
+private class Meter : TransferListener {
+    private val bytes = AtomicLong()
+    private var since = SystemClock.elapsedRealtime()
+    private var last = 0
+
+    override fun onTransferInitializing(source: DataSource, spec: DataSpec, network: Boolean) = Unit
+    override fun onTransferStart(source: DataSource, spec: DataSpec, network: Boolean) = Unit
+    override fun onTransferEnd(source: DataSource, spec: DataSpec, network: Boolean) = Unit
+    override fun onBytesTransferred(source: DataSource, spec: DataSpec, network: Boolean, count: Int) { bytes.addAndGet(count.toLong()) }
+
+    /** In kilobits a second. */
+    fun rate(): Int {
+        val now = SystemClock.elapsedRealtime()
+        val ms = now - since
+        if (ms < 10_000 && last > 0 || ms < 1_000) return last
+        last = (bytes.getAndSet(0) * 8 / ms).toInt()
+        since = now
+        return last
     }
 }
 

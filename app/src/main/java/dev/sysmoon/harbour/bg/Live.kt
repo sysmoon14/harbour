@@ -6,9 +6,15 @@ import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.Keeping
 import dev.sysmoon.harbour.core.LiveRules
+import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.core.Timings
+import dev.sysmoon.harbour.tv.play.AfterRecording
+import dev.sysmoon.harbour.tv.play.Skip
+import dev.sysmoon.harbour.tv.play.afterRecording
+import dev.sysmoon.harbour.tv.play.carryOnFromArchive
+import dev.sysmoon.harbour.tv.play.skipTo
 
 /**
  * The channel the highlight has stopped on, playing silently behind its card. Main thread.
@@ -44,6 +50,35 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     var showing = false
         private set
 
+    /** There's a channel here, whether or not it has a picture yet. */
+    val taken get() = card != null
+    /** The channel that is on, or about to be, and which of its streams. */
+    val on get() = card
+    val playing get() = stream?.id
+
+    /** Something shown earlier, from the provider's recording. What's playing began [base] milliseconds into it. [carried] is live TV, picked up again after a pause. */
+    class Tape(val show: Show, val base: Long, val carried: Boolean) { val since = SystemClock.elapsedRealtime() }
+    var tape: Tape? = null
+        private set
+    /** Stopped where it is until they're back, and when that was if it's live. */
+    var paused = false
+        private set
+    private var heldAt = 0L
+    private var heldSince = 0L
+    /** It was let go of, or gave up, while nobody was there. */
+    private var lost = false
+    private var kept = 0L
+    /** Where a skip that's on its way will land, in milliseconds from the start. */
+    var going: Long? = null
+        private set
+    private var skipping: (() -> Unit)? = null
+    private val land = Runnable { val go = skipping; skipping = null; going = null; go?.invoke() }
+
+    /** How far into [Tape.show] it has got. */
+    val place: Long get() = tape?.let { t -> (if (lost) kept else t.base + (view.clip?.at ?: 0)).coerceIn(0, t.show.stop - t.show.start) } ?: 0
+    /** The moment on the screen. */
+    val moment: Long get() = tape?.let { it.show.start + place } ?: if (paused) heldAt else System.currentTimeMillis()
+
     fun with(other: Card?) = card != null && card?.id == other?.id
 
     /** Finds out what there is to play. */
@@ -64,7 +99,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
 
     /** Puts it on, with its sound. One already playing behind its card carries on where it is. */
     fun watch(next: Card) {
-        if (!with(next)) { if (card != null) stop(); card = next; since = SystemClock.uptimeMillis() }
+        if (!with(next) || tape != null || paused) { if (card != null) stop(); card = next; since = SystemClock.uptimeMillis() }
         Hub.main.removeCallbacks(again)
         keeping = Keeping()
         watched = true
@@ -88,7 +123,110 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         view.loud = false
         Hub.main.removeCallbacks(steady)
         // Behind the menus the TV isn't switched into HDR, or given 4K to play. If the channel has another stream that one takes over.
-        if (!on || view.grand) stop()
+        // And only what's on now belongs there.
+        if (!Live.on || view.grand || tape != null || paused) stop()
+    }
+
+    // What has been shown already, and stopping where it is.
+
+    /** Plays what [next] showed, [from] so many milliseconds into it. */
+    fun replay(next: Card, show: Show, from: Long = 0, carried: Boolean = false, say: String = "") {
+        if (card != null) stop()
+        card = next
+        since = 0
+        keeping = Keeping()
+        watched = true
+        wanted = true
+        view.loud = true
+        val base = from / MINUTE_MS * MINUTE_MS
+        tape = Tape(show, base, carried)
+        if (say.isNotEmpty()) said(say, false)
+        val mine = ++turn
+        Hub.ferry.replay(next, show, base, still = { mine == turn }) { found ->
+            if (mine != turn) return@replay
+            stream = found
+            if (found == null) back("There\u2019s no recording of that, so this is what\u2019s on now") else tune(found)
+        }
+    }
+
+    /** To what's on now. */
+    fun back(say: String = "Back to live") { val c = card ?: return; watch(c); if (say.isNotEmpty()) said(say, false) }
+
+    /** A recording has stopped: on from where it broke off, or to what came next, or back to what's on now. */
+    private fun ended(c: Card, t: Tape) {
+        val at = place
+        val played = if (showing) SystemClock.elapsedRealtime() - t.since else 0
+        showing = false
+        view.drop()
+        if (paused) { kept = at; lost = true; return }
+        val gone = t.carried && played < WORKING_MS
+        when (if (gone) AfterRecording.LIVE else afterRecording(at, t.show.stop - t.show.start, played, stillOn = t.show.stop > System.currentTimeMillis())) {
+            AfterRecording.RESUME -> replay(c, t.show, at)
+            AfterRecording.NEXT -> follow(c, t.show)
+            AfterRecording.LIVE -> back(if (gone) "It couldn\u2019t go back to where you paused, so this is live" else if (played < WORKING_MS) "There\u2019s no recording of that, so this is what\u2019s on now" else "Back to live")
+        }
+    }
+
+    private fun follow(c: Card, show: Show) {
+        val mine = ++turn
+        Hub.ferry.follows(c, show.stop) { next ->
+            if (mine != turn) return@follows
+            if (next != null && next.start < System.currentTimeMillis() - MINUTE_MS) replay(c, next, say = "Next: ${next.title}") else back()
+        }
+    }
+
+    fun pause() {
+        if (!watched || paused) return
+        paused = true
+        lost = false
+        heldAt = System.currentTimeMillis()
+        heldSince = SystemClock.elapsedRealtime()
+        view.clip?.hold(true)
+    }
+
+    /**
+     * On from where it was paused. After a short while that's what the TV has in hand. After longer, the provider has hung up, so it's
+     * the recording of [show], if there will be one, and otherwise what's on now.
+     */
+    fun resume(show: Show?) {
+        val c = card
+        if (!paused || c == null) return
+        paused = false
+        val clip = view.clip
+        val away = SystemClock.elapsedRealtime() - heldSince
+        val t = tape
+        if (t != null) return if (lost || clip == null) replay(c, t.show, kept) else clip.hold(false)
+        val over = lost || clip == null || carryOnFromArchive(away, clip.coming)
+        if (over && show != null && heldAt in show.start until show.stop) return replay(c, show, heldAt - show.start, carried = true, say = "Carrying on from where you paused")
+        if (lost || clip == null) return back()
+        clip.hold(false)
+    }
+
+    /**
+     * On by so many milliseconds, or back. Presses add up, and only the place they stop at is asked for. [show] is what's on now, if it can
+     * be watched again. False when there's nowhere to go.
+     */
+    fun skip(by: Long, show: Show?): Boolean {
+        val c = card ?: return false
+        val t = tape
+        val what = t?.show ?: show ?: return false
+        if (t == null && by > 0) return false
+        val here = if (t != null) place else (if (paused) heldAt else System.currentTimeMillis()) - what.start
+        val length = what.stop - what.start
+        val to = ((going ?: here) + by).coerceAtLeast(0)
+        val clip = view.clip
+        val within = t != null && clip != null && !lost && clip.length > 0 && to >= t.base
+        going = minOf(to, length)
+        Hub.main.removeCallbacks(land)
+        skipping = {
+            when (val s = skipTo(here, to, length, System.currentTimeMillis() - what.start, wholeMinutes = !within)) {
+                is Skip.To -> if (within) clip!!.seek(s.position - t!!.base) else replay(c, what, s.position)
+                Skip.Next -> follow(c, what)
+                Skip.Live -> back()
+            }
+        }
+        if (within) land.run() else Hub.main.postDelayed(land, GATHER_MS)
+        return true
     }
 
     /** Quick, whatever it was doing. */
@@ -97,6 +235,12 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         turn++
         Hub.main.removeCallbacks(again)
         Hub.main.removeCallbacks(steady)
+        Hub.main.removeCallbacks(land)
+        going = null
+        skipping = null
+        tape = null
+        paused = false
+        lost = false
         card = null
         stream = null
         wanted = false
@@ -143,6 +287,9 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         old = why == Snag.OLD
         stream = null
         val was = showing
+        tape?.let { return ended(c, it) }
+        // Nobody is there to see it. What to do about it can wait until they're back.
+        if (paused) { lost = true; showing = false; return view.drop() }
         if (watched) return persist(why, c, s)
         letGo()
         if (why == Snag.GONE && s != null) Hub.ferry.failed(c, s)
@@ -179,6 +326,10 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     companion object {
         /** Playing for this long, a channel has settled. */
         private const val STEADY_MS = 30_000L
+        private const val MINUTE_MS = 60_000L
+        /** Played for this long, a recording is there to be played. */
+        private const val WORKING_MS = 60_000L
+        private const val GATHER_MS = 400L
         private val rules = LiveRules { SystemClock.elapsedRealtime() }
 
         /** Still a trial, so only for those who have asked for it. */

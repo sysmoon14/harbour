@@ -12,6 +12,7 @@ import dev.sysmoon.harbour.core.Frame
 import dev.sysmoon.harbour.core.QuietGate
 import dev.sysmoon.harbour.core.Scene
 import dev.sysmoon.harbour.core.SceneKind
+import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Toys
 import dev.sysmoon.harbour.core.Trail
 import dev.sysmoon.harbour.link.Art
@@ -62,8 +63,10 @@ class Director(private val view: Backdrop, private val store: Store, private val
     private val arriving = Runnable { arrive() }
 
     /** The channel behind the menus, if there is one. */
-    private val live: Live = Live(view) {
+    val live: Live = Live(view) {
         onLive(showing)
+        // In a corner, nothing round it has anything to do with it.
+        if (small) return@Live
         // The picture under it isn't about this channel, so it changes while nobody can see it, or now if there's to be nothing over it.
         Hub.main.removeCallbacks(bare)
         if (showing) Hub.main.postDelayed(bare, 1_000) else { if (!view.busy) Hub.main.postDelayed(cover, COVER_MS); settle() }
@@ -78,22 +81,40 @@ class Director(private val view: Backdrop, private val store: Store, private val
     private val tooLong = Runnable { enough = true; hush() }
     private val coming = Runnable { stopped?.let { if (welcome(it)) live.ready(it) } }
     /** A film's picture has no business behind a channel. */
-    private val bare = Runnable { if (running && !resting && up != null && live.with(stopped)) nextStill(first = true, ms = QUICK) }
+    private val bare = Runnable { if (running && !resting && !small && up != null && live.with(stopped)) nextStill(first = true, ms = QUICK) }
 
-    private fun welcome(card: Card) = Live.on && card.kind == CardKind.CHANNEL && running && !young && !Hub.silo.young && !resting && !enough && clear()
+    private fun welcome(card: Card) = !live.watched && Live.on && card.kind == CardKind.CHANNEL && running && !young && !Hub.silo.young && !resting && !enough && clear()
 
     /** A channel's picture is up. */
     val onAir: Boolean get() = live.showing
-    /** Somebody is watching a channel, with nothing in front of it. */
-    val watching: Boolean get() = live.watched
+    /** The channel somebody is watching has gone to a corner, so everything else goes on as if there wasn't one, but for aerials and other channels. */
+    var small = false
+        set(v) {
+            if (field == v) return
+            field = v
+            asks++
+            // Whatever is found out about the menus while it fills the screen again is too late.
+            if (!v) { for (r in arrayOf(coming, arriving)) Hub.main.removeCallbacks(r); live.on?.let { stopped = it } } else schedule(STILL_MS)
+        }
+    private val full get() = live.watched && !small
     var said: (String, Boolean) -> Unit by live::said
 
     /** Puts [card] on with its sound. The menus are on their way out. */
     fun watch(card: Card) {
         for (r in arrayOf(tooLong, coming, arriving, cover, bare)) Hub.main.removeCallbacks(r)
         asks++
+        small = false
         stopped = card
         live.watch(card)
+    }
+
+    /** The same for something it showed earlier. */
+    fun replay(card: Card, show: Show, from: Long = 0) {
+        for (r in arrayOf(tooLong, coming, arriving, cover, bare)) Hub.main.removeCallbacks(r)
+        asks++
+        small = false
+        stopped = card
+        live.replay(card, show, from)
     }
 
     /** Somebody pressed something while watching. */
@@ -102,14 +123,27 @@ class Director(private val view: Backdrop, private val store: Store, private val
     /** The menus are coming back, over the same channel if that's wanted. */
     fun unwatch() {
         if (!live.watched) return
+        small = false
         live.unwatch()
-        if (!live.with(stopped)) { onLive(false); if (!view.busy) Hub.main.postDelayed(cover, COVER_MS) }
+        if (!live.taken) { onLive(false); if (!view.busy) Hub.main.postDelayed(cover, COVER_MS) }
         press()
+    }
+
+    /** The one in the corner is over. */
+    fun quit() {
+        if (!live.watched) return
+        live.unwatch()
+        live.stop()
+        small = false
+        stopped = null
+        onLive(false)
+        view.fade()
+        Hub.main.postDelayed(cover, COVER_MS)
     }
 
     /** Something is going to cover the menus for a while, so a channel behind them would be playing to nobody. */
     fun hush() {
-        if (live.watched || !live.with(stopped)) return
+        if (live.watched || !live.taken) return
         val was = live.showing
         live.stop()
         Hub.main.removeCallbacks(bare)
@@ -119,20 +153,21 @@ class Director(private val view: Backdrop, private val store: Store, private val
 
     /** Called on every press, so it only takes note. */
     fun about(card: Card, row: List<Card>) {
-        if (live.watched || !follow && !Live.on) return
+        if (full || !follow && !Live.on) return
         near = row
         if (card == stopped) return
-        if (card.id != stopped?.id) { hush(); live.since = SystemClock.uptimeMillis() }
+        if (card.id != stopped?.id && !live.watched) { hush(); live.since = SystemClock.uptimeMillis() }
         stopped = card
         settle()
     }
 
     /** Someone pressed something: the picture waits until they've stopped. */
     fun press() {
-        if (live.watched) return
+        if (full) return
         enough = false
         view.press()
         Hub.main.removeCallbacks(tooLong)
+        if (small) return settle()
         if (!follow && !Live.on) return
         if (running && Live.on) Hub.main.postDelayed(tooLong, LONGEST_MS)
         settle()
@@ -145,16 +180,16 @@ class Director(private val view: Backdrop, private val store: Store, private val
         asks++
         Hub.main.removeCallbacks(arriving)
         Hub.main.removeCallbacks(coming)
-        if (!running || resting || aside || live.watched || !follow && !Live.on) return
+        if (!running || resting || aside || full || !follow && !Live.on) return
         Hub.main.postDelayed(arriving, STOP_MS)
         if (Live.on) Hub.main.postDelayed(coming, ASK_MS)
     }
 
     /** [fresh] when what is up was for somebody else, and has to go whatever is found. */
     private fun arrive(fresh: Boolean = false) {
-        if (!running || resting || aside || live.watched) return
+        if (!running || resting || aside || full) return
         val card = stopped
-        if (!fresh && card != null) {
+        if (!fresh && card != null && !small) {
             if (live.showing && live.with(card)) return
             if (welcome(card) && live.play(card)) {
                 Hub.main.removeCallbacks(bare)
@@ -183,7 +218,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
                 toy = false
                 // A child's has its shading in it already.
                 view.show(found.picture, found.frosted, if (young) Shade.NONE else Shade.DARK, if (fresh) Backdrop.SLOW else QUICK)
-                if (view.busy) { view.stopAerial(); Hub.main.postDelayed(cover, COVER_MS); schedule(STILL_MS) }
+                if (view.busy && !small) { view.stopAerial(); Hub.main.postDelayed(cover, COVER_MS); schedule(STILL_MS) }
                 tell(null)
             }
         }
@@ -204,7 +239,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
             if (field == v) return
             field = v
             if (!running || young || resting || up != null) return
-            if (live.with(stopped)) { nextStill(first = true); return }
+            if (live.taken) { nextStill(first = true); return }
             view.stopAerial()
             Hub.main.postDelayed(cover, COVER_MS)
             nextStill(first = true)
@@ -230,7 +265,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
     private val change = Runnable { change() }
     /** Once the picture has faded over a finished clip, the decoder and the surface go. Losing a surface lays the whole window out again, so never while someone is pressing. */
     private val cover: Runnable = Runnable {
-        if (live.with(stopped)) return@Runnable
+        if (live.taken) return@Runnable
         if (running && gate.quietFor() < COVER_MS) { Hub.main.postDelayed(cover, COVER_MS); return@Runnable }
         view.stopAerial()
         view.hideSurface()
@@ -300,7 +335,8 @@ class Director(private val view: Backdrop, private val store: Store, private val
         aside = on
         if (!running) return
         if (on) {
-            if (!view.busy) schedule(if (young) STILL_MS else if (Mode.now().let { it == Mode.MIX || it == Mode.AERIALS }) ASIDE_CLIP_MS else ASIDE_STILL_MS)
+            if (small) schedule(ASIDE_STILL_MS)
+            else if (!view.busy) schedule(if (young) STILL_MS else if (Mode.now().let { it == Mode.MIX || it == Mode.AERIALS }) ASIDE_CLIP_MS else ASIDE_STILL_MS)
         } else if (!view.busy) schedule(STILL_MS)
         settle()
     }
@@ -330,7 +366,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
 
     private fun change() {
         if (!running) return
-        if (live.with(stopped)) return schedule(BETWEEN_MS)
+        if (live.taken && !small) return schedule(BETWEEN_MS)
         if (!gate.isQuiet()) return schedule(1_000)
         if (up != null && !resting) return schedule(STILL_MS)
         // While someone is choosing a landscape stays put. The next has its turn when the menus have dimmed.
@@ -340,7 +376,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         val mode = Mode.now()
         val own = ownTurn()
         // Resting, there are no menus to slow down, so any TV can have its aerials.
-        val aerial = if (own) Idle.now() == Idle.BOTH && ++turns % OWN_PER_CLIP == 0 else !young && (mode == Mode.MIX || mode == Mode.AERIALS) && (resting || aside || !staged)
+        val aerial = if (small) false else if (own) Idle.now() == Idle.BOTH && ++turns % OWN_PER_CLIP == 0 else !young && (mode == Mode.MIX || mode == Mode.AERIALS) && (resting || aside || !staged)
         val clip = if (aerial) rotation.next(store.ready, SceneKind.AERIAL) else null
         if (clip == null) {
             nextStill()

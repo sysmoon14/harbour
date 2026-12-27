@@ -16,7 +16,9 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import androidx.media3.common.text.Cue
 import dev.sysmoon.harbour.core.Drift
+import dev.sysmoon.harbour.core.Filling
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.ui.Glass
@@ -91,6 +93,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         private set
 
     fun tuck(into: RectF?, ms: Int = TUCK_MS) {
+        removeCallbacks(untuck)
         if (into == nook) return
         nook = into
         val k = width / 1920f
@@ -105,6 +108,13 @@ class Backdrop(context: Context) : FrameLayout(context) {
         still.invalidate()
         Glass.moving(live && nook == null)
     }
+    private val untuck = Runnable { tuck(null, 0) }
+
+    /** What was in the corner is over: it fades where it is, and only then is there the whole screen again. */
+    fun fade(ms: Int = QUICK) { stopAerial(ms); postDelayed(untuck, ms + 30L) }
+
+    /** Covers whatever was playing at once, for something that has nothing to do with it. */
+    fun blank() { still.shut() }
 
     private val room = Hole()
     /** Where what's playing is to be seen just now. Null when that's the whole screen. */
@@ -132,8 +142,9 @@ class Backdrop(context: Context) : FrameLayout(context) {
     /** Starts a channel behind the picture, which lets it through once there's something to see. [ended] runs at most once, and only if it went by itself. */
     fun tune(stream: Stream, began: () -> Unit, ended: (Snag) -> Unit) {
         // From one channel to another with nothing over them, the last picture stays up until there's a new one.
-        if (loud) { letGo(); removeCallbacks(shut); leftAt = 0 } else stopAerial(LEAVING)
-        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { it.loud(loud) }.open()
+        if (loud) { letGo(); removeCallbacks(shut); removeCallbacks(untuck); leftAt = 0 } else stopAerial(LEAVING)
+        said(emptyList())
+        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { it.loud(loud); it.said = { all -> said(all) }; it.learnt = { learnt() } }.open()
     }
 
     /** Somebody is watching the channel, with nothing in front of it: it has its sound, and is all there. */
@@ -149,6 +160,14 @@ class Backdrop(context: Context) : FrameLayout(context) {
     /** What's on is more than belongs behind the menus. */
     val grand get() = player?.grand == true
     fun nudge() { player?.nudge() }
+    /** What is playing, for whoever is watching it. */
+    val clip: Clip? get() = player
+    /** Subtitles, and news of what's playing. */
+    var said: (List<Cue>) -> Unit = {}
+    var learnt: () -> Unit = {}
+    /** How somebody watching wants a picture that isn't the shape of the screen. */
+    var how = Filling.FIT
+        set(v) { if (field != v) { field = v; if (shape > 0f) fit(shape) } }
 
     private fun layer(): SurfaceHolder {
         val view = surface ?: SurfaceView(context).also { surface = it; stage.addView(it, whole()) }
@@ -167,7 +186,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
         if (width == 0 || height == 0) return
         val screen = width / height.toFloat()
         view.layoutParams = if (abs(ratio / screen - 1f) < .02f) whole()
-            else if (loud) (if (ratio < screen) LayoutParams((height * ratio).toInt(), height, Gravity.CENTER) else LayoutParams(width, (width / ratio).toInt(), Gravity.CENTER))
+            else if (loud && how == Filling.FILL) whole()
+            else if (loud && how == Filling.FIT) (if (ratio < screen) LayoutParams((height * ratio).toInt(), height, Gravity.CENTER) else LayoutParams(width, (width / ratio).toInt(), Gravity.CENTER))
             else if (ratio < screen) LayoutParams(width, (width / ratio).toInt(), Gravity.CENTER)
             else LayoutParams((height * ratio).toInt(), height, Gravity.CENTER)
     }
@@ -224,6 +244,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         private const val LEAVING = 300
         /** Into its corner, or back out of it. */
         const val TUCK_MS = 240
+        private const val QUICK = 260
         const val NOOK_R = 16f
         /** The cards have arrived by then. */
         private const val REST_MS = 200L
@@ -282,6 +303,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
             began(slide)
         }
 
+        fun shut() { open.snap(0f); invalidate() }
         fun reveal(moving: Boolean, ms: Int = SLOW) { if (moving) bare(); open.to(if (moving) 1f else 0f, ms) }
 
         /** Told whether what's here hides everything under it: at once when it no longer will, and after it's been drawn when it does. */
@@ -291,8 +313,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
         private fun hides(): Boolean {
             val new = now ?: return false
             val old = before
-            // Between two pictures the old one stays whole, with the new one coming up over it.
-            return open.target == 0f && open.value == 0f && !new.hasAlpha() && if (old != null) !old.hasAlpha() else mix.value >= 1f
+            // Between two pictures the old one stays whole, with the new one coming up over it. One in a corner is seen through a hole of its own.
+            return (open.target == 0f && open.value == 0f || hole() != null) && !new.hasAlpha() && if (old != null) !old.hasAlpha() else mix.value >= 1f
         }
 
         /** Says it again. */

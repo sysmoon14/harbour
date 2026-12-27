@@ -91,6 +91,9 @@ class Scrim(context: Context) : Layer(context) {
     private val black = Glide(this, 1f, 900)
     private val wash = Glide(this, 0f, 900)
     private val still get() = black.value == black.target && wash.value == wash.target
+    /** A channel is carrying on here, and isn't to be shaded. */
+    var gap: Nook? = null
+        set(v) { if (field !== v) { field = v; invalidate() } }
     private val keep = Runnable { if (still) setLayerType(LAYER_TYPE_HARDWARE, null) }
 
     private val navy = listOf(
@@ -101,6 +104,7 @@ class Scrim(context: Context) : Layer(context) {
     override fun paint(c: Canvas) {
         val b = black.step()
         val w = wash.step()
+        gap?.let { c.clipOutPath(it.path) }
         if (b > 0f) DARK.forEach { it.draw(c, b) }
         if (w > 0f) navy.forEach { it.draw(c, w) }
         if (still && layerType == LAYER_TYPE_NONE) { removeCallbacks(keep); post(keep) }

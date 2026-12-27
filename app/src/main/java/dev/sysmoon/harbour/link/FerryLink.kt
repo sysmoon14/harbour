@@ -8,8 +8,10 @@ import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.GuideWords
 import dev.sysmoon.harbour.core.LiveTv
 import dev.sysmoon.harbour.core.Row
+import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import org.json.JSONObject
@@ -51,7 +53,7 @@ class FerryLink {
             val on = runCatching { from.showing() }.getOrDefault(emptyMap())
             val most = runCatching { from.popular() }.getOrDefault(FerryCards.Popular(emptyList(), emptyMap()))
             val set = runCatching { from.bells() }.getOrNull()
-            Hub.main.post { if (from !== telly) return@post; cards = next; showing = on; popular = most; bells = set; tick() }
+            Hub.main.post { if (from !== telly) return@post; cards = next; showing = on; popular = most; bells = set; tick(); if (here) guide.warm() }
         }
     }
 
@@ -95,13 +97,24 @@ class FerryLink {
     private val telly: Telly get() = pretend ?: if (own.ready) own else away
     /** Channels play here, rather than in Ferry. */
     val here get() = pretend != null || own.ready
+    /** What's in the TV guide. */
+    val guide = Listings({ telly })
     /** Hours without a press before asking whether anyone is still watching. */
     val patience get() = if (pretend != null) 1 else own.patience
     /** There is nowhere to get channels from. */
     private val none get() = token.isEmpty() && !here
 
     /** Channels come from somewhere else now, so everything about them is asked again. */
-    fun changed() { at = 0; bells = null; refresh() }
+    fun changed() { at = 0; bells = null; refresh(); guide.refresh() }
+
+    /** Asks something that isn't in a hurry, or does something, and gives back the answer, or null if that went wrong. */
+    fun <T> ask(what: String, ask: (Telly) -> T, then: (T?) -> Unit = {}) = Hub.quick.execute {
+        val got = runCatching { ask(telly) }.onFailure { Log.w("Harbour", "$what: ${it.message}") }.getOrNull()
+        Hub.main.post { then(got) }
+    }
+
+    /** Something about a channel is different, so the cards and the guide have to say so. */
+    fun altered(what: String, how: (Telly) -> Unit, then: () -> Unit = {}) = ask(what, how) { at = 0; refresh(); guide.refresh(); then() }
 
     // Channels playing in Harbour itself.
 
@@ -115,6 +128,15 @@ class FerryLink {
         }
         Hub.main.post { if (still()) found(stream, snag) }
     }
+
+    /** What to play for something shown earlier, or null when there's no recording of it. */
+    fun replay(card: Card, show: Show, from: Long, still: () -> Boolean, found: (Stream?) -> Unit) = Hub.tuner.execute {
+        if (!still()) return@execute
+        val stream = runCatching { telly.replay(FerryCards.channel(card), show, from) }.onFailure { Log.w("Harbour", "A recording: ${it.message}") }.getOrNull()
+        Hub.main.post { if (still()) found(stream) }
+    }
+
+    fun follows(card: Card, stop: Long, found: (Show?) -> Unit) = Hub.tuner.execute { val next = runCatching { telly.follows(FerryCards.channel(card), stop) }.getOrNull(); Hub.main.post { found(next) } }
 
     /** Finds out whether the Ferry here is new enough to ask. */
     fun playable(known: () -> Unit) = Hub.tuner.execute {
@@ -162,9 +184,12 @@ class FerryLink {
         Hub.main.post { found(list, old) }
     }
 
-    /** Sets a reminder or takes it off. */
-    fun remind(card: Card, start: Long, on: Boolean, done: (Boolean) -> Unit) = Hub.quick.execute {
-        val ok = runCatching { telly.remind(FerryCards.channel(card), start, on) }.onFailure { Log.w("Harbour", "Reminder: ${it.message}") }.isSuccess
+    /** Whether there's a reminder for what [id] has at [start]. */
+    fun bell(id: String, start: Long): GuideWords.Bell = bells?.firstOrNull { it.start == start && it.id == id }?.let { if (it.every) GuideWords.Bell.ALWAYS else GuideWords.Bell.ONCE } ?: GuideWords.Bell.NONE
+
+    /** Sets a reminder or takes it off, for that showing or for [every] one. */
+    fun remind(card: Card, start: Long, on: Boolean, every: Boolean = false, done: (Boolean) -> Unit) = Hub.quick.execute {
+        val ok = runCatching { FerryCards.channel(card).let { id -> if (every) telly.every(id, start, on) else telly.remind(id, start, on) } }.onFailure { Log.w("Harbour", "Reminder: ${it.message}") }.isSuccess
         val set = if (ok) runCatching { telly.bells() }.getOrNull() else null
         Hub.main.post { if (set != null) { bells = set; tick() }; done(ok) }
     }

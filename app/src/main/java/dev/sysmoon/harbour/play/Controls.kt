@@ -509,7 +509,7 @@ class Panel(context: Context) : Layer(context) {
             val faint = if (lit) Kit.ink else Kit.MUTED
             if (first) {
                 icon.color = ink
-                Icons.draw(c, if (it.id == "sleep") "moon" else it.id, 50f, y + 26f, 36f, icon)
+                Icons.draw(c, ICONS[it.id] ?: it.id, 50f, y + 26f, 36f, icon)
                 large.color = ink
                 c.drawText(it.label, 110f, y + 55f, large)
                 value.color = faint
@@ -533,5 +533,6 @@ class Panel(context: Context) : Layer(context) {
         const val W = 572f
         const val ROOM = 9
         const val LINE = 36f
+        val ICONS = mapOf("sleep" to "moon", "streams" to "version", "facts" to "info", "start" to "again", "now" to "live")
     }
 }

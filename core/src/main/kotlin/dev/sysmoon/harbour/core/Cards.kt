@@ -272,8 +272,8 @@ object FerryCards {
     /** Ferry's own name for the channel a card is about. */
     fun channel(card: Card) = card.id.substringAfter("ferry:")
 
-    /** A reminder that is set, or has come due. [match] is a football match rather than a programme, and [channel] is then its competition. */
-    data class Bell(val id: String, val channel: String, val title: String, val start: Long, val stop: Long, val match: String = "") {
+    /** A reminder that is set, or has come due. [match] is a football match rather than a programme, and [channel] is then its competition. [every]: it's one of all there are to come. */
+    data class Bell(val id: String, val channel: String, val title: String, val start: Long, val stop: Long, val match: String = "", val every: Boolean = false) {
         /** The same one, whichever of two lists it came from. */
         val key get() = if (match.isEmpty()) "$channel@$start" else match
         /** What to open for it. */

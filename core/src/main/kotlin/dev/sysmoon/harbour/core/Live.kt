@@ -5,6 +5,35 @@ import org.json.JSONObject
 /** One stream Ferry says will do for a channel, and the name to give when asking for it. */
 data class Stream(val id: String, val url: String, val agent: String)
 
+/** One of a channel's languages, or its subtitles. */
+data class Track(val id: String, val name: String, val on: Boolean)
+
+/** What is reaching the TV, for whoever is curious, and for Home Assistant. Rates are in kilobits, and [ahead] is what's in hand, in milliseconds. */
+data class Signal(val width: Int = 0, val height: Int = 0, val frames: Float = 0f, val rate: Int = 0, val hdr: Boolean = false, val picture: String = "", val sound: String = "",
+    val speakers: Int = 0, val dropped: Int = 0, val ahead: Long = 0) {
+    val lines: String get() = when { height <= 0 -> ""; height > 1100 -> "4K"; height > 720 -> "$height"; height > 576 -> "720"; else -> "SD" }
+
+    /** "HD", "HDR", "5.1": as it's said beside a channel. */
+    val badges: List<String> get() = listOfNotNull(
+        if (height <= 0) null else if (height > 1100) "4K" else if (height >= 720) "HD" else "SD", if (hdr) "HDR" else null, when (speakers) { 6 -> "5.1"; 8 -> "7.1"; else -> null })
+
+    /** All of it, a line at a time. */
+    fun said(): List<Pair<String, String>> = listOf(
+        "Picture" to if (height <= 0) "" else "$width \u00d7 $height" + if (frames > 0f) ", ${if (frames % 1f < .05f || frames % 1f > .95f) Math.round(frames).toString() else "%.2f".format(java.util.Locale.UK, frames)} a second" else "",
+        "Made with" to listOf(picture, if (hdr) "HDR" else "").filter { it.isNotEmpty() }.joinToString(", "),
+        "Sound" to listOf(sound, when (speakers) { 0 -> ""; 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> "$speakers channels" }).filter { it.isNotEmpty() }.joinToString(", "),
+        "Arriving at" to if (rate <= 0) "" else "%.1f Mbit a second".format(java.util.Locale.UK, rate / 1000f),
+        "In hand" to "%.1f seconds".format(java.util.Locale.UK, ahead / 1000f),
+        "Pictures missed" to "$dropped").filter { it.second.isNotEmpty() }
+}
+
+/** How a picture that isn't the shape of the screen fills it. */
+enum class Filling(val label: String, val about: String) {
+    FIT("As it is", "The whole picture, with bars if it isn\u2019t widescreen"),
+    FILL("Stretched", "Stretched to fill the screen"),
+    ZOOM("Enlarged", "Enlarged to fill the screen; the edges are lost"),
+}
+
 /** Why a channel isn't playing behind its card, as the phone page says it. */
 enum class Snag(val said: String) {
     PLAYING("Ferry was playing something itself"),

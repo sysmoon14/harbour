@@ -3,9 +3,7 @@ package dev.sysmoon.harbour.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
-import android.os.Build
 import android.view.View
 import dev.sysmoon.harbour.core.Block
 import dev.sysmoon.harbour.core.GuideNav
@@ -43,9 +41,6 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
     /** Its picture is up, so there's a hole to be left for it. */
     var picture = false
         set(v) { if (field != v) { field = v; invalidate() } }
-    /** A channel number, as far as it has been typed. */
-    var typed = ""
-        set(v) { if (field != v) { field = v; invalidate() } }
     /** Something to say in place of what OK does. */
     var note = ""
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -71,7 +66,6 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
     private val number = Kit.text(Kit.strong, 24f, Kit.MUTED)
     private val name = Kit.text(Kit.strong, 24f, Kit.TEXT)
     private val title = Kit.text(Kit.strong, 25f, Kit.TEXT)
-    private val big = Kit.text(Kit.display, 120f, Kit.TEXT, -2f).apply { textAlign = Paint.Align.RIGHT }
     private val quiet = Kit.text(Kit.body, 30f, Kit.MUTED).apply { textAlign = Paint.Align.CENTER }
 
     private val plate = Kit.fill(0xDB14253B.toInt())
@@ -80,16 +74,13 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
     private val lit = Kit.fill(Kit.LIT)
     private val ring = Kit.stroke(Kit.GOLD, 5f)
     private val white = Kit.fill(0xFFF3F6FA.toInt())
-    private val dark = Kit.fill(0xE608101D.toInt())
     private val now = Kit.fill(Kit.LIVE)
-    private val edge = Kit.stroke(0x47FFFFFF, 1.5f)
     private val bell = Kit.stroke(Kit.GOLD, 2.4f)
     private val star = Kit.fill(Kit.GOLD)
     private val box = RectF()
-    private val round = Path()
 
     /** One block as it's drawn: where it is, in minutes, and as much of what it says as there's room for. */
-    private class Cell(val from: Float, val to: Float, val block: Block, val text: String)
+    private class Cell(val from: Float, val to: Float, val block: Block, val text: String, val bell: Boolean)
     private class Line(val station: Station, val shows: List<Show>, val at: Long, val name: String, val cells: List<Cell>)
     private var lines = HashMap<Int, Line>()
     private var pills = emptyList<String>()
@@ -107,7 +98,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
 
     fun show() {
         open = true
-        typed = ""; note = ""
+        note = ""
         base = nav.from
         lines.clear()
         lay(jump = true)
@@ -122,6 +113,9 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         shade.to(0f)
         invalidate()
     }
+
+    /** What there are reminders for has changed. */
+    fun fresh() { lines.clear(); lay() }
 
     private fun minutes(t: Long) = (t - base) / 60_000f
 
@@ -159,7 +153,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
             val to = minutes(b.stop)
             // As it will be once everything has stopped moving.
             val room = (minOf(to, l + WINDOW) - maxOf(from, l)) * WIDE - GAP - 40f
-            Cell(from, to, b, if (room < 24f) "" else Kit.cut(titles(b.shows.map { it.title }), title, room))
+            Cell(from, to, b, if (room < 24f) "" else Kit.cut(titles(b.shows.map { it.title }), title, room), b.shows.any { belled(s, it) != GuideWords.Bell.NONE })
         }
         return Line(s, shows, nav.from, Kit.cut(s.name, name, if (s.star) 200f else 236f), cells)
     }
@@ -205,40 +199,17 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         if (name != null && picture) {
             // Left clear for what's playing underneath. Its corners are rounded off by what's painted over them.
             c.save()
-            cut(c)
+            c.clipOutRect(Nook.GUIDE.at)
             Glass.screen(c)
             c.drawColor(DIM)
             c.restore()
-            corners(c)
+            Nook.GUIDE.round(c)
         } else { Glass.screen(c); c.drawColor(DIM) }
         words(c)
-        if (name != null) corner(c, name)
+        if (name != null) Nook.GUIDE.draw(c, name, through, picture)
         pills(c)
         grid(c)
-        if (typed.isNotEmpty()) c.drawText(typed, 1824f, 330f, big)
         c.restoreToCount(all)
-    }
-
-    private fun cut(c: Canvas) { if (Build.VERSION.SDK_INT >= 26) c.clipOutRect(NOOK) }
-
-    private fun corners(c: Canvas) {
-        if (round.isEmpty) {
-            round.fillType = Path.FillType.EVEN_ODD
-            round.addRect(NOOK, Path.Direction.CW)
-            round.addRoundRect(NOOK, 16f, 16f, Path.Direction.CW)
-        }
-        c.drawPath(round, dark)
-    }
-
-    private fun corner(c: Canvas, name: String) {
-        if (!picture) c.drawRoundRect(NOOK, 16f, 16f, dark)
-        c.save()
-        c.clipRect(NOOK.left, NOOK.bottom - 58f, NOOK.right, NOOK.bottom)
-        c.drawRoundRect(NOOK, 16f, 16f, dark)
-        if (through >= 0f) c.drawRect(NOOK.left, NOOK.bottom - 7f, NOOK.left + NOOK.width() * through, NOOK.bottom, now)
-        c.restore()
-        c.drawText(name, NOOK.left + 16f, NOOK.bottom - 21f, this.name)
-        c.drawRoundRect(NOOK, 16f, 16f, edge)
     }
 
     private fun words(c: Canvas) {
@@ -295,10 +266,28 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         val a = start.step()
         val b = stop.step()
         val t = minutes(clock())
-        for (i in d.toInt()..(d + GuideNav.PAGE).toInt()) row(c, i, TOP + (i - d) * STEP, l, t)
-        if (t > l && t < l + WINDOW) (LEFT + (t - l) * WIDE).let { x -> c.drawRoundRect(x - 2f, TOP - 8f, x + 2f, TOP + GuideNav.PAGE * STEP - 6f, 2f, 2f, now) }
+        val seen = d.toInt()..(d + GuideNav.PAGE).toInt()
+        for (i in seen) plates(c, i, TOP + (i - d) * STEP, l, t)
+        // Over the programmes, but not over what they're called.
+        if (t > l && t < l + WINDOW) (LEFT + (t - l) * WIDE).let { x -> c.drawRoundRect(x - 2f, TOP - 8f, x + 2f, TOP + (minOf(nav.rows.size.toFloat() - d, GuideNav.PAGE.toFloat())) * STEP - 6f, 2f, 2f, now) }
+        for (i in seen) row(c, i, TOP + (i - d) * STEP, l, t)
         if (!nav.choosing) spot(c, TOP + (hot - d) * STEP, l, a, b)
         c.restoreToCount(rows)
+    }
+
+    /** What's behind the words of a row. */
+    private fun plates(c: Canvas, i: Int, y: Float, l: Float, t: Float) {
+        val line = lines[i] ?: return
+        if (y > 1080f || y < TOP - STEP) return
+        if (line.cells.isEmpty()) { box.set(LEFT, y, RIGHT, y + TALL); c.drawRoundRect(box, 12f, 12f, gone) }
+        c.save()
+        c.clipRect(LEFT, y - 2f, RIGHT, y + TALL + 2f)
+        for (cell in line.cells) {
+            if (cell.to <= l || cell.from >= l + WINDOW) continue
+            place(cell.from, cell.to, l, y)
+            c.drawRoundRect(box, 12f, 12f, if (t >= cell.from && t < cell.to) on else if (cell.to <= t && line.station.archive == 0) gone else plate)
+        }
+        c.restore()
     }
 
     private fun row(c: Canvas, i: Int, y: Float, l: Float, t: Float) {
@@ -312,25 +301,16 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         if (s.star) Icons.draw(c, "star", 372f, y + 27f, 24f, star)
         c.save()
         c.clipRect(LEFT, y - 2f, RIGHT, y + TALL + 2f)
-        if (line.cells.isEmpty()) {
-            box.set(LEFT, y, RIGHT, y + TALL)
-            c.drawRoundRect(box, 12f, 12f, gone)
-            title.color = Kit.MUTED
-            if (nav.shows.containsKey(s.key)) c.drawText("No listings", LEFT + 20f, y + 48f, title)
-        }
+        if (line.cells.isEmpty() && nav.shows.containsKey(s.key)) { title.color = Kit.MUTED; c.drawText("No listings", LEFT + 20f, y + 48f, title) }
         for (cell in line.cells) {
             if (cell.to <= l || cell.from >= l + WINDOW) continue
             place(cell.from, cell.to, l, y)
-            val over = cell.to <= t
-            c.drawRoundRect(box, 12f, 12f, if (t >= cell.from && t < cell.to) on else if (over && s.archive == 0) gone else plate)
-            title.color = if (over && s.archive == 0) Kit.MUTED else Kit.TEXT
+            title.color = if (cell.to <= t && s.archive == 0) Kit.MUTED else Kit.TEXT
             if (cell.text.isNotEmpty()) c.drawText(cell.text, box.left + 20f, y + 48f, title)
-            if (rung(s, cell.block)) Icons.draw(c, "bell", box.right - 44f, y + 8f, 28f, bell)
+            if (cell.bell) Icons.draw(c, "bell", box.right - 44f, y + 8f, 28f, bell)
         }
         c.restore()
     }
-
-    private fun rung(s: Station, b: Block) = b.shows.any { belled(s, it) != GuideWords.Bell.NONE }
 
     /** A block's place on the screen, with its left end always on it so that its name is too. */
     private fun place(from: Float, to: Float, l: Float, y: Float) {
@@ -348,7 +328,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         title.color = Kit.LIT_TEXT
         c.drawText(cell?.text ?: if (line != null && nav.shows.containsKey(line.station.key)) "No listings" else "", box.left + 20f, y + 48f, title)
         c.restore()
-        if (cell != null && rung(line!!.station, cell.block)) { bell.color = Kit.LIT_TEXT; Icons.draw(c, "bell", box.right - 44f, y + 8f, 28f, bell); bell.color = Kit.gold }
+        if (cell?.bell == true) { bell.color = Kit.LIT_TEXT; Icons.draw(c, "bell", box.right - 44f, y + 8f, 28f, bell); bell.color = Kit.gold }
         box.inset(-2.5f, -2.5f)
         c.drawRoundRect(box, 14f, 14f, ring)
     }
@@ -366,9 +346,5 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         private const val RIGHT = LEFT + WINDOW * WIDE + 4f
         private const val DIM = 0x59050A12
         private val SPACES = Regex("\\s+")
-        /** Where a channel goes on playing. */
-        val NOOK = RectF(1344f, 60f, 1824f, 330f)
-        /** The same at home, clear of the weather and the time. */
-        val HOME = RectF(1344f, 150f, 1824f, 420f)
     }
 }

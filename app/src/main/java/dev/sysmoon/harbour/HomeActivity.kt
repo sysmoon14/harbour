@@ -50,6 +50,9 @@ import dev.sysmoon.harbour.link.Ears
 import dev.sysmoon.harbour.link.FrontDoor
 import dev.sysmoon.harbour.link.Inputs
 import dev.sysmoon.harbour.link.Profile
+import dev.sysmoon.harbour.live.Viewer
+import dev.sysmoon.harbour.play.Lines
+import dev.sysmoon.harbour.play.Panel
 import dev.sysmoon.harbour.setup.SetupActivity
 import dev.sysmoon.harbour.ui.Browse
 import dev.sysmoon.harbour.ui.Choice
@@ -58,15 +61,21 @@ import dev.sysmoon.harbour.ui.Chooser
 import dev.sysmoon.harbour.ui.Dock
 import dev.sysmoon.harbour.ui.Doorstep
 import dev.sysmoon.harbour.ui.Banner
+import dev.sysmoon.harbour.ui.Corner
+import dev.sysmoon.harbour.ui.GuidePage
 import dev.sysmoon.harbour.ui.Headline
 import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Nook
 import dev.sysmoon.harbour.ui.OK
+import dev.sysmoon.harbour.ui.Others
 import dev.sysmoon.harbour.ui.Rail
 import dev.sysmoon.harbour.ui.Rest
 import dev.sysmoon.harbour.ui.Scrim
 import dev.sysmoon.harbour.ui.Tabs
 import dev.sysmoon.harbour.ui.Toast
 import dev.sysmoon.harbour.ui.TopBar
+import dev.sysmoon.harbour.ui.Typed
+import dev.sysmoon.harbour.ui.Veil
 import dev.sysmoon.harbour.ui.WishPage
 import dev.sysmoon.harbour.ui.direction
 import java.text.SimpleDateFormat
@@ -85,7 +94,7 @@ class HomeActivity : Activity() {
     private lateinit var words: Group
     private lateinit var scrim: Scrim
     /** Darkens the picture when everything dims. */
-    private lateinit var veil: View
+    private lateinit var veil: Veil
     private lateinit var top: TopBar
     private lateinit var headline: Headline
     private lateinit var tabs: Tabs
@@ -98,7 +107,9 @@ class HomeActivity : Activity() {
     private lateinit var chooser: Chooser
     private lateinit var doorstep: Doorstep
     private lateinit var curtain: Curtain
-    private lateinit var banner: Banner
+    private lateinit var corner: Corner
+    /** What has been put on, wherever it's playing. */
+    private lateinit var viewer: Viewer
 
     private val nav = HomeNav(Hub.TABS.size, topCount = TopBar.COUNT)
     private val shown = Array(Hub.TABS.size) { emptyList<Row>() }
@@ -115,11 +126,13 @@ class HomeActivity : Activity() {
     private var minutes = 0
     private val onData: () -> Unit = { takeData() }
     private val lateData = Runnable { takeData() }
-    private val doze = Runnable { setResting(true) }
+    /** Somebody may be sitting back to watch what's in the corner, so that has the screen rather than anything else. */
+    private val doze = Runnable { if (viewer.small && !viewer.guide) { closeAll(); viewer.grow() } else setResting(true) }
     private val drift = Runnable { setAside(true) }
     private val tick = object : Runnable {
         override fun run() {
             clock()
+            viewer.tick()
             Hub.ferry.refresh()
             // Left on the home screen all evening, the rows still keep up.
             if (++minutes % 10 == 0) Hub.silo.refresh()
@@ -157,12 +170,13 @@ class HomeActivity : Activity() {
         scrim = Scrim(this)
         cards = Group(this).apply { addView(rail) }
         words = Group(this).apply { listOf(headline, tabs, dock).forEach(::addView) }
-        veil = View(this).apply { setBackgroundColor(0xFF020409.toInt()); alpha = 0f }
+        veil = Veil(this).apply { alpha = 0f }
         listOf(scrim, veil, top, cards, words).forEach(menu::addView)
         val root = FrameLayout(this)
         curtain = Curtain(this)
-        banner = Banner(this)
-        listOf(backdrop, banner, menu, browse, page, chooser, curtain, rest, toast).forEach(root::addView)
+        corner = Corner(this)
+        val on = Viewer.Views(Banner(this, Hub.art) { time.format(Date(it)) }, Others(this, Hub.art), Panel(this), Lines(this), Typed(this), GuidePage(this, Hub.ferry.guide), corner)
+        listOf(backdrop, on.lines, on.banner, on.others, on.panel, menu, corner, on.guide, on.typed, browse, page, chooser, curtain, rest, toast).forEach(root::addView)
         val k = resources.displayMetrics.widthPixels / 1920f
         root.addView(doorstep, FrameLayout.LayoutParams((Doorstep.W * k).toInt(), (Doorstep.H * k).toInt(), Gravity.TOP or Gravity.END).apply { topMargin = (Doorstep.TOP * k).toInt(); rightMargin = (Doorstep.RIGHT * k).toInt() })
         root.isFocusable = true
@@ -175,8 +189,8 @@ class HomeActivity : Activity() {
         root.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         backdrop.onShade = scrim::to
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
-        director.onLive = { headline.silent = it; if (it) watching?.let { on -> banner.show(fresh(on)) } }
-        director.said = ::told
+        viewer = Viewer(screen, director, backdrop, on)
+        viewer.covering = { cover(guiding = it) }
         director.clear = { !browse.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up }
         window.addOnFrameMetricsAvailableListener(Frames(), Handler(frames.looper))
         takeData()
@@ -228,7 +242,7 @@ class HomeActivity : Activity() {
     /** Runs before the next app appears, so it gets the video decoder and the network to itself. */
     override fun onPause() {
         deafen()
-        leave(quietly = true)
+        viewer.end()
         director.stop()
         Hub.gate.release("home")
         // Asked but not answered: whatever comes next, even another copy of this screen, has to ask again.
@@ -256,25 +270,32 @@ class HomeActivity : Activity() {
         super.onStop()
     }
 
+    override fun onDestroy() {
+        viewer.forget()
+        super.onDestroy()
+    }
+
     /** Home pressed while already here: back to the first card. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (summoned(intent)) return
-        // Home from a channel is the menus, with the channel still behind them.
-        if (watching != null) return leave()
+        // Home from a channel is the menus, where it carries on in a corner. Home again is the channel.
+        if (viewer.full || viewer.guide && viewer.on != null) return viewer.shrink()
         // It was here all along after all, so it stays where they left it.
         if (intent.getBooleanExtra(AS_IT_WAS, false) || arrived(intent)) return
         // On the way in from an app this can come first or second. Either way the question stands.
         if (resting) { setResting(false); return askWho() }
         if (aside) setAside(false)
         if (Hub.askWho || chooser.open && chooser.kind in WHO) return
-        chooser.close()
-        page.close()
-        deafen()
-        browse.close()
+        if (viewer.small && !chooser.open && !page.open && !browse.open && !moving) return viewer.grow()
+        viewer.shut()
+        closeAll()
         moving = false
         if (nav.reset()) draw()
     }
+
+    /** Whatever is open over the menus. */
+    private fun closeAll() { chooser.close(); page.close(); deafen(); browse.close() }
 
     /** Home was held on a reminder: here is its channel. */
     private fun summoned(intent: Intent): Boolean {
@@ -283,7 +304,7 @@ class HomeActivity : Activity() {
         if (Hub.silo.locked) return false
         if (resting) setResting(false)
         Hub.askWho = false
-        Hub.ferry.channel(id) { card -> if (card == null) toast.say("That channel isn't here any more") else if (!isFinishing) watch(card) }
+        Hub.ferry.channel(id) { card -> if (card == null) toast.say("That channel isn't here any more") else if (!isFinishing) watch(card, emptyList()) }
         return true
     }
 
@@ -313,12 +334,14 @@ class HomeActivity : Activity() {
     private var underBrowse = false
     private var underChooser = false
     private var underPage = false
-    private fun cover(browsing: Boolean = underBrowse, choosing: Boolean = underChooser, paging: Boolean = underPage) {
+    private var underGuide = false
+    private fun cover(browsing: Boolean = underBrowse, choosing: Boolean = underChooser, paging: Boolean = underPage, guiding: Boolean = underGuide) {
         underBrowse = browsing
         underChooser = choosing
         underPage = paging
+        underGuide = guiding
         // While a channel is on they stay away, whatever closes behind it.
-        menu.visibility = if (browsing || choosing || watching != null && menu.alpha == 0f) View.INVISIBLE else View.VISIBLE
+        menu.visibility = if (browsing || choosing || guiding || away && menu.alpha == 0f) View.INVISIBLE else View.VISIBLE
         browse.alpha = if (choosing || paging) 0f else 1f
         if (browsing) director.hush() else if (!choosing) director.again()
     }
@@ -334,7 +357,7 @@ class HomeActivity : Activity() {
         val down = e.action == KeyEvent.ACTION_DOWN
         if (down) {
             Hub.gate.onInput()
-            overLive = backdrop.live && watching == null
+            overLive = backdrop.live && viewer.on == null
             director.press()
             if (e.repeatCount == 0) swallowed = 0
             // Still holding the button that started the screensaver, or the one that ended it.
@@ -354,14 +377,26 @@ class HomeActivity : Activity() {
                 // It can all still be seen, so a button does what it always does. Back has nothing to go back from but this.
                 if (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE) { held = true; swallowed = e.keyCode; dozeLater(); return true }
             }
-            if (e.keyCode == KeyEvent.KEYCODE_GUIDE) { swallowed = e.keyCode; if (e.repeatCount == 0) guide(); return true }
-            if (watching != null) return viewing(e) || super.dispatchKeyEvent(e)
+            if (e.keyCode == KeyEvent.KEYCODE_GUIDE && !viewer.guide) { swallowed = e.keyCode; if (e.repeatCount == 0) guide(); return true }
+            if (viewer.full) {
+                if (!viewer.press(e)) return super.dispatchKeyEvent(e)
+                // It took them out, and letting go of it is nothing to do with where they are now.
+                if (!viewer.full) swallowed = e.keyCode
+                return true
+            }
+            if (e.repeatCount == 0) viewer.lasting()
             dozeLater()
         } else if (e.keyCode == swallowed) { swallowed = 0; pressing = false; held = false; return true }
-        else if (watching != null) return e.keyCode in VIEWING || super.dispatchKeyEvent(e)
+        else if (viewer.full) return viewer.press(e) || super.dispatchKeyEvent(e)
+        if (viewer.guide && !chooser.open && e.keyCode !in OK && direction(e.keyCode) == null) {
+            if (!viewer.key(e)) return super.dispatchKeyEvent(e)
+            if (down && !viewer.guide) swallowed = e.keyCode
+            return true
+        }
         val dir = direction(e.keyCode)
         if (dir != null) {
             if (down && chooser.open) chooser.move(dir)
+            else if (down && viewer.guide) { if (viewer.move(dir)) timed(e) }
             else if (down && page.open) { if (page.move(dir)) timed(e) }
             else if (down && browse.open) { if (browse.move(dir)) timed(e) }
             else if (down && moving) { if (dir == Dir.LEFT || dir == Dir.RIGHT) shift(dir) }
@@ -393,6 +428,7 @@ class HomeActivity : Activity() {
                     else { browse.close(); if (browse.kind == Browse.Kind.ICONS) facing?.let(::chooseFace) }
                 }
                 else if (moving) settle()
+                else if (nav.focus.zone == Zone.CORNER) { swallowed = e.keyCode; viewer.leave() }
                 else if (dock.up) { if (!dock.back()) lower() }
                 else if (nav.back()) draw()
                 return true
@@ -405,6 +441,11 @@ class HomeActivity : Activity() {
                 if (down && e.repeatCount == 0 && !chooser.open && !page.open && !moving) search()
                 return true
             }
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> if (viewer.small) {
+                if (down) viewer.hop(if (e.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) 1 else -1)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_STOP -> if (viewer.small) { if (down) viewer.leave(); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 if (down && e.repeatCount == 0 && !chooser.open && !moving) highlighted()?.takeIf { it.kind == CardKind.TITLE }?.let(::open)
                 return true
@@ -440,6 +481,7 @@ class HomeActivity : Activity() {
 
     private fun press(long: Boolean) {
         if (chooser.open) { if (!long) picked(); return }
+        if (viewer.guide) return viewer.press(long)
         if (page.open) { if (!long) decide(page.press()); return }
         if (browse.open) {
             if (browse.typing) { if (!long) browse.key?.let { if (it == Finding.SPEAK) speak() else spell(it) } }
@@ -449,6 +491,7 @@ class HomeActivity : Activity() {
         if (moving) { if (!long) settle(); return }
         val f = nav.focus
         when (f.zone) {
+            Zone.CORNER -> if (!long) viewer.grow()
             Zone.TOP -> when {
                 f.index == TopBar.FIND -> search()
                 f.index == TopBar.SETTINGS -> settings()
@@ -600,6 +643,8 @@ class HomeActivity : Activity() {
         nav.reset()
         page.close()
         browse.close()
+        // What somebody else had on isn't for a child.
+        if (Hub.silo.young) viewer.leave(quietly = true)
         takeData(now = true)
         chooser.close()
     }
@@ -681,7 +726,7 @@ class HomeActivity : Activity() {
         val f = aired.firstOrNull { it.start > now && it.card(now, ZoneId.systemDefault()).id == card.id } ?: return false
         fun mark(on: Boolean) { aired = aired.map { if (it.start == f.start && it.channel.id == f.channel.id) it.copy(bell = on) else it }; if (finding) showFound(keep = true) }
         mark(!f.bell)
-        Hub.ferry.remind(card, f.start, !f.bell) { ok -> if (!ok) { mark(f.bell); toast.say("Ferry didn't take that") } }
+        Hub.ferry.remind(card, f.start, !f.bell) { ok -> if (!ok) { mark(f.bell); toast.say(TRY) } }
         return true
     }
 
@@ -848,6 +893,7 @@ class HomeActivity : Activity() {
 
     private fun picked() {
         val choice = chooser.picked ?: return
+        if (viewer.chose(chooser.kind, choice.id)) return
         when (chooser.kind) {
             "who" -> {
                 val same = choice.id == Hub.silo.profile?.id
@@ -867,7 +913,7 @@ class HomeActivity : Activity() {
                 chooser.close()
                 about?.let { act(choice.id, it) }
             }
-            "later" -> tune(choice.id)
+            "later" -> if (choice.id == "more") tuned?.let(viewer::about) else tune(choice.id)
             "tag" -> if (choice.id == "way") { ways = ways.drop(1) + ways.first(); chooser.update(cardChoices()) } else { chooser.close(); takeData(now = true) }
             "apps" -> {
                 Hub.apps.show(everyApp.first { it.id == choice.id }, choice.on == false)
@@ -909,7 +955,7 @@ class HomeActivity : Activity() {
     private fun listings(): List<Choice> {
         val now = System.currentTimeMillis()
         return laters.map { p -> if (p.start <= now) Choice(p.start.toString(), p.title, "until ${time.format(Date(p.stop))}", lead = "Now") else Choice(p.start.toString(), p.title, on = p.bell, lead = time.format(Date(p.start))) }
-            .ifEmpty { listOf(Choice("now", "Watch it now")) }
+            .ifEmpty { listOf(Choice("now", "Watch it now")) } + listOfNotNull(if (Hub.ferry.here) Choice("more", "More about this channel") else null)
     }
 
     /** OK on what's on now tunes in. On anything later it sets a reminder, or takes it off, and the list stays. */
@@ -923,7 +969,7 @@ class HomeActivity : Activity() {
         }
         mark(!p.bell)
         Hub.ferry.remind(card, p.start, !p.bell) { ok ->
-            if (!ok) { mark(p.bell); toast.say("Ferry didn't take that") }
+            if (!ok) { mark(p.bell); toast.say(TRY) }
             // The same programme may be among what was searched for.
             aired = Hub.ferry.belled(aired)
             if (finding && aired.isNotEmpty()) showFound(keep = true)
@@ -1023,7 +1069,9 @@ class HomeActivity : Activity() {
         if (card.kind == CardKind.COLLECTION) return lookInside(card)
         if (card.kind == CardKind.WISH) return wish(card)
         if (Hub.ferry.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) (if (card.id == LAST) lastWatched() else card)?.let { return watch(it) }
+        if (Hub.ferry.here && card.id == FerryCards.GUIDE) return guide()
         // Free the decoder first: the app about to open wants it.
+        viewer.end()
         director.stop()
         val ok = runCatching {
             when (card.kind) {
@@ -1048,107 +1096,52 @@ class HomeActivity : Activity() {
     /** The remote's own button for it, wherever you are. Not past somebody's PIN. */
     private fun guide() {
         if (Hub.askWho || Hub.silo.locked || chooser.open && chooser.kind in WHO) return
-        leave(quietly = true)
-        open(FerryCards.links.first { it.id == FerryCards.GUIDE })
+        if (moving) settle()
+        if (!Hub.ferry.here) { viewer.end(); return open(FerryCards.links.first { it.id == FerryCards.GUIDE }) }
+        closeAll()
+        if (dock.up) lower()
+        if (aside) setAside(false)
+        viewer.open()
     }
 
     // Watching a channel. It plays in the same place as it did behind the menus, so all that happens is that they get out of its way.
 
-    private var watching: Card? = null
-    /** The channels that up and down go through. */
-    private var dial = emptyList<Card>()
-    private val landing = Runnable { watching?.let(director::watch) }
+    /** The menus are away, for a channel to have the screen. */
+    private var away = false
 
-    private fun watch(card: Card) {
-        val channel = Hub.cards(Hub.LIVE).firstOrNull { FerryCards.channel(it) == FerryCards.channel(card) && it.kind == CardKind.CHANNEL } ?: card
-        val row = row()?.cards.orEmpty().filter { it.kind == CardKind.CHANNEL }
-        dial = (if (row.any { it.id == channel.id }) row else listOf(channel) + Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL && it.id != channel.id }).distinctBy { it.id }
-        val first = watching == null
-        watching = channel
-        Hub.watching = true
-        director.watch(channel)
-        keep(channel)
-        if (first) {
+    private fun watch(card: Card, line: List<Card> = row()?.cards.orEmpty().filter { it.kind == CardKind.CHANNEL }) = viewer.watch(card, line)
+    private fun lastWatched() = Viewer.last()
+
+    private val screen = object : Viewer.Home {
+        override val under get() = !away
+        override fun away() {
+            away = true
             for (r in arrayOf(doze, drift, rehearse)) Hub.main.removeCallbacks(r)
             if (aside) standUp()
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             // Whatever was open over the menus goes with them.
             menu.animate().cancel()
             if (menu.visibility != View.VISIBLE) menu.alpha = 0f
-            chooser.close(); page.close(); deafen(); browse.close()
-            menu.animate().alpha(0f).setStartDelay(0).setDuration(140).withEndAction { if (watching != null) menu.visibility = View.INVISIBLE }
+            closeAll()
+            menu.animate().alpha(0f).setStartDelay(0).setDuration(140).withEndAction { if (away) menu.visibility = View.INVISIBLE }
         }
-        banner.show(channel, stays = !director.onAir)
-        lasting()
-    }
-
-    /** Hours without a press, and it gives the TV account its stream back rather than play all night. */
-    private val still = Runnable { watching?.let { banner.show(it, "Still watching? Press any button to carry on.", stays = true); Hub.main.postDelayed(gone, ANSWER_MS) } }
-    private val gone = Runnable { leave() }
-    private fun lasting() {
-        Hub.main.removeCallbacks(still)
-        Hub.main.removeCallbacks(gone)
-        val hours = Hub.ferry.patience
-        if (watching != null && hours > 0) Hub.main.postDelayed(still, hours * 3_600_000L)
-    }
-
-    /** The menus come back over it. [quietly] when nobody will see that. */
-    private fun leave(quietly: Boolean = false) {
-        val was = watching ?: return
-        watching = null
-        Hub.watching = false
-        lasting()
-        Hub.main.removeCallbacks(landing)
-        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        banner.away(if (quietly) 0 else 100)
-        nav.point(was.id)
-        menu.visibility = View.VISIBLE
-        menu.animate().cancel()
-        if (quietly) menu.alpha = 1f else menu.animate().alpha(1f).setStartDelay(0).setDuration(140).withEndAction(null)
-        director.unwatch()
-        takeData(now = true)
-        dozeLater()
-    }
-
-    /** A press while watching. False for one that's not about that, like the volume. */
-    private fun viewing(e: KeyEvent): Boolean {
-        val on = watching ?: return false
-        val first = e.repeatCount == 0
-        if (first) { lasting(); director.nudge() }
-        when (e.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> hop(1)
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> hop(-1)
-            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_MEDIA_STOP -> { swallowed = e.keyCode; leave() }
-            in OK -> if (first) { swallowed = e.keyCode; if (banner.up) banner.away() else banner.show(fresh(on)) }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> if (first) banner.show(fresh(on))
-            else -> return false
+        override fun back(card: Card, quietly: Boolean) {
+            away = false
+            nav.point(card.id)
+            menu.visibility = View.VISIBLE
+            menu.animate().cancel()
+            if (quietly) menu.alpha = 1f else menu.animate().alpha(1f).setStartDelay(0).setDuration(140).withEndAction(null)
+            redraw()
         }
-        return true
+        override fun redraw() { takeData(now = true); dozeLater() }
+        override fun lively(on: Boolean) { headline.silent = on }
+        override fun awake(on: Boolean) { if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        override fun say(what: String) = toast.say(what)
+        override fun highlighted() = this@HomeActivity.highlighted()?.takeIf { it.kind == CardKind.CHANNEL }
+        override fun choose(kind: String, title: String, hint: String, choices: List<Choice>, start: Int) {
+            if (start < 0) { if (chooser.open && chooser.kind == kind) chooser.fill(choices, hint) } else chooser.show(kind, title, hint, Chooser.Shape.LIST, choices, start)
+        }
+        override fun chosen() { chooser.close(); if (!viewer.guide) takeData(now = true) }
     }
-
-    /** Each press shows its channel at once. Only the one they stop on is tuned, so going past five doesn't open five streams. */
-    private fun hop(by: Int) {
-        val at = dial.indexOfFirst { it.id == watching?.id }
-        if (dial.size < 2) return
-        val next = fresh(dial[Math.floorMod(at + by, dial.size)])
-        watching = next
-        banner.show(next, stays = true)
-        Hub.main.removeCallbacks(landing)
-        Hub.main.postDelayed(landing, HOP_MS)
-        keep(next)
-    }
-
-    /** The same channel, saying what's on it now. */
-    private fun fresh(card: Card) = Hub.cards(Hub.LIVE).firstOrNull { it.id == card.id && it.kind == CardKind.CHANNEL } ?: card
-
-    /** Something has gone wrong with what's on, or is right again when there's nothing to say. */
-    private fun told(what: String, over: Boolean) {
-        val on = watching ?: return
-        if (over) { leave(); toast.say(what) } else banner.show(fresh(on), what, stays = what.isNotEmpty())
-    }
-
-    private fun keep(card: Card) = Hub.prefs.edit().putString("live.last", Card.json(listOf(card))).apply()
-    private fun lastWatched() = Hub.prefs.getString("live.last", null)?.let { runCatching { Card.list(it).firstOrNull() }.getOrNull() } ?: Hub.cards(Hub.LIVE).firstOrNull { it.kind == CardKind.CHANNEL }
 
     /** Harbour's own player takes a moment to come up, so the film's picture and name do now, just as it will have them. */
     private fun film(card: Card, who: Profile, fresh: Boolean) {
@@ -1210,7 +1203,7 @@ class HomeActivity : Activity() {
         if (child == dressed && child == Kit.young) return
         dressed = child
         Kit.dress(child)
-        for (layer in listOf(top, headline, tabs, rail, dock, browse, page, chooser, curtain, rest, toast)) layer.dress()
+        for (layer in listOf(top, headline, tabs, rail, dock, browse, page, chooser, curtain, rest, toast, corner)) layer.dress()
         director.young = child
     }
 
@@ -1227,10 +1220,14 @@ class HomeActivity : Activity() {
 
     private fun draw() {
         // Nobody can see it. It's all done as the menus come back.
-        if (watching != null) return
+        if (away || viewer.guide) return
         habits()
         dress()
         nav.setRoom(Hub.chips.isNotEmpty() || Hub.cameras.isNotEmpty())
+        nav.setCorner(viewer.small)
+        val room = if (viewer.small) Nook.HOME else null
+        scrim.gap = room
+        veil.gap = room
         val gone = Hub.gone
         nav.hideTabs(gone)
         val f = nav.focus
@@ -1241,6 +1238,7 @@ class HomeActivity : Activity() {
         top.weather = Hub.house.weather
         top.news = Hub.updates.ready != null
         top.invalidate()
+        corner.lit = f.zone == Zone.CORNER
         top.focused = if (f.zone == Zone.TOP) f.index else -1
         tabs.show(nav.tab, f.zone == Zone.TABS, gone)
         val same = nav.tab == shownTab
@@ -1295,7 +1293,7 @@ class HomeActivity : Activity() {
     private fun dozeLater() {
         Hub.main.removeCallbacks(doze)
         Hub.main.removeCallbacks(drift)
-        if (watching != null) return
+        if (away) return
         if (Habits.away > 0) Hub.main.postDelayed(doze, Habits.away * 60_000L)
         if (Habits.aside > 0) Hub.main.postDelayed(drift, Habits.aside * 1_000L)
         Hub.main.removeCallbacks(rehearse)
@@ -1315,7 +1313,7 @@ class HomeActivity : Activity() {
     /** Left alone for a few seconds, everything dims where it is, the picture too, as if the lights had gone down. It comes back quicker than it went. */
     private fun setAside(on: Boolean) {
         if (on == aside) return
-        if (on && (resting || chooser.open || browse.open || dock.up || moving || Hub.askWho)) return
+        if (on && (resting || chooser.open || browse.open || dock.up || moving || viewer.guide || Hub.askWho)) return
         // Nothing to see yet. There may be in a moment.
         if (on && !director.scenic) { Hub.main.postDelayed(drift, 5_000); return }
         aside = on
@@ -1338,7 +1336,7 @@ class HomeActivity : Activity() {
     }
 
     private fun setResting(on: Boolean) {
-        if (on) leave(quietly = true)
+        if (on) viewer.end()
         dozeLater()
         if (on == resting) return
         resting = on
@@ -1399,18 +1397,12 @@ class HomeActivity : Activity() {
         const val ABOUT = "about"
         /** A channel to put on, as its id. */
         const val CHANNEL = "channel"
-        /** To answer whether anybody is still watching. */
-        const val ANSWER_MS = 120_000L
         /** As many as fit without the list touching the top of the screen. */
         const val MOST_LATER = 7
         /** Whatever was on last. */
         const val LAST = "ferry:last"
-        /** Up and down tune once the presses stop for this long. */
-        const val HOP_MS = 250L
-        /** The buttons that are about the channel being watched. */
-        val VIEWING = OK + setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN,
-            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_INFO)
         const val LATER = "OK reminds you, or tunes in if it's on now"
+        const val TRY = "That didn't work. Try it again in a moment."
         val DRIFT = AccelerateDecelerateInterpolator()
         const val PHONE = "phone"
         const val ALL = "all"

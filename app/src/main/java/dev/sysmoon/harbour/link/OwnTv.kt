@@ -72,6 +72,13 @@ interface Telly {
     fun until(): Long = 0
     fun numbered(number: Int): Station? = null
 
+    /** The provider's recording of what [id] showed, from [from] milliseconds into it. Null when there isn't one. */
+    fun replay(id: String, show: Show, from: Long): Stream? = null
+    /** What it showed after [stop]. */
+    fun follows(id: String, stop: Long): Show? = null
+    /** The same as [remind], for every showing there is to come. */
+    fun every(id: String, start: Long, on: Boolean) = remind(id, start, on)
+
     // Changing a channel.
     fun star(id: String, on: Boolean) = Unit
     fun hide(id: String, on: Boolean) = Unit
@@ -176,7 +183,7 @@ class OwnTv(private val context: Context) : Telly {
         val all = ask { popular() }
         return FerryCards.Popular(all.mapIndexed { i, p -> card(i, p.channel).let { c -> p.match?.let { c.copy(title = it, source = p.competition ?: "Football") } ?: c } }, all.map { it.now }.byCard())
     }
-    override fun bells() = tv.reminders.reminders.value.map { FerryCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty()) }
+    override fun bells() = tv.reminders.reminders.value.map { FerryCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty(), every = it.rule != null) }
     override fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?> {
         val c = ask { choose(id, tried.toSet(), if (chosen) null else 1080, polite = !chosen) }
         val s = c.stream ?: return null to if (c.full) Snag.FULL else Snag.NONE
@@ -199,6 +206,9 @@ class OwnTv(private val context: Context) : Telly {
     override fun listings(keys: List<String>, from: Long, until: Long) = ask { listings(keys, from, until) }.mapValues { (_, all) -> all.map { Show(it.title, it.start, it.stop, it.description.orEmpty()) } }
     override fun until() = ask { lastListing() }
     override fun numbered(number: Int) = ask { numbered(number) }?.let(::station)
+    override fun replay(id: String, show: Show, from: Long) = ask { replay(id, show.start, show.stop, show.start + from) }?.let { Stream(it.id, it.url, ChannelRepository.USER_AGENT) }
+    override fun follows(id: String, stop: Long) = ask { follows(id, stop) }?.let { Show(it.title, it.start, it.stop, it.description.orEmpty()) }
+    override fun every(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on, every = true) }) { "That programme isn't in the guide any more" }
     override fun star(id: String, on: Boolean) = ask { star(id, on) }
     override fun hide(id: String, on: Boolean) = ask { hide(id, on) }
     override fun feeds(id: String) = ask { feeds(id) }
