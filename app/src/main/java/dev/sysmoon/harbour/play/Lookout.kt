@@ -57,6 +57,8 @@ class Lookout(private val dir: File, private val video: SurfaceView, private val
     private val known = LinkedHashMap<String, FloatArray>()
     private val faceless = HashSet<String>()
     private var pictures = ArrayList<List<Faces.Face>>()
+    /** How many of those are the scene itself. Any more are from before it. */
+    private var recent = 0
     private var said = emptyList<String>()
     /** Which time of asking those are for. */
     private var whose = 0
@@ -70,6 +72,7 @@ class Lookout(private val dir: File, private val video: SurfaceView, private val
 
     fun end() {
         film++; turn++
+        main.removeCallbacks(say)
         // Most TVs have nobody to ask, and then none of this is ever set going.
         val was = on
         url = ""
@@ -119,7 +122,7 @@ class Lookout(private val dir: File, private val video: SurfaceView, private val
         if (b.isEmpty()) { faceless += a.id; return }
         known[a.id] = FloatArray(Faces.SIZE).also { ByteBuffer.wrap(b).asFloatBuffer().get(it) }
         // They may be who was asked about while this was still being found out.
-        if (whose == turn) tell(whose)
+        if (whose == turn) tell(whose, first = false, more = true)
     }
 
     /** Keeps a picture of what's on now, [at] this far in. */
@@ -137,45 +140,59 @@ class Lookout(private val dir: File, private val video: SurfaceView, private val
         if (!on || cast?.isEmpty() == true || abs(at - asked) < 1) return
         asked = at
         val mine = ++turn
+        main.removeCallbacks(say)
         fresh(at)
         // Whoever wasn't learnt because nobody was answering.
         learn()
         take { b ->
             if (mine != turn) return@take
-            val before = past.filter { it.at > at - RECENT && it.at < at + 1 }.sortedByDescending { it.at }.map { it.jpeg }
-            val all = listOfNotNull(b) + before
+            val before = past.filter { it.at > at - RECENT && it.at < at + 1 }.sortedByDescending { it.at }
+            val close = listOfNotNull(b) + before.filter { it.at > at - CLOSE }.map { it.jpeg }
+            val far = before.filter { it.at <= at - CLOSE }.map { it.jpeg }
             // The little ones Silo made will do, for a film this TV won't copy.
-            if (all.isEmpty()) frames.cuts(List(3) { (at - it * maxOf(frames.every, 4.0)).coerceAtLeast(0.0) }.distinct()) { compare(mine, it) } else compare(mine, all)
+            if (close.isEmpty() && far.isEmpty()) frames.cuts(List(3) { (at - it * maxOf(frames.every, 4.0)).coerceAtLeast(0.0) }.distinct()) { compare(mine, it, emptyList()) } else compare(mine, close, far)
         }
     }
 
     /** They've gone on watching. */
-    fun forget() { if (asked < 0) return; asked = -1.0; turn++ }
+    fun forget() { if (asked < 0) return; asked = -1.0; turn++; main.removeCallbacks(say) }
 
-    private fun compare(mine: Int, all: List<ByteArray>) {
+    /** The [close] ones are the scene. The [far] ones may be another, so they're only any use while nobody has been found. */
+    private fun compare(mine: Int, close: List<ByteArray>, far: List<ByteArray>) {
         if (hand.isShutdown) return
         // Before anyone still being learnt. What's on the screen goes first, and is answered before the rest are asked about.
         val began = SystemClock.elapsedRealtime()
         queue.offerFirst(Runnable {
-            all.forEachIndexed { i, jpeg ->
-                if (mine != turn) return@Runnable
+            if (mine != turn) return@Runnable
+            whose = mine
+            pictures = ArrayList()
+            recent = close.size
+            said = emptyList()
+            (close + far).forEachIndexed { i, jpeg ->
+                if (mine != turn || i >= close.size && said.isNotEmpty()) return@Runnable
                 val got = ask(jpeg) ?: return@Runnable
-                val first = whose != mine
-                if (first) { whose = mine; pictures = ArrayList() }
                 pictures += got
-                tell(mine, first)
-                Log.i("Harbour", "Who that is: ${said.size} of ${got.size} known, from picture ${i + 1} of ${all.size}, after ${SystemClock.elapsedRealtime() - began} ms, with ${known.size} learnt")
+                tell(mine, pictures.size == 1, i < close.size - 1)
+                Log.i("Harbour", "Who that is: ${said.size} of ${got.size} known, from picture ${i + 1} of ${close.size} and ${far.size}, after ${SystemClock.elapsedRealtime() - began} ms, with ${known.size} learnt")
             }
         })
         hand.prestartAllCoreThreads()
     }
 
-    private fun tell(mine: Int, first: Boolean = false) {
-        val who = Faces.scene(pictures, known)
-        if (who == said && !first) return
+    /** With [more] about to come it's held for a moment, so that everyone finds their place at once rather than one after another. */
+    private fun tell(mine: Int, first: Boolean, more: Boolean) {
+        val who = Faces.scene(pictures.take(recent), known).ifEmpty { Faces.scene(pictures.drop(recent), known) }
+        if (who == said && !first && more) return
         said = who
-        main.post { if (mine == turn) { told = asked; found(who) } }
+        main.post {
+            main.removeCallbacks(say)
+            if (mine != turn) return@post
+            ready = who
+            if (more) main.postDelayed(say, HOLD) else say.run()
+        }
     }
+    private var ready = emptyList<String>()
+    private val say = Runnable { told = asked; found(ready) }
 
     /** The faces in a picture. Null if nobody's answering, and then they're left alone for a while. */
     private fun ask(jpeg: ByteArray): List<Faces.Face>? {
@@ -214,6 +231,9 @@ class Lookout(private val dir: File, private val video: SurfaceView, private val
         /** How many pictures, and how many seconds back they may be from. */
         private const val KEPT = 4
         private const val RECENT = 20.0
+        /** Further back than this may be somewhere else, with somebody else. */
+        private const val CLOSE = 9.0
+        private const val HOLD = 200L
         /** How often to take one, in milliseconds. */
         const val EVERY = 4_000L
         private const val GIVEN_UP = 3

@@ -755,6 +755,15 @@ class PlayerTest {
         key(back); stopIt2(); showing = listOf(0); p.position = 500_000; stopIt(); until("her") { scene == listOf("1") }; key(up, 2); assertEquals(listOf("Ada Vale", "Bo Marsh"), row(2)); assertEquals(1, apart)
     }
 
+    @Test fun `whoever was in the scene before isn't in this one`() {
+        recognising(); about = chapters; watching(); p.ahead = 60_000; until("studied") { looper.idleFor(Duration.ofSeconds(1)); studied.size >= 7 }; rest()
+        // Him, then a quarter of a minute on, her.
+        showing = listOf(1); p.position = 100_000; copies.let { n -> until("a look at him") { looper.idleFor(Duration.ofSeconds(1)); copies > n } }; rest(200); showing = listOf(4); p.position = 115_000
+        val before = studied.size; stopIt(); until("her") { scene == listOf("5") }; rest(); assertEquals("and only her", listOf("5"), scene); assertFalse("he wasn't even asked about", listOf(1) in studied.drop(before))
+        // With nobody to be seen since, he's better than nothing.
+        stopIt2(); showing = emptyList(); p.position = 117_000; stopIt(); until("him") { scene == listOf("2") }
+    }
+
     @Test fun `nothing changes places under their thumb`() {
         recognising(); about = chapters; showing = listOf(4); watching(); key(up); until("somewhere to go") { strip.above == "Cast" }; until("studied") { studied.size >= 7 }; thinking = 700
         key(up); key(right, 2); assertEquals("Cleo Hart", bill.face!!.name); until("known") { scene == listOf("5") }; assertEquals("Cleo Hart", bill.face!!.name); assertEquals("and no gap opens either", 0, apart); assertEquals("shown where they are", "Edie Lund", run { key(right, 2); bill.face!!.name }); rest(); shot("player-scene-moved")
