@@ -89,24 +89,39 @@ class Keeping {
     private var full = 0
     private var dropped = 0
     private var rounds = 0
+    private var refused = 0
 
     /** Have another go in [ms]: without the stream that was tried if [other], or from the best one again if [afresh]. */
     data class Next(val ms: Long, val say: String, val other: Boolean = false, val afresh: Boolean = false)
 
     /** It has played for long enough that whatever goes wrong next is something new. */
-    fun steady() { full = 0; dropped = 0; rounds = 0 }
+    fun steady() { full = 0; dropped = 0; rounds = 0; refused = 0 }
 
     /** Null when there's nothing left to try. */
     fun after(snag: Snag): Next? = when (snag) {
         // The provider takes a few seconds to notice that the last channel has been let go.
         Snag.FULL -> if (full++ < 4) Next(2_500, "Your TV account is in use. Trying again\u2026") else null
         Snag.DROPPED -> if (dropped++ < 1) Next(300, "It stopped. Starting it again\u2026") else Next(0, "It stopped. Trying another stream\u2026", other = true)
+        // Some turn a stream down for a moment when the last one has only just been let go, and then allow it. One that's really refused is again.
+        Snag.REFUSED -> if (refused < PAUSES.size) Next(PAUSES[refused++], "Trying again\u2026") else Next(0, "Trying another stream\u2026", other = true)
         Snag.NONE -> if (rounds++ < 2) Next(1_500, "Trying again\u2026", afresh = true) else null
         else -> Next(0, "Trying another stream\u2026", other = true)
     }
 
+    /** What to say once another stream is on instead of the one that had that [snag]. */
+    fun switched(snag: Snag): String = when (snag) {
+        Snag.REFUSED -> "the provider refused that one"
+        Snag.GONE -> "that one isn\u2019t available"
+        Snag.LATE -> "that one had no picture"
+        Snag.BROKEN -> "this TV can\u2019t play that one"
+        Snag.DROPPED -> "that one kept stopping"
+        else -> ""
+    }.let { if (it.isEmpty()) "" else "Switched to a backup stream because $it" }
+
     /** What to say when it's given up on. */
     fun sorry(channel: String, snag: Snag): String = if (snag == Snag.FULL) "Your TV account is in use, probably on another TV" else "$channel isn't playing just now"
+
+    private companion object { val PAUSES = longArrayOf(400, 1_200) }
 }
 
 /**

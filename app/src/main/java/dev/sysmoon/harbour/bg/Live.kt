@@ -383,8 +383,9 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         // It may still have the account's stream, which the next go will need.
         view.drop()
         Hub.main.removeCallbacks(steady)
-        if (s != null && why != Snag.FULL && why != Snag.DROPPED) Hub.live.failed(c, s)
         val next = keeping.after(why)
+        // Only once it has been given up on. Until then it's still the one to ask for.
+        if (s != null && next?.other != false && why != Snag.FULL && why != Snag.DROPPED) Hub.live.failed(c, s)
         if (next != null) Hub.live.happened.tryEmit(if (next.other) Payloads.event("failover", "channel" to c.big.ifEmpty { c.title }, "reason" to why.said, "from_stream" to tried.size + 1, "to_stream" to tried.size + 2)
             else Payloads.event("backstop", "channel" to c.big.ifEmpty { c.title }, "reason" to why.said, "action" to "retune"))
         if (next == null) {
@@ -394,10 +395,10 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
             return said(keeping.sorry(c.big.ifEmpty { c.title }, why), true)
         }
         said(next.say, false)
-        if (next.other && s != null) tried += s.id
+        if (next.other && s != null) { tried += s.id; word = keeping.switched(why) }
         // One 4K stream that can't be kept going is no reason to try the next.
         if (next.other && sharp && why == Snag.DROPPED) slow(c)
-        if (next.afresh) { tried.clear(); trust(c) }
+        if (next.afresh) { tried.clear(); trust(c); word = "" }
         turn++
         Hub.main.postDelayed(again, next.ms)
     }

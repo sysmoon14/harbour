@@ -900,7 +900,7 @@ class WatchingTest {
         until("the HD one, not the next 4K one", 50) { played.size == 3 }
         assertEquals("bbc1-hd", played[2].stream.id)
         assertTrue(best.gone && played[2].loud && Hub.watching)
-        played[2].picture(); pass(200); assertTrue("it says why", banner.up); shot("fourk-to-hd")
+        played[2].picture(); pass(200); assertTrue(banner.up); assertEquals("Switched to a backup stream due to buffering", banner.note); shot("fourk-to-hd")
         pass(20_000); assertFalse(banner.up)
         assertTrue("it isn't held against the stream", turnedDown.isEmpty())
         key(KeyEvent.KEYCODE_MEDIA_STOP); pass(1_000); val had = played.size
@@ -934,6 +934,26 @@ class WatchingTest {
         repeat(4) { played[0].runsDry(); pass(5_000); Thread.sleep(20) }
         assertTrue(playing.single() === played[0] && !played[0].gone && Hub.watching)
         assertEquals("asked once, not every time", 1, asked.count { it == "bbc1 chosen -bbc1-1" })
+    }
+
+    @Test fun `one the provider turns down for a moment is asked for again, and is the one that plays`() {
+        watching()
+        played[0].trouble(Snag.REFUSED); until("the same one", 100) { played.size == 2 }; assertEquals("bbc1-1", played[1].stream.id)
+        played[1].trouble(Snag.REFUSED); until("and once more", 100) { played.size == 3 }; assertEquals("bbc1-1", played[2].stream.id)
+        played[2].picture(); pass(1_000)
+        assertEquals("nothing to explain", "", banner.note)
+        assertTrue("nor to hold against it", turnedDown.isEmpty())
+    }
+
+    @Test fun `turned down for good, another is tried and it says why`() {
+        watching()
+        repeat(3) { i -> played[i].trouble(Snag.REFUSED); until("another go", 100) { played.size == i + 2 } }
+        assertEquals(listOf("bbc1-1", "bbc1-1", "bbc1-1", "bbc1-2"), played.map { it.stream.id })
+        until("it's remembered") { turnedDown.toList() == listOf("bbc1-1") }
+        played[3].picture(); pass(300)
+        assertTrue(banner.up); assertEquals("Switched to a backup stream because the provider refused that one", banner.note); shot("refused")
+        pass(6_000); assertFalse(banner.up)
+        key(ok); assertEquals("said once", "", banner.note)
     }
 
     @Test fun `with nothing left to try, the menus come back`() {

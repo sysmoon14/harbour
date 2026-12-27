@@ -49,6 +49,8 @@ class Banner(context: Context, private val pictures: Pictures, private val clock
     init { alpha = 0f; visibility = View.INVISIBLE }
 
     val up get() = on != null
+    /** What it has to say about the channel itself. */
+    val note get() = said
     var about: String = ""
         private set
 

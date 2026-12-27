@@ -181,6 +181,8 @@ class FootballPageTest {
         a.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
         a.dispatchKeyEvent(KeyEvent(t, t + 40, KeyEvent.ACTION_UP, code, 0))
     }
+    /** Back, for as long as it takes to leave the channel: the first only clears what's in front of it. */
+    private fun out() { if (find(dev.sysmoon.harbour.ui.Banner::class.java).up) key(back); key(back) }
     private val ok = KeyEvent.KEYCODE_DPAD_CENTER; private val left = KeyEvent.KEYCODE_DPAD_LEFT; private val right = KeyEvent.KEYCODE_DPAD_RIGHT
     private val above = KeyEvent.KEYCODE_DPAD_UP; private val down = KeyEvent.KEYCODE_DPAD_DOWN; private val back = KeyEvent.KEYCODE_BACK
     /** As Android has it, when this is what's on the screen already: all three at once. */
@@ -248,13 +250,13 @@ class FootballPageTest {
         until("it starts", 50) { played.size == 1 }; played[0].picture(); looper.idle()
         assertTrue(played[0].loud); assertTrue(asked.toString(), "screen sky1 sky1-1 PLAYING" in asked)
         key(above, ok); until("the next", 50) { played.size == 2 }; assertEquals("sky2-1", played[1].stream.id); played[1].picture()
-        key(back); pass(500)
+        out(); pass(500)
         assertTrue(page.open && Hub.watching && playing.single() === played[1] && played[1].loud); assertEquals("on the one it was on", "sky2", nav.lead?.id); assertEquals("Sky Sports Premier League", page.corner)
         shot("football-back")
         key(ok); pass(300); assertTrue("which is all of it again", !page.open && Hub.watching && played.size == 2)
-        key(back); pass(500); assertTrue("and back", page.open); assertEquals("sky2", nav.lead?.id)
+        out(); pass(500); assertTrue("and back", page.open); assertEquals("sky2", nav.lead?.id)
         key(down, ok); until("another", 50) { played.size == 3 }; assertEquals("nbc-1", played[2].stream.id); played[2].picture()
-        key(back); pass(300); key(back); assertEquals("the matches", null, nav.match); assertTrue(page.open)
+        out(); pass(300); key(back); assertEquals("the matches", null, nav.match); assertTrue(page.open)
         key(back); pass(500); assertFalse(page.open); assertEquals(View.VISIBLE, menus.visibility); assertEquals(1f, menus.alpha)
         assertTrue("still going", find(Corner::class.java).up && played[2].loud)
         key(down, above); assertEquals("and the menus are as they were", Hub.shelves[Hub.LIVE][1].id, "football")
@@ -273,7 +275,7 @@ class FootballPageTest {
         key(ok); pass(300); assertTrue("the football, with it in the corner", page.open && page.corner == "Sky Sports Main Event" && played[0].loud)
         shot("football-corner")
         key(back, back); pass(300); assertFalse(page.open); assertTrue(find(Corner::class.java).up && played[0].loud)
-        goHome(); key(back, back); pass(500)
+        goHome(); out(); key(back); pass(500)
         assertTrue("it's not from the match any more", !page.open && !Hub.watching); assertEquals(View.VISIBLE, menus.visibility)
     }
 

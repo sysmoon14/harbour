@@ -7,6 +7,8 @@
 - With a plain background, a channel you stop fades away instead of leaving its last picture up for a moment.
 - A 4K channel that keeps stopping to buffer now moves to its HD stream by itself, and says so. Twice in three minutes is enough, or one stop of eight seconds. It then starts in HD for the next three hours.
 - A channel that isn't 4K moves to its next stream after three stops in three minutes.
+- A stream your provider turns down is asked for twice more, within two seconds, before Harbour settles for another. Some refuse for a moment when the last stream has only just closed, which sent you to a lower quality than the one you'd picked.
+- When Harbour does switch to a backup stream, it says why.
 - Choosing a stream yourself, by holding OK on the channel, always gives that one another go.
 
 ## 0.16.4: Without Ferry
