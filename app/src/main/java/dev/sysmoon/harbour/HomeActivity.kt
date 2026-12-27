@@ -166,6 +166,8 @@ class HomeActivity : Activity() {
         root.isFocusableInTouchMode = true
         root.defaultFocusHighlightEnabled = false
         setContentView(root)
+        // It's only there for before this. The backdrop fills the screen, so from now on it would be painted for nothing, every frame.
+        window.setBackgroundDrawable(null)
         root.requestFocus()
         root.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         backdrop.onShade = scrim::to

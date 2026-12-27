@@ -36,10 +36,20 @@ class Backdrop(context: Context) : FrameLayout(context) {
     private var surface: SurfaceView? = null
     private var player: Clip? = null
 
+    /**
+     * Plain dark, for wherever there's no picture yet. Not drawn once a picture hides it: the graphics chip would fill the whole
+     * screen with it all the same, for every frame of every fade.
+     */
+    private var floor = true
+        set(on) { if (field != on) { field = on; invalidate() } }
+
     init {
-        setBackgroundColor(Kit.INK)
+        setWillNotDraw(false)
+        still.settled = { floor = !it }
         addView(still, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
+
+    override fun onDraw(canvas: Canvas) { if (floor) canvas.drawColor(Kit.INK) }
 
     /** The picture that is up, or is on its way up. */
     val picture: Bitmap? get() = still.now
@@ -172,6 +182,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
         /** Waiting for the last change to finish: a picture can't start from halfway between two others. */
         private var next: (() -> Unit)? = null
+        private var hid = false
 
         fun drifting(on: Boolean) {
             val now = SystemClock.uptimeMillis()
@@ -187,6 +198,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
             next = null
             if (bitmap === now) return
             if (mix.step() < 1f) { next = { show(bitmap, ms, drift, framed, began) }; return }
+            if (bitmap == null || bitmap.hasAlpha()) bare()
             before = now
             driftBefore = this.drift.takeIf { front == null }
             now = bitmap
@@ -200,7 +212,18 @@ class Backdrop(context: Context) : FrameLayout(context) {
             began(slide)
         }
 
-        fun reveal(moving: Boolean, ms: Int = SLOW) = open.to(if (moving) 1f else 0f, ms)
+        fun reveal(moving: Boolean, ms: Int = SLOW) { if (moving) bare(); open.to(if (moving) 1f else 0f, ms) }
+
+        /** Told whether what's here hides everything under it: at once when it no longer will, and after it's been drawn when it does. */
+        var settled: (Boolean) -> Unit = {}
+        private val tell = Runnable { settled(hides()) }
+        private fun bare() { hid = false; settled(false) }
+        private fun hides(): Boolean {
+            val new = now ?: return false
+            val old = before
+            // Between two pictures the old one stays whole, with the new one coming up over it.
+            return open.target == 0f && open.value == 0f && !new.hasAlpha() && if (old != null) !old.hasAlpha() else mix.value >= 1f
+        }
 
         override fun hasOverlappingRendering() = false
 
@@ -208,6 +231,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
             val shut = 1f - open.step()
             val m = mix.step()
             if (m >= 1f) { before = null; next?.let { post(it); next = null } }
+            if (hides() != hid) { hid = !hid; removeCallbacks(tell); post(tell) }
             if (shut <= 0f) return
             // Fading to nothing, the old picture has to go by itself.
             val at = if (held == 0L) SystemClock.uptimeMillis() else held

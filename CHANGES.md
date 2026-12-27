@@ -1,5 +1,14 @@
 # Changes
 
+## 0.15.2: Smoother fades
+
+When the picture behind the menus changes, it now takes much less work, so it stays smooth on TVs with modest graphics chips.
+
+- Measured on a 2021 Philips TV, every one of those fades had been running at about 48 pictures a second instead of 60, with or without a channel playing.
+- The shading behind the words is worked out once and kept, rather than again for every frame.
+- Plain colour is no longer painted where a picture hides it.
+- Nothing looks different.
+
 ## 0.15.1: Known for, without the wait
 
 The first time you opened someone under Cast, Harbour could take so long to work out what they're known for that it gave up and only showed what's in your library.

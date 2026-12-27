@@ -1,0 +1,66 @@
+package dev.sysmoon.harbour
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.os.Looper
+import android.view.View
+import android.widget.FrameLayout
+import dev.sysmoon.harbour.bg.Backdrop
+import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Scrim
+import dev.sysmoon.harbour.ui.Shade
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.Duration
+
+/** What a fade costs the graphics chip: nothing is painted that can't be seen, and nothing can be seen that isn't painted. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [30, 34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class FadesTest {
+    private val looper = shadowOf(Looper.getMainLooper())
+    private val a: Activity = Robolectric.buildActivity(Activity::class.java).setup().get().also(Kit::load)
+    private fun pass(ms: Long) = looper.idleFor(Duration.ofMillis(ms))
+
+    /** Counts what is put on the whole screen in one plain colour. */
+    private class Tally(b: Bitmap) : Canvas(b) {
+        var plain = 0
+        override fun drawColor(color: Int) { plain++; super.drawColor(color) }
+    }
+    private var plain = 0
+    private fun look(v: View): Bitmap = Bitmap.createBitmap(96, 54, Bitmap.Config.ARGB_8888).also { b -> Tally(b).let { it.scale(.1f, .1f); v.draw(it); plain = it.plain } }
+    private fun picture(colour: Int, clear: Boolean = false) = Bitmap.createBitmap(192, 108, Bitmap.Config.ARGB_8888).apply { eraseColor(colour); setHasAlpha(clear) }
+    private fun gaps(b: Bitmap) = (0 until 54).sumOf { y -> (0 until 96).count { Color.alpha(b.getPixel(it, y)) != 255 } }
+
+    @Test fun `there is never a hole in the background, and no paint under a picture that hides it`() {
+        val behind = Backdrop(a); a.setContentView(behind, FrameLayout.LayoutParams(960, 540)); looper.idle()
+        fun through(what: String, ms: Long, floor: Int? = null) { for (i in 0..ms step 60) { assertEquals("$what, $i ms in", 0, gaps(look(behind))); if (floor != null) assertEquals("$what, $i ms in", floor, plain); pass(60) } }
+        through("with nothing yet", 120, floor = 1)
+        behind.show(picture(Color.RED), null); assertEquals(0, gaps(look(behind))); pass(20); look(behind); assertEquals(0, plain)
+        behind.show(picture(Color.GREEN), null); through("from one picture to another", 960, floor = 0)
+        behind.clear(); through("to nothing", 960, floor = 1)
+        behind.show(picture(Color.BLUE), null); look(behind); pass(20); look(behind); assertEquals(0, plain)
+        behind.show(picture(0x00000000, clear = true), null); through("to one with holes in it", 960); assertEquals("so there's something behind them", 1, plain)
+    }
+
+    @Test fun `the shading is kept as a picture while it stays the same`() {
+        val scrim = Scrim(a); a.setContentView(scrim, FrameLayout.LayoutParams(960, 540)); looper.idle()
+        look(scrim); looper.idle(); assertEquals(View.LAYER_TYPE_HARDWARE, scrim.layerType)
+        scrim.to(Shade.DARK, 900); assertEquals("no change", View.LAYER_TYPE_HARDWARE, scrim.layerType)
+        val dark = look(scrim)
+        scrim.to(Shade.SOFT, 900); assertEquals("not while it changes", View.LAYER_TYPE_NONE, scrim.layerType)
+        pass(300); val half = look(scrim); looper.idle(); assertEquals(View.LAYER_TYPE_NONE, scrim.layerType); assertFalse(half.sameAs(dark))
+        pass(900); look(scrim); looper.idle(); assertEquals(View.LAYER_TYPE_HARDWARE, scrim.layerType)
+        scrim.to(Shade.DARK, 300); pass(400); look(scrim); looper.idle(); assertEquals(View.LAYER_TYPE_HARDWARE, scrim.layerType); assertTrue("just as it was", look(scrim).sameAs(dark))
+    }
+}

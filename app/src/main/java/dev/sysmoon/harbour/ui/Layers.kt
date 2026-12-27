@@ -77,11 +77,21 @@ internal class Fall(private val top: Float, private val foot: Float, side: Boole
     fun draw(c: Canvas, amount: Float = 1f) { paint.alpha = (255 * amount).toInt(); c.drawRect(0f, top, 1920f, foot, paint) }
 }
 
-/** Darkens the background behind the words. Drawn once, and again only as one kind of background gives way to another. */
+/**
+ * Darkens the background behind the words. Drawn once, and again only as one kind of background gives way to another. In between
+ * the graphics chip keeps it as a picture: working three gradients out again for every frame of a fade is more than some TVs can
+ * do sixty times a second.
+ */
 class Scrim(context: Context) : Layer(context) {
-    fun to(shade: Shade, ms: Int) { black.to(if (shade == Shade.DARK) 1f else 0f, ms); wash.to(if (shade == Shade.SOFT) 1f else 0f, ms) }
+    fun to(shade: Shade, ms: Int) {
+        black.to(if (shade == Shade.DARK) 1f else 0f, ms)
+        wash.to(if (shade == Shade.SOFT) 1f else 0f, ms)
+        if (!still) setLayerType(LAYER_TYPE_NONE, null)
+    }
     private val black = Glide(this, 1f, 900)
     private val wash = Glide(this, 0f, 900)
+    private val still get() = black.value == black.target && wash.value == wash.target
+    private val keep = Runnable { if (still) setLayerType(LAYER_TYPE_HARDWARE, null) }
 
     private val navy = listOf(
         Fall(0f, 1080f, true, listOf(0x6B081454, 0x3D081454, 0x00081454), listOf(0f, .28f, .56f)),
@@ -93,6 +103,7 @@ class Scrim(context: Context) : Layer(context) {
         val w = wash.step()
         if (b > 0f) DARK.forEach { it.draw(c, b) }
         if (w > 0f) navy.forEach { it.draw(c, w) }
+        if (still && layerType == LAYER_TYPE_NONE) { removeCallbacks(keep); post(keep) }
     }
 
     internal companion object {
