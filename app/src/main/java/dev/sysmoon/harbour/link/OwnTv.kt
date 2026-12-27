@@ -93,8 +93,8 @@ interface Telly {
     /** The guide's lists, for a row each: the start of every one, and what's on. */
     fun shelves(): LiveCards.Shelves = LiveCards.Shelves(emptyList(), emptyMap())
     fun bells(): List<LiveCards.Bell>
-    /** [chosen]: someone is waiting to watch it, rather than going past. */
-    fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?>
+    /** [chosen]: someone is waiting to watch it, rather than going past. [most] is the most lines the picture may have, if that matters. */
+    fun stream(id: String, tried: List<String>, chosen: Boolean, most: Int? = null): Pair<Stream?, Snag?>
     fun failed(id: String, stream: String)
     fun find(text: String): List<LiveCards.Found>
     /** What was on by that name, of what can be watched again, the latest first. */
@@ -307,8 +307,8 @@ class OwnTv(private val context: Context) : Telly {
         return LiveCards.Shelves(all.map { (l, channels) -> LiveCards.Shelf(l.id, l.name, l.count, channels.mapIndexed(::card)) }, ask { nowOn(all.flatMap { it.second }.distinctBy { it.id }) }.byCard())
     }
     override fun bells() = ask { reminders.all() }.map { LiveCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty(), every = it.rule != null) }
-    override fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?> {
-        val c = ask { choose(id, tried.toSet(), if (chosen) null else 1080, polite = !chosen) }
+    override fun stream(id: String, tried: List<String>, chosen: Boolean, most: Int?): Pair<Stream?, Snag?> {
+        val c = ask { choose(id, tried.toSet(), if (chosen) most else 1080, polite = !chosen) }
         val s = c.stream ?: return null to if (c.full) Snag.FULL else Snag.NONE
         return Stream(s.id, s.url, ChannelRepository.USER_AGENT) to null
     }

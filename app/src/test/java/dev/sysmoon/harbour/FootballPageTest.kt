@@ -90,7 +90,7 @@ class FootballPageTest {
         override fun popular() = LiveCards.Popular(emptyList(), emptyMap())
         @Volatile var bells = emptyList<LiveCards.Bell>()
         override fun bells() = bells
-        override fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?> = Stream("$id-1", "http://tv/$id.ts", "Harbour") to null
+        override fun stream(id: String, tried: List<String>, chosen: Boolean, most: Int?): Pair<Stream?, Snag?> = Stream("$id-1", "http://tv/$id.ts", "Harbour") to null
         override fun failed(id: String, stream: String) = Unit
         override fun find(text: String) = emptyList<LiveCards.Found>()
         override fun later(id: String) = emptyList<LiveCards.Later>()

@@ -10,6 +10,7 @@ import dev.sysmoon.harbour.core.LiveRules
 import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
+import dev.sysmoon.harbour.core.Supply
 import dev.sysmoon.harbour.core.Timings
 import dev.sysmoon.harbour.tv.home.Payloads
 import dev.sysmoon.harbour.tv.play.AfterRecording
@@ -49,6 +50,14 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     /** Counts what has been asked for, so an answer can tell that it's too late. */
     private var turn = 0
     private val again = Runnable { ask() }
+
+    /** How well it's keeping up, and whether anything can be done about it if it isn't. */
+    private val supply = Supply { SystemClock.elapsedRealtime() }
+    private var resigned = false
+    /** Something they should still be told once there's a picture again. */
+    private var word = ""
+    fun word(): String = word.also { word = "" }
+    init { view.dry = ::ranDry }
 
     /** When the highlight got here, for timing how long the picture takes. */
     var since = 0L
@@ -130,7 +139,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         if (!tuned) tune(s)
         // Behind the menus it was never sharper than the menus are. If the channel has better, that's what they came for.
         val mine = turn
-        Hub.live.stream(next, tried.toList(), chosen = true, still = { mine == turn && watched }) { found, _ ->
+        Hub.live.stream(next, tried.toList(), chosen = true, most(next), still = { mine == turn && watched }) { found, _ ->
             if (mine == turn && watched && found != null && found.id != s.id) { stream = found; tune(found) }
         }
     }
@@ -277,6 +286,9 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         wanted = false
         tried.clear()
         before.clear()
+        supply.afresh()
+        resigned = false
+        word = ""
         letGo()
     }
 
@@ -289,7 +301,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     private fun ask() {
         val c = card ?: return
         val mine = ++turn
-        Hub.live.stream(c, tried.toList(), watched, still = { mine == turn }) { found, snag ->
+        Hub.live.stream(c, tried.toList(), watched, most(c), still = { mine == turn }) { found, snag ->
             if (mine != turn) return@stream
             stream = found
             if (found == null) trouble(snag ?: Snag.NONE) else if (wanted) tune(found)
@@ -332,8 +344,41 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         if (was) changed()
     }
 
+    /**
+     * It has run dry in front of somebody, or [still] is. When that keeps happening it's arriving more slowly than it plays, so a stream
+     * that asks less of the connection takes over, if the channel has one. It isn't let go of until that's known.
+     */
+    private fun ranDry(still: Boolean) {
+        val c = card ?: return
+        val s = stream ?: return
+        if (!watched || paused || tape != null || resigned) return
+        val lines = lines()
+        if (!supply.ranDry(lines, still)) return
+        resigned = true
+        val mine = turn
+        Hub.live.stream(c, tried + s.id, chosen = true, Supply.EASY, still = { mine == turn && watched && !paused }) { found, _ ->
+            if (found == null || mine != turn || !watched || paused) return@stream
+            Log.w("Harbour", "${c.big}: $lines lines, and it keeps running dry")
+            slow(c)
+            Hub.live.happened.tryEmit(Payloads.event("failover", "channel" to c.big.ifEmpty { c.title }, "reason" to "it kept running dry", "from_stream" to tried.size + 1, "to_stream" to tried.size + 2))
+            tried += s.id
+            supply.afresh()
+            resigned = false
+            stream = null
+            showing = false
+            view.drop()
+            Hub.main.removeCallbacks(steady)
+            word = if (lines > Supply.EASY) "4K can\u2019t keep up just now, so this is HD" else ""
+            said(word.ifEmpty { "It keeps stopping. Trying another stream\u2026" }, false)
+            turn++
+            Hub.main.postDelayed(again, LET_GO_MS)
+        }
+    }
+    private fun lines() = view.clip?.signal?.height ?: 0
+
     /** Somebody is waiting for it. The last picture stays where it is meanwhile. */
     private fun persist(why: Snag, c: Card, s: Stream?) {
+        val sharp = lines() > Supply.EASY
         showing = false
         // It may still have the account's stream, which the next go will need.
         view.drop()
@@ -350,7 +395,9 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         }
         said(next.say, false)
         if (next.other && s != null) tried += s.id
-        if (next.afresh) tried.clear()
+        // One 4K stream that can't be kept going is no reason to try the next.
+        if (next.other && sharp && why == Snag.DROPPED) slow(c)
+        if (next.afresh) { tried.clear(); trust(c) }
         turn++
         Hub.main.postDelayed(again, next.ms)
     }
@@ -368,7 +415,16 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         private const val END_MS = 3 * 60_000L
         /** Long enough for the provider to have noticed that the last one has been let go. */
         private const val STUMBLE_MS = 700L
+        private const val LET_GO_MS = 300L
         private val rules = LiveRules { SystemClock.elapsedRealtime() }
+
+        /** Channels whose 4K couldn't be kept up with, and until when it isn't worth another go. */
+        private val slow = HashMap<String, Long>()
+        private const val SLOW_MS = 3 * 60 * 60_000L
+        private fun slow(c: Card) { slow[c.id] = SystemClock.elapsedRealtime() + SLOW_MS }
+        private fun most(c: Card): Int? = if ((slow[c.id] ?: 0) > SystemClock.elapsedRealtime()) Supply.EASY else null
+        /** Somebody has chosen its stream themselves, so whichever that is gets another go. */
+        fun trust(c: Card) { slow.remove(c.id) }
 
         /** Channels play as you stop on them. */
         var on: Boolean
@@ -378,7 +434,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
                 // From the phone page it's asked for elsewhere, and what's on belongs to the main thread.
                 if (Hub.main.looper.isCurrentThread) forget() else Hub.main.post(::forget)
             }
-        private fun forget() { rules.forget(); note = "" }
+        private fun forget() { rules.forget(); slow.clear(); note = "" }
 
         // For the settings and the phone page.
         /** From stopping on a channel to its picture, in milliseconds. */

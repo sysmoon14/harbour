@@ -109,6 +109,31 @@ class Keeping {
     fun sorry(channel: String, snag: Snag): String = if (snag == Snag.FULL) "Your TV account is in use, probably on another TV" else "$channel isn't playing just now"
 }
 
+/**
+ * Whether a channel somebody is watching comes in fast enough. Live TV only arrives as fast as it happens, so one that has run dry
+ * waits for a few seconds of it to gather. Doing that again and again, it won't get any better by itself. [clock] is in milliseconds.
+ */
+class Supply(private val clock: () -> Long) {
+    private val dry = ArrayList<Long>()
+
+    /** It has run dry, or is [still] dry a good while later. True when it's time for a stream that's easier to keep up with than one of so many [lines]. */
+    fun ranDry(lines: Int, still: Boolean = false): Boolean {
+        val now = clock()
+        dry.removeAll { now - it > WITHIN_MS }
+        if (!still) dry += now
+        return if (lines > EASY) still || dry.size >= 2 else !still && dry.size >= 3
+    }
+
+    /** There's another stream on. */
+    fun afresh() = dry.clear()
+
+    companion object {
+        /** The most lines that nearly any connection keeps up with. */
+        const val EASY = 1080
+        private const val WITHIN_MS = 3 * 60_000L
+    }
+}
+
 object LiveTv {
     /** What the provider meant by [code]. Only [Snag.GONE] is the stream's own fault. */
     fun refused(code: Int): Snag = when (code) {

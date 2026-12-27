@@ -144,7 +144,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         // From one channel to another with nothing over them, the last picture stays up until there's a new one.
         if (loud) { letGo(); removeCallbacks(shut); removeCallbacks(untuck); leftAt = 0 } else stopAerial(LEAVING)
         said(emptyList())
-        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { it.loud(loud); it.said = { all -> said(all) }; it.learnt = { learnt() } }.open()
+        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { it.loud(loud); it.said = { all -> said(all) }; it.learnt = { learnt() }; it.dry = { still -> dry(still) } }.open()
     }
 
     /** Somebody is watching the channel, with nothing in front of it: it has its sound, and is all there. */
@@ -165,6 +165,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
     /** Subtitles, and news of what's playing. */
     var said: (List<Cue>) -> Unit = {}
     var learnt: () -> Unit = {}
+    /** What somebody is watching has run dry, or still is. */
+    var dry: (Boolean) -> Unit = {}
     /** How somebody watching wants a picture that isn't the shape of the screen. */
     var how = Filling.FIT
         set(v) { if (field != v) { field = v; if (shape > 0f) fit(shape) } }

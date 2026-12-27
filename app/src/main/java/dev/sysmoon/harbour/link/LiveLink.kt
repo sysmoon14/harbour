@@ -159,10 +159,10 @@ class LiveLink {
 
     // Channels playing in Harbour itself.
 
-    /** What to play for a channel, leaving out what has been [tried], or why there is nothing. */
-    fun stream(card: Card, tried: List<String>, chosen: Boolean, still: () -> Boolean, found: (Stream?, Snag?) -> Unit) = with(Hub.tuner) { from ->
+    /** What to play for a channel, leaving out what has been [tried] and what has more lines than [most], or why there is nothing. */
+    fun stream(card: Card, tried: List<String>, chosen: Boolean, most: Int? = null, still: () -> Boolean, found: (Stream?, Snag?) -> Unit) = with(Hub.tuner) { from ->
         if (!still()) return@with
-        val (stream, snag) = if (!here) null to Snag.SILENT else try { from.stream(LiveCards.channel(card), tried, chosen) } catch (e: Exception) {
+        val (stream, snag) = if (!here) null to Snag.SILENT else try { from.stream(LiveCards.channel(card), tried, chosen, most) } catch (e: Exception) {
             Log.w("Harbour", "What to play: ${e.message}")
             null to Snag.SILENT
         }

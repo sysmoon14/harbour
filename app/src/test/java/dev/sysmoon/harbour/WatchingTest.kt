@@ -63,7 +63,9 @@ class WatchingTest {
         val gone get() = over
         override fun begin() = Unit
         override fun end() = Unit
-        fun picture(fourK: Boolean = false) { showing = true; grand = fourK; first() }
+        fun picture(fourK: Boolean = false) { showing = true; grand = fourK; if (fourK) lines = 2160; first() }
+        private var lines = 1080
+        fun runsDry(still: Boolean = false) = dry(still)
         var nudged = 0
         override var at = 0L
         override var reach = 0L
@@ -73,7 +75,7 @@ class WatchingTest {
         var heard = ""
         override fun hear(track: String) { heard = track }
         override val sounds = listOf(Track("0/0", "English \u00b7 stereo", true), Track("1/0", "English \u00b7 describes the picture", false))
-        override val signal = Signal(1920, 1080, 50f, 8_200, picture = "H.264", sound = "Dolby Digital", speakers = 6)
+        override val signal get() = Signal(lines * 16 / 9, lines, 50f, 8_200, picture = "H.264", sound = "Dolby Digital", speakers = 6)
         override fun carryOn() { nudged++ }
         fun trouble(why: Snag) { showing = false; end(why) }
     }
@@ -92,10 +94,10 @@ class WatchingTest {
         override fun showing() = System.currentTimeMillis().let { t -> favourites().filter { it.now.isNotEmpty() }.associate { it.id to LiveCards.Showing(it.now, t - HOUR, t + 24 * HOUR, "", 0) } }
         override fun popular() = LiveCards.Popular(emptyList(), emptyMap())
         override fun bells() = emptyList<LiveCards.Bell>()
-        override fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?> {
+        override fun stream(id: String, tried: List<String>, chosen: Boolean, most: Int?): Pair<Stream?, Snag?> {
             asked += id + (if (chosen) " chosen" else "") + tried.joinToString("") { " -$it" }
             if (full) return null to Snag.FULL
-            val s = streams(id).firstOrNull { it !in tried && (chosen || it !in sharp) } ?: return null to Snag.NONE
+            val s = streams(id).firstOrNull { it !in tried && (chosen && most == null || it !in sharp) } ?: return null to Snag.NONE
             return Stream(s, "http://tv/$s.ts", "Harbour") to null
         }
         override fun failed(id: String, stream: String) { turnedDown += stream }
@@ -811,6 +813,47 @@ class WatchingTest {
         until("and it's remembered") { turnedDown.toList() == listOf("bbc1-1") }
         assertTrue(played[2].loud)
         assertEquals(View.INVISIBLE, menus.visibility)
+    }
+
+    /** Three streams, two of them 4K, with the best of them on. */
+    private fun inFourK(): Pretend {
+        streams = { listOf("$it-4k", "$it-4k2", "$it-hd") }; sharp = setOf("bbc1-4k", "bbc1-4k2")
+        behind(); key(ok)
+        until("the 4K one") { played.size == 2 }; assertEquals("bbc1-4k", played[1].stream.id)
+        played[1].picture(fourK = true); pass(6_000)
+        return played[1]
+    }
+
+    @Test fun `4K that keeps running dry gives way to HD, and HD is what it starts with for a while`() {
+        val best = inFourK()
+        best.runsDry(); pass(20_000)
+        assertTrue("once is nothing", playing.single() === best && !best.gone)
+        best.runsDry()
+        until("the HD one, not the next 4K one", 50) { played.size == 3 }
+        assertEquals("bbc1-hd", played[2].stream.id)
+        assertTrue(best.gone && played[2].loud && Hub.watching)
+        played[2].picture(); pass(200); assertTrue("it says why", banner.up); shot("fourk-to-hd")
+        pass(20_000); assertFalse(banner.up)
+        assertTrue("it isn't held against the stream", turnedDown.isEmpty())
+        key(KeyEvent.KEYCODE_MEDIA_STOP); pass(1_000); val had = played.size
+        key(ok); until("on again", 50) { Hub.watching && playing.any { it.loud } }; pass(2_000)
+        assertTrue("HD from the start: ${played.map { it.stream.id }}", played.drop(had - 1).none { it.stream.id in sharp && !it.gone })
+        Live.trust(channels.first { it.id == "live:bbc1" })
+    }
+
+    @Test fun `4K that stops for a long time isn't waited for`() {
+        val best = inFourK()
+        best.runsDry(); best.runsDry(still = true)
+        until("HD", 50) { played.size == 3 }; assertEquals("bbc1-hd", played[2].stream.id)
+        Live.trust(channels.first { it.id == "live:bbc1" })
+    }
+
+    @Test fun `with nothing easier to go to, one that runs dry is left to it`() {
+        streams = { listOf("$it-1") }
+        behind(); key(ok); played[0].picture(); pass(500)
+        repeat(5) { played[0].runsDry(); pass(5_000) }
+        assertTrue(playing.single() === played[0] && !played[0].gone && Hub.watching)
+        assertEquals("asked once, not every time", 1, asked.count { it == "bbc1 chosen -bbc1-1" })
     }
 
     @Test fun `with nothing left to try, the menus come back`() {

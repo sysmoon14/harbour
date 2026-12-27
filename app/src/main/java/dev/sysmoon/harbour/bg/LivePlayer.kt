@@ -92,6 +92,8 @@ abstract class Clip(protected val holder: SurfaceHolder) : SurfaceHolder.Callbac
     var said: (List<Cue>) -> Unit = {}
     /** Its [signal] or its tracks have changed. Main thread. */
     var learnt: () -> Unit = {}
+    /** Somebody is watching and it has run out of anything to show. Said again, as true, if it still has nothing a good while later. Main thread. */
+    var dry: (Boolean) -> Unit = {}
 
     fun open(): Clip = apply {
         holder.addCallback(this)
@@ -141,6 +143,10 @@ class LivePlayer(
 ) : Clip(holder), Player.Listener {
     private var player: ExoPlayer? = null
     private val late = Runnable { if (!held) finish(if (showing) Snag.DROPPED else Snag.LATE) }
+    private val dried = Runnable { parched(false) }
+    private val drier = Runnable { parched(true) }
+    private fun parched(still: Boolean) { if (loud && !held) main.post { if (!over && showing) dry(still) } }
+    private fun flowing() { worker.removeCallbacks(late); worker.removeCallbacks(dried); worker.removeCallbacks(drier) }
 
     @Volatile override var at = 0L
         private set
@@ -171,7 +177,7 @@ class LivePlayer(
     private val meter = Meter()
 
     override fun holding() {
-        worker.removeCallbacks(late)
+        flowing()
         player?.playWhenReady = !held
         look()
     }
@@ -241,7 +247,7 @@ class LivePlayer(
     override fun carryOn() { player?.playWhenReady = !held }
 
     override fun end() {
-        worker.removeCallbacks(late)
+        flowing()
         worker.removeCallbacks(again)
         player?.release()
         player = null
@@ -278,8 +284,13 @@ class LivePlayer(
 
     override fun onPlaybackStateChanged(state: Int) {
         if (!showing) { if (state == Player.STATE_ENDED) finish(Snag.LATE); return }
-        worker.removeCallbacks(late)
-        if (state == Player.STATE_BUFFERING && !held) { ran = SystemClock.elapsedRealtime(); worker.postDelayed(late, if (loud) STUCK_MS else LATE_MS.toLong()) }
+        flowing()
+        if (state == Player.STATE_BUFFERING && !held) {
+            ran = SystemClock.elapsedRealtime()
+            worker.postDelayed(late, if (loud) STUCK_MS else LATE_MS.toLong())
+            worker.postDelayed(dried, DRY_MS)
+            worker.postDelayed(drier, DRIER_MS)
+        }
         if (state == Player.STATE_READY && ran > 0) { if (loud) Log.i("Harbour", "Channel: ran dry for ${SystemClock.elapsedRealtime() - ran} ms"); ran = 0 }
         if (state == Player.STATE_ENDED) finish(Snag.DROPPED)
     }
@@ -293,7 +304,7 @@ class LivePlayer(
     }
 
     private fun finish(why: Snag) {
-        worker.removeCallbacks(late)
+        flowing()
         main.post { if (!over) { showing = false; onEnd(why) } }
     }
 
@@ -334,6 +345,9 @@ class LivePlayer(
         private const val LONGER_MS = 12_000L
         /** One that has run dry needs five seconds in hand before it goes on, and live TV only arrives as fast as it happens. */
         private const val STUCK_MS = 15_000L
+        /** Shorter than this is only the player catching its breath, as when its sound comes on. */
+        private const val DRY_MS = 1_000L
+        private const val DRIER_MS = 8_000L
 
         fun snag(e: PlaybackException): Snag {
             val causes = generateSequence<Throwable>(e) { it.cause }

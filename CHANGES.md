@@ -1,5 +1,11 @@
 # Changes
 
+## 0.16.5: 4K that can't keep up
+
+- A 4K channel that keeps stopping to buffer now moves to its HD stream by itself, and says so. Twice in three minutes is enough, or one stop of eight seconds. It then starts in HD for the next three hours.
+- A channel that isn't 4K moves to its next stream after three stops in three minutes.
+- Choosing a stream yourself, by holding OK on the channel, always gives that one another go.
+
 ## 0.16.4: Without Ferry
 
 - Switching Ferry off in Android's settings now counts the same as uninstalling it: Harbour answers its old links straight away.

@@ -94,7 +94,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     private var fromMatch = false
 
     init {
-        director.onLive = { up -> if (up && full && aim == null) banner.show(airing()); if (page.open) page.picture = shown(); lively() }
+        director.onLive = { up -> if (up && full && aim == null) banner.show(airing(), director.word()); if (page.open) page.picture = shown(); lively() }
         director.said = ::told
         backdrop.said = { if (it.isEmpty() || on != null && !page.open) views.lines.found(it) }
         backdrop.learnt = { if (full) banner.change(airing()); if (panel.kind == "menu") panel.show("menu", "", menu(), menu().indexOfFirst { it.id == panel.picked?.id }.coerceAtLeast(0)) }
@@ -597,7 +597,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         all.map { f -> Choice(f.id, f.name, listOfNotNull(f.quality, if (f.picked) "your pick" else if (f.best) "the best" else null, if (f.archive) "keeps what it has shown" else null).joinToString(" \u00b7 "), on = if (playing != null) f.id == playing else f.picked) }
 
     /** Has a channel start from [stream] from now on, and puts it on. Null is whichever is best. */
-    private fun pick(card: Card, stream: String?) = Hub.live.ask("A channel's stream", { it.pick(LiveCards.channel(card), stream) }) { if (on?.id == card.id && !page.open) { live.stop(); director.watch(card); banner.show(airing(), stays = true) } }
+    private fun pick(card: Card, stream: String?) = Hub.live.ask("A channel's stream", { it.pick(LiveCards.channel(card), stream) }) { if (on?.id == card.id && !page.open) { Live.trust(card); live.stop(); director.watch(card); banner.show(airing(), stays = true) } }
 
     private fun star(s: Station) = Hub.live.altered("Your channels", { it.star(s.id, !s.star) }) {
         val said = if (s.star) "${s.name} is off your channels" else "${s.name} is one of your channels"
@@ -643,7 +643,7 @@ class Viewer(private val home: Home, private val director: Director, private val
             "hold" -> if (!live.paused) pause()
             "on" -> skip(STEP_MS)
             "back" -> skip(-STEP_MS)
-            "stream" -> if (LiveCards.channel(c) == how) { live.stop(); director.watch(c); banner.show(airing(), stays = true) }
+            "stream" -> if (LiveCards.channel(c) == how) { Live.trust(c); live.stop(); director.watch(c); banner.show(airing(), stays = true) }
             "sleep" -> { bed(how.toIntOrNull() ?: 0); if (full) banner.show(airing(), if (bedtime == 0L) "The sleep timer is off" else "It goes off in $how minutes") }
         }
         return true

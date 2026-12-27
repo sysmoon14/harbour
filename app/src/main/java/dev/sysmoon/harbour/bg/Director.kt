@@ -89,6 +89,8 @@ class Director(private val view: Backdrop, private val store: Store, private val
 
     /** A channel's picture is up. */
     val onAir: Boolean get() = live.showing
+    /** What there is to say about the channel now that it has its picture. Only once. */
+    fun word() = live.word()
     /** The channel somebody is watching has gone to a corner, so everything else goes on as if there wasn't one, but for aerials and other channels. */
     var small = false
         set(v) {

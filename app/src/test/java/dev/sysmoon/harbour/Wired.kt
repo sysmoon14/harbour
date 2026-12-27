@@ -23,7 +23,7 @@ class Wired(private val base: () -> String) : Telly {
     override fun showing() = showing(ask("favourites/now"))
     override fun popular() = popular(ask("popular/now"))
     override fun bells() = bells(ask("reminders"))
-    override fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?> {
+    override fun stream(id: String, tried: List<String>, chosen: Boolean, most: Int?): Pair<Stream?, Snag?> {
         val o = JSONObject(ask("channels/${enc(id)}/stream" + tried.joinToString("&").let { if (it.isEmpty()) "" else "?skip=$it" }))
         if (o.optString("url").isNotEmpty()) return Stream(o.getString("id"), o.getString("url"), o.getString("agent")) to null
         return null to Snag.valueOf(o.getString("why").uppercase())

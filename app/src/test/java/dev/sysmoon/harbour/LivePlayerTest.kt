@@ -4,6 +4,7 @@ import android.graphics.SurfaceTexture
 import android.os.Looper
 import android.view.Surface
 import android.view.SurfaceHolder
+import androidx.media3.common.Player
 import dev.sysmoon.harbour.bg.LivePlayer
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
@@ -55,6 +56,25 @@ class LivePlayerTest {
         }
         val busy = Thread.getAllStackTraces().filterKeys { "aerial" in it.name || "ExoPlayer" in it.name || "Loader" in it.name }.map { (t, at) -> "${t.name} ${t.state}\n" + at.take(14).joinToString("\n") { "    $it" } }
         throw AssertionError("It never said. Asked ${asked.size} times\n" + busy.joinToString("\n"))
+    }
+
+    @Test fun `running dry is said once it's more than a blip, and again when it goes on`() {
+        val holder = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SurfaceHolder::class.java)) { _, _, _ -> null } as SurfaceHolder
+        val p = LivePlayer(RuntimeEnvironment.getApplication(), holder, Stream("1", "http://127.0.0.1:9/1.ts", "Harbour"), {}, {}, {}).also { player = it }
+        val its = shadowOf(Thread.getAllStackTraces().keys.filterIsInstance<android.os.HandlerThread>().last { it.name == "aerial" && it.isAlive }.looper)
+        val said = ArrayList<Boolean>()
+        p.dry = { said += it }
+        fun pass(ms: Long) { its.idleFor(Duration.ofMillis(ms)); looper.idle() }
+        fun now(state: Int) { p.onPlaybackStateChanged(state) }
+        p.loud(true); p.onRenderedFirstFrame(); pass(10)
+        now(Player.STATE_BUFFERING); pass(600); now(Player.STATE_READY); pass(20_000)
+        assertEquals("a blip", emptyList<Boolean>(), said)
+        now(Player.STATE_BUFFERING); pass(1_500); assertEquals(listOf(false), said)
+        pass(5_000); now(Player.STATE_READY); pass(20_000); assertEquals("it came back", listOf(false), said)
+        now(Player.STATE_BUFFERING); pass(9_000); assertEquals(listOf(false, false, true), said)
+        now(Player.STATE_READY); p.loud(false)
+        now(Player.STATE_BUFFERING); pass(3_000); assertEquals("nobody is watching", 3, said.size)
+        now(Player.STATE_READY)
     }
 
     @Test fun `turned down is believed the first time, and never asked twice`() {
