@@ -31,6 +31,8 @@ class Choice(
     val says: String = "",
     /** The picture says what it is. If not, its name goes on it. */
     val named: () -> Boolean = { true },
+    /** The note is one of a few things this can be. OK goes on to the next, and left and right go through them. */
+    val turns: Boolean = false,
 )
 
 /** Faces to pick from, a PIN to enter, apps to tick, or a short list, on glass over the home screen. */
@@ -68,6 +70,7 @@ class Chooser(context: Context) : Layer(context) {
     private val icon = Kit.stroke(Kit.TEXT, 1.7f)
     private val outline = Kit.stroke(Kit.TEXT, 3f)
     private val bell = Kit.stroke(Kit.GOLD, 2.4f)
+    private val arrow = Kit.stroke(Kit.TEXT, 2.4f)
     private val tick = Kit.stroke(Kit.INK, 4.5f)
     private val art = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val box = RectF()
@@ -310,7 +313,14 @@ class Chooser(context: Context) : Layer(context) {
             c.drawText(if (timed) Kit.cut(it.label, label, right - x - end) else it.label, x, top + i * 92f + 50f, label)
             if (it.note.isEmpty()) continue
             quiet.textAlign = Paint.Align.RIGHT
-            c.drawText(if (timed) it.note else Kit.cut(it.note, quiet, 700f - label.measureText(it.label)), right - 32f, top + i * 92f + 50f, quiet)
+            val said = if (timed) it.note else Kit.cut(it.note, quiet, (if (it.turns) 630f else 700f) - label.measureText(it.label))
+            val edge = right - if (it.turns) 66f else 32f
+            c.drawText(said, edge, top + i * 92f + 50f, quiet)
+            if (it.turns) {
+                arrow.color = quiet.color
+                Icons.draw(c, "left", edge - quiet.measureText(said) - 40f, top + i * 92f + 25f, 30f, arrow)
+                Icons.draw(c, "right", edge + 10f, top + i * 92f + 25f, 30f, arrow)
+            }
         }
         c.restoreToCount(rows)
         quiet.color = Kit.MUTED

@@ -161,6 +161,9 @@ class LivePageTest {
             assertEquals("After 4 hours", note("idle"))
             ok("idle"); assertEquals("After 6 hours", list.picked!!.note)
             until("saved") { tv().getJSONObject("options").getInt("idle") == 6 }
+            key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT); key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals("Never", list.picked!!.note)
+            key(android.view.KeyEvent.KEYCODE_DPAD_LEFT); assertEquals("After 8 hours", list.picked!!.note); key(android.view.KeyEvent.KEYCODE_DPAD_LEFT); assertEquals("After 6 hours", list.picked!!.note)
+            until("saved again") { tv().getJSONObject("options").getInt("idle") == 6 }
             // A hidden channel comes back at the press.
             ok("hidden"); assertEquals("ITV1", list.picked!!.label)
             key(android.view.KeyEvent.KEYCODE_DPAD_CENTER); assertEquals("Nothing is hidden", list.picked!!.label)

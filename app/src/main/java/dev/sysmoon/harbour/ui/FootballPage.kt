@@ -38,7 +38,7 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
     private val plate = Kit.fill(0xDB14253B.toInt())
     private val on = Kit.fill(0xF0263E5E.toInt())
     private val gone = Kit.fill(0x8014253B.toInt())
-    private val lit = Kit.fill(Kit.LIT)
+    private val lit = Kit.fill(Kit.GOLD)
     private val ring = Kit.stroke(Kit.GOLD, 5f)
     private val now = Kit.fill(Kit.LIVE)
     private val bell = Kit.stroke(Kit.GOLD, 2.4f)
@@ -60,7 +60,7 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
     private var empty = emptyList<String>()
 
     override fun dress() {
-        ring.color = Kit.gold; bell.color = Kit.gold; star.color = Kit.gold
+        ring.color = Kit.gold; lit.color = Kit.gold; bell.color = Kit.gold; star.color = Kit.gold
         pills.dress()
         super.dress()
     }
@@ -243,6 +243,6 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
         /** The most room for a team's name. */
         const val SIDE = 440f
         /** The red that can be read on the highlight. */
-        const val RED = 0xFFB3202A.toInt()
+        const val RED = 0xFF8E1018.toInt()
     }
 }

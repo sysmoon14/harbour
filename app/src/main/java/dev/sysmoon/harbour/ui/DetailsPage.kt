@@ -199,14 +199,14 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     private var covered = false
     private var openedAt = 0L
 
-    private val shade = Glide(this, 0f, 150)
+    private val shade = Glide(this, 0f, 150, fades = true)
     /** From one title to another. */
-    private val turn = Glide(this, 1f, 180)
+    private val turn = Glide(this, 1f, 180, fades = true)
     /** Away from the top, where the picture is for looking at. */
-    private val deep = Glide(this, 0f, 260)
+    private val deep = Glide(this, 0f, 260, fades = true)
     private val slide = Glide(this, 0f, 280)
     /** The picture on its way in, and what's there meanwhile. */
-    private val clear = Glide(this, 1f, 240)
+    private val clear = Glide(this, 1f, 240, fades = true)
     private var under: Bitmap? = null
 
     private val title = Kit.text(Kit.display, 92f, Kit.TEXT, -2.5f)
@@ -219,8 +219,8 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     private val brief = Kit.text(Kit.body, 26f, SOFT)
     private val which = Kit.text(Kit.strong, 28f, Kit.TEXT)
     private val called = Kit.text(Kit.strong, 26f, Kit.TEXT)
-    private val line = Kit.text(Kit.body, 23f, Kit.MUTED)
-    private val label = Kit.text(Kit.strong, 23f, Kit.MUTED)
+    private val line = Kit.text(Kit.body, 24f, Kit.MUTED)
+    private val label = Kit.text(Kit.strong, 24f, Kit.MUTED)
     private val fact = Kit.text(Kit.body, 26f, Kit.TEXT)
     private val came = Kit.text(Kit.strong, 26f, Kit.MUTED)
     private val initials = Kit.text(Kit.display, 64f, 0x9EFFFFFF.toInt()).apply { textAlign = Paint.Align.CENTER }

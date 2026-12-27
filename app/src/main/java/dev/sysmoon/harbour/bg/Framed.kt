@@ -67,7 +67,7 @@ class Framed(private val photo: Bitmap, scale: Float) {
 /** A framed photo that is up: floating in, there, or on its way out by the edge it came in by. With no [slide] it fades instead. */
 class Sheet(view: View, private val framed: Framed, val drift: Drift?, slide: Int, ms: Int) {
     private val out = Glide(view, if (slide > 0) 1f else 0f, SLIDE).also { it.to(0f, slide, ease = Glide.SWEEP) }
-    private val seen = Glide(view, if (slide > 0 || ms == 0) 1f else 0f, SLIDE).also { it.to(1f, ms) }
+    private val seen = Glide(view, if (slide > 0 || ms == 0) 1f else 0f, SLIDE, fades = true).also { it.to(1f, ms) }
 
     fun leave(slide: Int, ms: Int) { if (slide > 0) out.to(1f, slide, ease = Glide.SWEEP) else fade(ms) }
     fun fade(ms: Int) = seen.to(0f, ms)

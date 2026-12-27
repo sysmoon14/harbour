@@ -234,7 +234,10 @@ object LiveCards {
     /** What a search found on TV: channels by name, what's on or to come, and what has been. [past] is null until it's known. */
     class Sought(val channels: List<Card>, val coming: List<Found>, val past: List<Found>? = null)
 
-    /** Something on TV that was searched for, with the card of the channel it's on. */
+    /**
+     * Something on TV that was searched for, with the card of the channel it's on. What was searched for is what's said: with
+     * a badge to say which channel it is, under that, and without one, large, with the channel underneath.
+     */
     data class Found(val channel: Card, val title: String, val start: Long, val stop: Long, val bell: Boolean = false) {
         fun card(now: Long, zone: ZoneId): Card {
             val from = Instant.ofEpochMilli(start).atZone(zone)
@@ -243,10 +246,12 @@ object LiveCards {
             val clock = say("HH:mm")
             val over = stop <= now
             val on = start <= now && !over
-            return channel.copy(id = "tv:$start:${channel.id}", title = title, mark = if (bell && start > now) Sign.BELL else Sign.NONE,
+            val at = when { on -> ""; days == 0L -> clock; days < 7 -> "${say("EEE")} $clock"; else -> say("d MMM") }
+            val plain = channel.logo.isEmpty()
+            return channel.copy(id = "tv:$start:${channel.id}", title = title, big = if (plain) title else channel.big, mark = if (bell && start > now) Sign.BELL else Sign.NONE,
                 progress = if (on) ((now - start).toFloat() / (stop - start).coerceAtLeast(1)).coerceIn(0f, 1f) else -1f,
                 meta = "${channel.title} \u00b7 " + when { on -> "until ${Instant.ofEpochMilli(stop).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))}"; days == 0L -> "today at $clock"; days == 1L -> "tomorrow at $clock"; days == -1L -> "yesterday at $clock"; days < 7 -> "${say("EEEE")} at $clock"; else -> "${say("EEEE d MMMM")} at $clock" },
-                now = when { on -> title; days == 0L -> "$clock $title"; days < 7 -> "${say("EEE")} $clock $title"; else -> "${say("d MMM")} $title" },
+                now = listOf(at, if (plain) channel.title else title).filter { it.isNotEmpty() }.joinToString(if (plain) " \u00b7 " else " "),
                 hint = if (over) "OK plays it from the start" else if (on) "OK tunes in" else if (bell) "Reminder set. OK takes it off." else "OK reminds you")
         }
     }

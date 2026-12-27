@@ -115,15 +115,17 @@ class WantedTest {
         val (on, later) = found.map { it.card(t, zone) }
         assertEquals("Dave \u00b7 until 21:00", on.meta); assertEquals(.5f, on.progress); assertEquals("Top Gear", on.now); assertEquals("Dave", on.big)
         assertEquals("a/b", LiveCards.channel(on)); assertEquals("https://l/d.png", on.logo)
-        assertEquals("BBC Two \u00b7 today at 23:00", later.meta); assertEquals("23:00 Top Gear", later.now); assertEquals(Sign.BELL, later.mark); assertEquals(-1f, later.progress)
+        assertEquals("BBC Two \u00b7 today at 23:00", later.meta); assertEquals("without a badge, what was searched for is what's large", "Top Gear" to "23:00 \u00b7 BBC Two", later.big to later.now); assertEquals(Sign.BELL, later.mark); assertEquals(-1f, later.progress)
         assertTrue(on.id != later.id)
         fun said(start: Long) = found[1].copy(start = start, stop = start + 3_600_000).card(t, zone).let { it.meta.substringAfter("\u00b7 ") to it.now }
-        assertEquals("tomorrow at 00:30" to "Fri 00:30 Top Gear", said(at(25, 0, 30)))
-        assertEquals("Tuesday at 21:00" to "Tue 21:00 Top Gear", said(at(29, 21)))
-        assertEquals("yesterday at 21:00" to "Wed 21:00 Top Gear", said(at(23, 21)))
-        assertEquals("Monday at 21:00" to "Mon 21:00 Top Gear", said(at(21, 21)))
+        assertEquals("tomorrow at 00:30" to "Fri 00:30 \u00b7 BBC Two", said(at(25, 0, 30)))
+        assertEquals("Tuesday at 21:00" to "Tue 21:00 \u00b7 BBC Two", said(at(29, 21)))
+        assertEquals("yesterday at 21:00" to "Wed 21:00 \u00b7 BBC Two", said(at(23, 21)))
+        assertEquals("Monday at 21:00" to "Mon 21:00 \u00b7 BBC Two", said(at(21, 21)))
         found[1].copy(start = at(24, 18), stop = at(24, 19)).card(t, zone).let { assertEquals("OK plays it from the start", it.hint); assertEquals(Sign.NONE, it.mark); assertEquals(-1f, it.progress); assertEquals("BBC Two \u00b7 today at 18:00", it.meta) }
-        assertEquals("Thursday 31 December at 21:00" to "31 Dec Top Gear", said(at(31, 21)))
+        assertEquals("Thursday 31 December at 21:00" to "31 Dec \u00b7 BBC Two", said(at(31, 21)))
+        found[1].copy(start = at(24, 20), stop = at(24, 21)).card(t, zone).let { assertEquals("on now", "Top Gear" to "BBC Two", it.big to it.now) }
+        found[0].copy(start = at(29, 21), stop = at(29, 22)).card(t, zone).let { assertEquals("the badge says which channel", "Dave" to "Tue 21:00 Top Gear", it.big to it.now) }
     }
 
     @Test fun `a channel's own card is known by the same name`() = assertEquals("x:1", LiveCards.channel(Card("live:x:1", CardKind.CHANNEL, "X", LiveCards.SOURCE)))

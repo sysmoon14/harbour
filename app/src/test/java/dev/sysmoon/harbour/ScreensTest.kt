@@ -134,6 +134,17 @@ class ScreensTest {
         c.pause().stop().destroy()
     }
 
+    @Test fun `the room's button is along the top, and goes straight to its controls`() {
+        val c = Robolectric.buildActivity(HomeActivity::class.java).setup(); val a = c.get(); val root = a.window.decorView
+        scene(root); fill(); looper.idleFor(Duration.ofSeconds(1))
+        val dock = find(root, Dock::class.java)
+        a.key(KeyEvent.KEYCODE_DPAD_UP); a.key(KeyEvent.KEYCODE_DPAD_UP); repeat(4) { a.key(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        shot(root, "top-room"); assertFalse(dock.up)
+        a.key(KeyEvent.KEYCODE_DPAD_CENTER); assertTrue(dock.up)
+        a.key(KeyEvent.KEYCODE_BACK); assertFalse(dock.up)
+        c.pause().stop().destroy()
+    }
+
     @Test fun popular() {
         val c = Robolectric.buildActivity(HomeActivity::class.java).setup()
         val a = c.get(); val root = a.window.decorView
@@ -156,6 +167,29 @@ class ScreensTest {
         shot(a.window.decorView, "first-run")
         a.key(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(SetupActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
+    }
+
+    /** Wherever these are run may have a network, or not. */
+    private var network: String? = "http://192.168.1.20:8770"
+    @Before fun plugged() { SetupActivity.where = { network } }
+    @org.junit.After fun unplugged() { SetupActivity.where = dev.sysmoon.harbour.setup.SetupPage::address }
+
+    @Test fun `with no network, the way to one comes first`() {
+        network = null
+        val c = Robolectric.buildActivity(SetupActivity::class.java).setup(); val a = c.get()
+        fun press(vararg codes: Int) = codes.forEach { a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, it)); a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, it)) }
+        val pm = shadowOf(a.packageManager); val at = android.content.ComponentName("tv.settings", "tv.settings.Network")
+        pm.addActivityIfNotPresent(at); pm.addIntentFilterForActivity(at, android.content.IntentFilter(android.provider.Settings.ACTION_WIFI_SETTINGS).apply { addCategory(android.content.Intent.CATEGORY_DEFAULT) })
+        repeat(20) { Thread.sleep(20); looper.idleFor(Duration.ofMillis(100)) }
+        shot(a.window.decorView, "setup-lost")
+        press(KeyEvent.KEYCODE_DPAD_CENTER); assertEquals(android.provider.Settings.ACTION_WIFI_SETTINGS, shadowOf(a).nextStartedActivity.action)
+        assertFalse(dev.sysmoon.harbour.setup.SetupPage.kept)
+        // It's connected, and that button has done its job.
+        network = "http://192.168.1.20:8770"
+        repeat(20) { Thread.sleep(20); looper.idleFor(Duration.ofMillis(100)) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER); assertTrue(dev.sysmoon.harbour.setup.SetupPage.kept); assertNull(shadowOf(a).nextStartedActivity)
+        press(KeyEvent.KEYCODE_DPAD_CENTER); assertFalse(dev.sysmoon.harbour.setup.SetupPage.kept)
+        c.pause().stop().destroy()
     }
 
     @Test fun setup() {
@@ -182,6 +216,19 @@ class ScreensTest {
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals("straight there on a TV that has one", android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(a).nextStartedActivity.action)
         c.pause().stop().destroy()
+    }
+
+    @Test fun `with animations turned off things are where they're going, and fades still fade`() {
+        val view = View(Robolectric.buildActivity(SetupActivity::class.java).get())
+        val moves = dev.sysmoon.harbour.ui.Glide(view, 0f, 200); val fades = dev.sysmoon.harbour.ui.Glide(view, 0f, 200, fades = true)
+        fun speed(scale: Float) = org.robolectric.util.ReflectionHelpers.callStaticMethod<Unit>(android.animation.ValueAnimator::class.java, "setDurationScale", org.robolectric.util.ReflectionHelpers.ClassParameter.from(Float::class.javaPrimitiveType, scale))
+        moves.to(1f); looper.idleFor(Duration.ofMillis(60)); assertTrue(moves.step() < 1f); looper.idleFor(Duration.ofMillis(400)); assertEquals(1f, moves.step())
+        speed(0f)
+        try {
+            moves.to(0f); fades.to(1f); looper.idleFor(Duration.ofMillis(60))
+            assertEquals(0f, moves.step()); assertTrue(fades.step() < 1f)
+            looper.idleFor(Duration.ofMillis(400)); assertEquals(1f, fades.step())
+        } finally { speed(1f) }
     }
 
     @Test fun homeButton() {

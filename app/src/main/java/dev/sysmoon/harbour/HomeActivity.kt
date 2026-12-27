@@ -455,7 +455,7 @@ class HomeActivity : Activity() {
         }
         val dir = direction(e.keyCode)
         if (dir != null) {
-            if (down && chooser.open) chooser.move(dir)
+            if (down && chooser.open) { if (!turned(dir, e.repeatCount == 0)) chooser.move(dir) }
             else if (down && viewer.guide) { if (viewer.move(dir)) timed(e) }
             else if (down && page.open) { if (page.move(dir)) timed(e) }
             else if (down && details.open) { if (details.move(dir)) timed(e) }
@@ -559,6 +559,7 @@ class HomeActivity : Activity() {
                 f.index == TopBar.FIND -> search()
                 f.index == TopBar.SETTINGS -> settings()
                 f.index == TopBar.REST -> setResting(true)
+                f.index == TopBar.ROOM -> if (nav.toRoom()) draw()
                 !Hub.silo.ready -> setUp()
                 else -> whosWatching()
             }
@@ -597,25 +598,33 @@ class HomeActivity : Activity() {
             Choice("phone", "Set up from your phone", "Rooms, Silo, photos"),
             Choice(LiveSettings.TOP, "Live TV", tuning.line),
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
-            if (Hub.silo.ready) Choice("direct", "Play films in Harbour (trial)", if (Hub.silo.player.on) "On" else "Off") else null,
-            if (Hub.silo.ready && Hub.silo.player.on) Choice("rewind", "After a pause, go back", Rewind.said(Hub.silo.player.rewind)) else null,
-            if (Hub.silo.ready && Hub.silo.player.on) Choice("lead", "Give the sound a head start", HeadStart.said(Hub.silo.player.lead)) else null,
+            if (Hub.silo.ready) Choice("direct", "Play films in Harbour (trial)", if (Hub.silo.player.on) "On" else "Off", turns = true) else null,
+            if (Hub.silo.ready && Hub.silo.player.on) Choice("rewind", "After a pause, go back", Rewind.said(Hub.silo.player.rewind), turns = true) else null,
+            if (Hub.silo.ready && Hub.silo.player.on) Choice("lead", "Give the sound a head start", HeadStart.said(Hub.silo.player.lead), turns = true) else null,
             if (FrontDoor.ours(this)) Choice("other", "Use a different home screen") else Choice("ours", "Make Harbour the home screen"))
         return if (newFirst) listOf(version) + rest else rest + version
     }
 
     private fun idling() = listOf(
-        Choice("art", "Pictures from what you're on", Habits.art.label),
-        Choice("aside", "Everything dims after", Idling.seconds(Habits.aside)),
-        Choice("away", "Screensaver after", Idling.minutes(Habits.away)),
+        Choice("art", "Pictures from what you're on", Habits.art.label, turns = true),
+        Choice("aside", "Everything dims after", Idling.seconds(Habits.aside), turns = true),
+        Choice("away", "Screensaver after", Idling.minutes(Habits.away), turns = true),
         Choice("now", "Start the screensaver now"))
 
-    /** Each press goes on to the next choice, and is in force at once. */
-    private fun setIdle(what: String) {
+    /** Left and right go through what the highlighted setting can be. False if it isn't one of those. Holding one down doesn't race through them. */
+    private fun turned(dir: Dir, first: Boolean): Boolean {
+        val it = chooser.picked?.takeIf { c -> c.turns && (dir == Dir.LEFT || dir == Dir.RIGHT) } ?: return false
+        val by = if (dir == Dir.LEFT) -1 else 1
+        if (first && !tuning.chose(chooser.kind, it, by)) if (chooser.kind == "idle") setIdle(it.id, by) else set(it.id, by)
+        return true
+    }
+
+    /** Each press goes on to the next choice, or back to the one before, and is in force at once. */
+    private fun setIdle(what: String, by: Int = 1) {
         when (what) {
-            "art" -> Habits.change(art = Idling.Art.entries.let { it[(Habits.art.ordinal + 1) % it.size] })
-            "aside" -> Habits.change(aside = Idling.after(Idling.ASIDE, Habits.aside))
-            "away" -> Habits.change(away = Idling.after(Idling.AWAY, Habits.away))
+            "art" -> Habits.change(art = Idling.Art.entries.let { it[Math.floorMod(Habits.art.ordinal + by, it.size)] })
+            "aside" -> Habits.change(aside = Idling.after(Idling.ASIDE, Habits.aside, by))
+            "away" -> Habits.change(away = Idling.after(Idling.AWAY, Habits.away, by))
             "now" -> return setResting(true)
         }
         chooser.update(idling())
@@ -623,12 +632,12 @@ class HomeActivity : Activity() {
     }
 
     /** What was picked in settings. */
-    private fun set(what: String) {
-        if (what == "idle") return chooser.show("idle", "Backgrounds and screensaver", "OK changes one", Chooser.Shape.LIST, idling())
+    private fun set(what: String, by: Int = 1) {
+        if (what == "idle") return chooser.show("idle", "Backgrounds and screensaver", "Left and right change each one", Chooser.Shape.LIST, idling())
         if (what == "direct") { Hub.silo.player.on = !Hub.silo.player.on; return chooser.update(settingsNow()) }
         if (what == LiveSettings.TOP) return tuning.open()
-        if (what == "rewind") { Hub.silo.player.run { rewind = Idling.after(Rewind.ALL, rewind) }; return chooser.update(settingsNow()) }
-        if (what == "lead") { Hub.silo.player.run { lead = Idling.after(HeadStart.ALL, lead) }; return chooser.update(settingsNow()) }
+        if (what == "rewind") { Hub.silo.player.run { rewind = Idling.after(Rewind.ALL, rewind, by) }; return chooser.update(settingsNow()) }
+        if (what == "lead") { Hub.silo.player.run { lead = Idling.after(HeadStart.ALL, lead, by) }; return chooser.update(settingsNow()) }
         if (what == "look") return Hub.updates.look(now = true) { ok ->
             toast.say(if (!ok) "GitHub isn't answering" else if (Hub.updates.ready == null) "This is the latest version" else "Harbour ${Hub.updates.ready!!.version} is ready")
             if (chooser.open && chooser.kind == "settings") chooser.update(settingsNow(), Hub.updates.line)
@@ -1407,6 +1416,7 @@ class HomeActivity : Activity() {
         top.profile = Hub.silo.profile
         top.weather = Hub.house.weather
         top.news = Hub.updates.ready != null
+        top.room = Hub.house.room.takeIf { Hub.chips.isNotEmpty() || Hub.cameras.isNotEmpty() }
         top.invalidate()
         corner.lit = f.zone == Zone.CORNER
         top.focused = if (f.zone == Zone.TOP) f.index else -1
@@ -1428,7 +1438,7 @@ class HomeActivity : Activity() {
         if (browse.open) browse.invalidate()
         if (details.open) details.page.invalidate()
         dock.show(Hub.house.room, Hub.chips, Hub.cameras, Hub.house.note)
-        dock.next = if (f.zone == Zone.RAIL || f.zone == Zone.TABS) rows.getOrNull(nav.shelf + 1)?.title.orEmpty() else ""
+        dock.next = if (f.zone == Zone.RAIL || f.zone == Zone.TABS) below(rows.drop(nav.shelf + 1)) else ""
         if (dock.up != (f.zone == Zone.ROOM)) {
             dock.raise(!dock.up)
             val ms = if (dock.up) 130L else 200L
@@ -1441,6 +1451,12 @@ class HomeActivity : Activity() {
         shownShelf = nav.shelf
         shownCard = nav.card
     }
+    /** The next row down by name, and how many there are after it. */
+    private fun below(rows: List<Row>): String {
+        val next = rows.firstOrNull()?.title.orEmpty()
+        return if (next.isEmpty() || rows.size == 1) next else "$next and ${rows.size - 1} more"
+    }
+
     /** Just back: things are where they are now, rather than on their way there. */
     private var returning = false
     private var shownCard = 0

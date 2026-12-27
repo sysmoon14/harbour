@@ -110,7 +110,8 @@ abstract class Spread(context: Context) : Layer(context) {
     protected inner class Pills {
         private val label = Kit.text(Kit.strong, 25f, Kit.TEXT)
         private val plate = Kit.fill(0xDB14253B.toInt())
-        private val lit = Kit.fill(Kit.LIT)
+        /** Where the highlight is. The chosen one is white while it's somewhere else, so this has to look nothing like that. */
+        private val lit = Kit.fill(Kit.GOLD)
         private val white = Kit.fill(0xFFF3F6FA.toInt())
         private val ring = Kit.stroke(Kit.GOLD, 5f)
         private val along = Glide(this@Spread, 0f, 170)
@@ -124,7 +125,7 @@ abstract class Spread(context: Context) : Layer(context) {
             if (jump) along.snap(to) else along.to(to)
         }
 
-        fun dress() { ring.color = Kit.gold; names = emptyList() }
+        fun dress() { ring.color = Kit.gold; lit.color = Kit.gold; names = emptyList() }
 
         private fun scrolled(at: Int): Float {
             if (widths.isEmpty()) return 0f
@@ -143,7 +144,7 @@ abstract class Spread(context: Context) : Layer(context) {
                     val on = i == chosen && (hot || mark)
                     box.set(x, 398f, x + w, 452f)
                     c.drawRoundRect(box, 27f, 27f, if (on && hot) lit else if (on) white else plate)
-                    if (on && hot) { box.inset(-4f, -4f); c.drawRoundRect(box, 31f, 31f, ring) }
+                    if (on && hot) { box.inset(-2.5f, -2.5f); c.drawRoundRect(box, 29.5f, 29.5f, ring) }
                     label.color = if (on) Kit.LIT_TEXT else Kit.TEXT
                     c.drawText(names[i], x + 28f, 434f, label)
                 }

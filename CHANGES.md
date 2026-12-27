@@ -27,6 +27,36 @@
 - Three days before anything goes, a note in the corner says so, once.
 - None of it is on a child's profile.
 
+**On the home screen**
+
+- A lamp at the top goes straight to the room's controls and cameras. Before, you went down through every row to reach them.
+- Search, settings, the screensaver and the room have their names under them when they're highlighted.
+- Below the cards it says how many more rows there are, as well as what the next one is.
+
+**In settings**
+
+- Left and right change a setting, both ways, and arrows show which ones they work on. OK still goes on to the next choice.
+
+**Watching and searching**
+
+- In a film, holding OK opens the menu, as it does on a channel. It doesn't leave the film paused.
+- Changing channel no longer uses something Android 9 doesn't properly have, which could have closed Harbour on those TVs.
+- In search, something on a channel without a badge has the programme's name in large letters, with the channel underneath. It was the other way round.
+
+**Easier to read**
+
+- The smallest lettering on cards, badges and the film player is a little larger.
+- Messages have a second line if they need one, and longer ones stay up for longer.
+- The highlight in the TV guide and football is gold, as it is everywhere else.
+- With animations turned off in the TV's accessibility settings, highlights and rows go straight to where they're going. Pictures still fade.
+
+**Setting up**
+
+- A TV that isn't on your network yet says so, and OK opens its network settings.
+- The phone page is in groups, and opens on whatever isn't connected yet.
+- Room controls can be moved down as well as up.
+- Boxes and buttons on the phone pages have clearer edges and are easier to tap.
+
 ## 0.16.5: Backup streams, and a tidier corner
 
 - Back clears what's in front of a channel first: what's on, a number half typed, or the picture's details. With nothing there it goes to the corner as before.

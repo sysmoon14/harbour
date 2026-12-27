@@ -107,6 +107,7 @@ class LeavingTest {
         return when {
             path == "/profiles" -> Answer(200, """{"items":[{"id":"dad","name":"Dad","has_pin":false},{"id":"nell","name":"Nell","has_pin":false,"is_child":true}]}""")
             path == "/home/sections" -> Answer(200, """{"sections":[{"id":"c","section_type":"continue_watching","title":"Continue","items":[$episode,$other]},{"id":"n","section_type":"recently_added","title":"Recently added","items":[$other,${item(here[1])}]},{"id":"m","section_type":"genre","title":"Drama","items":[${item(here[0])},${item(here[4])}]}]}""")
+            path == "/art/102.jpg" -> Answer(404, "")
             path.startsWith("/art/") -> Answer(200, file = art(path.filter(Char::isDigit).toInt()))
             path == "/catalog/items/ep-4" -> Answer(200, episode)
             path.startsWith("/catalog/items/") -> here.firstOrNull { called(it) == path.substringAfterLast('/') }?.let { Answer(200, item(it, ""","user_state":{"in_watchlist":false,"played":false}""" + (if (it.show) ""","season_count":2,"play_content_id":"ep-4"""" else "") +

@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.ui
 
 import android.animation.TimeInterpolator
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -141,6 +142,8 @@ object Icons {
         "power" to "M12 3v8 M7 6a8 8 0 1 0 10 0",
         "up" to "M5 15l7 -7 7 7",
         "down" to "M5 9l7 7 7 -7",
+        "left" to "M15 5l-7 7 7 7",
+        "right" to "M9 5l7 7 -7 7",
         "find" to "M10.500 4a6.500 6.500 0 1 0 0.010 0z M15.500 15.500L20.500 20.500",
         "mic" to "M12 3a3 3 0 0 0 -3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0 -3 -3z M6 11a6 6 0 0 0 12 0 M12 17v4 M9 21h6",
         "back" to "M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1H9l-6 -7z M12 9.500l5 5 M17 9.500l-5 5",
@@ -203,9 +206,11 @@ object Icons {
  * A number that slides to its target inside a view's own drawing.
  *
  * A new target starts from wherever the value is now, so fast presses never
- * queue up behind an animation. Nothing is redrawn once it arrives.
+ * queue up behind an animation. Nothing is redrawn once it arrives. With animations
+ * turned off in the TV's settings it is there at once, unless it only [fades]: one
+ * picture turning into another isn't movement, and a sudden cut is worse.
  */
-class Glide(private val view: View, start: Float, private var ms: Int) {
+class Glide(private val view: View, start: Float, private var ms: Int, private val fades: Boolean = false) {
     private var from = start
     private var started = 0L
     private var gentle = false
@@ -218,6 +223,7 @@ class Glide(private val view: View, start: Float, private var ms: Int) {
     /** [gentle] sets off slowly as well as arriving slowly: for something leaving, rather than answering a press. Or it goes by an [ease] of its own. */
     fun to(next: Float, ms: Int = this.ms, gentle: Boolean = false, ease: TimeInterpolator? = null) {
         if (next == target) return
+        if (!fades && !ValueAnimator.areAnimatorsEnabled()) return snap(next)
         this.gentle = gentle
         this.ease = ease
         this.ms = ms

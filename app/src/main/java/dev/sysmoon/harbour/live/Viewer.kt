@@ -178,6 +178,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         lasting()
         bed(0)
         for (r in arrayOf(landing, seen, facts)) Hub.main.removeCallbacks(r)
+        passing = false
         settled()
         unaim()
         type("")
@@ -356,7 +357,9 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     // Changing channel.
 
-    private val landing = Runnable { on?.let { director.watch(it); if (small) director.small = true } }
+    /** Going past channels, and yet to stop on one. Android 9 can't be asked whether [landing] is still to come. */
+    private var passing = false
+    private val landing = Runnable { passing = false; on?.let { director.watch(it); if (small) director.small = true } }
 
     /** The one so many on from [card], in whatever up and down go through. */
     private fun beyond(card: Card, by: Int): Card? {
@@ -394,14 +397,15 @@ class Viewer(private val home: Home, private val director: Director, private val
         val was = on ?: return
         if (next.id == was.id) return
         // Of those gone past, none was on.
-        if (!Hub.main.hasCallbacks(landing)) before = was
+        if (!passing) before = was
         on = next
         others.close()
         panel.close()
         views.lines.clear()
         if (small) mark() else banner.show(airing(), stays = true)
         Hub.main.removeCallbacks(landing)
-        if (wait > 0) Hub.main.postDelayed(landing, wait) else landing.run()
+        passing = wait > 0
+        if (passing) Hub.main.postDelayed(landing, wait) else landing.run()
         keep(next)
     }
 
