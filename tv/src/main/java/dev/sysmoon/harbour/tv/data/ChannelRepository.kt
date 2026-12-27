@@ -511,7 +511,10 @@ class ChannelRepository(
         // them into one channel with the rest as alternative streams.
         val seen = HashMap<String, Int>()
         val parsed = entries
-            .mapIndexed { index, entry -> entry.toChannel(src.id, index, seen.merge(channelId(src.id, entry), 1, Int::plus)!!) }
+            .mapIndexed { index, entry ->
+                val id = channelId(src.id, entry)
+                entry.toChannel(src.id, index, seen.merge(id, 1, Int::plus)!!, id)
+            }
             .toList()
         require(parsed.isNotEmpty()) { "No live channels found" }
         val previous = db.channels().countForSource(src.id)
@@ -684,15 +687,21 @@ class ChannelRepository(
 
         fun channelId(sourceId: Long, entry: M3uEntry): String = channelId(sourceId, entry.tvgId, entry.name)
 
+        /**
+         * The first 8 bytes of a digest, in hex. Favourites and choices are kept under it, so it can never come out differently.
+         * Written out by hand because a playlist can have tens of thousands of entries, and format() was most of the work.
+         */
         fun channelId(sourceId: Long, tvgId: String?, name: String): String {
             val raw = "$sourceId|${tvgId.orEmpty()}|$name"
             val digest = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray())
-            return digest.take(8).joinToString("") { "%02x".format(it) }
+            return String(CharArray(16) { HEX[(digest[it / 2].toInt() shr if (it % 2 == 0) 4 else 0) and 15] })
         }
 
-        /** The channel as the playlist has it; [ChannelChoices] adds what the user chose. */
-        fun M3uEntry.toChannel(sourceId: Long, index: Int, occurrence: Int = 1): ChannelEntity = ChannelEntity(
-            id = channelId(sourceId, this).let { if (occurrence > 1) "$it-$occurrence" else it },
+        private const val HEX = "0123456789abcdef"
+
+        /** The channel as the playlist has it; [ChannelChoices] adds what the user chose. [plain] is its [channelId]. */
+        fun M3uEntry.toChannel(sourceId: Long, index: Int, occurrence: Int = 1, plain: String = channelId(sourceId, this)): ChannelEntity = ChannelEntity(
+            id = if (occurrence > 1) "$plain-$occurrence" else plain,
             sourceId = sourceId,
             name = name,
             tvgId = tvgId,

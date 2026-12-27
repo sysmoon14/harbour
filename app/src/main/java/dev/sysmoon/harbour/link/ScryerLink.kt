@@ -87,11 +87,14 @@ class ScryerLink(private val silo: SiloLink) {
     /** Goes up whenever something here changes what Scryer would say, so an answer from before then is known to be old. */
     private var round = 0
     private var asking = false
+    /** Wanted at once while it was already being asked, which may have been too soon to know. */
+    private var again = false
 
     /** Asks again, if it has been a while. [now] when it's wanted at once. */
     fun refresh(now: Boolean = false) {
         if (!connected) return
         val t = SystemClock.elapsedRealtime()
+        if (asking && now) again = true
         if (asking || !now && at > 0 && t - at < EVERY) return fill()
         at = t
         asking = true
@@ -109,8 +112,9 @@ class ScryerLink(private val silo: SiloLink) {
                 if (said.isFailure) at = SystemClock.elapsedRealtime() - EVERY + SOON
                 if (!connected) return@post
                 // Something has been changed from here since it was asked, so it may not know about that.
-                if (mine != round) { if (said.isSuccess) at = 0; return@post refresh() }
+                if (mine != round) { again = false; if (said.isSuccess) at = 0; return@post refresh() }
                 said.fold({ (w, list) -> note = w.idle; hear(list) }, { note = why(it) })
+                if (again) { again = false; refresh(now = true) }
             }
         }
     }

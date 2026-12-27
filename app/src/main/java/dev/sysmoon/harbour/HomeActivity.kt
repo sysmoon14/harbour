@@ -1417,7 +1417,7 @@ class HomeActivity : Activity() {
         top.weather = Hub.house.weather
         top.news = Hub.updates.ready != null
         top.room = Hub.house.room.takeIf { Hub.chips.isNotEmpty() || Hub.cameras.isNotEmpty() }
-        top.invalidate()
+        top.look()
         corner.lit = f.zone == Zone.CORNER
         top.focused = if (f.zone == Zone.TOP) f.index else -1
         tabs.show(nav.tab, f.zone == Zone.TABS, gone)

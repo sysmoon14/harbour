@@ -32,6 +32,8 @@ import dev.sysmoon.harbour.core.Weather
 import dev.sysmoon.harbour.core.railStart
 import dev.sysmoon.harbour.link.Profile
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
@@ -44,11 +46,28 @@ abstract class Layer(context: Context) : View(context) {
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
+    /**
+     * How much of the grid it draws on, from top to foot, if that is less than all of it. However little of a layer changes, Android
+     * draws again everything under the whole of it, so one that keeps to its own part leaves the rest of the screen alone while it
+     * moves. Places on the canvas stay places on the screen. Anything outside it is cut off.
+     */
+    protected open val reach: ClosedFloatingPointRange<Float>? get() = null
+    /** Whole pixels, or everything would land a fraction out and go soft. */
+    private var above = 0
+
+    override fun layout(l: Int, t: Int, r: Int, b: Int) {
+        val own = reach ?: return super.layout(l, t, r, b)
+        val k = (r - l) / 1920f
+        above = floor(own.start * k).toInt()
+        super.layout(l, t + above, r, t + ceil(own.endInclusive * k).toInt())
+    }
+
     override fun hasOverlappingRendering() = false
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { k = w / 1920f }
 
     final override fun onDraw(canvas: Canvas) {
         canvas.save()
+        canvas.translate(0f, -above.toFloat())
         canvas.scale(k, k)
         paint(canvas)
         canvas.restore()
@@ -161,7 +180,14 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
     private val sky = Kit.stroke(Kit.TEXT, 1.4f).apply { style = Paint.Style.FILL_AND_STROKE }
     private val rim = Kit.stroke(0xFFFFFFFF.toInt(), 4f)
 
+    override val reach get() = 0f..240f
+
     init { Glass.watch(this) }
+
+    /** Their picture was still on its way when this was last drawn. */
+    private var faceless = false
+    /** Something has arrived, and it may be that. The glass up here takes a while to draw, so it isn't done again for nothing. */
+    fun look() { if (faceless) invalidate() }
 
     override fun dress() {
         val young = Kit.young
@@ -202,7 +228,9 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
         val w = x0 - 96f + name.measureText(who) + if (p == null) 32f else 28f
         round(c, 96f, 96f + w, focused == WHO)
         if (p != null) {
-            faces.draw(c, p, pictures.face(p), 129f + more, 80f, 25f + more / 2f)
+            val face = pictures.face(p)
+            faceless = face == null && p.picture.isNotEmpty()
+            faces.draw(c, p, face, 129f + more, 80f, 25f + more / 2f)
             if (more > 0f) c.drawCircle(129f + more, 80f, 25f + more / 2f, rim)
         }
         c.drawText(who, x0, 89f + more / 3f, name)
@@ -265,6 +293,8 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     var silent = false
         set(v) { if (field != v) { field = v; hush.to(if (v) 1f else 0f) } }
     private val hush = Glide(this, 0f, 300, fades = true)
+
+    override val reach get() = 200f..700f
 
     override fun dress() {
         title.letterSpacing = if (Kit.young) 0f else -2.5f / 92f
@@ -391,12 +421,14 @@ class Tabs(context: Context, private val names: List<String>) : Layer(context) {
     private var selected = 0
     private var gone = emptySet<Int>()
 
+    override val reach get() = 660f..770f
+
     fun show(tab: Int, focused: Boolean, without: Set<Int> = emptySet()) {
+        if (tab != selected || without != gone) invalidate()
         selected = tab
         gone = without
         spot.to(tab.toFloat())
         heat.to(if (focused) 1f else 0f)
-        invalidate()
     }
 
     override fun dress() {
@@ -735,6 +767,8 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
     private val scroll = Glide(this, 0f, 150)
     private val heat = Glide(this, 1f, 110)
     private val title = Kit.text(Kit.strong, 26f, Kit.TEXT)
+
+    override val reach get() = 690f..1080f
 
     override fun dress() {
         art.dress()

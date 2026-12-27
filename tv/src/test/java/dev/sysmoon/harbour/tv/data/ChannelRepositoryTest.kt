@@ -29,4 +29,11 @@ class ChannelRepositoryTest {
     @Test fun guideRetriesBackOff() {
         assertEquals(listOf(30L, 60L, 120L, 240L, 480L, 480L), (0..5).map { ChannelRepository.guideRetryDelay(it) / 60_000 })
     }
+
+    /** Favourites, hidden channels and backups are all kept under these, so they have to be what they have always been. */
+    @Test fun channelIdsNeverChange() {
+        assertEquals("2ccc1edf07684bca", ChannelRepository.channelId(1, "one.uk", "One"))
+        assertEquals("0ec7d33a1c049159", ChannelRepository.channelId(7, null, "Télé ⁴ᴷ"))
+        assertEquals("54c86a61b1bd01a4", ChannelRepository.channelId(12, "bbc1.uk", "UK: BBC One"))
+    }
 }

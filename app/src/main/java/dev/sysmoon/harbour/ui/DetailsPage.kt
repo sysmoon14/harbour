@@ -8,7 +8,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.RenderNode
 import android.graphics.Shader
+import android.os.Build
 import android.os.SystemClock
 import dev.sysmoon.harbour.core.About
 import dev.sysmoon.harbour.core.Actor
@@ -20,6 +22,7 @@ import dev.sysmoon.harbour.core.Series
 import dev.sysmoon.harbour.core.railStart
 import dev.sysmoon.harbour.play.Still
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /**
  * A film or a show before it plays: what it is, who's in it, what comes with it, and what else is like it. It's one page.
@@ -418,7 +421,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
 
     override fun paint(c: Canvas) {
         val a = shade.step()
-        if (a <= 0f) { if (!open) { visibility = INVISIBLE; sheets.clear(); under = null }; return }
+        if (a <= 0f) { if (!open) { visibility = INVISIBLE; sheets.clear(); under = null; drop() }; return }
         if (a >= 1f && open && !covered) { covered = true; post { if (covered) covering(true) } }
         val s = now ?: return
         val all = if (a < 1f) c.saveLayerAlpha(whole, (255 * a).toInt()) else c.save()
@@ -440,15 +443,52 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     }
 
     private fun behind(c: Canvas, s: Sheet, d: Float) {
-        val k = clear.step()
+        val seen = clear.step()
         val b = s.picture
         val u = under
-        if (k >= 1f) under = null
-        if (b == null || k < 1f) { c.drawRect(whole, ground); if (u != null) fill(c, u, if (b == null) 255 - (255 * k).toInt() else 255) }
-        if (b != null) fill(c, b, (255 * k).toInt())
+        if (seen >= 1f) under = null
+        if (b == null || seen < 1f) {
+            c.drawRect(whole, ground)
+            if (u != null) fill(c, u, if (b == null) 255 - (255 * seen).toInt() else 255)
+            if (b != null) fill(c, b, (255 * seen).toInt())
+            shaded(c)
+        } else if (!still(c, b)) { fill(c, b, 255); shaded(c) }
+        if (d > 0f) { dim.alpha = (255 * d).toInt(); c.drawRect(whole, dim) }
+    }
+
+    private fun shaded(c: Canvas) {
         c.drawRect(whole, across)
         c.drawRect(0f, 648f, 1920f, 1080f, foot)
-        if (d > 0f) { dim.alpha = (255 * d).toInt(); c.drawRect(whole, dim) }
+    }
+
+    /**
+     * The picture with its shading on, which the graphics chip keeps as a picture of its own. Everything on the page goes by in front
+     * of it, and working it all out again for every frame of that is more than some TVs can do sixty times a second: see [Scrim].
+     */
+    private val kept = if (Build.VERSION.SDK_INT >= 29) RenderNode("behind").apply { setUseCompositingLayer(true, null) } else null
+    private var holds: Bitmap? = null
+
+    /** Draws [b] from what's kept, once it has finished arriving. False where nothing can be. */
+    private fun still(c: Canvas, b: Bitmap): Boolean {
+        if (Build.VERSION.SDK_INT < 29 || kept == null || !c.isHardwareAccelerated) return false
+        // Android lets go of it while something else is in front.
+        if (holds !== b || !kept.hasDisplayList()) {
+            kept.setPosition(0, 0, ceil(1920f * k).toInt(), ceil(1080f * k).toInt())
+            val on = kept.beginRecording()
+            try { on.scale(k, k); fill(on, b, 255); shaded(on) } finally { kept.endRecording() }
+            holds = b
+        }
+        c.save()
+        c.scale(1f / k, 1f / k)
+        c.drawRenderNode(kept)
+        c.restore()
+        return true
+    }
+
+    /** Nobody is looking at it any more, and it's as large as the screen. */
+    private fun drop() {
+        holds = null
+        if (Build.VERSION.SDK_INT >= 29) kept?.discardDisplayList()
     }
 
     /** Fills the screen, losing what hangs over. */

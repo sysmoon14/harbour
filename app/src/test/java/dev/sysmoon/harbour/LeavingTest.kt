@@ -69,6 +69,7 @@ class LeavingTest {
     @Volatile private var paused = false
     @Volatile private var dead = false
     @Volatile private var slow = 0L
+    @Volatile private var wait = 0L
     @Volatile private var tag = true
     @Volatile private var may = true
 
@@ -86,7 +87,7 @@ class LeavingTest {
                 input.optJSONArray("add")?.let { t.tags += it.getString(0) }; input.optJSONArray("remove")?.let { r -> t.tags = t.tags - r.getString(0) }
                 """{"data":{"updateTitleTags":[{"id":"${t.id}","tags":${JSONArray(t.tags)}}]}}"""
             }
-            "lifecycleCandidates" in q -> { asked += "list"; """{"data":{"lifecycleInstanceGates":{"enabled":true,"actionsPaused":$paused},"titleTagDefinitions":[{"label":"kids"}${if (tag) ",{\"label\":\"keep\"}" else ""}],
+            "lifecycleCandidates" in q -> { val was = paused; if (wait > 0) { asked += "waiting"; Thread.sleep(wait) } else asked += "list"; """{"data":{"lifecycleInstanceGates":{"enabled":true,"actionsPaused":$was},"titleTagDefinitions":[{"label":"kids"}${if (tag) ",{\"label\":\"keep\"}" else ""}],
                 "lifecycleCandidates":[${titles.filter { it.listed }.joinToString(",") { """{"titleId":"${it.id}","titleName":"${it.name}","subjectKind":"title","dueAt":"${due(it)}","actions":{"heads":["DELETE_FILES"]}}""" }}]}}""" }
             else -> """{"data":{${Regex("(t\\d+): title\\(id: \"([^\"]+)\"\\)").findAll(q).joinToString(",") { m -> titles.first { it.id == m.groupValues[2] }.let { t -> """"${m.groupValues[1]}":{"id":"${t.id}","facet":"${if (t.show) "SERIES" else "MOVIE"}","tags":${JSONArray(t.tags)},"imdbId":${if (t.source == "imdb") "\"tt${t.number}\"" else "null"},"externalIds":[${if (t.source == "imdb") "" else """{"source":"${t.source}","value":"${t.number}"}"""}]}""" } }}}}"""
         })
@@ -325,7 +326,8 @@ class LeavingTest {
         phone("/api/state").getOrThrow().getJSONObject("scryer").let { assertEquals(13, it.getInt("count")); assertEquals(12, it.getInt("found")) }
         assertTrue("only for the address it was saved for", "add an API key" in wrong("http://127.0.0.1:9", "")); phone("/api/scryer", JSONObject().put("url", scryer.url)).getOrThrow()
 
-        paused = true; Hub.leaving.refresh(now = true); until("nothing goes while it's paused") { row == null }; assertTrue(phone("/api/state").getOrThrow().getJSONObject("scryer").getString("note").contains("paused"))
+        // Asked again while it's still being asked: the second one counts.
+        wait = 400; Hub.leaving.refresh(now = true); until("on its way") { asked.last() == "waiting" }; paused = true; wait = 0; Hub.leaving.refresh(now = true); until("nothing goes while it's paused") { row == null }; assertTrue(phone("/api/state").getOrThrow().getJSONObject("scryer").getString("note").contains("paused"))
         paused = false; Hub.leaving.refresh(now = true); until("and back") { row != null }
         assertFalse(phone("/api/scryer/forget").getOrThrow().getJSONObject("scryer").getBoolean("key")); assertNull(row); assertFalse(Hub.prefs.contains("scryer.key")); rest(65_000); assertNull(row)
         until("nothing left behind") { !File(Hub.app.filesDir, "leaving.json").exists() }
