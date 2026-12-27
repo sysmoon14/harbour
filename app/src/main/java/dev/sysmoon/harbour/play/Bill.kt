@@ -122,7 +122,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     /** Whoever that is, for as long as there's anything of theirs to be seen, and where they were in the row. */
     private var pressed: Actor? = null
     private var seat = 0
-    private val portrait = Still(.12f)
+    private var portrait = Still(.12f)
     val asks get() = fame?.asks == true
     val role: Role? get() = if (who == null || !beside) null else set.let { s -> if (s != null) s.all.getOrNull(inSet.at) else roles.getOrNull(posters.at) }
 
@@ -292,6 +292,22 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         return true
     }
 
+    /** It has gone from the screen, and so have they. */
+    fun empty() {
+        if (open) return
+        all = null
+        faces = null
+        others = null
+        roles = emptyList()
+        fame = null
+        who = null
+        set = null
+        pile = null
+        pressed = null
+        portrait = Still(.12f)
+        for (l in listOf(people, films, posters, inSet)) l.fill(0)
+    }
+
     fun close() { if (!open) return; open = false; shown.to(0f); onOpen(false); invalidate() }
 
     fun move(right: Boolean) { moved = true; (if (who == null) people else if (!beside) films else if (set == null) posters else inSet).move(right); invalidate() }
@@ -406,7 +422,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         if (f != null) names(c, f, people.h)
     }
 
-    private fun letters(c: Canvas, f: Actor, tall: Float) = c.drawText(f.name.split(' ').filter { it.isNotEmpty() }.let { listOf(it.first(), it.last()).take(it.size) }.joinToString("") { it.take(1) }.uppercase(), people.w / 2f, tall / 2f + 22f, initials)
+    private fun letters(c: Canvas, f: Actor, tall: Float) = c.drawText(f.initials, people.w / 2f, tall / 2f + 22f, initials)
     private fun names(c: Canvas, f: Actor, tall: Float) {
         c.drawText(Kit.cut(f.name, name, people.w + 10f), 2f, tall + 38f, name)
         c.drawText(Kit.cut(f.part, part, people.w + 10f), 2f, tall + 68f, part)

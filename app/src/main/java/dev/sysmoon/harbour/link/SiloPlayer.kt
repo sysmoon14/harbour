@@ -2,6 +2,8 @@ package dev.sysmoon.harbour.link
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
@@ -15,6 +17,7 @@ import dev.sysmoon.harbour.core.Cast
 import dev.sysmoon.harbour.core.Actor
 import dev.sysmoon.harbour.core.Fame
 import dev.sysmoon.harbour.core.Film
+import dev.sysmoon.harbour.core.HeadStart
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.SiloCards
 import dev.sysmoon.harbour.core.SiloFacts
@@ -48,6 +51,11 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         get() = Hub.prefs.getInt("silo.rewind", Rewind.USUAL)
         set(v) { Hub.prefs.edit().putInt("silo.rewind", v).apply() }
 
+    /** How much silence the sound system gets to wake up to before a film and after a pause, in milliseconds. Until they've said, only where the sound leaves by HDMI: a TV's own speakers are never asleep. */
+    var lead: Int
+        get() = Hub.prefs.getInt("silo.lead", -1).takeIf { it >= 0 } ?: if (context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in HDMI }) HeadStart.USUAL else 0
+        set(v) { Hub.prefs.edit().putInt("silo.lead", v).apply() }
+
     private val asked = ConcurrentHashMap<String, FutureTask<JSONObject>>()
 
     /** Finding out what the TV can do takes a moment, so it's done before anyone wants a film. */
@@ -68,14 +76,14 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** Main thread. Silo is asked at once, while the player is still getting itself on screen. [behind] is where there may be a picture for it to open with, and [file] is the copy to play if they've chosen one. */
     fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList(), file: String = ""): Intent {
         val id = begin(card.target, who.id, if (fresh) 0.0 else null, file = file)
-        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind, behind, silo.base, faces, fame(who))
+        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind, lead, behind, silo.base, faces, fame(who))
     }
 
     /** Main thread. What's on a card, which always plays here: Silo's own app would want to know who's watching. */
     fun open(tag: Tag, who: Profile, behind: List<File>): Intent {
         val c = tag.card
         val id = begin(tag.plays, who.id, null, silo.proof(who.id), show = tag.show && tag.next, any = if (tag.show && !tag.next) tag.type else "")
-        return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), 0.0, c?.logo.orEmpty(), rewind, behind, silo.base, faces, fame(who))
+        return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), 0.0, c?.logo.orEmpty(), rewind, lead, behind, silo.base, faces, fame(who))
     }
 
     /** What is on, or on its way: the film itself, the show it's from, and what was asked for. */
@@ -214,6 +222,8 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     private companion object {
         /** How long TMDB has to answer, with somebody waiting for it. */
         const val PATIENCE = 4_000L
+        /** A box's own way out, and a TV's to a soundbar. */
+        val HDMI = setOf(AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC, AudioDeviceInfo.TYPE_HDMI_EARC)
         const val DAY = 24 * 60 * 60_000L
         const val FRESH = 30 * DAY
         const val OLD = 170 * DAY

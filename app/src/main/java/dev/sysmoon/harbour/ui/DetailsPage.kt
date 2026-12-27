@@ -77,6 +77,10 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         /** It has as good a picture as there is, or one's on its way. If not, whether it has been looked for here. */
         var sharp = false
         var searched = false
+        /** Silo has said which series there are, or isn't going to. */
+        var counted = false
+        /** How often it has been marked from here. What was asked for before that is out of date. */
+        var marks = 0
 
         internal var picture: Bitmap? = null
         internal var wears = card
@@ -96,6 +100,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         /** The details fit on the screen under the row before them, so they needn't be gone down to. */
         internal val shared get() = bands.size > 1 && bands.last().kind == Kind.DETAILS && bands[bands.size - 2].kind != Kind.EPISODES && copies.size <= 2
         internal fun band(k: Kind) = all.getValue(k)
+        internal fun drop() = all.values.forEach { it.drop() }
         internal fun stops() = bands.filter { it.kind != Kind.DETAILS || picks || !shared }
         internal fun away(k: Kind?): Float = if (k == null) 0f else (if (k == Kind.DETAILS && shared) bands[bands.size - 2] else band(k)).top - HEAD
     }
@@ -135,6 +140,9 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
             start = (if (first >= 0) first else railStart(start, at, kind.shown)).coerceIn(0, maxOf(0, count - kind.shown))
             if (jump) { spot.snap(at.toFloat()); scroll.snap(rest(start)) } else { spot.to(at.toFloat()); scroll.to(rest(start)) }
         }
+
+        /** Lets go of its pictures. Any that are drawn again are asked for again. */
+        fun drop() { for (i in stills.indices) { stills[i] = Still(if (kind == Kind.PEOPLE) .12f else .5f); since[i] = 0L } }
 
         fun move(right: Boolean): Boolean {
             val was = at
@@ -254,7 +262,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         if (!open) sheets.clear()
         val was = now
         // Back can be a long way, and their pictures are large. Only the nearest is kept.
-        sheets.dropLast(1).forEach { it.picture = null }
+        sheets.dropLast(1).forEach { it.picture = null; it.drop() }
         return Sheet(card).also {
             it.picture = behind
             sheets += it
@@ -263,6 +271,9 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     }
 
     fun has(s: Sheet) = open && s in sheets
+
+    /** Nobody can see it, and something else needs the room. What's behind it stays, as that's the slowest to have again. */
+    fun trim() { sheets.forEach { it.drop() }; sheets.dropLast(1).forEach { it.picture = null } }
 
     private fun arrive(was: Bitmap?) {
         openedAt = SystemClock.uptimeMillis()
@@ -609,7 +620,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     private fun person(c: Canvas, b: Band, p: Actor?, i: Int, lift: Float) {
         val there = b.still(c, i, p?.picture.orEmpty(), FACE)
         if (p == null) return
-        if (!there && (p.picture.isEmpty() || missing(p.picture))) c.drawText(p.name.split(' ').filter { it.isNotEmpty() }.let { listOf(it.first(), it.last()).take(it.size) }.joinToString("") { it.take(1) }.uppercase(), b.kind.w / 2f, b.kind.h / 2f + 22f, initials)
+        if (!there && (p.picture.isEmpty() || missing(p.picture))) c.drawText(p.initials, b.kind.w / 2f, b.kind.h / 2f + 22f, initials)
         b.ring(c, FACE, lift)
         names(c, b.kind, p.name, p.part)
     }
