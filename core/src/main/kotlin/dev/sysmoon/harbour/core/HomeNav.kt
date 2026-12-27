@@ -21,8 +21,8 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
 
     /** [cards] and [shows] are only known of rows that came whole. */
     private class Line(val id: String, val count: Int, val cards: List<String> = emptyList(), val shows: List<String> = emptyList()) {
-        /** Where the highlight starts. The TV guide is there to be stepped back to, not what a row is for. */
-        val start = if (count > 1 && cards.firstOrNull() == LiveCards.GUIDE) 1 else 0
+        /** Where the highlight starts. The TV guide is there to be stepped back to, not what a row is for, and so is the list of all that's leaving. */
+        val start = if (count > 1 && cards.firstOrNull().let { it == LiveCards.GUIDE || it == Leaving.ALL }) 1 else 0
     }
     private val rows = Array(tabCount) { emptyList<Line>() }
     private val onRow = IntArray(tabCount)

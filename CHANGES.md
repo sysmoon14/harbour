@@ -1,6 +1,6 @@
 # Changes
 
-## 0.17.0: A page for every film and show
+## 0.17.0: A page for every film and show, and the first words
 
 **Before it plays**
 
@@ -9,7 +9,7 @@
 - A show opens at the episode you're on, with a bar on the one you've started and ticks on the ones you've seen. Up from the episodes chooses another series.
 - OK on someone in it shows what else they've been in, without having to start the film first.
 - If you have more than one copy of a film, you can choose which to play, under Details. That needs films to play in Harbour.
-- The page takes the place of the list you got by holding OK. From the start, Watchlist and Mark as watched are buttons on it, and the rest are behind the three dots, including **Put it on a card**. Holding OK opens the same page.
+- The page takes the place of the list you got by holding OK. From the start, Watchlist and Mark as watched are buttons on it, and the rest are behind the three dots, including **Put it on a card**. Holding OK opens the same page, except on something that's leaving soon, where it has a short list with **Keep it** at the top.
 - A child's screen is as it was: OK plays at once, and holding OK has the short list.
 
 **The first words**
@@ -18,6 +18,14 @@
 - After a pause it does the same, and carries on from exactly where it stopped instead of going back a few seconds.
 - **Give the sound a head start**, under the gear or on the phone page, says how long. It's 2 seconds on a box connected by HDMI, or a TV that sends its sound out that way, and off on a TV using its own speakers. If words are still missed, go up; if the wait feels long, come down.
 - DTS and Dolby TrueHD sound can't have a head start yet. Those films start straight away, and go back after a pause as they did before.
+
+**Leaving soon**
+
+- If Scryer clears old films and shows out of your library, Harbour now says what's about to go, and lets you keep it. Connect it on the phone page, under **Leaving soon**. Nothing changes until you do.
+- Films & shows gets a row of what's leaving, with the days left on each. Hold OK on one and choose **Keep it**, or use the button on its page.
+- **Go through them all**, at the start of that row, shows everything at once, to tick what stays.
+- Three days before anything goes, a note in the corner says so, once.
+- None of it is on a child's profile.
 
 **On the home screen**
 
@@ -48,6 +56,12 @@
 - The phone page is in groups, and opens on whatever isn't connected yet.
 - Room controls can be moved down as well as up.
 - Boxes and buttons on the phone pages have clearer edges and are easier to tap.
+
+**Behind the scenes**
+
+- Moving along a row redraws only the part of the screen that moved, where it used to be all of it.
+- When Harbour clears out its saved pictures, the ones nobody has looked at for longest go first. It used to be the oldest, which are the ones on your home screen every day.
+- A long list of channels is read in faster.
 
 ## 0.16.5: Backup streams, and a tidier corner
 

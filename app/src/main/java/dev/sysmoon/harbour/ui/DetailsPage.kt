@@ -60,6 +60,8 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         var about: About? = null
         /** Silo has answered, or isn't going to. */
         var told = false
+        /** When it's to be deleted, if it is. */
+        var going = ""
         var buttons = emptyList<Button>()
         var seasons = emptyList<Series>()
         var season: Series? = null
@@ -215,6 +217,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
 
     private val title = Kit.text(Kit.display, 92f, Kit.TEXT, -2.5f)
     private val meta = Kit.text(Kit.body, 30f, Kit.TEXT)
+    private val gone = Kit.text(Kit.strong, 28f, Kit.GOLD)
     private val words = Kit.text(Kit.body, 28f, SOFT)
     private val button = Kit.text(Kit.strong, 30f, Kit.TEXT)
     private val head = Kit.text(Kit.display, 36f, Kit.TEXT)
@@ -523,15 +526,21 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
             c.drawText(score, x + 36f, 540f, meta)
             x += 36f + meta.measureText(score) + 20f
         }
-        badges.draw(c, a?.quality?.ifEmpty { null } ?: s.card.quality, x, 540f)
+        val good = a?.quality?.ifEmpty { null } ?: s.card.quality
+        badges.draw(c, good, x, 540f)
+        if (s.going.isNotEmpty()) c.drawText(s.going, x + badges.width(good), 540f, gone)
         s.words.forEachIndexed { i, it -> c.drawText(it, 96f, 604f + i * 42f, words) }
         x = 96f
-        s.buttons.forEachIndexed { i, b -> x += button(c, b, x, 768f, i == s.at && s.focus == null) + 20f }
+        // They close up a little when there are so many that the last would be too near the edge.
+        val gap = ((1824f - 96f - s.buttons.sumOf { wide(it).toDouble() }.toFloat()) / (s.buttons.size - 1).coerceAtLeast(1)).coerceIn(8f, 20f)
+        s.buttons.forEachIndexed { i, b -> x += button(c, b, x, 768f, i == s.at && s.focus == null) + gap }
     }
+
+    private fun wide(b: Button) = if (b.label.isEmpty()) 80f else 112f + button.measureText(b.label)
 
     private fun button(c: Canvas, b: Button, x: Float, y: Float, hot: Boolean): Float {
         val bare = b.label.isEmpty()
-        val w = if (bare) 80f else 112f + button.measureText(b.label)
+        val w = wide(b)
         c.drawRoundRect(x, y, x + w, y + 80f, 40f, 40f, if (hot) gold else plate)
         if (!hot) c.drawRoundRect(x + 1f, y + 1f, x + w - 1f, y + 79f, 39f, 39f, brim)
         val ink = if (hot) Kit.ink else Kit.TEXT

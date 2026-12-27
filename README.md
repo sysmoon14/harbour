@@ -71,6 +71,19 @@ The phone page can also give a child's profile only Silo: no Live TV, no Apps, a
 * A trailer or an extra Silo has plays in Harbour. One it only knows from YouTube opens there, and has the film's own picture until then, so nothing is fetched from YouTube just by looking.
 * On a child's screen OK plays the title at once, and holding OK shows a short list instead.
 
+### Leaving soon
+
+If [Scryer](https://github.com/scryer-media/scryer) clears old films and shows out of your library, Harbour can say what's about to go while there's time to keep it. Connect it on the phone page, under **Leaving soon**, with Scryer's address and an API key. Make the key in Scryer under Settings, Profile, and choose Never for when it expires, or it stops working after 90 days. It has to be made by someone who can change Scryer's settings, so treat it like a password.
+
+* A row in Films & shows has what's going, soonest first, with the days left on each. The same days show wherever else that title appears.
+* Hold OK on one and choose **Keep it**. It's also a button on the title's page. This gives the title the tag `keep` in Scryer, so your deletion rules there need to leave alone anything with that tag.
+* **Go through them all**, at the start of the row, shows everything at once. OK keeps one, and OK again lets it go.
+* Three days before anything goes, a note in the corner says so, once for each day that has something leaving.
+* If Scryer doesn't answer, Harbour says the title isn't kept and takes the tick off again.
+* Harbour only ever adds or removes that one tag. It can't delete anything, and Scryer still decides what goes and when.
+* Titles come from rules in Scryer that delete whole films or shows. Rules that only clear single seasons or episodes aren't shown.
+* None of it is on a child's profile.
+
 ## Search
 
 The magnifying glass at the top, or the remote's search button. Results come as you type or speak: Silo's films and shows for whoever is watching, channels, and apps on the TV.
@@ -363,7 +376,7 @@ adb -s <new tv> shell content call --uri content://dev.sysmoon.harbour.setup --m
 adb -s <old tv> shell content call --uri content://dev.sysmoon.harbour.setup --method send --arg <new tv address> --extra key:s:$KEY
 ```
 
-The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Live TV isn't sent this way: set the new TV to follow this one, under **Another TV** on its live TV page. Each room keeps its own controls.
+The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, Scryer, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Live TV isn't sent this way: set the new TV to follow this one, under **Another TV** on its live TV page. Each room keeps its own controls.
 
 Everything on the phone page can be done the same way, for example:
 

@@ -3,9 +3,11 @@ package dev.sysmoon.harbour.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.view.View
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Grid
@@ -23,6 +25,12 @@ class Choice(
     val picture: () -> Bitmap? = { null },
     /** Said before the label, in a column of its own: a time. */
     val lead: String = "",
+    /** In the corner of its picture, while it isn't ticked: how long there is left to choose it. */
+    val pill: String = "",
+    /** After its name, when the highlight is on it. */
+    val says: String = "",
+    /** The picture says what it is. If not, its name goes on it. */
+    val named: () -> Boolean = { true },
     /** The note is one of a few things this can be. OK goes on to the next, and left and right go through them. */
     val turns: Boolean = false,
 )
@@ -67,6 +75,9 @@ class Chooser(context: Context) : Layer(context) {
     private val art = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val box = RectF()
     private val corners = Path()
+    private val name = Kit.text(Kit.strong, 23f, Kit.TEXT)
+    private val foot = Paint().apply { shader = LinearGradient(0f, Rail.H * .4f, 0f, Rail.H, 0x0004080F, 0xEB04080F.toInt(), Shader.TileMode.CLAMP) }
+    private val pill = Pill()
 
     /** How much of the PIN is in, and what was wrong with the last one. */
     var digits = 0
@@ -223,15 +234,21 @@ class Chooser(context: Context) : Layer(context) {
             box.set(x, y, x + Rail.W, y + Rail.H)
             c.drawRoundRect(box, Rail.R, Rail.R, plate)
             val b = it.picture()
-            art.alpha = if (on) 255 else 80
+            // One with something to say about itself has to be made out even without its tick.
+            art.alpha = if (on) 255 else if (it.says.isEmpty()) 80 else 140
             if (b != null) {
                 val clip = c.save()
                 corners.rewind()
                 corners.addRoundRect(box, Rail.R, Rail.R, Path.Direction.CW)
                 c.clipPath(corners)
                 c.drawBitmap(b, null, box, art)
+                if (!it.named()) {
+                    c.translate(x, y)
+                    c.drawRect(0f, 0f, Rail.W, Rail.H, foot)
+                    c.drawText(Kit.cut(it.label, name, Rail.W - 36f), 20f, Rail.H - 22f, name)
+                }
                 c.restoreToCount(clip)
-            } else if (it.on == null) {
+            } else if (it.on == null || it.says.isNotEmpty()) {
                 // Nothing to see yet, or ever: what it's called will do.
                 label.textAlign = Paint.Align.CENTER
                 label.color = Kit.TEXT
@@ -242,6 +259,7 @@ class Chooser(context: Context) : Layer(context) {
                 val ty = y + 34f
                 c.drawCircle(tx, ty, 19f, if (on) gold else plate)
                 if (on) { c.drawLine(tx - 8f, ty, tx - 2f, ty + 7f, tick); c.drawLine(tx - 2f, ty + 7f, tx + 9f, ty - 7f, tick) } else c.drawCircle(tx, ty, 18f, outline)
+                if (!on && it.pill.isNotEmpty()) pill.draw(c, it.pill, 0f, y + 12f, from = x + 12f)
             }
             val lift = (1f - abs(i - at)).coerceIn(0f, 1f)
             if (lift > 0f && (i == grid.at || i / shape.columns == at.toInt() / shape.columns)) {
@@ -257,7 +275,7 @@ class Chooser(context: Context) : Layer(context) {
         label.color = Kit.TEXT
         c.drawText(title, 92f, 130f, head)
         c.drawText(hint, 96f, 184f, quiet)
-        picked?.let { c.drawText(it.label, 1824f, 184f, label) }
+        picked?.let { c.drawText(if (it.says.isEmpty()) it.label else Kit.cut(it.label, label, 860f - label.measureText(it.says)) + " " + it.says, 1824f, 184f, label) }
     }
 
     private fun list(c: Canvas) {

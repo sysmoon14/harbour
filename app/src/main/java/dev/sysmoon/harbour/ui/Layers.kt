@@ -310,7 +310,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     private fun lay(it: Card) {
         lines = wrap(it.title)
         about = if (Kit.young) Small.about(it) else it.meta
-        does = if (Kit.young) Small.does(it) else it.hint
+        does = if (Kit.young) Small.does(it) else it.does
         button = Kit.young && Small.presses(it)
     }
 
@@ -521,6 +521,19 @@ class Look(val picture: String, val label: String, val big: List<String>, val be
     var asked = false
 }
 
+/** A few words in the corner of a picture: how long there is left to watch it. */
+class Pill {
+    private val words = Kit.text(Kit.strong, 24f, Kit.TEXT)
+    private val under = Kit.fill(0xD6060B14.toInt())
+    private fun width(s: String) = 32f + words.measureText(s)
+
+    /** Up against [right], unless [from] says where it starts. */
+    fun draw(c: Canvas, s: String, right: Float, top: Float, from: Float = right - width(s)) {
+        c.drawRoundRect(from, top, from + width(s), top + 46f, 23f, 23f, under)
+        c.drawText(s, from + 16f, top + 31f, words)
+    }
+}
+
 /** Draws cards, the same way wherever they are. */
 class CardArt(private val view: View, private val pictures: Pictures) {
     private val label = Kit.text(Kit.strong, 24f, Kit.TEXT)
@@ -554,6 +567,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
     private val disc = Kit.fill(0)
     private val sign = Kit.stroke(Kit.TEXT, 2.8f)
     private val state = Kit.text(Kit.body, 24f, 0xFFD5DDE6.toInt())
+    private val days = Pill()
 
     /** The names need measuring again afterwards: ask for new [looks]. */
     fun dress() {
@@ -608,7 +622,8 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         val said = wish && card.now.isNotEmpty()
         val titled = card.kind == CardKind.TITLE || card.kind == CardKind.COLLECTION || wish
         if (titled && (!look.named || said)) c.drawRoundRect(box, R, R, shade)
-        if (look.bitmap == null && !wish) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
+        // How long it has left goes where the big name would be. Its name is along the bottom as well.
+        if (look.bitmap == null && !wish && card.leaves == null) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
         if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", W - 64f, H - STRIP - 50f, 42f, faint)
         else if (card.kind == CardKind.COLLECTION && !look.named) look.big.asReversed().forEachIndexed { n, s -> c.drawText(s, 20f, H - 22f - n * 38f, big) }
         if (card.now.isNotEmpty() || card.progress >= 0f) {
@@ -632,6 +647,15 @@ class CardArt(private val view: View, private val pictures: Pictures) {
             sign.color = if (quiet) Kit.TEXT else Kit.INK
             c.drawCircle(W - 35f, 35f, 23f, disc)
             Icons.draw(c, when (card.mark) { Sign.WANT -> "plus"; Sign.ASKED -> "tick"; else -> "bell" }, W - 48f, 22f, 26f, sign)
+        }
+        // When it goes, or that somebody has kept it.
+        card.leaves?.let {
+            if (it.kept) {
+                disc.color = Kit.GOLD
+                sign.color = Kit.INK
+                c.drawCircle(W - 35f, 35f, 23f, disc)
+                Icons.draw(c, "tick", W - 48f, 22f, 26f, sign)
+            } else days.draw(c, it.pill, W - 12f, 12f)
         }
         if (lift > 0f) {
             ring.alpha = (255 * lift).toInt()
