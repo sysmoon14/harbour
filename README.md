@@ -217,7 +217,7 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 | OK | What's on. Hold it for subtitles, sound, picture shape, sleep timer, streams, and starting from the beginning |
 | Numbers | That channel |
 | Home | The menus, with the channel still going in a corner. Home again fills the screen with it |
-| Back | The menus, with it playing silently behind them |
+| Back | Clears whatever is in front of the channel. With nothing there, the same as Home, and Back again straight away stops it |
 
 * On a channel that keeps recordings you can pause, wind back, and start what's on from the beginning. While you're behind, left and right skip half a minute and down returns to what's on now.
 * The corner picture can be reached from the top of the menus. OK opens it and Back stops it. Opening a film or another app stops it too.

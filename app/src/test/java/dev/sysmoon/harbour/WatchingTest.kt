@@ -53,6 +53,7 @@ import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
 private const val HOUR = 3_600_000L
+private const val PINK = 0xFFFF00FF.toInt()
 
 /** Channels watched in Harbour itself: OK gives the one behind the card its sound, and the menus get out of its way. */
 @RunWith(RobolectricTestRunner::class)
@@ -171,6 +172,8 @@ class WatchingTest {
         a.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
         a.dispatchKeyEvent(KeyEvent(t, t + 40, KeyEvent.ACTION_UP, code, 0))
     }
+    /** Back, for as long as it takes to leave the channel: the first only clears what's in front of it. */
+    private fun out() { if (banner.up) key(back); key(back) }
     private val ok = KeyEvent.KEYCODE_DPAD_CENTER; private val left = KeyEvent.KEYCODE_DPAD_LEFT; private val right = KeyEvent.KEYCODE_DPAD_RIGHT
     private val above = KeyEvent.KEYCODE_DPAD_UP; private val down = KeyEvent.KEYCODE_DPAD_DOWN; private val back = KeyEvent.KEYCODE_BACK
 
@@ -219,7 +222,7 @@ class WatchingTest {
 
     @Test fun `Back is the same as Home, and Back again straight away stops it`() {
         watching()
-        key(back); pass(500)
+        out(); pass(500)
         assertTrue("it goes on in the corner, with its sound", Hub.watching && corner.up && played[0].loud && !played[0].gone)
         assertEquals("Back again stops it", corner.tip); shot("corner-back")
         assertEquals(View.VISIBLE, menus.visibility); assertEquals(1f, menus.alpha)
@@ -232,9 +235,9 @@ class WatchingTest {
     }
 
     @Test fun `Back is the menus' own again once they've gone on, or left it a while`() {
-        watching(); key(back); pass(500)
+        watching(); out(); pass(500)
         key(right); assertEquals("", corner.tip); key(back); assertTrue(Hub.watching && corner.up)
-        goHome(); key(back); pass(6_000); assertEquals("", corner.tip); key(back); assertTrue(Hub.watching && corner.up)
+        goHome(); out(); pass(6_000); assertEquals("", corner.tip); key(back); assertTrue(Hub.watching && corner.up)
     }
 
     @Test fun `it can be stopped from its own list, and with the button for it`() {
@@ -259,7 +262,7 @@ class WatchingTest {
         assertEquals(1f, video.scaleX)
         assertTrue(played[0].loud && !corner.up && banner.up)
         assertEquals("it's never been touched", 1, played.size)
-        key(back); pass(500)
+        out(); pass(500)
         assertTrue("and Back is the same", Hub.watching && corner.up && played[0].loud)
     }
 
@@ -292,7 +295,7 @@ class WatchingTest {
         open("harbour://channel/old?tvg=Film4.uk"); until("Film4", 50) { Hub.watching && banner.about == "live:film4" }
         open("harbour://guide"); assertTrue(page.open); key(back); pass(500)
         open(android.content.Intent("dev.sysmoon.ferry.action.PLAY").putExtra("tvg_id", "Film4.uk")); until("Film4 again", 50) { Hub.watching && banner.about == "live:film4" }
-        key(back, back); pass(500); assertFalse(Hub.watching)
+        out(); key(back); pass(500); assertFalse(Hub.watching)
         open("ferry://last"); until("the last one", 50) { Hub.watching && banner.about == "live:film4" }
 
         // Ferry's own addresses are Ferry's for as long as it's here.
@@ -559,7 +562,7 @@ class WatchingTest {
         key(KeyEvent.KEYCODE_GUIDE); pass(500)
         assertTrue(!page.open && Hub.watching)
         assertEquals(1f, video.scaleX)
-        key(back); pass(500); assertEquals(View.VISIBLE, menus.visibility)
+        out(); pass(500); assertEquals(View.VISIBLE, menus.visibility)
     }
 
     @Test fun `the menus are there until the guide covers them, and as soon as it starts to go`() {
@@ -704,7 +707,7 @@ class WatchingTest {
         home()
         assertEquals("live:guide", Hub.cards(Hub.LIVE).first().id)
         key(ok); assertEquals("the highlight is still on a channel", "live:bbc1", banner.about)
-        key(back); pass(500)
+        out(); pass(500)
         key(left, ok)
         assertTrue(page.open)
         assertNull("Harbour's own", shadowOf(a).nextStartedActivity)
@@ -723,7 +726,7 @@ class WatchingTest {
         key(ok); assertEquals("live:ch5", banner.about)
         until("it's on", 50) { played.lastOrNull()?.stream?.id == "ch5-1" }
         key(above, ok); until("the next in that row", 50) { played.last().stream.id == "ch6-1" }
-        key(back); pass(1_000)
+        out(); pass(1_000)
         repeat(2) { key(right) }
         key(ok); assertTrue(page.open)
         until("at that list") { nav.group?.id == "sport" && nav.rows.isNotEmpty() }
@@ -732,13 +735,78 @@ class WatchingTest {
         key(back, back); pass(500); assertFalse(page.open)
     }
 
+    /** What [v] leaves to be seen of something pink under it, which is where a channel is: always a square one. */
+    private fun over(v: View): (Int, Int) -> Int {
+        drawn(null)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        repeat(3) { b.eraseColor(PINK); v.draw(Canvas(b)); pass(300) }
+        return { x, y -> b.getPixel(x, y) }
+    }
+    private fun corners(at: android.graphics.RectF) = listOf(at.left.toInt() + 1 to at.top.toInt() + 1, at.right.toInt() - 2 to at.top.toInt() + 1, at.left.toInt() + 1 to at.bottom.toInt() - 2, at.right.toInt() - 2 to at.bottom.toInt() - 2)
+
+    @Test fun `with no picture behind the menus, the one in the corner is still round at its corners`() {
+        watching(); goHome(); pass(1_000)
+        assertNull("nothing behind it", find(Backdrop::class.java).picture)
+        val still = (find(Backdrop::class.java) as android.view.ViewGroup).getChildAt(1)
+        val at = dev.sysmoon.harbour.ui.Nook.HOME.at
+        over(still).let { p ->
+            for ((x, y) in corners(at)) assertEquals("$x, $y", dev.sysmoon.harbour.ui.Kit.INK, p(x, y))
+            assertEquals("and the channel is there", PINK, p(at.centerX().toInt(), at.centerY().toInt()))
+        }
+        // Stopped, its last picture goes at once rather than when the player has been put away.
+        key(KeyEvent.KEYCODE_MEDIA_STOP); pass(400)
+        assertEquals("it's still there, holding its last picture", View.VISIBLE, find(android.view.SurfaceView::class.java).visibility)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).apply { eraseColor(PINK) }
+        still.draw(Canvas(b))
+        for ((x, y) in corners(at) + (at.centerX().toInt() to at.centerY().toInt()) + (200 to 900)) assertEquals("$x, $y", dev.sysmoon.harbour.ui.Kit.INK, b.getPixel(x, y))
+    }
+
+    @Test fun `the corners in the guide are the guide's own, whatever is behind it`() {
+        guided = true
+        watching(); key(KeyEvent.KEYCODE_GUIDE); until("the guide is open") { page.open && nav.rows.isNotEmpty() }
+        // Light on the left and dark on the right, so no one colour would do.
+        val light = Bitmap.createBitmap(192, 108, Bitmap.Config.ARGB_8888).also { Canvas(it).drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(100f, 0f, 192f, 0f, 0xFFE8E0D0.toInt(), 0xFF203040.toInt(), android.graphics.Shader.TileMode.CLAMP) }) }
+        dev.sysmoon.harbour.ui.Glass.behind(light)
+        val at = dev.sysmoon.harbour.ui.Nook.GUIDE.at
+        val p = over(page)
+        for ((x, y) in corners(at)) {
+            val beside = p(if (x < at.centerX()) x - 4 else x + 4, y)
+            for (shift in intArrayOf(0, 8, 16)) assertTrue("$x, $y: ${Integer.toHexString(p(x, y))} beside ${Integer.toHexString(beside)}", kotlin.math.abs((p(x, y) shr shift and 255) - (beside shr shift and 255)) <= 4)
+        }
+        assertEquals("and the channel is there", PINK, p(at.centerX().toInt(), at.top.toInt() + 90))
+        shot("guide-light")
+        dev.sysmoon.harbour.ui.Glass.behind(null)
+    }
+
+    @Test fun `Back clears the screen before it leaves it`() {
+        watching(); assertTrue(banner.up)
+        key(back); pass(300)
+        assertTrue("only what was in front of it", !banner.up && !corner.up && Hub.watching && played[0].loud)
+        assertEquals(View.INVISIBLE, menus.visibility)
+        key(back); pass(1_000)
+        assertTrue("and then it goes to the corner", corner.up && Hub.watching)
+        goHome(); pass(300); key(back); key(back); pass(500); assertTrue("as quickly as they like", corner.up)
+        // A number half typed, and the details of the picture, are in front of it too.
+        goHome(); pass(6_000); assertFalse(banner.up)
+        key(KeyEvent.KEYCODE_1); assertEquals("1", typed.digits); key(back); assertEquals("", typed.digits)
+        pass(6_000); assertTrue("it was never put on", Hub.watching && !corner.up && banner.about == "live:bbc1")
+        key(back); pass(500); assertTrue(corner.up)
+    }
+
+    @Test fun `cleared away before there's a picture, it stays away`() {
+        home(); key(ok); until("it's tuned", 50) { played.isNotEmpty() }
+        assertTrue(banner.up); key(back); pass(300); assertFalse(banner.up)
+        played.last().picture(); pass(300)
+        assertTrue(!banner.up && Hub.watching && !corner.up)
+    }
+
     @Test fun `4K goes on in the corner like any other`() {
         sharp = setOf("bbc1-1")
         behind()
         key(ok)
         until("the sharper one starts") { played.size == 2 }
         played[1].picture(fourK = true)
-        key(back); pass(1_000)
+        out(); pass(1_000)
         assertTrue(corner.up && playing.single() === played[1] && played[1].loud)
     }
 
@@ -757,7 +825,7 @@ class WatchingTest {
         pass(500)
         assertTrue(menus.visibility == View.INVISIBLE || menus.alpha == 0f)
         assertTrue(Hub.watching)
-        key(back); pass(500)
+        out(); pass(500)
         assertEquals(View.VISIBLE, menus.visibility)
         assertEquals(1f, menus.alpha)
     }
@@ -936,7 +1004,7 @@ class WatchingTest {
 
     @Test fun `the last channel is a card of its own`() {
         watching()
-        key(above, ok); pass(1_000); key(back, back); pass(500)
+        key(above, ok); pass(1_000); out(); key(back); pass(500)
         val before = played.size
         key(right, right)
         until("nothing's behind that one", 100) { playing.isEmpty() || played.size > before }

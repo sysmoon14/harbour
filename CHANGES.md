@@ -1,7 +1,10 @@
 # Changes
 
-## 0.16.5: 4K that can't keep up
+## 0.16.5: Backup streams, and a tidier corner
 
+- Back clears what's in front of a channel first: what's on, a number half typed, or the picture's details. With nothing there it goes to the corner as before.
+- The corners of the small picture are round whatever is behind it, in the TV guide and on the home screen.
+- With a plain background, a channel you stop fades away instead of leaving its last picture up for a moment.
 - A 4K channel that keeps stopping to buffer now moves to its HD stream by itself, and says so. Twice in three minutes is enough, or one stop of eight seconds. It then starts in HD for the next three hours.
 - A channel that isn't 4K moves to its next stream after three stops in three minutes.
 - Choosing a stream yourself, by holding OK on the channel, always gives that one another go.

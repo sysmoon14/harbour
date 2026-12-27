@@ -14,7 +14,7 @@ class Nook(val at: RectF) {
     /** The same, with its corners taken off. */
     val path = Path().apply { addRoundRect(at, R, R, Path.Direction.CW) }
     /** Those corners, for something that can only leave a square hole. */
-    private val corners = Path().apply { fillType = Path.FillType.EVEN_ODD; addRect(at, Path.Direction.CW); addRoundRect(at, R, R, Path.Direction.CW) }
+    val corners = Path().apply { fillType = Path.FillType.EVEN_ODD; addRect(at, Path.Direction.CW); addRoundRect(at, R, R, Path.Direction.CW) }
     private val edge = Kit.stroke(0x47FFFFFF, 1.5f)
     private val dark = Kit.fill(0xE608101D.toInt())
     private val shut = Kit.fill(0xFF08101D.toInt())
@@ -22,8 +22,6 @@ class Nook(val at: RectF) {
     private val track = Kit.fill(0x42FFFFFF)
     private val words = Kit.text(Kit.strong, 24f, Kit.TEXT)
     private val ring = Kit.stroke(Kit.GOLD, 5f)
-
-    fun round(c: Canvas) = c.drawPath(corners, shut)
 
     /** [through] is how much of its programme has gone, or less than nought. */
     fun draw(c: Canvas, name: String, through: Float, picture: Boolean, lit: Float = 0f) {

@@ -89,7 +89,7 @@ abstract class Spread(context: Context) : Layer(context) {
             Glass.screen(c)
             c.drawColor(DIM)
             c.restore()
-            Nook.GUIDE.round(c)
+            Glass.screen(c, Nook.GUIDE.corners, DIM)
         } else { Glass.screen(c); c.drawColor(DIM) }
         words(c)
         if (name != null) Nook.GUIDE.draw(c, name, through, picture)

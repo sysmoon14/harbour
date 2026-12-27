@@ -94,7 +94,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     private var fromMatch = false
 
     init {
-        director.onLive = { up -> val word = if (up) director.word() else ""; if (up && full && aim == null) banner.show(airing(), word); if (page.open) page.picture = shown(); lively() }
+        director.onLive = { up -> val word = if (up) director.word() else ""; if (up && full && aim == null && (banner.up || word.isNotEmpty())) banner.show(airing(), word); if (page.open) page.picture = shown(); lively() }
         director.said = ::told
         backdrop.said = { if (it.isEmpty() || on != null && !page.open) views.lines.found(it) }
         backdrop.learnt = { if (full) banner.change(airing()); if (panel.kind == "menu") panel.show("menu", "", menu(), menu().indexOfFirst { it.id == panel.picked?.id }.coerceAtLeast(0)) }
@@ -255,6 +255,16 @@ class Viewer(private val home: Home, private val director: Director, private val
         backdrop.tuck(Nook.GUIDE.at)
         lively()
         peek()
+    }
+
+    /** Takes away whatever is in front of the channel. False when there was nothing but the channel. */
+    private fun bared(): Boolean {
+        if (!banner.up && digits.isEmpty() && typed.facts.isEmpty()) return false
+        banner.away(100)
+        type("")
+        Hub.main.removeCallbacks(facts)
+        typed.facts = emptyList()
+        return true
     }
 
     /** It has only just gone to the corner, so another Back is about it rather than the menus. */
@@ -473,7 +483,7 @@ class Viewer(private val home: Home, private val director: Director, private val
             KeyEvent.KEYCODE_CHANNEL_DOWN -> hop(-1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (taped) skip(STEP_MS) else if (first) row()
             KeyEvent.KEYCODE_DPAD_LEFT -> if (taped) skip(-STEP_MS) else if (first) swap()
-            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> if (first) back()
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> if (first && !bared()) back()
             KeyEvent.KEYCODE_MEDIA_STOP -> if (first) stop()
             KeyEvent.KEYCODE_INFO -> if (first) { if (banner.up) banner.away() else banner.show(airing()) }
             KeyEvent.KEYCODE_LAST_CHANNEL -> if (first) swap()

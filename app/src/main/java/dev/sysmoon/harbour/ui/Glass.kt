@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
@@ -26,7 +27,8 @@ object Glass {
     private val watching = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
 
     private val through = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val frost = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val frost = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val wash = Kit.fill(0)
     private val tint = Kit.fill(0)
     /** A breath of light under the top edge, and the edge itself, as if lit from above. */
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -96,7 +98,16 @@ object Glass {
 
     /** The whole screen frosted over, for choosing something. */
     fun screen(c: Canvas) {
-        if (stamp != null) c.drawRect(0f, 0f, 1920f, 1080f, frost) else c.drawColor(if (Kit.young) Kit.NAVY else 0xFF0B1626.toInt())
-        c.drawColor(if (Kit.young) 0xA6061454.toInt() else 0x6B080F1A)
+        if (stamp != null) c.drawRect(0f, 0f, 1920f, 1080f, frost) else c.drawColor(bare)
+        c.drawColor(over)
     }
+
+    /** Only [piece] of the same, with [dim] over it, so that it can't be told from the rest. */
+    fun screen(c: Canvas, piece: Path, dim: Int) {
+        if (stamp != null) c.drawPath(piece, frost) else c.drawPath(piece, wash.apply { color = bare })
+        c.drawPath(piece, wash.apply { color = over })
+        c.drawPath(piece, wash.apply { color = dim })
+    }
+    private val bare get() = if (Kit.young) Kit.NAVY else 0xFF0B1626.toInt()
+    private val over get() = if (Kit.young) 0xA6061454.toInt() else 0x6B080F1A
 }

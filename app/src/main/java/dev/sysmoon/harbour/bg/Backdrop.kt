@@ -53,11 +53,14 @@ class Backdrop(context: Context) : FrameLayout(context) {
         setWillNotDraw(false)
         still.settled = { floor = !it }
         still.hole = ::gap
+        still.ground = { if (surface?.visibility == View.VISIBLE) ground else 0 }
         addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(still, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    override fun onDraw(canvas: Canvas) { if (floor) canvas.drawColor(if (loud) 0xFF000000.toInt() else Kit.INK) }
+    override fun onDraw(canvas: Canvas) { if (floor) canvas.drawColor(ground) }
+    /** Black round a channel that has the whole screen, and the menus' own behind them. */
+    private val ground get() = if (loud && nook == null) 0xFF000000.toInt() else Kit.INK
 
     /** The picture that is up, or is on its way up. */
     val picture: Bitmap? get() = still.now
@@ -96,6 +99,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         removeCallbacks(untuck)
         if (into == nook) return
         nook = into
+        if (floor) { invalidate(); still.invalidate() }
         val k = width / 1920f
         stage.animate().cancel()
         val size = if (into == null) 1f else into.width() / 1920f
@@ -124,11 +128,22 @@ class Backdrop(context: Context) : FrameLayout(context) {
         return room.apply {
             box.set(stage.translationX, stage.translationY, stage.translationX + width * stage.scaleX, stage.translationY + height * stage.scaleY)
             path.rewind()
-            (NOOK_R * out * width / 1920f).let { path.addRoundRect(box, it, it, Path.Direction.CW) }
+            corners.rewind()
+            // Starting it again forgets this.
+            corners.fillType = Path.FillType.EVEN_ODD
+            corners.addRect(box, Path.Direction.CW)
+            (NOOK_R * out * width / 1920f).let { path.addRoundRect(box, it, it, Path.Direction.CW); corners.addRoundRect(box, it, it, Path.Direction.CW) }
+            paint.color = ground
         }
     }
 
-    internal class Hole { val box = RectF(); val path = Path() }
+    /** What's playing is a square however it's cut, so its [corners] are drawn over when there's no picture to hide them, in what is behind it. */
+    internal class Hole {
+        val box = RectF()
+        val path = Path()
+        val corners = Path()
+        val paint = Kit.fill(0)
+    }
 
     /** Something hides all of the picture, so there's no need to draw it. */
     fun hidden(on: Boolean) { still.visibility = if (on) INVISIBLE else VISIBLE; if (on) floor = false else still.settle() }
@@ -153,7 +168,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
             if (field == on) return
             field = on
             player?.loud(on)
-            if (floor) invalidate()
+            if (floor) { invalidate(); still.invalidate() }
             if (shape > 0f) fit(shape)
         }
     private var shape = 0f
@@ -175,6 +190,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         val view = surface ?: SurfaceView(context).also { surface = it; stage.addView(it, whole()) }
         shape = 0f
         if (view.layoutParams.width != LayoutParams.MATCH_PARENT || view.layoutParams.height != LayoutParams.MATCH_PARENT) view.layoutParams = whole()
+        if (view.visibility != View.VISIBLE || floor) still.invalidate()
         view.visibility = View.VISIBLE
         return view.holder
     }
@@ -235,7 +251,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
     private val shut = Runnable { stopAerial(LEAVING) }
 
     /** After the picture has covered it, the surface can go too. */
-    fun hideSurface() { if (player == null) surface?.visibility = View.GONE }
+    fun hideSurface() { if (player == null) { surface?.visibility = View.GONE; if (floor) still.invalidate() } }
 
     companion object {
         /** A change nobody asked for takes its time. */
@@ -326,6 +342,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
         /** Where to leave what's playing to be seen, when that isn't everywhere. */
         var hole: () -> Hole? = { null }
+        /** What to hide it with when there's no picture for that. Nought when there's nothing to hide. */
+        var ground: () -> Int = { 0 }
 
         override fun onDraw(canvas: Canvas) {
             val shut = 1f - open.step()
@@ -334,9 +352,10 @@ class Backdrop(context: Context) : FrameLayout(context) {
             if (hides() != hid) { hid = !hid; removeCallbacks(tell); post(tell) }
             val h = if (shut < 1f) hole() else null
             if (h == null) return all(canvas, shut, m)
+            if (!hid) canvas.drawPath(h.corners, h.paint)
             canvas.save()
             canvas.clipOutPath(h.path)
-            all(canvas, 1f, m)
+            pictures(canvas, 1f, m)
             canvas.restore()
             if (shut <= 0f) return
             canvas.save()
@@ -347,6 +366,11 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
         private fun all(canvas: Canvas, shut: Float, m: Float) {
             if (shut <= 0f) return
+            if (now == null) ground().let { if (it != 0) canvas.drawColor(it and 0xFFFFFF or ((255 * shut).toInt() shl 24)) }
+            pictures(canvas, shut, m)
+        }
+
+        private fun pictures(canvas: Canvas, shut: Float, m: Float) {
             // Fading to nothing, the old picture has to go by itself.
             val at = if (held == 0L) SystemClock.uptimeMillis() else held
             before?.let { draw(canvas, it, if (now == null) (1f - m) * shut else shut, driftBefore, at) }
