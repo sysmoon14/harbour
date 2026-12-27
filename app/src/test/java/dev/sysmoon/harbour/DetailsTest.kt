@@ -58,6 +58,8 @@ class DetailsTest {
     /** How far they are through the film, and which episode of the show is next. */
     @Volatile private var at = 2160
     @Volatile private var next = 7
+    /** Waits on the server for as long as an answer is to be late. */
+    @Volatile private var hold: (Asked) -> Unit = {}
     /** The one of the third series they've watched. */
     @Volatile private var watched = 0
     @Volatile private var listed = false
@@ -93,6 +95,7 @@ class DetailsTest {
 
     private fun answer(x: Asked): Answer {
         asked += x
+        hold(x)
         val path = x.path.removePrefix("/api/v2")
         if (path.startsWith("/catalog") || path.startsWith("/recommend")) { Thread.sleep(slow); if (silent) return Answer(500, "") }
         return when {
@@ -339,6 +342,25 @@ class DetailsTest {
         c.pause().resume(); rest(2_000); assertEquals("only looking at it again changes nothing", "Play episode 2", names.first())
         c.pause(); watched = 2; c.resume(); until("the one after it") { names.first() == "Play episode 3" }; rest(1_000)
         assertEquals(3, page.now!!.season!!.number); key(ok); assertEquals("s3e3", films().single().getStringExtra("film"))
+    }
+
+    @Test fun `asked twice at once, an answer that comes late doesn't put back the one they've watched`() {
+        onto(Hub.LIBRARY, 3); key(ok); told(); until("episodes") { page.now!!.episodes?.size == 8 }; rest(2_000)
+        assertEquals("Play episode 2", names.first())
+        fun of(id: String) = asked.count { it.path.endsWith("/catalog/items/$id") }
+        fun wait(ms: Int, ok: () -> Boolean) { var n = 0; while (!ok() && n < ms) { Thread.sleep(10); n += 10 } }
+        val two = of("s3e2"); val three = of("s3e3")
+        // The first time finds they've watched it, and asks for the next. The second had already asked about this one, and hears last.
+        val order = java.util.concurrent.atomic.AtomicInteger()
+        hold = { x ->
+            if (x.path.endsWith("/catalog/items/s3e2") && order.incrementAndGet() == 2) { wait(1_500) { of("s3e3") > three }; Thread.sleep(500) }
+            if (x.path.endsWith("/catalog/items/s3e3")) wait(1_500) { order.get() >= 2 }
+        }
+        c.pause(); watched = 2; c.resume(); until("asked about it") { of("s3e2") > two }
+        c.pause().resume(); until("the one after it") { names.first() == "Play episode 3" }
+        repeat(100) { looper.idleFor(Duration.ofMillis(50)); Thread.sleep(20) }
+        assertEquals("Play episode 3", names.first()); assertTrue(page.now!!.episodes!!.first { it.number == 2 }.seen)
+        key(ok); assertEquals("s3e3", films().single().getStringExtra("film"))
     }
 
     @Test fun `a show with nothing in it still has its page in Silo`() {

@@ -98,6 +98,7 @@ class Details(private val context: Context, private val home: Home) {
     /** [again] when something may have changed since: it has been watched, or marked. */
     private fun load(s: Sheet, again: Boolean = false) {
         val f = s.card.silo ?: return
+        val load = ++s.loads
         if (s.show) {
             silo.series(id(s)) { all ->
                 if (!page.has(s)) return@series
@@ -115,7 +116,7 @@ class Details(private val context: Context, private val home: Home) {
         }
         val marks = s.marks
         silo.about(id(s)) { said ->
-            if (!page.has(s)) return@about
+            if (!page.has(s) || s.loads != load) return@about
             s.told = true
             val had = s.about
             // It was marked while this was on its way, and they know best.
@@ -146,8 +147,8 @@ class Details(private val context: Context, private val home: Home) {
     }
 
     /** [id] is the episode to play next. Which it is has to be known, as the button says so. */
-    private fun next(s: Sheet, id: String, again: Boolean): Unit = silo.episode(id) { e ->
-        if (!page.has(s)) return@episode
+    private fun next(s: Sheet, id: String, again: Boolean) { val load = s.loads; silo.episode(id) { e ->
+        if (!page.has(s) || s.loads != load) return@episode
         val was = s.play?.silo
         // The one they chose has been watched since, so now it's whatever follows it.
         if (e != null && again && exact(s) && e.seen && was?.id == e.id && !was.seen) {
@@ -160,7 +161,7 @@ class Details(private val context: Context, private val home: Home) {
         if (e != null && (on == null || on.number != e.series && !page.among(s))) list(s, e.series, id)
         else if (on == null) begin(s)
         else if (again) list(s, on.number, id)
-    }
+    } }
 
     /** One series' episodes, with the highlight on [at] unless they're looking through them already. */
     private fun list(s: Sheet, n: Int, at: String) {
@@ -168,8 +169,9 @@ class Details(private val context: Context, private val home: Home) {
         s.season = s.seasons.firstOrNull { it.number == n } ?: Series(n, n == 0)
         if (!same || s.episodes.isNullOrEmpty()) { s.episodes = null; s.note = "" }
         page.lay(s)
+        val list = ++s.lists
         silo.episodes(id(s), n) { all ->
-            if (!page.has(s) || s.season?.number != n) return@episodes
+            if (!page.has(s) || s.season?.number != n || s.lists != list && !s.episodes.isNullOrEmpty()) return@episodes
             // What's there already is better than nothing.
             if (all == null && same && !s.episodes.isNullOrEmpty()) return@episodes
             val first = s.episodes == null
@@ -183,8 +185,8 @@ class Details(private val context: Context, private val home: Home) {
         }
     }
 
-    /** Something has been watched, or marked, so what's here may have changed. */
-    fun again() { page.now?.takeIf { open }?.let { load(it, again = true) } }
+    /** Something has been watched, or marked, so what's here may have changed. If nothing has been said about it yet, this is still the first time of asking. */
+    fun again() { page.now?.takeIf { open }?.let { load(it, again = it.told) } }
 
     /** It has been kept, or let go. */
     fun marked() { page.now?.takeIf { open }?.let(::buttons) }

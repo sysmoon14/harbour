@@ -83,6 +83,9 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         var counted = false
         /** How often it has been marked from here. What was asked for before that is out of date. */
         var marks = 0
+        /** How often Silo has been asked about it, and about its episodes. It can be asked again before it has answered, and then only the last time counts. */
+        var loads = 0
+        var lists = 0
 
         internal var picture: Bitmap? = null
         internal var wears = card
