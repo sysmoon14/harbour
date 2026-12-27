@@ -9,10 +9,35 @@
 <div id="gone" role="alert" hidden>The TV has closed this page. On the TV, open Settings, then Set up from your phone, and scan the code again.</div>
 <form id="lock" hidden><p>Scan the code on the TV to come straight in, or enter the PIN next to it.</p><label>PIN<input id="pin" inputmode="numeric" autocomplete="off" maxlength="4" required></label><button>Continue</button><p class="err" role="alert"></p></form>
 <div id="all" hidden>
-<p>Changes are saved as you make them and show on the TV straight away.</p>
+<p>Changes are saved as you make them and show on the TV straight away. Where there’s a button, they wait until you press it.</p>
 <label class="pick first"><input type="checkbox" id="keep"><span>Keep this page working when the TV leaves its set-up screen</span></label>
 <p id="keep-note"></p>
 
+<h2 class="group">Watching</h2>
+<details id="d-silo"><summary><h2>Silo</h2><span class="tag" id="t-silo"></span></summary><div>
+<label id="who" hidden>Who's watching now<select id="profile"></select></label>
+<label class="pick first" id="ask-l" hidden><input type="checkbox" id="ask"><span>Ask who's watching when you come home or wake the TV</span></label>
+<label class="pick" id="only-l" hidden><input type="checkbox" id="only"><span>Show only Silo on a child's profile, without Live TV or Apps</span></label>
+<label class="pick" id="direct-l" hidden><input type="checkbox" id="direct"><span>Play films in Harbour itself (trial)</span></label>
+<label id="rewind-l" hidden>After a pause, go back<select id="rewind"></select></label>
+<form id="silo"><label>Server address<input id="silo-url" type="url" placeholder="http://192.168.1.10:8096" required></label><button>Sign in</button><p class="err" role="alert"></p></form>
+<p>If Silo asks who's watching each time, open Silo's settings on this TV and set Profile Selection to Automatic. Harbour then picks the profile for you.</p>
+<div id="approve" hidden><p>Approve this code in Silo on your phone:</p><div class="code" id="code"></div><p><a id="link" target="_blank" rel="noopener">Open the approval page</a></p></div>
+<p id="last"></p>
+<form id="tmdb" hidden><h3>What people are known for</h3><label>TMDB API key or token<input id="tm-key" type="password" autocomplete="off" autocapitalize="none"></label><p>Press OK on someone under Cast, and Harbour shows what they're best known for first, whether or not you have it, and then what else you have with them in it. That comes from TMDB, the online film database, and needs a free account there: at themoviedb.org, look under Settings, API. It gives you two things, a short API Key and a long API Read Access Token. Either one works here. TMDB is only told who you asked about. A child's profile stays with what's in your library.</p><p class="tmdb"><svg viewBox="0 0 24 24" role="img" aria-label="TMDB"><path d="M6.62 12a2.291 2.291 0 0 1 2.292-2.295h-.013A2.291 2.291 0 0 1 11.189 12a2.291 2.291 0 0 1-2.29 2.291h.013A2.291 2.291 0 0 1 6.62 12zm10.72-4.062h4.266a2.291 2.291 0 0 0 2.29-2.291 2.291 2.291 0 0 0-2.29-2.296H17.34a2.291 2.291 0 0 0-2.291 2.296 2.291 2.291 0 0 0 2.29 2.29zM2.688 20.645h8.285a2.291 2.291 0 0 0 2.291-2.292 2.291 2.291 0 0 0-2.29-2.295H2.687a2.291 2.291 0 0 0-2.291 2.295 2.291 2.291 0 0 0 2.29 2.292zm10.881-6.354h.81l1.894-4.586H15.19l-1.154 3.008h-.013l-1.135-3.008h-1.154zm4.208 0h1.011V9.705h-1.011zm2.878 0h3.235v-.93h-2.223v-.933h1.99v-.934h-1.99v-.855h2.107v-.934h-3.112zM1.31 7.941h1.01V4.247h1.31v-.895H0v.895h1.31zm3.747 0h1.011V5.959h1.958v1.984h1.011v-4.59h-1.01v1.711H6.061V3.351H5.057zm5.348 0h3.242v-.933H11.41v-.934h1.99v-.933h-1.99v-.856h2.107v-.934h-3.112zM.162 14.296h1.005v-3.52h.013l1.167 3.52h.765l1.206-3.52h.013v3.52h1.011v-4.59H3.82L2.755 12.7h-.013L1.686 9.705H.156zm14.534 6.353h1.641a3.188 3.188 0 0 0 .98-.149 2.531 2.531 0 0 0 .824-.437 2.123 2.123 0 0 0 .567-.713 2.193 2.193 0 0 0 .223-.983 2.399 2.399 0 0 0-.218-1.07 1.958 1.958 0 0 0-.586-.716 2.405 2.405 0 0 0-.873-.392 4.349 4.349 0 0 0-1.046-.13h-1.519zm1.013-3.656h.596a2.26 2.26 0 0 1 .606.08 1.514 1.514 0 0 1 .503.244 1.167 1.167 0 0 1 .34.412 1.28 1.28 0 0 1 .13.587 1.546 1.546 0 0 1-.13.658 1.127 1.127 0 0 1-.347.433 1.41 1.41 0 0 1-.518.238 2.797 2.797 0 0 1-.649.07h-.538zm4.686 3.656h1.88a2.997 2.997 0 0 0 .613-.064 1.735 1.735 0 0 0 .554-.214 1.221 1.221 0 0 0 .402-.39 1.105 1.105 0 0 0 .155-.606 1.188 1.188 0 0 0-.071-.415 1.01 1.01 0 0 0-.204-.34 1.087 1.087 0 0 0-.317-.24 1.297 1.297 0 0 0-.413-.13v-.012a1.203 1.203 0 0 0 .575-.366.962.962 0 0 0 .216-.648 1.081 1.081 0 0 0-.149-.603 1.022 1.022 0 0 0-.389-.354 1.673 1.673 0 0 0-.54-.169 4.463 4.463 0 0 0-.6-.041h-1.712zm1.011-3.734h.687a1.4 1.4 0 0 1 .24.022.748.748 0 0 1 .22.075.432.432 0 0 1 .16.147.418.418 0 0 1 .061.236.47.47 0 0 1-.055.233.433.433 0 0 1-.146.156.62.62 0 0 1-.204.084 1.058 1.058 0 0 1-.23.026h-.745zm0 1.835h.765a1.96 1.96 0 0 1 .266.02 1.015 1.015 0 0 1 .26.07.519.519 0 0 1 .204.152.406.406 0 0 1 .08.26.481.481 0 0 1-.06.253.519.519 0 0 1-.16.168.62.62 0 0 1-.217.09 1.155 1.155 0 0 1-.237.027H21.4z"/></svg><span>This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</span></p><button>Save</button> <button id="tm-none" class="plain" type="button" hidden>Remove it</button><p class="err" role="alert"></p></form></div></details>
+
+<a class="on" href="/live"><h2>Live TV</h2><span class="tag" id="t-live"></span></a>
+
+<details id="d-cards"><summary><h2>Cards you tap</h2><span class="tag" id="t-cards"></span></summary><div>
+<p>With a card reader by this TV that Home Assistant knows about, a tap of a card plays a film or show, over whatever is on.</p>
+<label class="pick first"><input type="checkbox" id="play-cards"><span>Play cards on this TV</span></label>
+<div id="cards-on" hidden><p>To set one up, hold OK on a film or show on the TV, choose Put it on a card, then tap the card. One left on the reader plays once. To play it again, take it off for ten seconds first.</p>
+<label>Cards play as<select id="cards-who"></select></label>
+<label id="unless-l" hidden>Ignore cards over other apps while this is on<select id="unless"></select></label>
+<label>If a card turns the TV on, start the film<select id="cards-wait"></select></label>
+<div id="deck"></div></div></div></details>
+
+<h2 class="group">This room</h2>
 <details id="d-house"><summary><h2>Home Assistant</h2><span class="tag" id="t-house"></span></summary><div>
 <form id="house"><label>Address<input id="ha-url" type="url" placeholder="http://homeassistant.local:8123" required></label><label>Long-lived access token<input id="ha-token" type="password" autocomplete="off"></label><p>Make one in Home Assistant: your name, Security, Long-lived access tokens.</p><button>Connect</button><p class="err" id="house-x" role="alert"></p></form>
 <label id="sky-l" hidden>Weather by the clock<select id="sky"></select></label></div></details>
@@ -33,41 +58,11 @@
 <p class="wait">Connect Home Assistant first.</p>
 <div id="callers"></div></div></details>
 
-<details id="d-cards"><summary><h2>Cards</h2><span class="tag" id="t-cards"></span></summary><div>
-<p>With a card reader by this TV that Home Assistant knows about, a tap of a card plays a film or show, over whatever is on.</p>
-<label class="pick first"><input type="checkbox" id="play-cards"><span>Play cards on this TV</span></label>
-<div id="cards-on" hidden><p>To set one up, hold OK on a film or show on the TV, choose Put it on a card, then tap the card. One left on the reader plays once. To play it again, take it off for ten seconds first.</p>
-<label>Cards play as<select id="cards-who"></select></label>
-<label id="unless-l" hidden>Ignore cards over other apps while this is on<select id="unless"></select></label>
-<label>If a card turns the TV on, start the film<select id="cards-wait"></select></label>
-<div id="deck"></div></div></div></details>
-
 <details id="d-notes"><summary><h2>Notifications</h2><span class="tag" id="t-notes"></span></summary><div><p>Messages from your Home Assistant automations, in the corner of this TV. Turning this on adds the TV to Home Assistant's devices.</p>
 <label class="pick first"><input type="checkbox" id="told"><span>Show notifications on this TV</span></label><p class="err" id="told-x" role="alert"></p>
 <div id="told-on" hidden><p>In an automation, use this action. While the TV is off it can't be reached, so turn on "Continue on error" for that step.</p><pre id="action"></pre><button id="try" class="plain" type="button">Show one now</button></div></div></details>
 
-<details id="d-silo"><summary><h2>Silo</h2><span class="tag" id="t-silo"></span></summary><div>
-<label id="who" hidden>Who's watching now<select id="profile"></select></label>
-<label class="pick first" id="ask-l" hidden><input type="checkbox" id="ask"><span>Ask who's watching when you come home or wake the TV</span></label>
-<label class="pick" id="only-l" hidden><input type="checkbox" id="only"><span>Show only Silo on a child's profile, without Live TV or Apps</span></label>
-<label class="pick" id="direct-l" hidden><input type="checkbox" id="direct"><span>Play films in Harbour itself (trial)</span></label>
-<label id="rewind-l" hidden>After a pause, go back<select id="rewind"></select></label>
-<form id="silo"><label>Server address<input id="silo-url" type="url" placeholder="http://192.168.1.10:8096" required></label><button>Sign in</button><p class="err" role="alert"></p></form>
-<p>If Silo asks who's watching each time, open Silo's settings on this TV and set Profile Selection to Automatic. Harbour then picks the profile for you.</p>
-<div id="approve" hidden><p>Approve this code in Silo on your phone:</p><div class="code" id="code"></div><p><a id="link" target="_blank" rel="noopener">Open the approval page</a></p></div>
-<p id="last"></p>
-<form id="tmdb" hidden><h3>What people are known for</h3><label>TMDB API key or token<input id="tm-key" type="password" autocomplete="off" autocapitalize="none"></label><p>Press OK on someone under Cast, and Harbour shows what they're best known for first, whether or not you have it, and then what else you have with them in it. That comes from TMDB, the online film database, and needs a free account there: at themoviedb.org, look under Settings, API. It gives you two things, a short API Key and a long API Read Access Token. Either one works here. TMDB is only told who you asked about. A child's profile stays with what's in your library.</p><p class="tmdb"><svg viewBox="0 0 24 24" role="img" aria-label="TMDB"><path d="M6.62 12a2.291 2.291 0 0 1 2.292-2.295h-.013A2.291 2.291 0 0 1 11.189 12a2.291 2.291 0 0 1-2.29 2.291h.013A2.291 2.291 0 0 1 6.62 12zm10.72-4.062h4.266a2.291 2.291 0 0 0 2.29-2.291 2.291 2.291 0 0 0-2.29-2.296H17.34a2.291 2.291 0 0 0-2.291 2.296 2.291 2.291 0 0 0 2.29 2.29zM2.688 20.645h8.285a2.291 2.291 0 0 0 2.291-2.292 2.291 2.291 0 0 0-2.29-2.295H2.687a2.291 2.291 0 0 0-2.291 2.295 2.291 2.291 0 0 0 2.29 2.292zm10.881-6.354h.81l1.894-4.586H15.19l-1.154 3.008h-.013l-1.135-3.008h-1.154zm4.208 0h1.011V9.705h-1.011zm2.878 0h3.235v-.93h-2.223v-.933h1.99v-.934h-1.99v-.855h2.107v-.934h-3.112zM1.31 7.941h1.01V4.247h1.31v-.895H0v.895h1.31zm3.747 0h1.011V5.959h1.958v1.984h1.011v-4.59h-1.01v1.711H6.061V3.351H5.057zm5.348 0h3.242v-.933H11.41v-.934h1.99v-.933h-1.99v-.856h2.107v-.934h-3.112zM.162 14.296h1.005v-3.52h.013l1.167 3.52h.765l1.206-3.52h.013v3.52h1.011v-4.59H3.82L2.755 12.7h-.013L1.686 9.705H.156zm14.534 6.353h1.641a3.188 3.188 0 0 0 .98-.149 2.531 2.531 0 0 0 .824-.437 2.123 2.123 0 0 0 .567-.713 2.193 2.193 0 0 0 .223-.983 2.399 2.399 0 0 0-.218-1.07 1.958 1.958 0 0 0-.586-.716 2.405 2.405 0 0 0-.873-.392 4.349 4.349 0 0 0-1.046-.13h-1.519zm1.013-3.656h.596a2.26 2.26 0 0 1 .606.08 1.514 1.514 0 0 1 .503.244 1.167 1.167 0 0 1 .34.412 1.28 1.28 0 0 1 .13.587 1.546 1.546 0 0 1-.13.658 1.127 1.127 0 0 1-.347.433 1.41 1.41 0 0 1-.518.238 2.797 2.797 0 0 1-.649.07h-.538zm4.686 3.656h1.88a2.997 2.997 0 0 0 .613-.064 1.735 1.735 0 0 0 .554-.214 1.221 1.221 0 0 0 .402-.39 1.105 1.105 0 0 0 .155-.606 1.188 1.188 0 0 0-.071-.415 1.01 1.01 0 0 0-.204-.34 1.087 1.087 0 0 0-.317-.24 1.297 1.297 0 0 0-.413-.13v-.012a1.203 1.203 0 0 0 .575-.366.962.962 0 0 0 .216-.648 1.081 1.081 0 0 0-.149-.603 1.022 1.022 0 0 0-.389-.354 1.673 1.673 0 0 0-.54-.169 4.463 4.463 0 0 0-.6-.041h-1.712zm1.011-3.734h.687a1.4 1.4 0 0 1 .24.022.748.748 0 0 1 .22.075.432.432 0 0 1 .16.147.418.418 0 0 1 .061.236.47.47 0 0 1-.055.233.433.433 0 0 1-.146.156.62.62 0 0 1-.204.084 1.058 1.058 0 0 1-.23.026h-.745zm0 1.835h.765a1.96 1.96 0 0 1 .266.02 1.015 1.015 0 0 1 .26.07.519.519 0 0 1 .204.152.406.406 0 0 1 .08.26.481.481 0 0 1-.06.253.519.519 0 0 1-.16.168.62.62 0 0 1-.217.09 1.155 1.155 0 0 1-.237.027H21.4z"/></svg><span>This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</span></p><button>Save</button> <button id="tm-none" class="plain" type="button" hidden>Remove it</button><p class="err" role="alert"></p></form></div></details>
-
-<a class="on" href="/live"><h2>Live TV</h2><span class="tag" id="t-live"></span></a>
-
-<details id="d-apps"><summary><h2>App pictures</h2><span class="tag" id="t-apps"></span></summary><div>
-<label id="pack-l">Icon pack<select id="pack"></select></label><p id="pack-note"></p>
-<label>Change one app<select id="app"></select></label>
-<div id="face" hidden><label id="face-find-l">Search the icon pack<input id="face-find" type="search" placeholder="Leave empty for the likeliest" autocapitalize="none" autocomplete="off"></label><div id="faces" class="faces"></div><p id="faces-note"></p>
-<label class="button plain" style="display:block;text-align:center" for="face-file">Use a picture from this phone</label><input id="face-file" type="file" accept="image/*" hidden>
-<button id="face-own" class="plain" type="button">Use the app's own picture</button> <button id="face-rest" class="plain" type="button">Go with the icon pack</button><p class="err" id="face-x" role="alert"></p></div>
-<p>Which apps are on the row is up to each person: on the TV, choose who's watching, then Apps, then Choose apps at the end of the row.</p></div></details>
-
+<h2 class="group">How it looks</h2>
 <details id="d-bg"><summary><h2>Backgrounds and screensaver</h2></summary><div>
 <label>Pictures from the film or show you're on<select id="art"></select></label>
 <label>Behind everything else<select id="mode"></select></label><p id="bg"></p>
@@ -83,6 +78,15 @@
 <p id="im"></p><button id="forget" class="plain" type="button" hidden>Remove Immich from this TV</button>
 <form id="matcher"><h3>Who's in the scene</h3><label>Face matcher address<input id="mt-url" placeholder="192.168.1.10:3003" autocapitalize="none" autocomplete="off"></label><p>When you pause something in Harbour, whoever is in the scene comes first under Cast. Immich's own machine learning works out who that is, once port 3003 on it is open to this TV. Small pictures of what's on go there and nowhere else. Leave this empty for none of that.</p><button>Save</button><p class="err" role="alert"></p></form></div></details>
 
+<details id="d-apps"><summary><h2>App pictures</h2><span class="tag" id="t-apps"></span></summary><div>
+<label id="pack-l">Icon pack<select id="pack"></select></label><p id="pack-note"></p>
+<label>Change one app<select id="app"></select></label>
+<div id="face" hidden><label id="face-find-l">Search the icon pack<input id="face-find" type="search" placeholder="Leave empty for the likeliest" autocapitalize="none" autocomplete="off"></label><div id="faces" class="faces"></div><p id="faces-note"></p>
+<label class="button plain" style="display:block;text-align:center" for="face-file">Use a picture from this phone</label><input id="face-file" type="file" accept="image/*" hidden>
+<button id="face-own" class="plain" type="button">Use the app's own picture</button> <button id="face-rest" class="plain" type="button">Go with the icon pack</button><p class="err" id="face-x" role="alert"></p></div>
+<p>Which apps are on the row is up to each person: on the TV, choose who's watching, then Apps, then Choose apps at the end of the row.</p></div></details>
+
+<h2 class="group">This TV</h2>
 <details id="d-home"><summary><h2>Home button</h2><span class="tag" id="t-home"></span></summary><div><p>A tap comes back here from any app, and holding it opens your room's controls over whatever is on. Turn on Harbour in the TV's accessibility settings, or send this from a computer. It keeps any other accessibility apps you use.</p>
 <pre>adb shell 'S=dev.sysmoon.harbour/.RemoteService; C=$(settings get secure enabled_accessibility_services); case "$C" in *$S*) ;; null|"") settings put secure enabled_accessibility_services $S ;; *) settings put secure enabled_accessibility_services "$C:$S" ;; esac; settings put secure accessibility_enabled 1'</pre></div></details>
 
@@ -162,12 +166,13 @@ function chips() {
   const where = i => room.get(i[2]) || 'No room', kind = i => KIND[i[0].split('.')[0]] || '';
   const words = $('find').value.toLowerCase().split(/\s+/).filter(Boolean);
   const row = (i, n) => {
-    const d = el('div', {className: 'row'}, el('label', {className: 'pick'}, el('input', {type: 'checkbox', value: i[0], checked: n >= 0, disabled: n < 0 && mine.length >= most}), el('span', {textContent: i[1]}), el('small', {textContent: where(i) + ', ' + kind(i).toLowerCase()})));
+    const told = i[2] === here ? kind(i) : where(i) + ', ' + kind(i).toLowerCase();
+    const d = el('div', {className: 'row'}, el('label', {className: 'pick two'}, el('input', {type: 'checkbox', value: i[0], checked: n >= 0, disabled: n < 0 && mine.length >= most}), el('span', {textContent: i[1]}, el('small', {textContent: told}))));
     if (n >= 0 && i[3]) {
       const can = !plain.has(i[0]), b = el('button', {type: 'button', className: 'plain dim', textContent: can ? 'Dims' : 'On and off only'});
       b.dataset.dim = i[0]; b.setAttribute('aria-pressed', can); b.setAttribute('aria-label', i[1] + ' can be dimmed'); d.append(b);
     }
-    if (n > 0) { const u = el('button', {type: 'button', className: 'plain up', textContent: '\u2191'}); u.dataset.up = i[0]; u.setAttribute('aria-label', 'Move ' + i[1] + ' up'); d.append(u) }
+    if (n >= 0 && mine.length > 1) for (const [way, arrow, end] of [['up', '\u2191', n === 0], ['down', '\u2193', n === mine.length - 1]]) { const u = el('button', {type: 'button', className: 'plain up', textContent: arrow, disabled: end}); u.dataset[way] = i[0]; u.setAttribute('aria-label', 'Move ' + i[1] + ' ' + way); d.append(u) }
     return d;
   };
   const head = t => el('h3', {textContent: t});
@@ -267,7 +272,8 @@ async function shrink(file) {
 start('/api/state', async () => {
   follow('/api/state', () => 3000);
   apps().catch(() => { });
-  if (!state.house.token) $('d-house').open = true;
+  // On a TV with nothing connected, the way here was a card that says Connect Silo.
+  if (!state.house.token) $(state.silo.ready ? 'd-house' : 'd-silo').open = true;
   else try { filled(await call('/api/house/look', {})) } catch (f) { $('house-x').textContent = why(f); $('d-house').open = true }
 });
 
@@ -302,11 +308,13 @@ on('area', 'change', () => { if (mine?.fresh) mine = null; chips(); if (!mine.fr
 on('find', 'input', chips);
 on('chips', 'change', async e => { const v = e.target.value; mine = e.target.checked ? [...mine, v] : mine.filter(x => x !== v); chips(); document.querySelector('#chips input[value="' + v + '"]')?.focus({preventScroll: true}); await saveRoom() });
 on('chips', 'click', async e => {
-  const v = e.target.dataset.up, d = e.target.dataset.dim;
+  const v = e.target.dataset.up || e.target.dataset.down, by = e.target.dataset.up ? -1 : 1, d = e.target.dataset.dim;
   if (d) { if (await set('/api/dims', {light: d, on: state.house.plain.includes(d)})) chips(); document.querySelector('[data-dim="' + d + '"]')?.focus({preventScroll: true}) }
   if (!v) return;
-  const i = mine.indexOf(v); mine = [...mine]; mine.splice(i - 1, 0, ...mine.splice(i, 1)); chips();
-  (document.querySelector('[data-up="' + v + '"]') || document.querySelector('#chips input[value="' + v + '"]')).focus({preventScroll: true});
+  const i = mine.indexOf(v); mine = [...mine]; mine.splice(i + by, 0, ...mine.splice(i, 1)); chips();
+  // At the end there's only the other way left to go.
+  const [up, down] = ['up', 'down'].map(w => document.querySelector('[data-' + w + '="' + v + '"]')), same = by < 0 ? up : down;
+  (same.disabled ? by < 0 ? down : up : same).focus({preventScroll: true});
   await saveRoom();
 });
 on('cameras', 'change', async e => { const v = e.target.value, have = state.house.cameras; await set('/api/cameras', {cameras: e.target.checked ? [...have, v] : have.filter(c => c !== v)}); cams() });
