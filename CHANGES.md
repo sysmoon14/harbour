@@ -1,6 +1,6 @@
 # Changes
 
-## 0.17.0: A page for every film and show
+## 0.17.0: A page for every film and show, and the first words
 
 **Before it plays**
 
@@ -48,6 +48,12 @@
 - The phone page is in groups, and opens on whatever isn't connected yet.
 - Room controls can be moved down as well as up.
 - Boxes and buttons on the phone pages have clearer edges and are easier to tap.
+
+**Behind the scenes**
+
+- Moving along a row redraws only the part of the screen that moved, where it used to be all of it.
+- When Harbour clears out its saved pictures, the ones nobody has looked at for longest go first. It used to be the oldest, which are the ones on your home screen every day.
+- A long list of channels is read in faster.
 
 ## 0.16.5: Backup streams, and a tidier corner
 
