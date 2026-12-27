@@ -9,7 +9,7 @@ Press OK on someone under Cast, and Harbour now shows what they're best known fo
 - A series of films takes one place. OK opens it to show them all.
 - After their best 20 comes a thin line, and then whatever else you have with them in it.
 - OK on something you don't have says what it's about, and you can ask for it there and then, if Silo lets you.
-- It needs a free key from TMDB, the online film database, once on each TV: on the set-up page, under **Silo**. Without one, nothing changes. A child's profile never uses it.
+- It needs an API key or token from TMDB, the online film database, once on each TV: on the set-up page, under **Silo**. They're free. Without one, nothing changes. A child's profile never uses it.
 - TMDB is only asked when you press OK on someone, and only told who.
 
 ## 0.13.0: Who's in the scene

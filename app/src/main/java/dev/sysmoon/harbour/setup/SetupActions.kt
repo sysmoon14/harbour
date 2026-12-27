@@ -160,9 +160,9 @@ class SetupActions(private val closed: () -> Boolean) {
             // Tried first, as above. Nothing for none.
             "/api/tmdb" -> {
                 val typed = o.getString("key").trim()
-                val key = if (typed.isEmpty()) "" else checkNotNull(Fame.key(typed)) { "that doesn't look like a key from TMDB" }
+                val key = if (typed.isEmpty()) "" else checkNotNull(Fame.key(typed)) { "that doesn't look like TMDB's API Key or its API Read Access Token" }
                 if (key.isNotEmpty()) try { Net.json(Fame.address("/configuration", key), Fame.headers(key)) } catch (e: HttpFailure) {
-                    throw IllegalStateException(if (e.code == 401) "TMDB doesn't know that key" else "TMDB answered ${e.code}")
+                    throw IllegalStateException(if (e.code == 401) "TMDB doesn't know that one. Copy it again from Settings, API" else "TMDB answered ${e.code}")
                 } catch (e: IOException) { throw IllegalStateException("TMDB isn't answering") }
                 Hub.silo.player.tmdb = key
             }

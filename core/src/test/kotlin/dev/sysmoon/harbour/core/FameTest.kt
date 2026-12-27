@@ -23,7 +23,7 @@ class FameTest {
 
     private val potter = listOf("Philosopher's Stone" to 2001, "Chamber of Secrets" to 2002, "Prisoner of Azkaban" to 2004, "Goblet of Fire" to 2005, "Order of the Phoenix" to 2007, "Half-Blood Prince" to 2009, "Deathly Hallows: Part 1" to 2010, "Deathly Hallows: Part 2" to 2011)
         .mapIndexed { i, (t, y) -> film(671 + i, "Harry Potter and the $t", y, "Harry Potter", 28_000 - i * 900, 0) }.toTypedArray()
-    private val wizard = arrayOf(*potter, film(291805, "Now You See Me 2", 2016, "Walter Mabry", 10_000, 6), film(65086, "The Woman in Black", 2012, "Arthur Kipps", 3_600, 0), film(9999, "Harry Potter 20th Anniversary", 2022, "Self", 900, 0, 99),
+    private val wizard = arrayOf(*potter, film(291805, "Now You See Me 2", 2016, "Walter Mabry", 10_000, 4), film(65086, "The Woman in Black", 2012, "Arthur Kipps", 3_600, 0), film(9999, "Harry Potter 20th Anniversary", 2022, "Self", 900, 0, 99),
         show(456, "The Simpsons", 1989, "Edmund / Diggs (voice)", 10_400, 2, 16), show(59941, "The Tonight Show", 2014, "Self - Guest", 300, 9, 35, 10767), film(752623, "The Lost City", 2022, "Abigail Fairfax", 3_400, 2), film(7777, "Something Next Year", 2027, "Someone", 0, 0),
         film(8888, "Escape", 2020, "Tim (archive footage)", 5_000, 0))
 
@@ -40,7 +40,7 @@ class FameTest {
     @Test fun `a show they were in for years beats a film more people saw`() {
         assertEquals(listOf("Modern Family", "Finding Dory", "The Incredible Hulk", "Black Hawk Down"), fame(film(1, "Finding Dory", 2016, "Bailey (voice)", 12_300, 3), film(2, "The Incredible Hulk", 2008, "Leonard", 11_700, 5), film(3, "Black Hawk Down", 2001, "Wilkinson", 6_800, 25), show(1421, "Modern Family", 2009, "Phil Dunphy", 2_700, 250)).names())
         // The same show can be there once for each of their parts.
-        val f = fame(show(5, "Some Sketches", 1999, "Vicar", 100, 20), show(5, "Some Sketches", 1999, "Nurse", 100, 20), film(1, "Tides", 2003, "Al", 150, 0)); assertEquals(listOf("Some Sketches", "Tides"), f.names()); assertEquals("Vicar, Nurse", f.known[0].line)
+        val f = fame(show(5, "Some Sketches", 1999, "Nurse", 100, 20), show(5, "Some Sketches", 1999, "Vicar", 100, 40), film(1, "Tides", 2003, "Al", 150, 0)); assertEquals(listOf("Some Sketches", "Tides"), f.names()); assertEquals("Vicar, Nurse", f.known[0].line)
     }
 
     @Test fun `films that belong together`() {
@@ -52,7 +52,31 @@ class FameTest {
         assertEquals(listOf("Batman x3"), named(film(1, "Batman Begins", 2005, "Bruce Wayne / Batman", 20_000, 0), film(2, "The Dark Knight", 2008, "Bruce Wayne", 32_000, 0), film(3, "The Dark Knight Rises", 2012, "Bruce Wayne / Batman", 22_000, 0)))
         assertEquals(listOf("Twilight x2"), named(film(1, "Twilight", 2008, "Bella Swan", 12_000, 0), film(2, "The Twilight Saga: New Moon", 2009, "Bella Swan", 8_000, 0)))
         assertEquals(listOf("The Godfather x2", "Die Hard x2"), named(film(1, "The Godfather", 1972, "Michael", 20_000, 1), film(2, "The Godfather Part II", 1974, "Don Michael", 12_000, 0), film(3, "Die Hard", 1988, "John McClane", 11_000, 0), film(4, "Die Hard 2", 1990, "Officer John McClane", 5_000, 0)))
+        // Who they were isn't always what it's called.
+        assertEquals(listOf("Bridget Jones x2"), named(film(1, "Bridget Jones's Diary", 2001, "Daniel Cleaver", 6_000, 2), film(2, "Bridget Jones: The Edge of Reason", 2004, "Daniel Cleaver", 3_900, 2)))
+        assertEquals(listOf("Coming to America x2", "48 Hrs. x2"), named(film(1, "Coming to America", 1988, "Prince Akeem", 5_000, 0), film(2, "Coming 2 America", 2021, "Prince Akeem", 2_700, 0), film(3, "48 Hrs.", 1982, "Reggie Hammond", 1_500, 1), film(4, "Another 48 Hrs.", 1990, "Reggie Hammond", 1_100, 1)))
+        assertEquals(listOf("Bill & Ted x2"), named(film(1, "Bill & Ted's Excellent Adventure", 1989, "Ted", 2_500, 0), film(2, "Bill & Ted Face the Music", 2020, "Ted / Good Robot Ted", 900, 0)))
+        assertEquals("only looked in on the first", listOf("Nick Fury x3"), named(film(1, "Iron Man", 2008, "Nick Fury (uncredited)", 26_000, 9), film(2, "The Avengers", 2012, "Nick Fury", 31_000, 6), film(3, "Captain Marvel", 2019, "Nick Fury", 15_000, 6)))
+        assertEquals("one was in both titles, and the others end alike", listOf("Zorro x2", "Clash of the Titans x2"), named(film(1, "The Mask of Zorro", 1998, "Alejandro Murrieta / Zorro", 9_000, 0), film(2, "The Legend of Zorro", 2005, "Don Alejandro de la Vega / Zorro", 6_000, 0), film(3, "Clash of the Titans", 2010, "Zeus", 6_500, 1), film(4, "Wrath of the Titans", 2012, "Zeus", 5_600, 1)))
+        assertEquals("a title goes without saying, if the films agree", listOf("Shrek x3"), named(film(1, "Shrek", 2001, "Fiona (voice)", 17_000, 2, 16), film(2, "Shrek the Third", 2007, "Princess Fiona (voice)", 9_000, 2, 16), film(3, "Shrek 2", 2004, "Princess Fiona (voice)", 12_000, 2, 16), film(4, "Shrekless", 2010, "Fiona (voice)", 200, 2, 16)).take(1))
+        assertEquals("a cartoon with them in it for a minute", listOf("National Lampoon's Vacation x2", "Cartoon Stars"), named(film(1, "National Lampoon's Vacation", 1983, "Clark Griswold", 1_800, 0), film(2, "Vegas Vacation", 1997, "Clark Griswold", 900, 0), film(3, "Cartoon Stars", 2007, "Clark Griswold (voice)", 800, 9, 16)))
         assertEquals("nothing to do with each other", 6, named(film(1, "Up", 2009, "Jack", 100, 0), film(2, "Up in the Air", 2009, "Ryan", 90, 0), film(3, "Hill Street", 1981, "Police Officer", 80, 0), film(4, "The Long Night", 1990, "Police Officer", 70, 0), film(5, "Snow", 1991, "Jack", 60, 0), show(6, "Up", 2009, "Jack", 5, 1)).size)
+    }
+
+    @Test fun `who it's about, and who's in it for a minute`() {
+        // The whole of a series counts for more than the best of it.
+        assertEquals(listOf("Harry Potter x4", "Die Hard", "Love Actually", "A Small Thing"), fame(*potter.take(4).mapIndexed { i, o -> JSONObject(o.toString()).put("character", "Severus Snape").put("order", 5 + i) }.map { it.put("vote_count", 40_000) }.toTypedArray(),
+            film(1, "Die Hard", 1988, "Hans Gruber", 11_000, 1), film(2, "Love Actually", 2003, "Harry", 7_000, 1), film(3, "A Small Thing", 2009, "Bartender", 30_000, 9)).names())
+        // A guest in a cartoon, even as half a dozen people, isn't who's in it every week.
+        fame(show(1, "Family Guy", 1999, "Reporter (voice)", 5_300, 1, 16), show(1, "Family Guy", 1999, "Carl (voice)", 5_300, 17, 16), show(1, "Family Guy", 1999, "Bob (voice)", 5_300, 4, 16), show(1, "Family Guy", 1999, "Al (voice)", 5_300, 2, 16), show(2, "Archer", 2009, "Sterling Archer (voice)", 1_500, 140, 16)).known
+            .let { assertEquals(listOf("Archer", "Family Guy"), it.map { r -> r.title }); assertEquals("Carl, Bob, Al", it[1].part) }
+    }
+
+    @Test fun `what each of a series is called`() {
+        fun short(title: String, of: String) = Fame.short(Role(title, 2000, "", ""), of)
+        for ((title, of, says) in listOf(Triple("Harry Potter and the Goblet of Fire", "Harry Potter", "Goblet of Fire"), Triple("Star Wars: Episode I - The Phantom Menace", "Star Wars", "The Phantom Menace"), Triple("Spy Kids 3-D: Game Over", "Spy Kids", "Game Over"), Triple("The Princess Diaries 2: Royal Engagement", "The Princess Diaries", "Royal Engagement"),
+            Triple("Mission: Impossible - Fallout", "Mission: Impossible", "Fallout"))) assertEquals(says, short(title, of))
+        for ((title, of) in listOf("Shrek the Third" to "Shrek", "Shrek 2" to "Shrek", "Bridget Jones's Diary" to "Bridget Jones", "Paddington in Peru" to "Paddington", "Iron Man" to "Iron Man", "The Avengers" to "Iron Man", "Rocky III" to "Rocky", "Dune: II" to "Dune")) assertEquals("the whole of it, if less would sound odd", title, short(title, of))
     }
 
     @Test fun `someone who's only ever themselves`() { assertEquals(listOf("The Living Sea", "Good Evening"), fame(show(1, "The Living Sea", 2001, "Self - Narrator", 900, 8, 99), show(2, "Good Evening", 1990, "Self - Host", 80, 60, 10767)).names()) }

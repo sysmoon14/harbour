@@ -257,12 +257,12 @@ Pause something in Harbour, press Up twice, and whoever is in the scene comes fi
 
 You recognise a voice, but what you know it from isn't in your library. Press OK on someone under Cast, and Harbour shows what they're best known for, best known first, and then whatever else you have with them in it.
 
-1. Make a free account at [themoviedb.org](https://www.themoviedb.org), then a key under **Settings**, **API**. Either of the two it gives you will do.
-2. On the phone page, under **Silo**, type it under **What people are known for**. It's asked something there and then, so a mistake shows at once.
+1. Make a free account at [themoviedb.org](https://www.themoviedb.org), then look under **Settings**, **API**. It gives you a short API Key and a long API Read Access Token. Either one works.
+2. On the phone page, under **Silo**, type it under **What people are known for**. It's tried there and then, so a mistake shows at once.
 
 * A white play badge means it's in your library, and a gold tick that you've seen it. No badge means you don't have it: OK says what it's about, and you can ask for it if Silo lets you.
 * A series of films takes one place, and OK opens it. TMDB doesn't say which films belong together, so Harbour goes by their titles and by who the person was in them.
-* TMDB doesn't say what people are known for either. Harbour goes by how many people have rated each thing, and how large a part they had in it. Being in a show for years counts for a lot, and being on it as themselves doesn't count.
+* TMDB doesn't say what people are known for either. Harbour goes by how many people have rated each thing, and how high on the bill they were. Being in a show for years counts for a lot, and so does a whole series of films. Being on something as themselves doesn't count.
 * TMDB is only asked when you press OK on someone, and only told who. The posters of what you don't have come from TMDB too. What it says is kept on the TV for a month, so the next time is immediate.
 * If TMDB takes more than four seconds, you get what's in your library, as you do without a key. A child's profile always does.
 

@@ -149,7 +149,7 @@ class ImmichTest {
         dev.sysmoon.harbour.core.Fame.API = StandIn { x -> if (x.path == "/3/configuration" && (x.query == "api_key=$good" || x.headers["authorization"] == "Bearer $long")) Answer(200, "{}") else Answer(401, "{}") }.also { servers += it }.url + "/3"
         fun put(key: String) = page("/api/tmdb", JSONObject().put("key", key))
         try {
-            assertFalse(page("/api/state").getJSONObject("silo").getBoolean("tmdb")); assertTrue("look like a key" in put("hello").getString("error")); assertTrue("doesn't know that key" in put("f".repeat(32)).getString("error")); assertEquals("", Hub.silo.player.tmdb)
+            assertFalse(page("/api/state").getJSONObject("silo").getBoolean("tmdb")); assertTrue("look like TMDB" in put("hello").getString("error")); assertTrue("doesn't know that one" in put("f".repeat(32)).getString("error")); assertEquals("", Hub.silo.player.tmdb)
             put(" $good ").let { assertTrue(it.getJSONObject("silo").getBoolean("tmdb")); assertFalse("it's never sent back", good in it.toString()) }; assertEquals(good, Hub.silo.player.tmdb)
             put(long); assertEquals(long, Hub.silo.player.tmdb); put("f".repeat(32)); assertEquals("what there was is kept", long, Hub.silo.player.tmdb); assertFalse(put("").getJSONObject("silo").getBoolean("tmdb")); assertEquals("", Hub.silo.player.tmdb)
         } finally { dev.sysmoon.harbour.core.Fame.API = "https://api.themoviedb.org/3"; Hub.prefs.edit().remove("tmdb.key").commit() }
