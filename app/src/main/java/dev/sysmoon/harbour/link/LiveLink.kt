@@ -74,7 +74,8 @@ class LiveLink {
         val most = if (Hub.silo.young) emptyList() else ringed(LiveCards.on(popular.cards, popular.showing, now, ::at).filter { it.now.isNotEmpty() }, now)
         val groups = shelves.all.filter { !Hub.silo.young || LiveCards.forChildren(it.name) }.map { LiveCards.shelf(it, ringed(LiveCards.on(it.cards, shelves.showing, now, ::at), now)) }
         val football = if (matchRow && !Hub.silo.young) matches.row(bells.orEmpty().mapTo(HashSet()) { it.match }) else null
-        val first = if (here && !matchRow && !Hub.silo.young) mine + MatchCards.link else mine
+        // With no row there's still a way to it.
+        val first = if (here && football == null && !Hub.silo.young && (matches.here || !matchRow)) mine + MatchCards.link else mine
         val under = listOfNotNull(football, if (most.isEmpty()) null else Row(POPULAR, "Popular now", most)) + groups
         Hub.lay(Hub.LIVE, listOf(Row("only", if (under.isEmpty()) "" else "Your channels", first)) + under, save = null)
         keep(mine)
@@ -112,7 +113,7 @@ class LiveLink {
     /** Whether the home screen has a row of matches. */
     var matchRow: Boolean
         get() = Hub.prefs.getBoolean(MATCHES, true)
-        set(v) { Hub.prefs.edit().putBoolean(MATCHES, v).apply(); tick(); matches.round() }
+        set(v) { Hub.prefs.edit().putBoolean(MATCHES, v).apply(); Hub.main.post { tick(); matches.round() } }
     /** Hours without a press before asking whether anyone is still watching. */
     val patience get() = if (pretend != null) 1 else own.patience
 

@@ -125,7 +125,8 @@ class LivePageTest {
         added()
         val star = tv("/channels", of("q" to "channel 4", "group" to "")).list("channels").single().getString("id")
         tv("/channel", of("id" to star, "star" to true))
-        tv("/options", of("idle" to 6, "teams" to JSONArray(listOf("359")), "goals" to true))
+        assertTrue(tv().getJSONObject("football").getBoolean("row"))
+        tv("/options", of("idle" to 6, "teams" to JSONArray(listOf("359")), "goals" to true, "matches" to false)).let { assertFalse("known at once", it.getJSONObject("football").getBoolean("row")) }
         val plain = tv("/backup", of("logins" to false)); val full = tv("/backup", of("logins" to true))
         assertFalse("sesame" in plain.toString()); assertTrue("sesame" in full.toString())
         tv("/source/remove", of("id" to tv().list("sources").single().getLong("id")))

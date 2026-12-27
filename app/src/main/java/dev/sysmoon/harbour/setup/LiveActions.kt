@@ -130,7 +130,8 @@ class LiveActions {
                 if (o.has("competitions")) follow(o.names("competitions"))
                 if (o.has("teams")) support(o.names("teams"))
                 if (o.has("goals")) sayGoals(o.getBoolean("goals"))
-                if (o.has("behind")) Hub.main.post { Live.on = o.getBoolean("behind") }
+                if (o.has("behind")) Live.on = o.getBoolean("behind")
+                if (o.has("matches")) Hub.live.matchRow = o.getBoolean("matches")
             }
             "/gaps" -> guide.start(GuideJobs(gaps = true))
             "/teams" -> return JSONObject().put("teams", JSONArray(clubs().map { JSONObject().put("id", it.id).put("name", it.name) }))
@@ -191,7 +192,7 @@ class LiveActions {
                 .put("picked", JSONArray(settings.skyOverrides().keys.sorted())))
             .put("options", JSONObject().put("merge", settings.mergeDuplicates()).put("sports", settings.sportsGuides()).put("feeds", JSONArray(settings.backupEpgUrls())).put("idle", settings.idleStopHours()).put("behind", Live.on))
             .put("gaps", JSONObject().put("busy", now.gaps || now.sources.isNotEmpty()).apply { if (gaps != null) put("missing", gaps.missing).put("sky", gaps.fromSky).put("feeds", gaps.fromBackup).put("sports", gaps.fromSportsGuides).put("errors", JSONArray(gaps.errors)).put("at", gaps.at) })
-            .put("football", JSONObject().put("goals", settings.goalAlerts.first()).put("teams", JSONArray(settings.myTeams.first())).put("competitions", JSONArray(Competition.entries.map { JSONObject().put("id", it.name).put("label", it.label).put("area", it.area.label).put("on", it.name in chosen) })))
+            .put("football", JSONObject().put("goals", settings.goalAlerts.first()).put("row", Hub.live.matchRow).put("teams", JSONArray(settings.myTeams.first())).put("competitions", JSONArray(Competition.entries.map { JSONObject().put("id", it.name).put("label", it.label).put("area", it.area.label).put("on", it.name in chosen) })))
             .put("mine", JSONArray(favourites().map(::channel))).put("hidden", JSONArray(hidden().map(::channel)))
             .put("reminders", JSONArray(reminders.reminders.value.map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName).put("start", it.start).put("every", it.rule != null) }))
             .put("rules", JSONArray(rules.rules.value.map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName) }))

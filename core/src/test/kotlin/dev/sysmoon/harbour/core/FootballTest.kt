@@ -123,11 +123,11 @@ class FootballTest {
     }
 
     @Test fun `the matches worth a card, yours first, and then the rest of them`() {
-        val row = MatchCards.row(listOf(away, sunday, over, on, later, off), setOf("arsenal"), setOf(later.id), now, words)
+        val row = MatchCards.row(listOf(away, sunday, over, on, later, off), setOf("arsenal"), setOf(later.id), now, words)!!
         assertEquals(listOf("Leeds 2\u20131 Everton", "Arsenal v Chelsea", "Inter v Arsenal", "All matches"), row.cards.map { it.title }); assertEquals(listOf("2\u20131 \u00b7 67'", "Today 17:30", "Wed 20:00", ""), row.cards.map { it.now })
         assertEquals(listOf(Sign.NONE, Sign.BELL, Sign.NONE, Sign.NONE), row.cards.map { it.mark }); assertEquals(on.id, MatchCards.match(row.cards[0])); assertNull(MatchCards.match(row.cards[3]))
         assertEquals("Premier League \u00b7 67'", row.cards[0].tag)
-        assertEquals(listOf("Football"), MatchCards.row(emptyList(), emptySet(), emptySet(), now, words).cards.map { it.title })
+        assertEquals("nothing to give a row to", null, MatchCards.row(listOf(over, off), emptySet(), emptySet(), now, words))
         assertEquals(row, Row.list(Row.json(listOf(row.copy(cards = row.cards.map { it.copy(mark = Sign.NONE) })))).single().let { r -> r.copy(cards = r.cards.zip(row.cards) { a, b -> a.copy(mark = b.mark) }) })
     }
 

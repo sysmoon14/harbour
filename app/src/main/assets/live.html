@@ -60,7 +60,8 @@
 <p>If that stream won&#8217;t play, the others are tried. On the TV, hold OK on a channel to choose one yourself. Changing this downloads your playlists again.</p></div></details>
 
 <details id="d-football"><summary><h2>Football</h2><span class="tag" id="t-football"></span></summary><div>
-<label class="pick first"><input type="checkbox" id="goals"><span>Say when there&#8217;s a goal in one of my teams&#8217; matches</span></label>
+<label class="pick first"><input type="checkbox" id="matches"><span>Show matches in a row of their own on the home screen</span></label>
+<label class="pick"><input type="checkbox" id="goals"><span>Say when there&#8217;s a goal in one of my teams&#8217; matches</span></label>
 <p>Only while you&#8217;re watching something else, and never about a match you&#8217;re watching or may be.</p>
 <h3>My teams</h3><div id="teams"></div>
 <label>Find a club<input id="team-q" type="search" autocomplete="off"></label><div id="clubs" class="first"></div>
@@ -156,7 +157,7 @@ function show(s) {
 
   const b = s.football, on = b.competitions.filter(c => c.on);
   tag('t-football', b.teams.length > 0, many(b.teams.length, 'team'), '');
-  $('goals').checked = b.goals;
+  $('goals').checked = b.goals; $('matches').checked = b.row;
   fill('competitions', b.competitions, () => { const out = []; let area = ''; for (const c of b.competitions) { if (c.area !== area) out.push(el('h3', {textContent: area = c.area})); out.push(tick(c.id, c.label, c.on)) } return out });
   if (clubs) teams();
 
@@ -280,7 +281,7 @@ function pick(m) {
 // The guide, football, watching.
 
 saves('sports', '/api/tv/options', e => ({sports: e.checked})); saves('merge', '/api/tv/options', e => ({merge: e.checked})); saves('behind', '/api/tv/options', e => ({behind: e.checked}));
-saves('idle', '/api/tv/options', e => ({idle: +e.value})); saves('goals', '/api/tv/options', e => ({goals: e.checked}));
+saves('idle', '/api/tv/options', e => ({idle: +e.value})); saves('goals', '/api/tv/options', e => ({goals: e.checked})); saves('matches', '/api/tv/options', e => ({matches: e.checked}));
 form('feeds', async () => { show(await call('/api/tv/options', {feeds: $('feeds-t').value.split('\n').map(l => l.trim()).filter(Boolean)})); toast('Saved') });
 on('gaps', 'click', async () => { try { show(await call('/api/tv/gaps', {})) } catch (f) { toast(why(f), true) } });
 on('competitions', 'change', async () => { await set('/api/tv/options', {competitions: [...$('competitions').querySelectorAll(':checked')].map(i => i.value)}); loadTeams() });

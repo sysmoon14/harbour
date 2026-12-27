@@ -151,7 +151,7 @@ class FootballData(http: OkHttpClient, private val cacheDir: File) {
                 val saved = readDay(c, date)
                 if (saved != null && System.currentTimeMillis() - saved.savedAt in 0 until maxAge) return@async saved to null
                 try {
-                    val body = fetch("$API/${c.espn}/scoreboard?dates=${date.format(DateTimeFormatter.BASIC_ISO_DATE)}")
+                    val body = fetch("$api/${c.espn}/scoreboard?dates=${date.format(DateTimeFormatter.BASIC_ISO_DATE)}")
                     // Read before it's kept: a hotel's sign-in page isn't a scoreboard.
                     val list = parseScoreboard(body, c)
                     val day = Day(keep(dayFile(c, date), body), list)
@@ -182,7 +182,7 @@ class FootballData(http: OkHttpClient, private val cacheDir: File) {
             runCatching { parseTeams(file.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
         }
         try {
-            val body = fetch("$API/${c.espn}/teams")
+            val body = fetch("$api/${c.espn}/teams")
             parseTeams(body).also { if (it.isNotEmpty()) keep(name, body) }
         } catch (e: CancellationException) {
             throw e
@@ -240,7 +240,8 @@ class FootballData(http: OkHttpClient, private val cacheDir: File) {
     }
 
     companion object {
-        private const val API = "https://site.api.espn.com/apis/site/v2/sports/soccer"
+        /** Where the scores come from. Only tests change it. */
+        @Volatile var api = "https://site.api.espn.com/apis/site/v2/sports/soccer"
         /** ESPN's scoreboard abbreviations → the channel names playlists use. */
         private val BROADCAST_NAMES = mapOf(
             "Tele" to "Telemundo", "NBCSN" to "NBC Sports", "USA Net" to "USA Network", "CBSSN" to "CBS Sports Network",

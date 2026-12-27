@@ -161,8 +161,8 @@ object MatchCards {
     /** The way to all of it. */
     val link = Card(ALL, CardKind.LINK, "Football", LiveCards.SOURCE, "Every match, and the channels that have it", "OK opens it", big = "Football", colour = 0xFF14402F.toInt())
 
-    /** The ones worth a card, and then the way to the rest: what's on, yours first, then today's, then the next for your own clubs. */
-    fun row(all: List<Match>, clubs: Set<String>, belled: Set<String>, now: Long, words: MatchWords): Row {
+    /** The ones worth a card, and then the way to the rest: what's on, yours first, then today's, then the next for your own clubs. Null on a day with none. */
+    fun row(all: List<Match>, clubs: Set<String>, belled: Set<String>, now: Long, words: MatchWords): Row? {
         val today = words.day(now)
         fun rank(m: Match): Int? = when {
             m.state == Match.State.ON -> if (m.has(clubs)) 0 else 1
@@ -172,7 +172,7 @@ object MatchCards {
             else -> null
         }
         val some = all.mapNotNull { m -> rank(m)?.let { it to m } }.sortedWith(compareBy({ it.first }, { it.second.kickoff })).take(MOST).map { (_, m) -> card(m, m.id in belled, now, words) }
-        return Row("football", "Football", some + if (some.isEmpty()) link else link.copy(title = "All matches", big = "All matches"))
+        return if (some.isEmpty()) null else Row("football", "Football", some + link.copy(title = "All matches", big = "All matches"))
     }
 
     private fun card(m: Match, bell: Boolean, now: Long, words: MatchWords) = Card(ID + m.id, CardKind.MATCH, words.name(m), words.over(m, now), words.under(m, now),

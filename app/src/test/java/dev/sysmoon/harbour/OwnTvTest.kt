@@ -3,9 +3,15 @@ package dev.sysmoon.harbour
 import android.os.Looper
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.LiveCards
+import dev.sysmoon.harbour.core.Lead
+import dev.sysmoon.harbour.core.Match
+import dev.sysmoon.harbour.core.Scores
 import dev.sysmoon.harbour.link.Ferry
 import dev.sysmoon.harbour.link.OwnTv
 import dev.sysmoon.harbour.link.Stage
+import dev.sysmoon.harbour.tv.data.FootballData
+import dev.sysmoon.harbour.tv.follow
+import dev.sysmoon.harbour.tv.play.PlaybackState
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,10 +50,25 @@ http://tv/live/a/b/2.ts
 #EXTINF:-1 tvg-id="c4.uk" group-title="UK",Channel 4
 http://tv/live/a/b/3.ts
 """
+    @Volatile private var title = "Coronation Street"
     private val guide get() = """<tv><channel id="bbc1.uk"><display-name>BBC One</display-name></channel><channel id="itv1.uk"><display-name>ITV1</display-name></channel>
 <programme start="${xml(began)}" stop="${xml(began + hour)}" channel="bbc1.uk"><title>The Repair Shop</title></programme>
 <programme start="${xml(began + hour)}" stop="${xml(began + 2 * hour)}" channel="bbc1.uk"><title>The News</title></programme>
-<programme start="${xml(began)}" stop="${xml(began + 2 * hour)}" channel="itv1.uk"><title>Coronation Street</title></programme></tv>"""
+<programme start="${xml(began)}" stop="${xml(began + 2 * hour)}" channel="itv1.uk"><title>$title</title></programme></tv>"""
+    /** Leeds are playing Everton on ITV1, and Arsenal play Chelsea on Channel 4 tomorrow. */
+    @Volatile private var goals = 1
+    private fun club(home: Boolean, id: String, name: String, score: Int) = """{"homeAway":"${if (home) "home" else "away"}","score":"$score","team":{"id":"$id","displayName":"$name","shortDisplayName":"${name.substringBefore(' ')}","logo":"http://x/$id.png"}}"""
+    private fun event(id: String, at: Long, state: String, detail: String, vararg clubs: String) = """{"id":"$id","date":"${Instant.ofEpochMilli(at)}","status":{"type":{"state":"$state","shortDetail":"$detail"}},"competitions":[{"competitors":[${clubs.joinToString()}]}]}"""
+    private fun scores(path: String, day: String?): String {
+        val today = FootballData.today()
+        return """{"events":[""" + when {
+            "eng.1" !in path -> ""
+            day == today.format(DateTimeFormatter.BASIC_ISO_DATE) -> event("m1", began, "in", "30'", club(true, "357", "Leeds United", goals), club(false, "368", "Everton", 0))
+            day == today.plusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE) -> event("m2", began + 24 * hour, "pre", "Scheduled", club(true, "359", "Arsenal", 0), club(false, "363", "Chelsea", 0))
+            else -> ""
+        } + "]}"
+    }
+    private val clubs = """{"sports":[{"leagues":[{"teams":[${listOf("357" to "Leeds United", "368" to "Everton", "359" to "Arsenal", "363" to "Chelsea").joinToString { (id, n) -> """{"team":{"id":"$id","displayName":"$n","shortDisplayName":"${n.substringBefore(' ')}"}}""" }}]}]}]}"""
     private val export get() = """{"ferryExport":1,"includesPasswords":true,"from":"Snug","sources":[{"ref":7,"name":"Mine","type":"M3U","url":"${provider.url}/list.m3u","epgUrl":"${provider.url}/guide.xml"}],
 "settings":{"mergeDuplicates":true,"idleStopHours":3,"competitions":[]},"channels":[
 {"source":7,"name":"ITV1","tvgId":"itv1.uk","streamUrl":"http://tv/live/a/b/2.ts","favourite":true,"sortOrder":0},
@@ -139,6 +160,56 @@ http://tv/live/a/b/3.ts
         repeat(10) { looper.idle(); Thread.sleep(20) }
         assertTrue(again.bells().isEmpty())
         assertEquals(before, asked.count { "export" in it })
+    }
+
+    @Test fun `football, all the way from the scores to who's showing it`() {
+        val espn = StandIn { r -> asked += "scores ${r.path}"; if ("eng.1" !in r.path) Answer(503) else Answer(200, if (r.path.endsWith("/teams")) clubs else scores(r.path, r.query.substringAfter("dates=", ""))) }
+        val was = FootballData.api
+        FootballData.api = espn.url
+        Hub.app.cacheDir.listFiles { f -> f.name.startsWith("football_") }?.forEach { it.delete() }
+        title = "Live: Leeds v Everton"
+        try {
+            val own = Hub.live.own
+            own.start()
+            until("the guide") { Hub.live.here && own.showing().size == 2 }
+            own.ask { follow(listOf("PREMIER_LEAGUE")) }
+            assertEquals(listOf("Premier League"), own.fans().cups.map { it.name }); assertTrue(own.fans().clubs.isEmpty())
+            val cups = own.fans().cups
+            assertEquals(setOf("Leeds United", "Everton", "Arsenal", "Chelsea"), own.clubs().map { it.name }.toSet())
+            own.support("359", true); assertEquals(setOf("359"), own.fans().clubs)
+
+            val got = CopyOnWriteArrayList<Scores>()
+            own.scores(cups) { _, s -> got += s }
+            until("the scores") { got.size == 1 }
+            val on = got[0].matches.first { it.id == "m1" }; val next = got[0].matches.first { it.id == "m2" }
+            assertEquals(listOf("Leeds", "Everton", "1", "0"), listOf(on.home.short, on.away.short, on.homeScore, on.awayScore)); assertEquals(Match.State.ON, on.state); assertEquals(Match.State.COMING, next.state)
+            assertTrue(got[0].known); assertFalse(got[0].stale); assertTrue("${got[0].again}", got[0].again in 30_000..120_000)
+            assertEquals("and kept", setOf("m1", "m2"), own.kept(cups).getValue("PREMIER_LEAGUE").map { it.id }.toSet())
+
+            // Where it's on.
+            own.looking(true)
+            val leads = CopyOnWriteArrayList<List<Lead>>(); var over = false
+            own.leads(on, 1) { l, all -> leads += l; over = all }
+            until("they've all been looked at") { over }
+            assertEquals("$leads", "ITV1", leads.last().first().name); assertEquals("Best match", leads.last().first().strength)
+            own.chose(on, listOf(leads.last().first().id)); own.looking(false)
+
+            // A reminder for one, and then for all that Arsenal play.
+            own.remind(next, true, every = false)
+            until("its bell") { own.bells().any { it.match == "m2" } }
+            assertEquals("five minutes before", next.kickoff - 5 * 60_000, own.ask { reminders.reminders.value.single { it.fixtureId == "m2" }.let { it.start - it.lead } })
+            own.remind(next, false, every = false); until("no bell") { own.bells().isEmpty() }
+            own.remind(next, true, every = true)
+            until("a bell for each") { own.bells().any { it.match == "m2" && it.every } }; assertTrue(own.fans().every)
+            own.remind(next, false, every = true); until("none again") { own.bells().isEmpty() }; assertFalse(own.fans().every)
+
+            // What's on is known to whoever asks, by its programme.
+            val itv = own.favourites().first { it.title == "ITV1" }
+            own.onScreen(LiveCards.channel(itv), null, PlaybackState.PLAYING, null)
+            until("it says so") { own.ask { playing.value.now?.title } == title }
+            own.onScreen(null, null, PlaybackState.IDLE, null)
+            until("nothing's on") { own.ask { playing.value.channel } == null }
+        } finally { FootballData.api = was; espn.close() }
     }
 
     @Test fun `with nothing set up anywhere, there's one card, for setting it up`() {

@@ -347,7 +347,12 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         /** Channels play as you stop on them. */
         var on: Boolean
             get() = Hub.prefs.getBoolean("live.behind", true)
-            set(v) { rules.forget(); note = ""; Hub.prefs.edit().putBoolean("live.behind", v).apply() }
+            set(v) {
+                Hub.prefs.edit().putBoolean("live.behind", v).apply()
+                // From the phone page it's asked for elsewhere, and what's on belongs to the main thread.
+                if (Hub.main.looper.isCurrentThread) forget() else Hub.main.post(::forget)
+            }
+        private fun forget() { rules.forget(); note = "" }
 
         // For the settings and the phone page.
         /** From stopping on a channel to its picture, in milliseconds. */

@@ -299,12 +299,12 @@ class FootballPageTest {
         pass(180_000); assertEquals("and nobody is asked", times, asked.count { it.startsWith("scores") })
     }
 
-    @Test fun `with nothing followed there's no row, and with nothing on it says so`() {
+    @Test fun `with nothing on there's no row but still a way to it, and with nothing followed there's neither`() {
         league1 = emptyList(); fans = Fans(listOf(league))
         c = Robolectric.buildActivity(HomeActivity::class.java).setup()
-        until("a way to it", 100) { Hub.shelves[Hub.LIVE].getOrNull(1)?.cards?.singleOrNull()?.title == "Football" }
-        key(above, above, down, right, down, down, ok); pass(500); assertTrue(page.open && nav.lines.isEmpty()); shot("football-none")
+        until("a way to it", 100) { Hub.cards(Hub.LIVE).lastOrNull()?.id == MatchCards.ALL }; assertEquals(1, Hub.shelves[Hub.LIVE].size); val along = Hub.cards(Hub.LIVE).size - 1
+        key(above, above, down, right, down); repeat(along) { key(right) }; key(ok); pass(500); assertTrue(page.open && nav.lines.isEmpty()); shot("football-none")
         key(down); assertTrue(nav.choosing); key(back); pass(500); assertFalse(page.open)
-        fans = Fans(); Hub.live.changed(); until("no football", 100) { Hub.shelves[Hub.LIVE].size == 1 }
+        fans = Fans(); Hub.live.changed(); until("no football", 100) { Hub.shelves[Hub.LIVE].flatMap { it.cards }.none { it.id == MatchCards.ALL } }
     }
 }
