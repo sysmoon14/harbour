@@ -21,6 +21,14 @@ class CastTest {
         assertEquals(Cast.MOST, Cast.of(JSONObject().put("cast", JSONArray(List(90) { JSONObject().put("person_id", "$it").put("name", "N$it") })), base).size)
     }
 
+    @Test fun `who's never on the screen, as it's a cartoon`() {
+        fun looked(type: String, kinds: String, vararg parts: String) = Cast.of(JSONObject().put("type", type).put("genres", JSONArray(kinds.split(","))).put("cast", JSONArray(parts.mapIndexed { i, p -> JSONObject().put("person_id", "$i").put("name", "N$i").put("character", p).put("photo_url", "/p") })), base).let { Cast.list(Cast.json(it)) }.count(Faces::seen)
+        assertEquals("nobody says so of a series", 0, looked("series", "Family,Animation", "Dad (voice)", "Mum", "Nana", "Lucky"))
+        assertEquals("one that was forgotten", 0, looked("movie", "Animation,Family", "Cat (voice)", "Mouse (voice)", "Geese"))
+        assertEquals("people and a cartoon together", 3, looked("movie", "Comedy,Animation", "The Lawyer", "The Judge", "Bird (voice)", "The Clerk"))
+        assertEquals(2, looked("series", "Comedy", "The Lawyer", "The Judge")); assertEquals(2, looked("movie", "", "The Lawyer", "The Judge"))
+    }
+
     @Test fun `what they've seen comes first, and what's on now not at all`() {
         fun card(id: String, seen: Boolean = false, at: Double = 0.0) = Card("silo:$id", CardKind.TITLE, id, "Silo", target = id, position = at, silo = SiloFacts(id, "movie", seen = seen))
         val all = listOf(card("new"), card("this"), card("show"), card("seen", seen = true), card("old"), card("some", at = 60.0), card("new"))

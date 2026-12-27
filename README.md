@@ -249,7 +249,7 @@ Pause something in Harbour, press Up twice, and whoever is in the scene comes fi
 
 * It goes by faces, so it can't tell when nobody is facing the camera. The few seconds before the pause are looked at as well, which makes up for most of that.
 * It only knows people Silo has a photo of. In a series, that leaves out guests.
-* While something plays, a small picture is kept every few seconds, in memory only. They are sent when you pause, or open the cast, and not otherwise. People who are only heard are never looked for, so cartoons are left alone.
+* While something plays, a small picture is kept every few seconds, in memory only. They are sent when you pause, or open the cast, and not otherwise. Cartoons are left alone, and so is anyone who's only heard.
 * Some TVs can't copy some films, most likely in HDR or Dolby Vision. Then Silo's own small preview pictures are used, which know fewer people.
 
 ## Setting up another TV from this one

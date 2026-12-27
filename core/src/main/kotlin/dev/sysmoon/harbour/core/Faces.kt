@@ -56,7 +56,7 @@ object Faces {
     fun scene(pictures: List<List<Face>>, known: Map<String, FloatArray>): List<String> = pictures.flatMap { who(it, known) }.distinct()
 
     /** Whether there's any point in looking for them: there's a picture to go by, and they're more than a voice. */
-    fun seen(a: Actor) = a.picture.isNotEmpty() && !a.part.split(", ").all { "(voice" in it.lowercase() }
+    fun seen(a: Actor) = a.picture.isNotEmpty() && !a.cartoon && !a.part.split(", ").all(Cast::voice)
 
     private fun one(v: FloatArray): FloatArray { val n = sqrt(alike(v, v)); return if (n > 0f) FloatArray(v.size) { v[it] / n } else v }
     private fun alike(a: FloatArray, b: FloatArray): Float { var s = 0f; for (i in a.indices) s += a[i] * b[i]; return s }

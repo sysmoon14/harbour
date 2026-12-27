@@ -907,7 +907,7 @@ class PlayerActivity : Activity() {
         if (meeting == of) return
         meeting = of
         asks.execute {
-            val all = runCatching { counter.faces(n.film.id, n.person, n.proof) }.getOrNull()
+            val all = runCatching { counter.faces(of, n.person, n.proof) }.getOrNull()
             main.post {
                 if (meeting == of) meeting = ""
                 if (now?.let { it.film.series.ifEmpty { it.film.id } } != of) return@post

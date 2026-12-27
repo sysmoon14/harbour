@@ -153,6 +153,7 @@ class PlayerTest {
         "claims":{"video":{$looks}},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
 
     /** Who's in it, as Silo has it, and whether it has anything to say about them. */
+    @Volatile private var kinds = """["Drama"]"""
     @Volatile private var billed = listOf("Ada Vale" to "The Keeper", "Bo Marsh" to "Captain Fell", "Cleo Hart" to "Young Wren", "Dan Osei" to "The Postman", "Edie Lund" to "Mother", "Finn Adair" to "Constable Pike", "Greta Moss" to "", "Hal Brandt-Williamson" to "The Man in the Long Grey Coat", "Ivy Stone" to "Nurse")
     @Volatile private var silent = false
     private fun title(id: String, name: String, type: String, year: Int, more: String = "") = """{"content_id":"$id","type":"$type","title":"$name","year":$year,"backdrop_url":"/api/v2/still/${year % 9}.jpg?sig=1"$more}"""
@@ -176,7 +177,7 @@ class PlayerTest {
             path.startsWith("/sheet/") || path.startsWith("/still/") || path.startsWith("/art/") -> pictures[path]?.takeIf { !expired || x.query == "sig=2" }?.let { Answer(200, file = it) } ?: Answer(403, "")
             silent && path.startsWith("/catalog") -> Answer(500, "")
             path == "/catalog/items/harbour-lights" -> Answer(200, """{"content_id":"harbour-lights","type":"series","play_content_id":"hl3","cast":[]}""")
-            path.startsWith("/catalog/items/") -> Answer(200, """{"content_id":"e4","cast":[${billed.mapIndexed { i, (n, c) -> """{"person_id":"${i + 1}","name":"$n","character":"$c","order":$i${if (i == 6) "" else ""","photo_url":"/api/v2/face/$i.jpg?sig=1""""}}""" }.joinToString(",")}]}""")
+            path.startsWith("/catalog/items/") -> Answer(200, """{"content_id":"show","type":"series","genres":$kinds,"cast":[${billed.mapIndexed { i, (n, c) -> """{"person_id":"${i + 1}","name":"$n","character":"$c","order":$i${if (i == 6) "" else ""","photo_url":"/api/v2/face/$i.jpg?sig=1""""}}""" }.joinToString(",")}]}""")
             path == "/catalog" -> Answer(200, """{"items":[${if ("person_id=1&" !in x.query) "" else listOf(title("tides", "Tides", "movie", 2024), title("show", "Some Show", "series", 2023), title("harbour-lights", "Harbour Lights", "series", 2021), title("snow", "Snow at Christmas", "movie", 1994, ""","runtime":103,"user_state":{"played":true}"""), title("long", "The Long Road to the Very Edge of the World", "movie", 1988)).joinToString(",")}]}""")
             path.startsWith("/watchlist/") -> Answer(204, "")
             path.startsWith("/face/") -> pictures[path]?.let { Answer(200, file = it) } ?: Answer(404, "")
@@ -681,7 +682,7 @@ class PlayerTest {
     private val told get() = find(dev.sysmoon.harbour.ui.Toast::class.java)!!.let { v -> v.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(v) as String }
 
     @Test fun `up again is who's in it, and what else they're in`() {
-        about = chapters; watching(); assertEquals("nothing's asked until they might want to know", 0, said("/catalog/items/e4").size)
+        about = chapters; watching(); assertEquals("nothing's asked until they might want to know", 0, said("/catalog/items/show").size)
         key(up); until("somewhere to go") { strip.above == "Cast" }; rest(300); shot("player-chapters-cast")
         key(up); assertTrue(bill.open); assertFalse("one thing at a time", strip.open || controls.up); assertEquals("Ada Vale", bill.face!!.name)
         until("their faces") { drawn(); said("/face/1.jpg").isNotEmpty() && said("/face/5.jpg").isNotEmpty() }; rest(); shot("player-cast")
@@ -694,12 +695,12 @@ class PlayerTest {
         rest(); shot("player-cast-films-end")
         // Back the way they came.
         key(back); assertNull(bill.who); assertEquals("Ada Vale", bill.face!!.name); key(down); assertTrue(strip.open); assertFalse(bill.open); key(down); assertFalse(strip.open || panel.open); key(up, 2); key(back); assertFalse(bill.open || strip.open || a.isFinishing)
-        assertEquals("only asked once", 1, said("/catalog/items/e4").size); assertTrue(p.going)
+        assertEquals("only asked once", 1, said("/catalog/items/show").size); assertTrue(p.going)
         key(up, 2); looper.idleFor(Duration.ofSeconds(21)); assertFalse("they've walked off", bill.open)
     }
 
     @Test fun `something of theirs, for later or for now`() {
-        about = chapters; watching(); p.position = 200_000; key(down); until("in the menu") { said("/catalog/items/e4").isNotEmpty() }; choose("cast"); assertTrue(bill.open); assertFalse(panel.open)
+        about = chapters; watching(); p.position = 200_000; key(down); until("in the menu") { said("/catalog/items/show").isNotEmpty() }; choose("cast"); assertTrue(bill.open); assertFalse(panel.open)
         until("here") { bill.face != null }; key(ok); until("what they're in") { bill.film != null }
         key(ok); assertEquals("other", panel.kind); assertEquals("watch", panel.picked!!.id); shot("player-cast-ask"); assertEquals("it takes more than leaning on OK", 1, players.size)
         key(back); assertFalse(panel.open); assertTrue("still where they were", bill.film != null && bill.open); key(ok); key(left); assertFalse(panel.open); key(ok); key(down); key(ok)
@@ -711,13 +712,13 @@ class PlayerTest {
     }
 
     @Test fun `nobody known, nobody answering`() {
-        about = chapters; silent = true; watching(); key(up, 2); assertTrue(bill.open); until("tried") { said("/catalog/items/e4").isNotEmpty() }; rest(); shot("player-cast-none"); assertNull(bill.face); key(ok); assertTrue(bill.open); assertNull(bill.who)
+        about = chapters; silent = true; watching(); key(up, 2); assertTrue(bill.open); until("tried") { said("/catalog/items/show").isNotEmpty() }; rest(); shot("player-cast-none"); assertNull(bill.face); key(ok); assertTrue(bill.open); assertNull(bill.who)
         silent = false; key(back); key(up); until("tried again") { strip.above == "Cast" }; key(up); key(right); key(ok); until("said") { said("/catalog").size == 1 }; rest(); assertNull("nothing else", bill.film); shot("player-cast-nothing-else"); key(ok); assertFalse(panel.open)
         key(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD); assertFalse("they want the film", bill.open); assertNotNull(controls.target)
     }
 
     @Test fun `a film nobody has written the cast of doesn't offer it`() {
-        about = chapters; billed = emptyList(); watching(); key(up); until("asked") { said("/catalog/items/e4").isNotEmpty() }; rest(); assertEquals("", strip.above); key(up); assertTrue(strip.open); assertFalse(bill.open)
+        about = chapters; billed = emptyList(); watching(); key(up); until("asked") { said("/catalog/items/show").isNotEmpty() }; rest(); assertEquals("", strip.above); key(up); assertTrue(strip.open); assertFalse(bill.open)
         key(down, 2); repeat(9) { assertTrue(panel.picked!!.id != "cast"); key(down) }
     }
 
@@ -729,7 +730,7 @@ class PlayerTest {
 
     @Test fun `whoever is in the scene comes first`() {
         recognising(); about = chapters; billed = billed.mapIndexed { i, (n, c) -> n to if (i == 7) "The Owl (voice)" else c }; showing = listOf(2); watching()
-        rest(3_000); assertEquals("the film first, before any of this", 0, said("/catalog/items/e4").size); p.ahead = 60_000
+        rest(3_000); assertEquals("the film first, before any of this", 0, said("/catalog/items/show").size); p.ahead = 60_000
         until("everyone studied who can be") { looper.idleFor(Duration.ofSeconds(1)); studied.size >= 6 }; assertEquals("not her with no picture, nor him who's only heard", setOf(0, 1, 2, 3, 4, 5), studied.flatten().toSet())
         until("a look or two") { looper.idleFor(Duration.ofSeconds(4)); copies >= 2 }; val before = studied.size; rest(); assertEquals("and nothing is said of them", before, studied.size)
         showing = listOf(4, 0); stopIt(); until("known before anyone asks") { scene == listOf("5", "1", "3") }; assertEquals("what's on the screen is asked about first", listOf(4, 0), studied[before])
@@ -739,15 +740,15 @@ class PlayerTest {
         // Somewhere else, with nobody in it.
         key(back); showing = emptyList(); stopIt2(); p.position = 700_000; rest(); key(up, 2); assertEquals("nobody left over from there", "Ada Vale", bill.face!!.name); assertEquals(emptyList<Any>(), scene); assertEquals("all one row", 0, apart)
         // The next time, everyone's known already.
-        val faces = studied.size; key(back); c.pause().stop().destroy(); players.clear(); showing = listOf(3); open(); p.picture(); p.ahead = 60_000; looper.idleFor(Duration.ofSeconds(16)); until("asked who's in it") { said("/catalog/items/e4").size == 2 }; rest()
+        val faces = studied.size; key(back); c.pause().stop().destroy(); players.clear(); showing = listOf(3); open(); p.picture(); p.ahead = 60_000; looper.idleFor(Duration.ofSeconds(16)); until("asked who's in it") { said("/catalog/items/show").size == 2 }; rest()
         stopIt(); until("him") { scene == listOf("4") }; assertTrue("only the film's own pictures were sent", studied.drop(faces).all { it == listOf(3) })
     }
     /** And on again. */
     private fun stopIt2() { key(ok); assertTrue(p.going) }
 
     @Test fun `everyone's face is learnt early on, once the film can spare it`() {
-        recognising(); about = chapters; watching(); looper.idleFor(Duration.ofSeconds(9)); rest(); assertEquals("not while it's still getting going", 0, said("/catalog/items/e4").size)
-        p.ahead = 12_000; looper.idleFor(Duration.ofSeconds(2)); until("before the first quarter of a minute is out") { studied.size >= 7 }; assertEquals(1, said("/catalog/items/e4").size)
+        recognising(); about = chapters; watching(); looper.idleFor(Duration.ofSeconds(9)); rest(); assertEquals("not while it's still getting going", 0, said("/catalog/items/show").size)
+        p.ahead = 12_000; looper.idleFor(Duration.ofSeconds(2)); until("before the first quarter of a minute is out") { studied.size >= 7 }; assertEquals(1, said("/catalog/items/show").size)
         // Someone quicker than that still hears, as each of them is learnt.
         c.pause().stop().destroy(); players.clear(); File(RuntimeEnvironment.getApplication().cacheDir, "faces").deleteRecursively(); showing = listOf(4); thinking = 60; watching(); stopIt(); key(up, 2); until("the one on the screen, first") { scene == listOf("5") && bill.face?.name == "Edie Lund" }
         shot("player-scene-sliding"); rest(400); assertEquals(1, apart); shot("player-scene-one")
@@ -781,9 +782,10 @@ class PlayerTest {
 
     @Test fun `nobody is looked for unless it's been set up`() {
         recognising(); Hub.prefs.edit().remove("faces.url").commit(); about = chapters; watching(); p.ahead = 60_000; looper.idleFor(Duration.ofSeconds(40)); rest(); stopIt(); rest(); key(up, 2); until("the cast") { bill.face != null }; rest()
-        assertEquals(0, copies); assertEquals(0, said("/predict").size); assertEquals(1, said("/catalog/items/e4").size)
-        // Nor in a cartoon, where they're only heard.
-        c.pause().stop().destroy(); recognising(); billed = billed.map { (n, _) -> n to "Somebody (voice)" }; players.clear(); open(); p.picture(); p.ahead = 60_000; looper.idleFor(Duration.ofSeconds(16)); until("asked") { said("/catalog/items/e4").size == 2 }; looper.idleFor(Duration.ofSeconds(30)); stopIt(); rest(); assertEquals(0, copies); assertEquals(0, said("/predict").size)
+        assertEquals(0, copies); assertEquals(0, said("/predict").size); assertEquals(1, said("/catalog/items/show").size)
+        // Nor in a cartoon, where they're only heard. Nothing's so much as copied.
+        c.pause().stop().destroy(); recognising(); kinds = """["Family","Animation"]"""; players.clear(); open(); p.picture(); p.ahead = 60_000; looper.idleFor(Duration.ofSeconds(16)); until("asked") { said("/catalog/items/show").size == 2 }; looper.idleFor(Duration.ofSeconds(30)); stopIt(); rest(); assertEquals(0, copies); assertEquals(0, said("/predict").size)
+        key(up, 2); assertEquals("they're still who's in it", "Ada Vale", bill.face!!.name); rest(); assertEquals(0, copies); assertEquals(0, said("/predict").size)
     }
 
     @Test fun `a child's cast`() {

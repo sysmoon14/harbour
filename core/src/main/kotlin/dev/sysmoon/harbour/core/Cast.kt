@@ -3,8 +3,8 @@ package dev.sysmoon.harbour.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Someone in a film: [part] is who they are in it, and [id] is what Silo knows them by. */
-data class Actor(val id: String, val name: String, val part: String, val picture: String)
+/** Someone in a film: [part] is who they are in it, and [id] is what Silo knows them by. If it's a [cartoon] they're never on the screen. */
+data class Actor(val id: String, val name: String, val part: String, val picture: String, val cartoon: Boolean = false)
 
 /** Who's in a film, and what else there is with them in it. */
 object Cast {
@@ -13,13 +13,24 @@ object Cast {
     /** A larger picture than this is never drawn. */
     const val WIDE = 320
 
+    /** For an episode it's the show that's asked about: the cast is the same, and only the show says what kind of thing it is. */
     fun ask(film: String) = "/catalog/items/$film?photo_width=$WIDE"
 
-    fun of(o: JSONObject, base: String): List<Actor> = o.optJSONArray("cast").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
+    fun of(o: JSONObject, base: String): List<Actor> = cartoon(o).let { drawn -> o.optJSONArray("cast").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
         .filter { it.said("person_id").isNotEmpty() && it.said("name").isNotEmpty() }
         // Someone who plays two parts is still only one face.
         .groupBy { it.said("person_id") }.values.take(MOST)
-        .map { all -> all.first().let { o -> Actor(o.said("person_id"), o.said("name").trim(), all.map { it.said("character").trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", "), SiloCards.address(base, o.said("photo_url"))) } }
+        .map { all -> all.first().let { o -> Actor(o.said("person_id"), o.said("name").trim(), all.map { it.said("character").trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", "), SiloCards.address(base, o.said("photo_url")), drawn) } } }
+
+    /** The parts in a cartoon film are marked as voices, all but a few. In a film with people in it as well, only the drawn ones are. Nobody marks them for a series. */
+    private fun cartoon(o: JSONObject): Boolean {
+        val kinds = o.optJSONArray("genres") ?: return false
+        if ((0 until kinds.length()).none { kinds.optString(it).equals("Animation", true) }) return false
+        if (o.said("type") == "series") return true
+        val parts = o.optJSONArray("cast").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it).said("character") } }
+        return parts.count(::voice) * 2 >= parts.size
+    }
+    fun voice(part: String) = "(voice" in part.lowercase()
 
     fun others(person: String) = "/catalog?source=person&person_id=$person&type=video&sort=-release_date&limit=$MOST&skip_total=true"
 
@@ -30,8 +41,8 @@ object Cast {
     /** Whether they've seen it, or some of it. */
     fun known(card: Card) = card.silo?.seen == true || card.position > 0
 
-    fun json(faces: List<Actor>): String = JSONArray().apply { faces.forEach { put(JSONObject().put("i", it.id).put("n", it.name).put("c", it.part).put("p", it.picture)) } }.toString()
-    fun list(json: String): List<Actor> = JSONArray(json).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { Actor(it.getString("i"), it.getString("n"), it.getString("c"), it.getString("p")) }
+    fun json(faces: List<Actor>): String = JSONArray().apply { faces.forEach { put(JSONObject().put("i", it.id).put("n", it.name).put("c", it.part).put("p", it.picture).put("d", it.cartoon)) } }.toString()
+    fun list(json: String): List<Actor> = JSONArray(json).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { Actor(it.getString("i"), it.getString("n"), it.getString("c"), it.getString("p"), it.optBoolean("d")) }
 
     private fun JSONObject.said(key: String) = optString(key).takeIf { it != "null" }.orEmpty()
 }
