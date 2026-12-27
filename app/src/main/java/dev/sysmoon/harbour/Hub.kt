@@ -131,6 +131,8 @@ object Hub {
     val quick: ExecutorService = pool(1, "search")
     /** Looking beyond the library, which can take Silo a second or two. It mustn't hold up a search of what's here. */
     val wish: ExecutorService = pool(1, "wishes")
+    /** Everything about one title. Somebody is looking at where it goes, so its parts don't wait for each other. */
+    val pages: ExecutorService = pool(3, "pages", Process.THREAD_PRIORITY_DEFAULT)
     /** One more for the background store, so a long download never holds up a row. */
     val slow: ExecutorService = pool(1, "backdrops")
     /** Finding pictures for behind a child's cards. */

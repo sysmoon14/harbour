@@ -67,12 +67,13 @@ data class Card(
     }
 }
 
-/** What the menu for a title can do with it. [from] is why it is on Carry on: "in_progress" or "next_up". */
-data class SiloFacts(val id: String, val type: String, val series: String = "", val from: String = "", val stamp: String = "", val listed: Boolean = false, val seen: Boolean = false) {
+/** What can be done with a title. [from] is why it is on Carry on: "in_progress" or "next_up". [season] and [episode] say where in a show it comes, and are -1 when that means nothing. */
+data class SiloFacts(val id: String, val type: String, val series: String = "", val from: String = "", val stamp: String = "", val listed: Boolean = false, val seen: Boolean = false, val season: Int = -1, val episode: Int = -1) {
     fun toJson(): JSONObject = JSONObject().put("i", id).put("t", type).put("s", series).put("f", from).put("u", stamp).put("l", listed).put("w", seen)
+        .also { if (season >= 0) it.put("n", season); if (episode >= 0) it.put("e", episode) }
 
     companion object {
-        fun of(o: JSONObject) = SiloFacts(o.getString("i"), o.getString("t"), o.optString("s"), o.optString("f"), o.optString("u"), o.optBoolean("l"), o.optBoolean("w"))
+        fun of(o: JSONObject) = SiloFacts(o.getString("i"), o.getString("t"), o.optString("s"), o.optString("f"), o.optString("u"), o.optBoolean("l"), o.optBoolean("w"), o.optInt("n", -1), o.optInt("e", -1))
     }
 }
 
@@ -144,14 +145,13 @@ object SiloCards {
         val art = listOf("backdrop_url", "series_backdrop_url", "poster_url").firstNotNullOfOrNull { k -> o.text(k).takeIf { it.isNotEmpty() } }
         val state = o.optJSONObject("user_state")
         val play = o.text("play_content_id")
-        val does = when { started -> "OK carries on where you stopped."; type == "series" || type == "season" -> if (play.isEmpty()) "OK opens it in Silo." else "OK plays the next episode."; else -> "OK plays it." }
         return Card(
             id = "silo:$id",
             kind = CardKind.TITLE,
             title = title,
             source = "Silo",
             meta = meta.joinToString(" \u00b7 "),
-            hint = "$does Hold OK for more.",
+            hint = "OK tells you more." + if (play.isEmpty() && (type == "series" || type == "season")) "" else if (started) " OK again carries on." else " OK again plays it.",
             art = address(base, art.orEmpty()),
             progress = if (started) (at / length).toFloat() else -1f,
             // Without something to play, a series opens on its own page.
@@ -159,7 +159,8 @@ object SiloCards {
             position = if (started) at else 0.0,
             logo = address(base, o.text("logo_url")),
             silo = SiloFacts(id, type, o.text("series_id").ifEmpty { if (type == "series") id else "" }, o.text("item_source"), o.text("progress_updated_at"),
-                state?.optBoolean("in_watchlist") == true, state?.optBoolean("played") == true),
+                state?.optBoolean("in_watchlist") == true, state?.optBoolean("played") == true,
+                if (episode || type == "season") o.optInt("season_number", -1) else -1, if (episode) o.optInt("episode_number", -1) else -1),
             quality = Quality.of(o.optJSONObject("overlay_summary")),
         )
     }

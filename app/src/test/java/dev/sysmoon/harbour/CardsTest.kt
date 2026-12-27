@@ -13,6 +13,7 @@ import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.setup.SetupActions
 import dev.sysmoon.harbour.ui.Chooser
+import dev.sysmoon.harbour.ui.DetailsPage
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -340,17 +341,26 @@ class CardsTest {
         looper.idleFor(Duration.ofSeconds(1))
         val chooser = find(a.window.decorView, Chooser::class.java)!!
         val ok = KeyEvent.KEYCODE_DPAD_CENTER; val down = KeyEvent.KEYCODE_DPAD_DOWN
-        fun menu(steps: Int) {
+        val page = find(a.window.decorView, DetailsPage::class.java)!!
+        fun more(steps: Int) {
+            if (page.open) a.key(KeyEvent.KEYCODE_BACK)
+            assertFalse(page.open)
             repeat(steps) { a.key(KeyEvent.KEYCODE_DPAD_RIGHT) }
-            a.key(ok, 700)
-            assertEquals("title", chooser.kind)
+            a.key(ok)
+            until("its page") { page.now?.buttons?.lastOrNull()?.id == "more" }
+            repeat(8) { a.key(KeyEvent.KEYCODE_DPAD_RIGHT) }
+            a.key(ok)
+            assertEquals("title", chooser.kind); assertTrue(chooser.open)
+        }
+        fun menu(steps: Int) {
+            more(steps)
             while (chooser.picked!!.id != "tag") { val at = chooser.picked!!.id; a.key(down); assertTrue("it's on the menu", chooser.picked!!.id != at) }
             a.key(ok)
             assertEquals("tag", chooser.kind); assertTrue(chooser.open)
         }
         a.key(KeyEvent.KEYCODE_DPAD_UP); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(down)
         Hub.prefs.edit().putBoolean("cards.on", false).commit()
-        a.key(ok, 700); repeat(12) { a.key(down); assertFalse("nothing about cards where there's no reader", chooser.picked!!.id == "tag") }; a.key(KeyEvent.KEYCODE_BACK)
+        more(0); repeat(12) { a.key(down); assertFalse("nothing about cards where there's no reader", chooser.picked!!.id == "tag") }; a.key(KeyEvent.KEYCODE_BACK)
         Hub.prefs.edit().putBoolean("cards.on", true).commit()
         house.scan("04-CC", reader = "a new one", ago = 5_000); heard()
         menu(0)

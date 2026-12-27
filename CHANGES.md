@@ -1,6 +1,23 @@
 # Changes
 
-## Next: Easier to find your way
+## 0.17.0: A page for every film and show
+
+**Before it plays**
+
+- OK on a film or a show now opens its page before it plays, on every row, in search and on Carry on. OK again plays it, or carries on where you left off. The remote's play button still plays it straight from the row.
+- The page has what it's about, its episodes, the cast and crew, trailers and extras, more like it, and the details. Down goes through them, and Back goes to the top.
+- A show opens at the episode you're on, with a bar on the one you've started and ticks on the ones you've seen. Up from the episodes chooses another series.
+- OK on someone in it shows what else they've been in, without having to start the film first.
+- If you have more than one copy of a film, you can choose which to play, under Details. That needs films to play in Harbour.
+- The page takes the place of the list you got by holding OK. From the start, Watchlist and Mark as watched are buttons on it, and the rest are behind the three dots, including **Put it on a card**. Holding OK opens the same page.
+- A child's screen is as it was: OK plays at once, and holding OK has the short list.
+
+**The first words**
+
+- Films and shows played in Harbour now give a soundbar or amplifier a moment to wake up, so it doesn't miss the first words. The title stays up a little longer while it's sent silence, and then the picture and the sound start together.
+- After a pause it does the same, and carries on from exactly where it stopped instead of going back a few seconds.
+- **Give the sound a head start**, under the gear or on the phone page, says how long. It's 2 seconds on a box connected by HDMI, or a TV that sends its sound out that way, and off on a TV using its own speakers. If words are still missed, go up; if the wait feels long, come down.
+- DTS and Dolby TrueHD sound can't have a head start yet. Those films start straight away, and go back after a pause as they did before.
 
 **On the home screen**
 

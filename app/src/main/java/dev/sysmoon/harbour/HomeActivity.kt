@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.net.Uri
 import android.os.Bundle
@@ -37,6 +38,7 @@ import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.MatchCards
 import dev.sysmoon.harbour.core.Finding
+import dev.sysmoon.harbour.core.HeadStart
 import dev.sysmoon.harbour.core.Heard
 import dev.sysmoon.harbour.core.HomeNav
 import dev.sysmoon.harbour.core.Idling
@@ -107,6 +109,7 @@ class HomeActivity : Activity() {
     private lateinit var dock: Dock
     private lateinit var browse: Browse
     private lateinit var page: WishPage
+    private lateinit var details: Details
     private lateinit var rest: Rest
     private lateinit var toast: Toast
     private lateinit var chooser: Chooser
@@ -163,6 +166,8 @@ class HomeActivity : Activity() {
         chooser = Chooser(this)
         // Whatever is under a screenful of glass needn't be drawn.
         browse.covering = { cover(browsing = it) }
+        details = Details(this, looking)
+        details.page.covering = { cover(telling = it) }
         page = WishPage(this)
         page.covering = { cover(paging = it) }
         // A new version has all its drawing to work out again. The first time, home stays there behind the question while it does.
@@ -182,7 +187,7 @@ class HomeActivity : Activity() {
         curtain = Curtain(this)
         corner = Corner(this)
         val on = Viewer.Views(Banner(this, Hub.art) { time.format(Date(it)) }, Others(this, Hub.art), Panel(this), Lines(this), Typed(this), GuidePage(this, Hub.live.guide), FootballPage(this, Hub.live.matches, Hub.art), corner)
-        listOf(backdrop, on.lines, on.banner, on.others, on.panel, menu, corner, on.football, on.guide, on.typed, browse, page, chooser, curtain, rest, toast).forEach(root::addView)
+        listOf(backdrop, on.lines, on.banner, on.others, on.panel, menu, corner, on.football, on.guide, on.typed, browse, details.page, details.bill, page, chooser, curtain, rest, toast).forEach(root::addView)
         val k = resources.displayMetrics.widthPixels / 1920f
         root.addView(doorstep, FrameLayout.LayoutParams((Doorstep.W * k).toInt(), (Doorstep.H * k).toInt(), Gravity.TOP or Gravity.END).apply { topMargin = (Doorstep.TOP * k).toInt(); rightMargin = (Doorstep.RIGHT * k).toInt() })
         root.isFocusable = true
@@ -198,7 +203,7 @@ class HomeActivity : Activity() {
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
         viewer = Viewer(screen, director, backdrop, on)
         viewer.covering = { cover(guiding = it) }
-        director.clear = { !browse.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up && !viewer.football }
+        director.clear = { !browse.open && !details.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up && !viewer.football }
         window.addOnFrameMetricsAvailableListener(Frames(), Handler(frames.looper))
         takeData()
         Hub.main.post { NightJob.plan(this); summoned(intent) || arrived(intent) }
@@ -231,10 +236,13 @@ class HomeActivity : Activity() {
         Hub.main.removeCallbacks(gone)
         Hub.homePressed = { hasWindowFocus().also { if (it) pressedHome() } }
         Hub.errand = false
+        if (outing) { outing = false; backAt = SystemClock.uptimeMillis() }
         speaking = false
         // Back before it had even covered this, so it never began.
         playing = null
         if (curtain.visibility != View.GONE) uncover()
+        // They may have watched some of it.
+        details.again()
         // Here and not in onStart: Home can come before the next app has covered this screen, which pauses it without ever stopping it.
         Hub.silo.cameHome()
         Hub.gate.hold("home")
@@ -289,6 +297,7 @@ class HomeActivity : Activity() {
         Hub.main.removeCallbacks(gone)
         gone.run()
         viewer.forget()
+        details.end()
         super.onDestroy()
     }
 
@@ -303,19 +312,26 @@ class HomeActivity : Activity() {
     private fun pressedHome() {
         // Home from a channel is the menus, where it carries on in a corner. Home again is the channel.
         if (viewer.full || viewer.guide && viewer.on != null) return viewer.shrink()
+        // Back from a trailer is still them. Home from there could be anybody, and could have come by way of anything.
+        if (outing) { outing = false; Hub.askWho = true; return }
+        if (backAt > 0 && SystemClock.uptimeMillis() - backAt < 700) { backAt = 0; Hub.askWho = true; return askWho() }
         // On the way in from an app this can come first or second. Either way the question stands.
         if (resting) { setResting(false); return askWho() }
         if (aside) setAside(false)
         if (Hub.askWho || chooser.open && chooser.kind in WHO) return
-        if (viewer.small && !chooser.open && !page.open && !browse.open && !moving) return viewer.grow()
+        if (viewer.small && !chooser.open && !page.open && !details.open && !browse.open && !moving) return viewer.grow()
         viewer.shut()
         closeAll()
         moving = false
         if (nav.reset()) draw()
     }
 
+    /** They're off watching a trailer somewhere else, and when they were last back from one. */
+    private var outing = false
+    private var backAt = 0L
+
     /** Whatever is open over the menus. */
-    private fun closeAll() { chooser.close(); page.close(); deafen(); browse.close() }
+    private fun closeAll() { chooser.close(); page.close(); details.close(); deafen(); browse.close() }
 
     /** Home was held on a reminder, or on a goal: here is its channel, or its match. */
     private fun summoned(intent: Intent): Boolean {
@@ -344,14 +360,13 @@ class HomeActivity : Activity() {
         // Whoever it is has a PIN, and hasn't entered it. That comes first.
         if (Hub.silo.locked) return false
         Hub.askWho = false
-        page.close()
-        deafen()
-        browse.close()
-        chooser.close()
+        // Its page has the screen to itself, so whatever was on goes on in its corner.
+        if (viewer.full || viewer.guide && viewer.on != null) viewer.shrink() else viewer.shut()
+        closeAll()
         takeData(now = true)
         Hub.silo.find(title) { found ->
             val card = found?.firstOrNull { it.silo?.id == id }
-            if (card != null) aboutTitle(card) else toast.say(if (found == null) "Silo isn't answering" else "$title is in Films & shows")
+            if (card != null) more(card) else toast.say(if (found == null) "Silo isn't answering" else "$title is in Films & shows")
         }
         return true
     }
@@ -363,20 +378,23 @@ class HomeActivity : Activity() {
     private var underChooser = false
     private var underPage = false
     private var underGuide = false
-    private fun cover(browsing: Boolean = underBrowse, choosing: Boolean = underChooser, paging: Boolean = underPage, guiding: Boolean = underGuide) {
+    private var underDetails = false
+    private fun cover(browsing: Boolean = underBrowse, choosing: Boolean = underChooser, paging: Boolean = underPage, guiding: Boolean = underGuide, telling: Boolean = underDetails) {
         underBrowse = browsing
         underChooser = choosing
         underPage = paging
         underGuide = guiding
+        underDetails = telling
         // While a channel is on they stay away, whatever closes behind it.
-        menu.visibility = if (browsing || choosing || guiding || away && menu.alpha == 0f) View.INVISIBLE else View.VISIBLE
-        browse.alpha = if (choosing || paging) 0f else 1f
-        if (browsing) director.hush() else if (!choosing) director.again()
+        menu.visibility = if (browsing || choosing || guiding || telling || away && menu.alpha == 0f) View.INVISIBLE else View.VISIBLE
+        browse.alpha = if (choosing || paging || telling) 0f else 1f
+        for (v in arrayOf(details.page, details.bill)) v.alpha = if (choosing || paging) 0f else 1f
+        if (browsing || telling) director.hush() else if (!choosing) director.again()
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_BACKGROUND) { Hub.art.trim(); Hub.house.pictures.clear() }
+        if (level >= TRIM_MEMORY_BACKGROUND) { Hub.art.trim(); Hub.house.pictures.clear(); details.trim() }
     }
 
     // Presses.
@@ -426,6 +444,7 @@ class HomeActivity : Activity() {
             if (down && chooser.open) { if (!turned(dir, e.repeatCount == 0)) chooser.move(dir) }
             else if (down && viewer.guide) { if (viewer.move(dir)) timed(e) }
             else if (down && page.open) { if (page.move(dir)) timed(e) }
+            else if (down && details.open) { if (details.move(dir)) timed(e) }
             else if (down && browse.open) { if (browse.move(dir)) timed(e) }
             else if (down && moving) { if (dir == Dir.LEFT || dir == Dir.RIGHT) shift(dir) }
             // Inside the controls their own highlight moves. Up from the top row falls through, and leaves them.
@@ -450,6 +469,7 @@ class HomeActivity : Activity() {
                 if (!down) return true
                 if (chooser.open) { if (chooser.kind == "pin") whosWatching() else if (chooser.kind == "idle" || chooser.kind == LiveSettings.TOP) settings(at = chooser.kind) else if (!tuning.back(chooser.kind)) { chooser.close(); takeData(now = true) } }
                 else if (page.open) page.close()
+                else if (details.open) { if (!details.back()) details.close() }
                 else if (ears.on) deafen()
                 else if (browse.open) {
                     if (browse.kind != Browse.Kind.COLLECTION && !browse.typing) browse.letters()
@@ -462,11 +482,11 @@ class HomeActivity : Activity() {
                 return true
             }
             KeyEvent.KEYCODE_MENU -> {
-                if (down && !chooser.open && !page.open && !moving) settings()
+                if (down && !chooser.open && !page.open && !details.open && !moving) settings()
                 return true
             }
             KeyEvent.KEYCODE_SEARCH -> {
-                if (down && e.repeatCount == 0 && !chooser.open && !page.open && !moving) search()
+                if (down && e.repeatCount == 0 && !chooser.open && !page.open && !details.open && !moving) search()
                 return true
             }
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> if (viewer.small) {
@@ -475,7 +495,7 @@ class HomeActivity : Activity() {
             }
             KeyEvent.KEYCODE_MEDIA_STOP -> if (viewer.small) { if (down) viewer.stop(); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                if (down && e.repeatCount == 0 && !chooser.open && !moving) highlighted()?.takeIf { it.kind == CardKind.TITLE }?.let(::open)
+                if (down && e.repeatCount == 0 && !chooser.open && !page.open && !moving) { if (details.open) details.play() else highlighted()?.takeIf { it.kind == CardKind.TITLE }?.let(::open) }
                 return true
             }
         }
@@ -492,7 +512,7 @@ class HomeActivity : Activity() {
             if (back) digit("back") else if (c in '0'..'9') digit(c.toString()) else return false
             return true
         }
-        if (moving || dock.up || page.open) return false
+        if (moving || dock.up || page.open || details.open) return false
         if (!back && (c == null || !c.isLetterOrDigit() && c != ' ')) return false
         if (!browse.open || browse.kind == Browse.Kind.COLLECTION) { if (back || c == ' ') return false; search() }
         spell(if (back) Finding.BACK else if (c == ' ') Finding.SPACE else c.toString())
@@ -511,9 +531,10 @@ class HomeActivity : Activity() {
         if (chooser.open) { if (!long) picked(); return }
         if (viewer.guide) return viewer.press(long)
         if (page.open) { if (!long) decide(page.press()); return }
+        if (details.open) { if (!long) details.press(); return }
         if (browse.open) {
             if (browse.typing) { if (!long) browse.key?.let { if (it == Finding.SPEAK) speak() else spell(it) } }
-            else browse.picked?.let { deafen(); if (browse.kind == Browse.Kind.ICONS) { browse.close(); wear(it.art) } else if (long) more(it) else if (!remind(it)) open(it) }
+            else browse.picked?.let { deafen(); if (browse.kind == Browse.Kind.ICONS) { browse.close(); wear(it.art) } else if (long) more(it) else if (!remind(it)) look(it) }
             return
         }
         if (moving) { if (!long) settle(); return }
@@ -533,7 +554,7 @@ class HomeActivity : Activity() {
                 !Hub.silo.ready -> setUp()
                 Hub.silo.locked -> whosWatching()
             }
-            Zone.RAIL -> highlighted()?.let { if (long) more(it) else open(it) }
+            Zone.RAIL -> highlighted()?.let { if (long) more(it) else look(it) }
             Zone.ROOM -> dock.press(long)
         }
     }
@@ -565,6 +586,7 @@ class HomeActivity : Activity() {
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
             if (Hub.silo.ready) Choice("direct", "Play films in Harbour (trial)", if (Hub.silo.player.on) "On" else "Off", turns = true) else null,
             if (Hub.silo.ready && Hub.silo.player.on) Choice("rewind", "After a pause, go back", Rewind.said(Hub.silo.player.rewind), turns = true) else null,
+            if (Hub.silo.ready && Hub.silo.player.on) Choice("lead", "Give the sound a head start", HeadStart.said(Hub.silo.player.lead), turns = true) else null,
             if (FrontDoor.ours(this)) Choice("other", "Use a different home screen") else Choice("ours", "Make Harbour the home screen"))
         return if (newFirst) listOf(version) + rest else rest + version
     }
@@ -601,6 +623,7 @@ class HomeActivity : Activity() {
         if (what == "direct") { Hub.silo.player.on = !Hub.silo.player.on; return chooser.update(settingsNow()) }
         if (what == LiveSettings.TOP) return tuning.open()
         if (what == "rewind") { Hub.silo.player.run { rewind = Idling.after(Rewind.ALL, rewind, by) }; return chooser.update(settingsNow()) }
+        if (what == "lead") { Hub.silo.player.run { lead = Idling.after(HeadStart.ALL, lead, by) }; return chooser.update(settingsNow()) }
         if (what == "look") return Hub.updates.look(now = true) { ok ->
             toast.say(if (!ok) "GitHub isn't answering" else if (Hub.updates.ready == null) "This is the latest version" else "Harbour ${Hub.updates.ready!!.version} is ready")
             if (chooser.open && chooser.kind == "settings") chooser.update(settingsNow(), Hub.updates.line)
@@ -630,6 +653,7 @@ class HomeActivity : Activity() {
         Hub.askWho = false
         if (!Hub.silo.ready) return
         page.close()
+        details.close()
         browse.close()
         if (moving) settle()
         if (dock.up) lower()
@@ -667,6 +691,7 @@ class HomeActivity : Activity() {
     private fun welcome() {
         nav.reset()
         page.close()
+        details.close()
         browse.close()
         // What somebody else had on isn't for a child.
         if (Hub.silo.young) viewer.leave(quietly = true)
@@ -781,8 +806,11 @@ class HomeActivity : Activity() {
 
     /** One that isn't in the library: what it is first, and then whether to ask for it. */
     private fun wish(card: Card) {
-        val w = Hub.wishes.of(card) ?: return
-        page.show(w, Hub.art.card(card)?.bitmap)
+        wish(Hub.wishes.of(card) ?: return, Hub.art.card(card)?.bitmap)
+    }
+
+    private fun wish(w: Wanted, small: Bitmap?) {
+        page.show(w, small)
         val wide = w.backdrop.isNotEmpty()
         Wanted.picture(w.backdrop.ifEmpty { w.poster }, if (wide) Wanted.LARGE else Wanted.SMALL).takeIf { it.isNotEmpty() }?.let { url ->
             Hub.art.wide(url, if (wide) 1280 else 560, if (wide) 720 else 840) { page.picture(w.id, it) }
@@ -949,6 +977,7 @@ class HomeActivity : Activity() {
                 chooser.close()
                 about?.let { act(choice.id, it) }
             }
+            Details.SEASONS -> { chooser.close(); details.turn(choice.id) }
             "later" -> if (choice.id == "more") tuned?.let(viewer::about) else tune(choice.id)
             "tag" -> if (choice.id == "way") { ways = ways.drop(1) + ways.first(); chooser.update(cardChoices()) } else { chooser.close(); takeData(now = true) }
             "apps" -> {
@@ -1012,12 +1041,53 @@ class HomeActivity : Activity() {
         }
     }
 
-    /** Everything a title can do, for a long press. */
+    /** OK on a card. A film or a show says more about itself first, and anything else just does what it does. A child's play at once, as they always have. */
+    private fun look(card: Card) = if (card.kind == CardKind.TITLE && card.silo != null && !Hub.silo.young) details.open(card) else open(card)
+
+    private val looking = object : Details.Home {
+        override fun play(card: Card, fresh: Boolean, file: String) = open(card, fresh, file)
+        override fun behind(card: Card) = director.kept(card) to director.behind(card).second
+        override fun wish(w: Wanted) { wish(Hub.wishes.note(w), null) }
+        override fun elsewhere(ways: List<Intent>): Boolean {
+            Hub.errand = true
+            outing = ways.any { runCatching { startActivity(it) }.isSuccess }
+            if (!outing) Hub.errand = false
+            return outing
+        }
+        override fun choose(kind: String, title: String, choices: List<Choice>, start: Int) = chooser.show(kind, title, "", Chooser.Shape.LIST, choices, start)
+        override fun silo(card: Card) { whole = card; act("page", card) }
+        override fun say(what: String) = toast.say(what)
+        override fun changed(card: Card) = browse.swap(card)
+
+        /** The ones on the page itself aren't said again. */
+        override fun more(card: Card?, whole: Card) {
+            // As it is on Carry on now. What was pressed to get here may have been watched since.
+            val from = Hub.shelves[Hub.CARRY_ON].asSequence().flatMap { it.cards }.mapNotNull { it.silo }.firstOrNull { it.id == whole.silo?.id || it.series.isNotEmpty() && it.series == whole.silo?.id }
+            val f = card?.silo
+            about = card ?: whole
+            this@HomeActivity.whole = whole
+            leaving = from?.takeIf { it.from == "next_up" && it.series.isNotEmpty() || it.from == "in_progress" && it.stamp.isNotEmpty() }
+            chooser.show("title", whole.title, "", Chooser.Shape.LIST, listOfNotNull(
+                if (f?.type == "episode") Choice("seen", "Mark episode ${f.episode} as ${if (f.seen) "not watched" else "watched"}") else null,
+                if (Hub.silo.player.on && card != null) Choice("silo", "Play it in Silo") else null,
+                Choice("page", "Open its page in Silo"),
+                if (Hub.tags.able) Choice("tag", "Put it on a card") else null,
+                if (leaving != null) Choice("drop", if (from?.type == "episode") "Take this show off Carry on" else "Take off Carry on") else null))
+        }
+    }
+    /** The film or show the list is about, when what would play is only part of it. */
+    private var whole: Card? = null
+    /** Why it's on Carry on, if it can be taken off. */
+    private var leaving: SiloFacts? = null
+
+    /** What's in the list for a title: everything it can do for a child, who has no page to look at, and whatever is seldom wanted for anyone else. */
     private var about: Card? = null
 
     private fun aboutTitle(card: Card) {
         val f = card.silo ?: return open(card)
         about = card
+        whole = card
+        leaving = f
         val show = f.type == "series" || f.type == "season"
         chooser.show("title", card.title, card.meta, Chooser.Shape.LIST, listOfNotNull(
             if (card.target.isEmpty()) null else Choice("play", if (card.position > 0) "Carry on" else if (show) "Play the next episode" else "Play"),
@@ -1036,16 +1106,17 @@ class HomeActivity : Activity() {
         fun said(yes: String, next: SiloFacts?): (Boolean) -> Unit = { ok ->
             toast.say(if (ok) yes else "Silo didn't answer")
             if (ok && next != null) browse.swap(card.copy(silo = next))
+            if (ok) details.again()
         }
         when (what) {
             "play" -> open(card)
             "start" -> open(card.copy(position = 0.0), fresh = true)
             "silo" -> { director.stop(); if (Hub.silo.play(card, checkNotNull(Hub.silo.profile))) playing = card else toast.say("Silo isn't on this TV") }
             "tag" -> putOnCard(card)
-            "page" -> runCatching { startActivity(Hub.silo.page(card)) }.onFailure { toast.say("Silo wouldn't open") }
+            "page" -> runCatching { startActivity(Hub.silo.page(whole ?: card)) }.onFailure { toast.say("Silo wouldn't open") }
             "want" -> Hub.silo.want(card, !f.listed, said(if (f.listed) "Off your watchlist" else "On your watchlist", f.copy(listed = !f.listed)))
             "seen" -> Hub.silo.seen(card, !f.seen, said(if (f.seen) "Marked as not watched" else "Marked as watched", f.copy(seen = !f.seen)))
-            "drop" -> { Hub.silo.drop(card, said("Off Carry on until you play it again", null)); takeData(now = true) }
+            "drop" -> { Hub.silo.drop(leaving?.let { card.copy(id = "silo:${it.id}", silo = it) } ?: card, said("Off Carry on until you play it again", null)); takeData(now = true) }
         }
     }
 
@@ -1100,7 +1171,8 @@ class HomeActivity : Activity() {
         takeData(now = true)
     }
 
-    private fun open(card: Card, fresh: Boolean = false) {
+    /** Opens it now, whatever it is. A film plays: [fresh] from the beginning, and from [file] if they've chosen a copy. */
+    private fun open(card: Card, fresh: Boolean = false, file: String = "") {
         if (card.id == Apps.CHOOSE.id) return chooseApps()
         if (card.kind == CardKind.COLLECTION) return lookInside(card)
         if (card.kind == CardKind.WISH) return wish(card)
@@ -1117,7 +1189,7 @@ class HomeActivity : Activity() {
                 CardKind.TITLE -> {
                     val who = checkNotNull(Hub.silo.profile)
                     if (card.target.isEmpty()) startActivity(Hub.silo.page(card))
-                    else if (Hub.silo.player.on && !Hub.silo.locked) { Hub.errand = true; film(card, who, fresh) }
+                    else if (Hub.silo.player.on && !Hub.silo.locked) { Hub.errand = true; film(card, who, fresh, file) }
                     else check(Hub.silo.play(card, who))
                 }
                 CardKind.INPUT -> startActivity(Inputs.open(card))
@@ -1184,21 +1256,21 @@ class HomeActivity : Activity() {
     }
 
     /** Harbour's own player takes a moment to come up, so the film's picture and name do now, just as it will have them. */
-    private fun film(card: Card, who: Profile, fresh: Boolean) {
+    private fun film(card: Card, who: Profile, fresh: Boolean, file: String) {
         val (files, ready) = director.behind(card)
-        startActivity(Hub.silo.player.open(card, who, fresh, files))
+        startActivity(Hub.silo.player.open(card, who, fresh, files, file))
         curtain.title = card.title
         curtain.logo = Hub.art.lettering(card)
         curtain.hold = curtain.logo == null && Hub.art.coming(card)
         curtain.who = who
         curtain.face = Hub.art.face(who)
         curtain.show(files, ready)
-        for (v in arrayOf(menu, browse, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
+        for (v in arrayOf(menu, browse, details.page, details.bill, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
     }
 
     private fun uncover() {
         curtain.away()
-        for (v in arrayOf(menu, browse, chooser)) { v.animate().cancel(); v.alpha = 1f }
+        for (v in arrayOf(menu, browse, details.page, details.bill, chooser)) { v.animate().cancel(); v.alpha = 1f }
         cover()
     }
 
@@ -1206,7 +1278,7 @@ class HomeActivity : Activity() {
     private var playing: Card? = null
 
     private fun more(card: Card) = when {
-        card.kind == CardKind.TITLE -> aboutTitle(card)
+        card.kind == CardKind.TITLE -> if (Hub.silo.young) aboutTitle(card) else look(card)
         card.kind == CardKind.APP && !browse.open -> aboutApp(card)
         card.kind == CardKind.CHANNEL && !Hub.silo.young -> later(card)
         else -> open(card)
@@ -1224,6 +1296,8 @@ class HomeActivity : Activity() {
             draw()
             return
         }
+        // Something has been watched or marked, and whatever is open may say so.
+        if (Hub.shelves[Hub.CARRY_ON] !== shown[Hub.CARRY_ON]) details.again()
         for (tab in shown.indices) {
             val next = Hub.shelves[tab]
             if (next === shown[tab]) continue
@@ -1243,7 +1317,7 @@ class HomeActivity : Activity() {
         if (child == dressed && child == Kit.young) return
         dressed = child
         Kit.dress(child)
-        for (layer in listOf(top, headline, tabs, rail, dock, browse, page, chooser, curtain, rest, toast, corner)) layer.dress()
+        for (layer in listOf(top, headline, tabs, rail, dock, browse, details.page, details.bill, page, chooser, curtain, rest, toast, corner)) layer.dress()
         director.young = child
     }
 
@@ -1297,6 +1371,7 @@ class HomeActivity : Activity() {
         if (curtain.up && curtain.hold) playing?.let(Hub.art::lettering)?.let { curtain.logo = it; curtain.hold = false }
         if (chooser.open) chooser.invalidate()
         if (browse.open) browse.invalidate()
+        if (details.open) details.page.invalidate()
         dock.show(Hub.house.room, Hub.chips, Hub.cameras, Hub.house.note)
         dock.next = if (f.zone == Zone.RAIL || f.zone == Zone.TABS) below(rows.drop(nav.shelf + 1)) else ""
         if (dock.up != (f.zone == Zone.ROOM)) {
@@ -1351,7 +1426,7 @@ class HomeActivity : Activity() {
      * for two frames it's a shade less than solid, which takes the graphics chip some work the first time and can't be seen.
      */
     private val rehearse = Runnable {
-        if (resting || aside || moving || chooser.open || browse.open || !dock.rehearse()) return@Runnable
+        if (resting || aside || moving || chooser.open || details.open || browse.open || !dock.rehearse()) return@Runnable
         val all = listOf(headline, tabs, rail, top).filter { it.alpha == 1f }
         for (v in all) v.alpha = .99f
         rail.postOnAnimation { rail.postOnAnimation { for (v in all) if (v.alpha == .99f) v.alpha = 1f } }
@@ -1360,7 +1435,7 @@ class HomeActivity : Activity() {
     /** Left alone for a few seconds, everything dims where it is, the picture too, as if the lights had gone down. It comes back quicker than it went. */
     private fun setAside(on: Boolean) {
         if (on == aside) return
-        if (on && (resting || chooser.open || browse.open || dock.up || moving || viewer.guide || Hub.askWho)) return
+        if (on && (resting || chooser.open || details.open || browse.open || dock.up || moving || viewer.guide || Hub.askWho)) return
         // Nothing to see yet. There may be in a moment.
         if (on && !director.scenic) { Hub.main.postDelayed(drift, 5_000); return }
         aside = on
@@ -1389,7 +1464,7 @@ class HomeActivity : Activity() {
         resting = on
         // Left alone this long, whoever ends it may be someone else, however they do it.
         if (!on) Hub.askWho = true
-        if (on) { chooser.close(); page.close(); browse.close(); if (moving) settle(); if (dock.up) lower() }
+        if (on) { chooser.close(); page.close(); details.close(); browse.close(); if (moving) settle(); if (dock.up) lower() }
         if (!on) standUp()
         director.rest(on)
         rest.visibility = View.VISIBLE

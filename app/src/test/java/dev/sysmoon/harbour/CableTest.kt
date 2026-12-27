@@ -10,6 +10,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import dev.sysmoon.harbour.play.Overture
 import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.play.Talents
 import org.junit.After
@@ -45,7 +46,7 @@ class CableTest {
 
     private fun until(what: String, ok: () -> Boolean) {
         repeat(300) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); if (ok()) return; Thread.sleep(10) }
-        throw AssertionError("Never happened: $what. ${player?.playerError}")
+        throw AssertionError("Never happened: $what. ${player?.playerError}", player?.playerError)
     }
 
     @After fun stop() { player?.release(); silo.close() }
@@ -55,7 +56,7 @@ class CableTest {
 
     @Test fun `sound that goes with HDMI comes back with it`() {
         plug(true)
-        val p = PlayerActivity.make(app, PlayerActivity.Picker(app)).also { player = it }
+        val p = PlayerActivity.make(app, PlayerActivity.Picker(app), Overture(app) {}).also { player = it }
         fun heard() = p.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
         p.setMediaItem(MediaItem.fromUri(silo.url + "/film"))
         p.prepare()
@@ -72,7 +73,7 @@ class CableTest {
     @Test fun `sound that's left out while HDMI is away never goes wrong, and is there when it's wanted`() {
         plug(true)
         val picker = PlayerActivity.Picker(app)
-        val p = PlayerActivity.make(app, picker).also { player = it }
+        val p = PlayerActivity.make(app, picker, Overture(app) {}).also { player = it }
         fun heard() = p.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
         picker.hush(true)
         p.setMediaItem(MediaItem.fromUri(silo.url + "/film"))
@@ -83,6 +84,26 @@ class CableTest {
         picker.hush(false)
         until("the sound") { heard() }
         assertTrue(p.playerError == null)
+    }
+
+    @Test fun `silence goes out first, by the same way as the film's sound`() {
+        plug(true)
+        val written = java.util.concurrent.CopyOnWriteArrayList<Pair<Any, ByteArray>>()
+        val hear = ShadowAudioTrack.OnAudioDataWrittenListener { track, data, _ -> written += track to data }
+        ShadowAudioTrack.addAudioDataListener(hear)
+        ShadowAudioTrack.addAllowedNonPcmEncoding(AudioFormat.ENCODING_E_AC3)
+        try {
+            val quiet = app.assets.open("hush/6.eac3").use { it.readBytes() }
+            val o = Overture(app) {}.apply { lasting(1_000); ask() }
+            val p = PlayerActivity.make(app, PlayerActivity.Picker(app), o).also { player = it }
+            p.setMediaItem(MediaItem.fromUri(silo.url + "/film")); p.playWhenReady = true; p.prepare()
+            until("some of the film's own") { written.sumOf { it.second.size } > 32 * quiet.size + SILENCE.size }
+            val all = written.fold(ByteArray(0)) { a, b -> a + b.second }
+            for (i in 0 until 32) org.junit.Assert.assertArrayEquals("piece $i", quiet, all.copyOfRange(i * quiet.size, (i + 1) * quiet.size))
+            org.junit.Assert.assertArrayEquals("then the film", SILENCE, all.copyOfRange(32 * quiet.size, 32 * quiet.size + SILENCE.size))
+            org.junit.Assert.assertEquals("without a break", 1, written.map { it.first }.distinct().size)
+            assertTrue(o.able); assertTrue("${p.playerError}", p.playerError == null)
+        } finally { ShadowAudioTrack.removeAudioDataListener(hear); ShadowAudioTrack.clearAllowedNonPcmEncodings() }
     }
 
     private companion object {

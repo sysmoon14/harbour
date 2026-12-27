@@ -19,6 +19,8 @@
 <label class="pick first" id="ask-l" hidden><input type="checkbox" id="ask"><span>Ask who's watching when you come home or wake the TV</span></label>
 <label class="pick" id="only-l" hidden><input type="checkbox" id="only"><span>Show only Silo on a child's profile, without Live TV or Apps</span></label>
 <label class="pick" id="direct-l" hidden><input type="checkbox" id="direct"><span>Play films in Harbour itself (trial)</span></label>
+<label id="lead-l" hidden>Give the sound a head start<select id="lead"></select></label>
+<p id="lead-h" hidden>For a soundbar or amplifier that misses the first words. The picture waits this long while it wakes, before a film and after a pause.</p>
 <label id="rewind-l" hidden>After a pause, go back<select id="rewind"></select></label>
 <form id="silo"><label>Server address<input id="silo-url" type="url" placeholder="http://192.168.1.10:8096" required></label><button>Sign in</button><p class="err" role="alert"></p></form>
 <p>If Silo asks who's watching each time, open Silo's settings on this TV and set Profile Selection to Automatic. Harbour then picks the profile for you.</p>
@@ -31,7 +33,7 @@
 <details id="d-cards"><summary><h2>Cards you tap</h2><span class="tag" id="t-cards"></span></summary><div>
 <p>With a card reader by this TV that Home Assistant knows about, a tap of a card plays a film or show, over whatever is on.</p>
 <label class="pick first"><input type="checkbox" id="play-cards"><span>Play cards on this TV</span></label>
-<div id="cards-on" hidden><p>To set one up, hold OK on a film or show on the TV, choose Put it on a card, then tap the card. One left on the reader plays once. To play it again, take it off for ten seconds first.</p>
+<div id="cards-on" hidden><p>To set one up, open a film or show on the TV, choose Put it on a card from the three dots, then tap the card. One left on the reader plays once. To play it again, take it off for ten seconds first.</p>
 <label>Cards play as<select id="cards-who"></select></label>
 <label id="unless-l" hidden>Ignore cards over other apps while this is on<select id="unless"></select></label>
 <label>If a card turns the TV on, start the film<select id="cards-wait"></select></label>
@@ -126,7 +128,7 @@ function show(s) {
   $('who').hidden = !s.silo.profiles.length;
   options($('profile'), s.silo.profiles.map(p => [p.id, p.name + (p.pin ? ' (has a PIN)' : '')]), s.silo.profile);
   $('last').textContent = s.silo.last;
-  $('direct-l').hidden = !s.silo.ready; $('direct').checked = s.silo.direct; $('rewind-l').hidden = $('tmdb').hidden = !s.silo.ready || !s.silo.direct; $('tm-key').placeholder = s.silo.tmdb ? 'Saved. Leave empty to keep it.' : ''; $('tm-none').hidden = !s.silo.tmdb; options($('rewind'), listed(s.silo.rewinds), s.silo.rewind);
+  $('direct-l').hidden = !s.silo.ready; $('direct').checked = s.silo.direct; $('rewind-l').hidden = $('lead-l').hidden = $('lead-h').hidden = $('tmdb').hidden = !s.silo.ready || !s.silo.direct; $('tm-key').placeholder = s.silo.tmdb ? 'Saved. Leave empty to keep it.' : ''; $('tm-none').hidden = !s.silo.tmdb; options($('rewind'), listed(s.silo.rewinds), s.silo.rewind); options($('lead'), listed(s.silo.leads), s.silo.lead);
   $('ask-l').hidden = s.silo.profiles.length < 2; $('ask').checked = s.silo.ask;
   $('only-l').hidden = !s.silo.profiles.some(p => p.child); $('only').checked = s.silo.only;
 
@@ -288,6 +290,7 @@ form('photos', async () => show(await call('/api/photos', {picks: [...$('picks')
 saves('keep', '/api/keep', e => ({on: e.checked}));
 saves('direct', '/api/direct', e => ({on: e.checked}));
 saves('rewind', '/api/direct', e => ({rewind: +e.value}));
+saves('lead', '/api/direct', e => ({lead: +e.value}));
 saves('ask', '/api/people', e => ({ask: e.checked}));
 saves('only', '/api/people', e => ({only: e.checked}));
 saves('early', '/api/updates', e => ({early: e.checked}));

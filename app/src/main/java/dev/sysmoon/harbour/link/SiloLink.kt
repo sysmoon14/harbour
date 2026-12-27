@@ -10,14 +10,19 @@ import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.About
 import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.Cast
 import dev.sysmoon.harbour.core.CastFilm
 import dev.sysmoon.harbour.core.CastRefused
 import dev.sysmoon.harbour.core.CastSender
 import dev.sysmoon.harbour.core.CastSocket
+import dev.sysmoon.harbour.core.Episode
 import dev.sysmoon.harbour.core.Row
+import dev.sysmoon.harbour.core.Series
 import dev.sysmoon.harbour.core.SiloCards
 import dev.sysmoon.harbour.core.SiloHandoff
+import dev.sysmoon.harbour.play.Frames
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetAddress
@@ -198,6 +203,24 @@ class SiloLink(private val context: Context) {
                 .onFailure { Log.w("Harbour", "Silo titles: ${it.message}") }.getOrNull()
             // Whoever is watching now may not be allowed what the last person was.
             Hub.main.post { if (showing(who)) found(cards) }
+        }
+    }
+
+    // Everything about one title, for a page of its own. Each part comes when it does, and null means Silo didn't answer.
+
+    fun about(id: String, got: (About?) -> Unit) = tell("/catalog/items/${Uri.encode(id)}?photo_width=${Cast.WIDE}&still_width=${Frames.WIDE}&backdrop_width=${Art.WIDE}&logo_width=${Art.LOGO_W}", got) { About.of(it, base) }
+    fun episode(id: String, got: (Episode?) -> Unit) = tell("/catalog/items/${Uri.encode(id)}?still_width=${Frames.WIDE}", got) { Episode.of(it, base) }
+    fun series(show: String, got: (List<Series>?) -> Unit) = tell("/catalog/series/${Uri.encode(show)}/seasons", got) { Series.list(it) }
+    fun episodes(show: String, series: Int, got: (List<Episode>?) -> Unit) = tell("/catalog/series/${Uri.encode(show)}/seasons/$series/episodes?still_width=${Frames.WIDE}", got) { Episode.list(it, base) }
+    fun alike(id: String, got: (List<Card>?) -> Unit) = tell("/recommendations/similar/${Uri.encode(id)}?limit=20&backdrop_width=${Frames.WIDE}&poster_width=${Frames.WIDE}&logo_width=${Art.LOGO_W}", got) { o ->
+        SiloCards.titles(o.optJSONArray("items") ?: JSONArray(), base).filter { it.silo?.id != id }.distinctBy { it.id }
+    }
+
+    private fun <T> tell(path: String, got: (T?) -> Unit, read: (JSONObject) -> T?) {
+        val who = profile?.takeIf { ready && open(it) } ?: return got(null)
+        Hub.pages.execute {
+            val said = runCatching { read(call(path, who.id, null)) }.onFailure { Log.w("Harbour", "About a title: ${it.message}") }.getOrNull()
+            Hub.main.post { if (showing(who)) got(said) }
         }
     }
 

@@ -59,7 +59,17 @@ The phone page can also give a child's profile only Silo: no Live TV, no Apps, a
 
 * **Carry on** is what each person is part way through.
 * **Films & shows** has the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. A collection opens into a grid of everything in it.
-* Hold OK on a title for more: play from the beginning, open its page in Silo, mark it as watched, or take it off Carry on.
+* OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row.
+
+### A title's page
+
+* The top says what it is, with buttons to play it, start again from the beginning, watch the trailer, put it on your watchlist or mark it as watched. The three dots have the rest: play it in Silo, open its page there, put it on a card, or take it off Carry on.
+* Down goes through the episodes of a show, the cast and crew, the extras, more like it, and the details. Back goes to the top, and then to where you were.
+* A show opens at the episode you're on. Up from the episodes chooses another series.
+* OK on someone in it shows what else they've been in, as it does while a film is playing.
+* If you have more than one copy of a film, the details are where to choose which to play. That's for films that play in Harbour itself.
+* A trailer or an extra Silo has plays in Harbour. One it only knows from YouTube opens there, and has the film's own picture until then, so nothing is fetched from YouTube just by looking.
+* On a child's screen OK plays the title at once, and holding OK shows a short list instead.
 
 ## Search
 
@@ -78,7 +88,8 @@ Choosing a film opens Silo, finds its SiloCast receiver on this TV, and asks it 
 **Or play it in Harbour (trial).** Turn on **Play films in Harbour (trial)** from the gear at the top, and films and shows play in Harbour's own player, always on the profile you chose, with no hand-off. Silo still decides what may be watched and how it is sent, and keeps your place. Anything that won't play goes to Silo's app by itself.
 
 * OK brings up the controls, and OK again pauses. Left and right skip, with a picture of where you'll land.
-* After a pause it goes back 3 seconds, so a sound system that has gone to sleep doesn't miss anything. **After a pause, go back**, under the gear, changes that for each TV.
+* A soundbar or amplifier often takes a moment to wake, and misses the first words. So before a film, and after a pause, it's sent silence for 2 seconds while the picture waits, and then they start together. **Give the sound a head start**, under the gear, changes how long for each TV. It's off to begin with on a TV using its own speakers.
+* DTS and Dolby TrueHD can't have that yet. With those, or with it off, a film goes back 3 seconds after a pause instead. **After a pause, go back** changes that.
 * Up opens the chapters, or even scenes where a film has no good ones.
 * Up again shows who's in it, with their faces. OK on someone shows what else you have with them in it, starting with what you've seen, which has a tick. OK on one of those plays it instead, or puts it on your watchlist. For a series it's the main cast, as Silo doesn't say who is in each episode.
 * With a free key from TMDB, OK on someone shows what they're best known for first, whether or not you have it. [Setting that up](#what-you-know-them-from) takes a minute.
@@ -149,7 +160,7 @@ Turning it off on the phone page stops them. To remove the TV from Home Assistan
 
 With an NFC reader by the TV that Home Assistant knows about, such as an ESPHome one, a card can play a film. Hold it to the reader and the film starts, over whatever is on.
 
-* Turn on **Play cards on this TV** on the phone page. Then hold OK on a film or show, choose **Put it on a card**, and tap the card. That also says which reader is this TV's, so one in another room doesn't play here.
+* Turn on **Play cards on this TV** on the phone page. Then open a film or show, choose **Put it on a card** from the three dots, and tap the card. That also says which reader is this TV's, so one in another room doesn't play here.
 * A card for a show plays any episode, or the next one if you choose that instead.
 * A card left on the reader plays once, and so do two left there together. To play one again, take it off for ten seconds first. A card for what's already on does nothing.
 * Cards play as one person, without asking who's watching: a child, if there is one in Silo. It can't be someone with a PIN. The phone page changes who, lists what's on each card, and can have cards ignored while something in Home Assistant is on, such as a games console.
