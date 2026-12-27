@@ -138,7 +138,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     private val quiet = Kit.text(Kit.display, 40f, Kit.MUTED, -.5f)
     private val divide = Kit.fill(Kit.TEXT)
     private val name = Kit.text(Kit.strong, 26f, Kit.TEXT)
-    private val part = Kit.text(Kit.body, 23f, Kit.MUTED)
+    private val part = Kit.text(Kit.body, 24f, Kit.MUTED)
     private val title = Kit.text(Kit.strong, 30f, Kit.TEXT)
     private val time = Kit.text(Kit.body, 26f, Kit.TEXT)
     private val said = Kit.text(Kit.body, 28f, Kit.MUTED)
@@ -151,7 +151,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     private val tick = Kit.stroke(Kit.ink, 2.6f)
     private val arrow = Kit.stroke(Kit.TEXT, 2f)
     private val called = Kit.text(Kit.strong, 24f, Kit.TEXT)
-    private val asWho = Kit.text(Kit.body, 22f, Kit.MUTED)
+    private val asWho = Kit.text(Kit.body, 24f, Kit.MUTED)
     private val white = Kit.fill(Kit.TEXT)
     private val play = Kit.fill(Kit.ink)
     private val triangle = Path().apply { moveTo(-6.5f, -10f); lineTo(10.5f, 0f); lineTo(-6.5f, 10f); close() }

@@ -119,7 +119,7 @@ class FadesTest {
             for (young in listOf(false, true)) {
                 Kit.dress(young)
                 val who = if (young) "a child's " else "the "
-                for (at in 0 until TopBar.COUNT) part("${who}top bar", TopBar(a, Shown()).apply { profile = Profile("p", "Ana Lee", false); day = "Wednesday 30 September"; time = "20:08"; weather = Weather("sun", "17\u00b0 Sunny"); news = true; focused = at }, 0..240)
+                for (at in 0..TopBar.ROOM) part("${who}top bar", TopBar(a, Shown()).apply { room = "Living room"; profile = Profile("p", "Ana Lee", false); day = "Wednesday 30 September"; time = "20:08"; weather = Weather("sun", "17\u00b0 Sunny"); news = true; focused = at }, 0..240)
                 for (words in listOf(null, Bitmap.createBitmap(640, 180, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) })) for (card in listOf(long, short, long.copy(id = "m", kind = CardKind.MATCH, source = "Premier League")))
                     part("${who}headline", Headline(a, Shown(words)).apply { show(card); silent = true }, 200..700)
                 for (hot in listOf(true, false)) for (tab in 0..2) part("${who}tabs", Tabs(a, listOf("Carry on", "Live TV", "Library")).apply { show(tab, hot) }, 660..770)

@@ -16,9 +16,9 @@ adb shell am start -n dev.sysmoon.harbour/.HomeActivity
 
 The first install can also be the `harbour.apk` from this page's releases. After that Harbour updates itself.
 
-Press OK on "Connect Silo". The TV shows a code: point your phone's camera at it and you're in, ready to connect Home Assistant, Silo, live TV and Immich. There is an address and a PIN to type instead if you'd rather.
+Press OK on "Connect Silo". If the TV isn't on your network yet, it says so and OK opens the TV's network settings. Then it shows a code: point your phone's camera at it and you're in, ready to connect Home Assistant, Silo, live TV and Immich. There is an address and a PIN to type instead if you'd rather.
 
-The page saves each change as you make it. It closes when the TV leaves the set-up screen, unless you turn on **Keep the page on**, there or on the phone. Then you can go back to the home screen and watch your changes appear. It stays on, even through a restart, until you turn it off, and anyone who has scanned the code can use it until then.
+The page opens on whatever isn't connected yet, Silo first. It saves each change as you make it, except where there's a button to press. It closes when the TV leaves the set-up screen, unless you turn on **Keep the page on**, there or on the phone. Then you can go back to the home screen and watch your changes appear. It stays on, even through a restart, until you turn it off, and anyone who has scanned the code can use it until then.
 
 ### The Home button
 
@@ -39,7 +39,7 @@ Your old launcher stays installed. To go back to it, choose **Use a different ho
 
 ## Settings and updates
 
-The gear at the top, or the remote's menu button (a Shield keeps that one for itself): the TV's own settings, set-up from your phone, backgrounds and the screensaver, the home screen, and updates.
+The gear at the top, or the remote's menu button (a Shield keeps that one for itself): the TV's own settings, set-up from your phone, backgrounds and the screensaver, the home screen, and updates. Arrows either side of a setting mean left and right change it. OK goes on to the next choice.
 
 Harbour looks for a new version when it opens, a few times a day at most. A gold dot on the gear means there is one, and **Update** is then first in the list. OK fetches it and Android asks before putting it on. The first time, it opens the switch in Android's settings that lets Harbour install apps: turn it on, press Back, and the update carries on. Nothing is fetched until you choose it, and Android refuses any build that isn't signed with the same key.
 
@@ -94,7 +94,7 @@ Choosing a film opens Silo, finds its SiloCast receiver on this TV, and asks it 
 * Up again shows who's in it, with their faces. OK on someone shows what else you have with them in it, starting with what you've seen, which has a tick. OK on one of those plays it instead, or puts it on your watchlist. For a series it's the main cast, as Silo doesn't say who is in each episode.
 * With a free key from TMDB, OK on someone shows what they're best known for first, whether or not you have it. [Setting that up](#what-you-know-them-from) takes a minute.
 * With Immich at home, pausing also works out who is in the scene and puts them first. [Setting that up](#whos-in-the-scene) takes a minute.
-* Down has subtitles, sound, the next episode, a sleep timer, other versions, and playing it in Silo's app instead.
+* Down, or holding OK, has subtitles, sound, the next episode, a sleep timer, other versions, and playing it in Silo's app instead.
 
 It leaves out Silo's picture quality and zoom, sound delay, subtitle styles and timing, finding subtitles online, and being controlled from Silo's phone app.
 
@@ -104,14 +104,14 @@ Press OK on your name at the top of the home screen to change profile.
 
 ## Lights, heating and doors
 
-They peek from the bottom of the home screen in one line. Press down to raise them; up or Back puts them away. Holding Home raises the same panel over a film or live TV.
+They peek from the bottom of the home screen in one line. Press down to raise them; up or Back puts them away. The lamp at the top goes straight to them, however many rows are in between. Holding Home raises the same panel over a film or live TV.
 
 * OK turns a light on or off. Hold OK to dim it with left and right.
 * Some lights say they can dim and can't, such as a smart plug made into a light. Harbour notices the first time you try, and doesn't offer it again. You can also say so on the phone page: tap **Dims** beside the light.
 * OK on heating opens everything it can do: the temperature, following its schedule, off, and boosts. With the Hearth integration you choose how long to boost for, and hot water can be a control too. Hold OK to go straight to the temperature.
 * Garage doors and blinds need OK held down.
 
-Choose up to eight on the phone page, from any room. This TV's room comes first, and the search box finds the rest, including things with no room. Your choices stay when you change the TV's room. The arrow beside each one moves it up.
+Choose up to eight on the phone page, from any room. This TV's room comes first, and the search box finds the rest, including things with no room. Your choices stay when you change the TV's room. The arrows beside each one move it up and down.
 
 The controls follow Home Assistant as things change, wherever they were changed from.
 

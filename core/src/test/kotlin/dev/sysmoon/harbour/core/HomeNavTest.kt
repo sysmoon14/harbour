@@ -77,6 +77,18 @@ class HomeNavTest {
         assertFalse(n.move(Dir.DOWN))
     }
 
+    @Test fun `the room has a button at the end of the top row, while it has controls`() {
+        val n = HomeNav(4, 2).apply { setCards(0, 3); setShelves(1, listOf("a" to 4, "b" to 4, "c" to 4)) }
+        assertFalse("nothing to go to", n.toRoom())
+        n.go(Dir.UP, Dir.RIGHT, Dir.DOWN, Dir.DOWN, Dir.RIGHT); assertEquals(Triple(1, 1, 1), Triple(n.tab, n.shelf, n.card))
+        n.go(Dir.UP, Dir.UP, Dir.UP, Dir.RIGHT); assertEquals(Focus(Zone.TOP, 1), n.focus); assertFalse("no button", n.move(Dir.RIGHT))
+        n.setRoom(true); n.go(Dir.RIGHT); assertEquals(Focus(Zone.TOP, 2), n.focus); assertFalse(n.move(Dir.RIGHT))
+        n.setCorner(true); n.go(Dir.RIGHT); assertEquals(Focus(Zone.CORNER, 0), n.focus); n.go(Dir.LEFT); assertEquals(Focus(Zone.TOP, 2), n.focus)
+        assertTrue(n.toRoom()); assertEquals(Focus(Zone.ROOM, 0), n.focus)
+        n.go(Dir.UP); assertEquals("the row they were on", Focus(Zone.RAIL, 0) to 0, n.focus to n.shelf)
+        n.go(Dir.UP, Dir.UP, Dir.RIGHT, Dir.RIGHT); n.setRoom(false); assertEquals("gone from under it", Focus(Zone.TOP, 1), n.focus)
+    }
+
     @Test fun `reset goes to the first card once`() {
         val n = nav()
         n.go(Dir.UP, Dir.RIGHT, Dir.DOWN, Dir.RIGHT)
