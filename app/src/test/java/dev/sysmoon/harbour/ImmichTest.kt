@@ -185,7 +185,8 @@ class ImmichTest {
         choose("album:$big"); until("as many as it keeps") { own().size == 300 && !Hub.prefs.getLong("bg.drawn.OWN", 0).equals(0L) }
         val before = own().toSet(); val shown = List(15) { Hub.backdrops.rotation.next(own(), SceneKind.OWN)!! }.toSet()
         assertEquals(15, shown.size)
-        fun tomorrow() { calls.clear(); Hub.prefs.edit().putLong("bg.drawn.OWN", 1).commit(); Hub.backdrops.askAgain(); Hub.backdrops.refill({ false }) }
+        // Today has to be over with first. It's noted down just after the last of the files has gone.
+        fun tomorrow() { until("today is done") { Hub.prefs.getLong("bg.drawn.OWN", 0) > 1 }; calls.clear(); Hub.prefs.edit().putLong("bg.drawn.OWN", 1).commit(); Hub.backdrops.askAgain(); Hub.backdrops.refill({ false }) }
         tomorrow(); until("the new ones") { own().none { it in shown } && own().size == 300 }
         assertEquals("the rest are not fetched again", 15, calls.count { "/thumbnail" in it }); until("their files have gone too") { files().size == 300 }
         assertEquals(15, (own() - before).size)
