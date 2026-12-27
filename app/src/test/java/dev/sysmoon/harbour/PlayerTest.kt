@@ -730,7 +730,7 @@ class PlayerTest {
         rest(3_000); assertEquals("the film first, before any of this", 0, said("/catalog/items/e4").size); p.ahead = 60_000
         until("everyone studied who can be") { looper.idleFor(Duration.ofSeconds(1)); studied.size >= 6 }; assertEquals("not her with no picture, nor him who's only heard", setOf(0, 1, 2, 3, 4, 5), studied.flatten().toSet())
         until("a look or two") { looper.idleFor(Duration.ofSeconds(4)); copies >= 2 }; val before = studied.size; rest(); assertEquals("and nothing is said of them", before, studied.size)
-        showing = listOf(4, 0); stopIt(); until("known before anyone asks") { scene == listOf("5", "1", "3") }
+        showing = listOf(4, 0); stopIt(); until("known before anyone asks") { scene == listOf("5", "1", "3") }; assertEquals("what's on the screen is asked about first", listOf(4, 0), studied[before])
         assertTrue("nothing in the way of the pause", controls.up && !bill.open)
         val asked = studied.size; key(up, 2); assertTrue(bill.open); assertEquals("those on the screen, then a moment ago, then the rest as they're billed", listOf("Edie Lund", "Ada Vale", "Cleo Hart", "Bo Marsh", "Dan Osei"), row(5))
         until("their pictures") { drawn(); said("/face/5.jpg").isNotEmpty() }; rest(); shot("player-scene"); key(right, 4); rest(300); shot("player-scene-others"); assertEquals("and not asked all over again", asked, studied.size)

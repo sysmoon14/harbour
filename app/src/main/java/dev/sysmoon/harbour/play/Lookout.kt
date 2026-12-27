@@ -154,10 +154,10 @@ class Lookout(private val dir: File, private val video: SurfaceView, private val
 
     private fun compare(mine: Int, all: List<ByteArray>) {
         if (hand.isShutdown) return
-        // Before anyone still being learnt. Each on its own, so the first answer is there as soon as it can be.
+        // Before anyone still being learnt. What's on the screen goes first, and is answered before the rest are asked about.
         val began = SystemClock.elapsedRealtime()
-        all.withIndex().reversed().forEach { (i, jpeg) ->
-            queue.offerFirst(Runnable {
+        queue.offerFirst(Runnable {
+            all.forEachIndexed { i, jpeg ->
                 if (mine != turn) return@Runnable
                 val got = ask(jpeg) ?: return@Runnable
                 val first = whose != mine
@@ -165,8 +165,8 @@ class Lookout(private val dir: File, private val video: SurfaceView, private val
                 pictures += got
                 tell(mine, first)
                 Log.i("Harbour", "Who that is: ${said.size} of ${got.size} known, from picture ${i + 1} of ${all.size}, after ${SystemClock.elapsedRealtime() - began} ms, with ${known.size} learnt")
-            })
-        }
+            }
+        })
         hand.prestartAllCoreThreads()
     }
 
