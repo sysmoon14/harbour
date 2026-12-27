@@ -59,6 +59,7 @@ import dev.sysmoon.harbour.tv.pick
 import dev.sysmoon.harbour.tv.shelves
 import dev.sysmoon.harbour.tv.star
 import dev.sysmoon.harbour.tv.watched
+import dev.sysmoon.harbour.tv.home.wanted
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.ChannelRepository
 import dev.sysmoon.harbour.tv.data.SourceEntity
@@ -104,6 +105,8 @@ interface Telly {
     fun remind(id: String, start: Long, on: Boolean)
     /** One channel, for a reminder about it. */
     fun channel(id: String): Card?
+    /** The first there is of some channels, each said as "tvg:BBCOne.uk", "number:101" and so on. */
+    fun wanted(said: List<String>): Card? = null
     /** Reminders that have come due. Taking them means showing them. */
     fun take(): List<LiveCards.Bell>
 
@@ -201,6 +204,7 @@ class OwnTv(private val context: Context) : Telly {
             launch { t.playlistsAsTheyChange().collect(::look) }
             launch { moveIn(t) }
             controls = HomeControls(context, t, this).also { it.start() }
+            runCatching { FrontDoor.standIn(context) }.onFailure { Log.w("Harbour", "Ferry's addresses", it) }
             Follow.keep(this, t, busy)
         }
     }
@@ -309,7 +313,9 @@ class OwnTv(private val context: Context) : Telly {
     override fun shown(text: String) = ask { shown(text) }.map { LiveCards.Found(card(Math.floorMod(it.channel.id.hashCode(), 6), it.channel), it.title, it.start, it.stop) }
     override fun named(text: String) = ask { named(text) }.mapIndexed(::card)
     override fun later(id: String) = ask { later(id) }.map { LiveCards.Later(it.title, it.start, it.stop, it.reminder) }
-    override fun channel(id: String) = ask { channel(id) }?.let { card(0, it) }
+    // Asked for exactly, it's that very stream.
+    override fun channel(id: String) = ask { channel(id) }?.let { c -> card(0, c).let { if (id.startsWith(Tv.EXACTLY)) LiveCards.channel(0, id, c.name, c.logo, 0) else it } }
+    override fun wanted(said: List<String>) = ask { said.firstNotNullOfOrNull { s -> wanted(s)?.let { if (s.startsWith("id:" + Tv.EXACTLY)) Tv.EXACTLY + it.id else it.id } } }?.let(::channel)
     override fun remind(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on) }) { "That programme isn't in the guide any more" }
     override fun take() = tv.reminders.take().map { LiveCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty()) }
 

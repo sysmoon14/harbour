@@ -2,6 +2,7 @@ package dev.sysmoon.harbour.link
 
 import android.app.Activity
 import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,7 +10,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import dev.sysmoon.harbour.HomeActivity
+import dev.sysmoon.harbour.core.Called
 import dev.sysmoon.harbour.core.LiveCards
+import dev.sysmoon.harbour.live.Viewer
 
 /** Which app this TV opens on: after a power cut, an update, or Back out of an app. */
 object FrontDoor {
@@ -33,6 +36,26 @@ object FrontDoor {
             address.startsWith(LiveCards.CHANNEL) -> putExtra(HomeActivity.CHANNEL, what)
             address.startsWith(LiveCards.MATCH) -> putExtra(HomeActivity.MATCH, what)
         }
+    }
+
+    /** What an address from outside points to: see [Called]. */
+    fun call(context: Context, what: Called) = open(context) {
+        when (what) {
+            is Called.Channel -> putExtra(HomeActivity.SAID, what.said.toTypedArray())
+            is Called.Last -> Viewer.last()?.let { putExtra(HomeActivity.CHANNEL, LiveCards.channel(it)) }
+            is Called.Guide -> putExtra(HomeActivity.GUIDE, true)
+            is Called.Football -> putExtra(HomeActivity.MATCH, what.match.orEmpty())
+        }
+    }
+
+    /**
+     * Has Harbour answer to Ferry's addresses, unless Ferry is here to do it. Whatever opens those, a card or something in Home Assistant,
+     * goes on working once Ferry has gone. Not for the main thread.
+     */
+    fun standIn(context: Context) {
+        val name = ComponentName(context, "dev.sysmoon.harbour.link.FerryCaller")
+        val want = if (Ferry.installed) PackageManager.COMPONENT_ENABLED_STATE_DISABLED else PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        if (context.packageManager.getComponentEnabledSetting(name) != want) context.packageManager.setComponentEnabledSetting(name, want, PackageManager.DONT_KILL_APP)
     }
 
     /** Android's own question, whether to use Harbour. False if this TV doesn't have one. */

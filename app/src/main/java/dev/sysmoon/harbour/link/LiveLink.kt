@@ -253,6 +253,8 @@ class LiveLink {
     /** The channel a reminder is about. */
     fun channel(id: String, found: (Card?) -> Unit) = with(Hub.tuner) { from -> val card = runCatching { from.channel(id) }.getOrNull(); Hub.main.post { found(card) } }
 
+    fun wanted(said: List<String>, found: (Card?) -> Unit) = with(Hub.tuner) { from -> val card = runCatching { from.wanted(said) }.getOrNull(); Hub.main.post { found(card) } }
+
     /** Ferry says one has come due in it. It doesn't say which, so nothing is lost by anyone hearing it, or pretending to be it. */
     class Due : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = Hub.live.take()

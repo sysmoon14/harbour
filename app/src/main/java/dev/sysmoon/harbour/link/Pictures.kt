@@ -434,7 +434,12 @@ class Apps(private val context: Context) {
             addDataScheme("package")
         }
         context.registerReceiver(object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) { loaded = false; refresh() }
+            override fun onReceive(c: Context, i: Intent) {
+                loaded = false
+                refresh()
+                // Ferry may have been what came or went.
+                Hub.background("Ferry's addresses") { FrontDoor.standIn(Hub.app) }
+            }
         }, filter)
     }
 

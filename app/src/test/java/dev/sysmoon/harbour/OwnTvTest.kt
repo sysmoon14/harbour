@@ -129,6 +129,7 @@ http://tv/live/a/b/3.ts
             fun opened(payload: String, command: String = "play"): String? { broker.tell("house", "ferry/aaaa1111/cmd/$command", payload, false); var i: android.content.Intent? = null; until("it opens on $payload") { i = app.nextStartedActivity; i != null }; return i!!.getStringExtra(HomeActivity.CHANNEL) }
             val bbc = Hub.live.own.favourites().first { it.title == "BBC One" }.let(LiveCards::channel); val itv = Hub.live.own.favourites().first { it.title == "ITV1" }.let(LiveCards::channel)
             assertEquals(bbc, opened("BBC One", "channel")); assertEquals(itv, opened("tvg:itv1.uk")); assertEquals(bbc, opened("id:$bbc")); assertEquals(itv, opened("itv1"))
+            assertEquals("that stream and no other", "live:=$itv", Hub.live.own.wanted(listOf("id:=$itv"))?.id); assertEquals("live:$bbc", Hub.live.own.wanted(listOf("id:gone", "name:bbc one"))?.id)
             Hub.live.onScreen(bbc, null, dev.sysmoon.harbour.tv.play.PlaybackState.PLAYING, null)
             until("what's on") { JSONObject(broker.kept.getValue("ferry/aaaa1111/state")).let { it.optString("channel") == "BBC One" && it.optString("programme") == "The Repair Shop" && it.optString("state") == "playing" } }
             Hub.live.onScreen(null, null, dev.sysmoon.harbour.tv.play.PlaybackState.IDLE, null)

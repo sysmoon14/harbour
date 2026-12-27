@@ -103,6 +103,7 @@ class WatchingTest {
         override fun later(id: String) = emptyList<LiveCards.Later>()
         override fun remind(id: String, start: Long, on: Boolean) { asked += "$id reminder $on" }
         override fun channel(id: String) = if (id == "film4") channel("film4", "Film4") else null
+        override fun wanted(said: List<String>) = if ("tvg:Film4.uk" in said) channel("film4") else null
         override fun take() = emptyList<LiveCards.Bell>()
 
         // Its guide: an hour for each programme, on the hour.
@@ -257,6 +258,32 @@ class WatchingTest {
         looper.idle()
         assertTrue(played[0].gone && !Hub.watching)
         c.resume()
+    }
+
+    @Test fun `an address from outside opens what it points to`() {
+        home()
+        val app = org.robolectric.Shadows.shadowOf(Hub.app as android.app.Application)
+        fun open(i: android.content.Intent) {
+            while (app.nextStartedActivity != null) Unit
+            assertTrue(org.robolectric.Robolectric.buildActivity(dev.sysmoon.harbour.link.Caller::class.java, i).create().get().isFinishing)
+            app.nextStartedActivity?.let { c.pause(); looper.idle(); c.newIntent(it).resume(); pass(500) }
+        }
+        fun open(address: String) = open(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address)))
+        open("harbour://nowhere"); assertFalse(Hub.watching)
+        open("harbour://channel/old?tvg=Film4.uk"); until("Film4", 50) { Hub.watching && banner.about == "live:film4" }
+        open("harbour://guide"); assertTrue(page.open); key(back); pass(500)
+        open(android.content.Intent("dev.sysmoon.ferry.action.PLAY").putExtra("tvg_id", "Film4.uk")); until("Film4 again", 50) { Hub.watching && banner.about == "live:film4" }
+        key(back); pass(500); assertFalse(Hub.watching)
+        open("ferry://last"); until("the last one", 50) { Hub.watching && banner.about == "live:film4" }
+
+        // Ferry's own addresses are Ferry's for as long as it's here.
+        val packages = org.robolectric.Shadows.shadowOf(Hub.app.packageManager)
+        val name = android.content.ComponentName(Hub.app, "dev.sysmoon.harbour.link.FerryCaller")
+        fun mine() = Hub.app.packageManager.getComponentEnabledSetting(name) == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        dev.sysmoon.harbour.link.FrontDoor.standIn(Hub.app); assertTrue(mine())
+        packages.installPackage(android.content.pm.PackageInfo().apply { packageName = "dev.sysmoon.ferry" })
+        dev.sysmoon.harbour.link.FrontDoor.standIn(Hub.app); assertFalse(mine())
+        packages.removePackage("dev.sysmoon.ferry")
     }
 
     @Test fun `what Home Assistant asks for is done to what's on, wherever that is`() {

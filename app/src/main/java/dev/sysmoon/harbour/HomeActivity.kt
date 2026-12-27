@@ -319,14 +319,19 @@ class HomeActivity : Activity() {
     /** Home was held on a reminder, or on a goal: here is its channel, or its match. */
     private fun summoned(intent: Intent): Boolean {
         val match = intent.getStringExtra(MATCH)
-        val id = intent.getStringExtra(CHANNEL) ?: match ?: return false
-        intent.removeExtra(CHANNEL)
-        intent.removeExtra(MATCH)
+        val id = intent.getStringExtra(CHANNEL)
+        val said = intent.getStringArrayExtra(SAID)
+        val listings = intent.getBooleanExtra(GUIDE, false)
+        if (match == null && id == null && said == null && !listings) return false
+        for (x in arrayOf(MATCH, CHANNEL, SAID, GUIDE)) intent.removeExtra(x)
         if (Hub.silo.locked) return false
         if (resting) setResting(false)
         Hub.askWho = false
-        if (match != null) { if (moving) settle(); football(match); return true }
-        Hub.live.channel(id) { card -> if (card == null) toast.say("That channel isn't here any more") else if (!isFinishing) watch(card, emptyList()) }
+        if (moving) settle()
+        if (match != null) { football(match.ifEmpty { null }); return true }
+        if (listings) { guide(); return true }
+        val found = { card: Card? -> if (card == null) toast.say(if (Hub.live.here) "That channel isn't here any more" else Hub.live.why) else if (!isFinishing) watch(card, emptyList()) }
+        if (said != null) Hub.live.wanted(said.toList(), found) else Hub.live.channel(id!!, found)
         return true
     }
 
@@ -1424,6 +1429,9 @@ class HomeActivity : Activity() {
         const val CHANNEL = "channel"
         /** A football match to open, by its own name. */
         const val MATCH = "match"
+        /** A channel asked for by its name, its number or the like, and the TV guide. */
+        const val SAID = "said"
+        const val GUIDE = "guide"
         /** As many as fit without the list touching the top of the screen. */
         const val MOST_LATER = 7
         /** Whatever was on last. */

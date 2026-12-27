@@ -96,6 +96,7 @@ suspend fun Tv.wanted(said: String): ChannelEntity? {
         s.isEmpty() -> null
         s.startsWith("tvg:") -> db.channels().byTvgId(s.removePrefix("tvg:"))
         s.startsWith("id:") -> channel(s.removePrefix("id:"))
+        s.startsWith("name:") -> called(s.removePrefix("name:"))
         s.startsWith("number:") -> s.removePrefix("number:").toIntOrNull()?.let { db.channels().byShownNumber(it).firstOrNull() }
         s.toIntOrNull() != null -> db.channels().byShownNumber(s.toInt()).firstOrNull()
         else -> called(s)
