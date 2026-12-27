@@ -11,6 +11,8 @@ import android.os.SystemClock
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.Cast
 import dev.sysmoon.harbour.core.Actor
+import dev.sysmoon.harbour.core.Fame
+import dev.sysmoon.harbour.core.Role
 import dev.sysmoon.harbour.core.railStart
 import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Icons
@@ -18,10 +20,10 @@ import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Layer
 import kotlin.math.abs
 
-/** Who's in the film, along the bottom as its chapters are, and what else there is with one of them in it. */
+/** Who's in the film, along the bottom as its chapters are, and what one of them is known for, or what else there is here with them in it. */
 class Bill(context: Context, private val picture: (String) -> Bitmap?, private val missing: (String) -> Boolean) : Layer(context) {
     /** A row of pictures of one size, with a highlight that moves along it. */
-    private inner class Line(val w: Float, val h: Float, val shown: Int, val top: Float) {
+    private inner class Line(val w: Float, val h: Float, val shown: Int, val top: Float, val x: Float = 96f, val y: Float = TOP) {
         val step = w + 24f
         var count = 0
         var at = 0
@@ -37,11 +39,11 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         private var from: FloatArray? = null
         val settle = Glide(this@Bill, 1f, 220)
 
-        fun fill(n: Int) {
+        fun fill(n: Int, apart: Int = 0) {
             count = n
             at = 0
             start = 0
-            split = 0
+            split = apart
             from = null
             settle.snap(1f)
             spot.snap(0f)
@@ -77,6 +79,8 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
             if (to == at) return
             at = to
             start = railStart(start, at, shown)
+            // Far enough along for there to be room for what the second part is called.
+            if (this === posters && split in 1..at) start = maxOf(start, split - 3)
             spot.to(at.toFloat())
             scroll.to(rest(start))
         }
@@ -105,12 +109,31 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     /** Heads are near the top of a portrait, so that end is kept. */
     private val people = Line(214f, 250f, 7, .12f)
     private val films = Line(500f, 281f, 3, .5f)
+
+    // What they're known for has them at the left, and posters beside them.
+    private var beside = false
+    private var fame: Fame.Shown? = null
+    /** All of it in one row: what they're known for, then the rest of what's here. */
+    private var roles = emptyList<Role>()
+    private val posters = Line(190f, 285f, 6, .5f, SIDE, HIGH)
+    /** A series of films, opened up. */
+    private var set: Role? = null
+    private val inSet = Line(190f, 285f, 6, .5f, SIDE, HIGH)
+    /** Whoever that is, for as long as there's anything of theirs to be seen, and where they were in the row. */
+    private var pressed: Actor? = null
+    private var seat = 0
+    private val portrait = Still(.12f)
+    val asks get() = fame?.asks == true
+    val role: Role? get() = if (who == null || !beside) null else set.let { s -> if (s != null) s.all.getOrNull(inSet.at) else roles.getOrNull(posters.at) }
+
     val face: Actor? get() = if (who == null) faces?.getOrNull(people.at) else null
-    val film: Card? get() = if (who != null) others?.getOrNull(films.at) else null
+    val film: Card? get() = if (who == null) null else if (beside) role?.card else others?.getOrNull(films.at)
 
     private val shown = Glide(this, 0f, 170)
     /** From the faces to the films. */
     private val turn = Glide(this, 0f, 160)
+    /** From everything to one series. */
+    private val dive = Glide(this, 0f, 160)
     private val head = Kit.text(Kit.display, 40f, Kit.TEXT, -.5f)
     private val quiet = Kit.text(Kit.display, 40f, Kit.MUTED, -.5f)
     private val divide = Kit.fill(Kit.TEXT)
@@ -127,6 +150,14 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     private val gold = Kit.fill(Kit.gold)
     private val tick = Kit.stroke(Kit.ink, 2.6f)
     private val arrow = Kit.stroke(Kit.TEXT, 2f)
+    private val called = Kit.text(Kit.strong, 24f, Kit.TEXT)
+    private val asWho = Kit.text(Kit.body, 22f, Kit.MUTED)
+    private val white = Kit.fill(Kit.TEXT)
+    private val play = Kit.fill(Kit.ink)
+    private val triangle = Path().apply { moveTo(-6.5f, -10f); lineTo(10.5f, 0f); lineTo(-6.5f, 10f); close() }
+    /** The edges of the ones behind, where there's more than one. */
+    private val behind = listOf(24f to Kit.fill(0xFF33497A.toInt()), 12f to Kit.fill(0xFF5470AB.toInt()))
+    private val brim = Kit.stroke(0x47FFFFFF, 2f)
     private val ring = Kit.stroke(Kit.gold, 6f)
     /** A child's have a chunky white frame, as on their home screen. */
     private val frame = Kit.stroke(Kit.TEXT, 7f)
@@ -148,6 +179,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         moved = false
         seat()
         who = null
+        set = null
         note = ""
         turn.snap(0f)
         if (!open) { open = true; onOpen(true) }
@@ -183,7 +215,36 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         if (next != null && people.split != first.size || old != null && next != old) people.sort(next!!.map { n -> old?.takeIf { it.size == next.size }?.indexOf(n)?.takeIf { it >= 0 } ?: next.indexOf(n) }, first.size, open && shown.value > 0f)
     }
 
-    fun ask(face: Actor) { who = face; others = null; note = ""; films.fill(0); turn.to(1f); invalidate() }
+    /** The one they pressed. [known] for what they're known for, with them staying where they can be seen. */
+    fun ask(face: Actor, known: Boolean) {
+        who = face
+        note = ""
+        beside = known
+        others = null
+        fame = null
+        roles = emptyList()
+        set = null
+        dive.snap(0f)
+        pressed = face
+        seat = people.at
+        (if (known) posters else films).fill(0)
+        turn.to(1f)
+        invalidate()
+    }
+
+    /** What [of] is known for, and what's here, if that's still who they want. */
+    fun answer(of: Actor, shown: Fame.Shown?, why: String) {
+        if (who != of || !beside) return
+        fame = shown
+        roles = shown?.let { it.known + it.more }.orEmpty()
+        posters.fill(roles.size, shown?.known?.size?.takeIf { it < roles.size } ?: 0)
+        note = if (roles.isEmpty()) why else ""
+        invalidate()
+    }
+
+    /** All the films in a series. */
+    fun enter(role: Role) { set = role; pile = role; inSet.fill(role.all.size); dive.to(1f); invalidate() }
+    private var pile: Role? = null
 
     /** What there is with [of] in it, if that's still who they want. */
     fun answer(of: Actor, all: List<Card>, why: String) {
@@ -195,14 +256,33 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     }
 
     /** The same film with something changed about it. */
-    fun swap(card: Card) { others = others?.map { if (it.id == card.id) card else it } }
+    fun swap(card: Card) { others = others?.map { if (it.id == card.id) card else it }; each { if (it.card?.id == card.id) it.copy(card = card) else it } }
+
+    /** It turns out to be here after all. */
+    fun found(role: Role, card: Card) = each { if (it.key == role.key) it.copy(card = card) else it }
+
+    private fun each(change: (Role) -> Role) {
+        fun all(r: Role) = change(r).let { n -> if (n.all.isEmpty()) n else n.copy(all = n.all.map(change)) }
+        roles = roles.map(::all)
+        set = set?.let(::all)
+        if (set != null) pile = set
+        invalidate()
+    }
 
     /** From one of them back to all of them. False if that's where it was. */
-    fun back(): Boolean { if (who == null) return false; who = null; note = ""; turn.to(0f); invalidate(); return true }
+    fun back(): Boolean {
+        if (set != null) { set = null; dive.to(0f); invalidate(); return true }
+        if (who == null) return false
+        who = null
+        note = ""
+        turn.to(0f)
+        invalidate()
+        return true
+    }
 
     fun close() { if (!open) return; open = false; shown.to(0f); onOpen(false); invalidate() }
 
-    fun move(right: Boolean) { moved = true; (if (who == null) people else films).move(right); invalidate() }
+    fun move(right: Boolean) { moved = true; (if (who == null) people else if (!beside) films else if (set == null) posters else inSet).move(right); invalidate() }
 
     override fun paint(c: Canvas) {
         val a = shown.step()
@@ -216,10 +296,11 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
             val f = faces?.getOrNull(people.at)
             val more = f?.let(::whole).orEmpty()
             if (people.split == 0) seen(c, 1f - t, if (f?.id in near) SCENE else "Cast", more) { row(c, people, faces?.size ?: BLANKS) { i, lift -> face(c, i, lift) } }
-            else seen(c, 1f - t, "", "") { row(c, people, faces?.size ?: 0) { i, lift -> face(c, i, lift) }; apart(c, more) }
+            else seen(c, 1f - t, "", "") { row(c, people, faces?.size ?: 0) { i, lift -> face(c, i, lift) }; apart(c, people, SCENE, REST, more, below) }
         }
         val w = who
-        if (t > 0f && w != null) seen(c, t, "Also with ${w.name}", film?.takeIf { title.measureText(it.title) > room(year(it)) }?.title.orEmpty()) { row(c, films, others?.size ?: BLANKS) { i, lift -> film(c, i, lift) } }
+        if (beside) { if (t > 0f) pressed?.let { beside(c, it, t) } }
+        else if (t > 0f && w != null) seen(c, t, "Also with ${w.name}", film?.takeIf { title.measureText(it.title) > room(year(it)) }?.title.orEmpty()) { row(c, films, others?.size ?: BLANKS) { i, lift -> film(c, i, lift) } }
         c.restoreToCount(all)
     }
 
@@ -234,36 +315,39 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         c.restoreToCount(all)
     }
 
-    /** Over those in the scene and over the rest, each its own name, and a line between them. [more] is about whoever's highlighted. The names stay in sight for as long as anyone they're over does. */
-    private fun apart(c: Canvas, more: String) {
-        val scrolled = people.scroll.value
-        val on = people.settle.value
-        val end = if (below.isEmpty()) 1824f else 1744f - small.measureText(below)
-        val wide = head.measureText(SCENE)
-        val rest = people.split < people.count
-        val away = people.at >= people.split
-        val second = if (rest) 96f + people.rest(people.split) - scrolled else 4000f
-        val x = minOf(96f, second - wide - 60f)
-        if (x + wide > 0f) c.drawText(SCENE, x, TOP - 40f, head)
+    /** Over the [first] of them and over the [rest], each its own name, and a line between them. [more] is about whichever's highlighted, and [down] is where that leads. The names stay in sight for as long as anything they're over does. */
+    private fun apart(c: Canvas, l: Line, first: String, last: String, more: String, down: String) {
+        val scrolled = l.scroll.value
+        val on = l.settle.value
+        val y = l.y - 40f
+        val end = if (down.isEmpty()) 1824f else 1744f - small.measureText(down)
+        val rest = l.split < l.count
+        val away = l.at >= l.split
+        // With posters it's the one they're in that's lit. Whoever is in the scene stays lit, as that's what they came for.
+        val one = if (l === people) head else others(!away)
+        val wide = one.measureText(first)
+        val second = if (rest) l.x + l.rest(l.split) - scrolled else 4000f
+        val x = minOf(l.x, second - wide - 60f)
+        if (x + wide > 0f) c.drawText(first, x, y, one)
         var room = minOf(second - 40f, end)
         if (rest) {
-            val at = maxOf(96f, second)
+            val at = maxOf(l.x, second)
             val w = others(away)
             // Not while somebody's name needs the room, nor where it would only half fit.
             val clash = !away && more.isNotEmpty() && x + wide + 24f + said.measureText(more) > second - 40f
-            if (!clash && at + w.measureText(REST) < end) { w.alpha = (255 * on).toInt(); c.drawText(REST, at, TOP - 40f, w); w.alpha = 255 }
+            if (!clash && at + w.measureText(last) < end) { w.alpha = (255 * on).toInt(); c.drawText(last, at, y, w); w.alpha = 255 }
             if (clash || away) room = end
-            if (away && more.isNotEmpty()) (at + w.measureText(REST) + 24f).let { m -> if (end - m > 200f) c.drawText(Kit.cut(more, said, end - m), m, TOP - 41f, said) }
+            if (away && more.isNotEmpty()) (at + w.measureText(last) + 24f).let { m -> if (end - m > 200f) c.drawText(Kit.cut(more, said, end - m), m, y - 1f, said) }
             val line = second - (GAP + 24f) / 2f
-            if (line > 0f) { divide.alpha = (90 * on).toInt(); c.drawRect(line - 1f, TOP - 70f, line + 1f, TOP + people.h + 70f, divide) }
+            if (line > 0f) { divide.alpha = (90 * on).toInt(); c.drawRect(line - 1f, l.y - 70f, line + 1f, l.y + l.h + 70f, divide) }
         }
-        if (!away && more.isNotEmpty()) (x + wide + 24f).let { m -> c.drawText(Kit.cut(more, said, room - m), m, TOP - 41f, said) }
+        if (!away && more.isNotEmpty()) (x + wide + 24f).let { m -> c.drawText(Kit.cut(more, said, room - m), m, y - 1f, said) }
     }
     private fun others(lit: Boolean) = if (lit) head else quiet
 
     /** The highlighted one last: it's larger, and its picture is the one to fetch first. */
     private inline fun row(c: Canvas, l: Line, count: Int, draw: (Int, Float) -> Unit) {
-        val x0 = 96f - l.scroll.step()
+        val x0 = l.x - l.scroll.step()
         val s = l.spot.step()
         for (i in 0 until count) if (i != l.at) one(c, l, i, x0, lift(l, i, s), draw)
         if (l.at < count) one(c, l, l.at, x0, lift(l, l.at, s), draw)
@@ -274,8 +358,11 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     private inline fun one(c: Canvas, l: Line, i: Int, x0: Float, lift: Float, draw: (Int, Float) -> Unit) {
         val x = x0 + l.place(i)
         if (x > 1920f || x + l.w < 0f) return
-        c.save()
-        c.translate(x, TOP)
+        // Beside whoever they're known by, those that go by them fade rather than being cut off.
+        val by = if (l.x > 96f) (l.x - x) / (l.w * .6f) else 0f
+        if (by >= 1f) return
+        if (by > .02f) c.saveLayerAlpha(x - 10f, l.y - 40f, x + l.w + 20f, 1080f, (255 * (1f - by)).toInt()) else c.save()
+        c.translate(x, l.y)
         if (lift > 0f) (1f + .03f * lift).let { c.scale(it, it, l.w / 2f, l.h / 2f) }
         draw(i, lift)
         c.restore()
@@ -298,13 +385,19 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
 
     private fun face(c: Canvas, i: Int, lift: Float) {
         val f = faces?.getOrNull(i)
+        // On their way to somewhere else, or back from it.
+        if (beside && f != null && f == pressed && turn.value > 0f) return
         // Whoever isn't in the scene stands back a little, until they're looked at.
         val bright = if (near.isEmpty() || f == null || f.id in near) 1f else ASIDE + (1f - ASIDE) * maxOf(lift, 1f - people.settle.value)
-        if (!still(c, people, i, f?.picture.orEmpty(), bright) && f != null && (f.picture.isEmpty() || missing(f.picture))) c.drawText(f.name.split(' ').filter { it.isNotEmpty() }.let { listOf(it.first(), it.last()).take(it.size) }.joinToString("") { it.take(1) }.uppercase(), people.w / 2f, people.h / 2f + 22f, initials)
+        if (!still(c, people, i, f?.picture.orEmpty(), bright) && f != null && (f.picture.isEmpty() || missing(f.picture))) letters(c, f, people.h)
         edge(c, people, lift)
-        if (f == null) return
-        c.drawText(Kit.cut(f.name, name, people.w + 10f), 2f, people.h + 38f, name)
-        c.drawText(Kit.cut(f.part, part, people.w + 10f), 2f, people.h + 68f, part)
+        if (f != null) names(c, f, people.h)
+    }
+
+    private fun letters(c: Canvas, f: Actor, tall: Float) = c.drawText(f.name.split(' ').filter { it.isNotEmpty() }.let { listOf(it.first(), it.last()).take(it.size) }.joinToString("") { it.take(1) }.uppercase(), people.w / 2f, tall / 2f + 22f, initials)
+    private fun names(c: Canvas, f: Actor, tall: Float) {
+        c.drawText(Kit.cut(f.name, name, people.w + 10f), 2f, tall + 38f, name)
+        c.drawText(Kit.cut(f.part, part, people.w + 10f), 2f, tall + 68f, part)
     }
 
     /** Who that is in full, if there wasn't room for it under their picture. */
@@ -326,6 +419,67 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         edge(c, films, lift)
     }
 
+    /** Them at the left, from where they were in the row, and what they're known for beside them. */
+    private fun beside(c: Canvas, f: Actor, t: Float) {
+        val from = people.x + people.place(seat) - people.scroll.value
+        val tall = people.h + (posters.h - people.h) * t
+        c.save()
+        c.translate(from + (96f - from) * t, people.y + (HIGH - people.y) * t)
+        val b = if (f.picture.isEmpty()) null else picture(f.picture)
+        if (b != null) portrait.draw(c, b, people.w, tall, round) else { c.drawRoundRect(0f, 0f, people.w, tall, round, round, blank); if (f.picture.isEmpty() || missing(f.picture)) letters(c, f, tall) }
+        names(c, f, tall)
+        c.restore()
+        val all = c.saveLayerAlpha(0f, 480f, 1920f, 1080f, (255 * t).toInt())
+        fame?.age?.let { if (it.isNotEmpty()) c.drawText(it, 96f, HIGH - 41f, said) }
+        divide.alpha = 80
+        c.drawRect(EDGE - 1f, HIGH - 70f, EDGE + 1f, HIGH + posters.h + 80f, divide)
+        // The rest of it goes by behind them.
+        c.clipRect(EDGE + 2f, 480f, 1920f, 1080f)
+        val d = dive.step()
+        if (d < 1f) shelf(c, 1f - d, posters, roles, "") { more ->
+            val k = fame?.known?.size ?: 0
+            if (posters.split > 0) apart(c, posters, KNOWN, "More in your library", more, "Cast")
+            else named(c, if (k == 0 && fame != null) "In your library" else KNOWN, more, "Cast")
+        }
+        val s = pile
+        if (d > 0f && s != null) shelf(c, d, inSet, s.all, s.title) { more -> named(c, s.title, more, KNOWN) }
+        c.restoreToCount(all)
+    }
+
+    /** What a row of posters is, and which of them this is. */
+    private fun named(c: Canvas, what: String, more: String, down: String) {
+        val end = 1744f - small.measureText(down)
+        val s = Kit.cut(what, head, 760f)
+        c.drawText(s, SIDE, HIGH - 40f, head)
+        if (more.isNotEmpty()) (SIDE + head.measureText(s) + 24f).let { x -> c.drawText(Kit.cut(more, said, end - x), x, HIGH - 41f, said) }
+    }
+
+    /** A row of [all], among the films [of] a series if that's what they are, under whatever is [over] it. */
+    private inline fun shelf(c: Canvas, a: Float, l: Line, all: List<Role>, of: String, over: (String) -> Unit) {
+        val layer = if (a < 1f) c.saveLayerAlpha(EDGE, 480f, 1920f, 1080f, (255 * a).toInt()) else c.save()
+        if (note.isNotEmpty()) c.drawText(note, SIDE, HIGH + 24f, said)
+        else row(c, l, if (l.count == 0) BLANKS else l.count) { i, lift -> poster(c, l, i, all.getOrNull(i), of, lift) }
+        over(all.getOrNull(l.at)?.let { r -> listOf(r.title, r.years).filter { it.isNotEmpty() }.joinToString(", ") }.orEmpty())
+        val down = if (of.isEmpty()) "Cast" else KNOWN
+        way(c, "down", down, small, arrow, HIGH)
+        c.restoreToCount(layer)
+    }
+
+    private fun poster(c: Canvas, l: Line, i: Int, r: Role?, of: String, lift: Float) {
+        if (r != null && r.all.isNotEmpty()) for ((d, p) in behind) { c.drawRoundRect(d, -d, l.w - d, 40f, 16f, 16f, p); c.drawRoundRect(d + 1f, 1f - d, l.w - d - 1f, 40f, 15f, 15f, brim) }
+        val there = still(c, l, i, r?.poster.orEmpty())
+        if (r == null) return
+        if (!there && (r.poster.isEmpty() || missing(r.poster))) Kit.wrap(r.title, called, l.w - 32f, 5).let { t -> t.forEachIndexed { n, s -> c.drawText(s, 16f, l.h / 2f + 8f + (n - (t.size - 1) / 2f) * 32f, called) } }
+        // They've seen it, or it's here to be seen.
+        if (r.here) {
+            c.drawCircle(l.w - 31f, 31f, 21f, if (r.seen) gold else white)
+            if (r.seen) Icons.draw(c, "tick", l.w - 45f, 17f, 28f, tick) else { c.translate(l.w - 31f, 31f); c.drawPath(triangle, play); c.translate(31f - l.w, -31f) }
+        }
+        edge(c, l, lift)
+        c.drawText(Kit.cut(if (of.isEmpty()) r.title else Fame.short(r, of), called, l.w + 10f), 2f, l.h + 38f, called)
+        c.drawText(Kit.cut(if (of.isEmpty()) r.line else "${r.year}", asWho, l.w + 10f), 2f, l.h + 67f, asWho)
+    }
+
     private fun year(o: Card) = o.meta.take(4).takeIf { y -> y.length == 4 && y.all(Char::isDigit) }.orEmpty()
     /** What a title has beside its [year]. */
     private fun room(year: String) = films.w - (if (Kit.young) 60f else 48f) - 20f - time.measureText(year)
@@ -338,6 +492,11 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         private const val ASIDE = .4f
         /** Between those in the scene and the rest, on top of what's between any two. */
         private const val GAP = 88f
+        /** Posters are taller than faces, so they start a little higher. The first is here, and the line before it. */
+        private const val HIGH = 692f
+        private const val SIDE = 406f
+        private const val EDGE = 357f
+        private const val KNOWN = "Known for"
         private const val SCENE = "In this scene"
         private const val REST = "Rest of the cast"
 
@@ -345,10 +504,10 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         fun footing() = Paint().apply { shader = LinearGradient(0f, 480f, 0f, 1080f, intArrayOf(0x0004080F, 0xA604080F.toInt(), 0xE604080F.toInt()), floatArrayOf(0f, .36f, 1f), Shader.TileMode.CLAMP) }
 
         /** At the right of a row's name: which button leads somewhere from here, and where. */
-        fun way(c: Canvas, way: String, where: String, words: Paint, arrow: Paint) {
+        fun way(c: Canvas, way: String, where: String, words: Paint, arrow: Paint, top: Float = TOP) {
             val x = 1824f - words.measureText(where)
-            Icons.draw(c, way, x - 40f, TOP - 67f, 28f, arrow)
-            c.drawText(where, x, TOP - 44f, words)
+            Icons.draw(c, way, x - 40f, top - 67f, 28f, arrow)
+            c.drawText(where, x, top - 44f, words)
         }
     }
 }

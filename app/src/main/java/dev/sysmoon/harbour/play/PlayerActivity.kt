@@ -54,6 +54,7 @@ import dev.sysmoon.harbour.HomeActivity
 import dev.sysmoon.harbour.core.Attempt
 import dev.sysmoon.harbour.core.Captions
 import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Cast
 import dev.sysmoon.harbour.core.Decision
 import dev.sysmoon.harbour.core.Dir
@@ -66,9 +67,12 @@ import dev.sysmoon.harbour.core.Parts
 import dev.sysmoon.harbour.core.Plan
 import dev.sysmoon.harbour.core.Previews
 import dev.sysmoon.harbour.core.Rates
+import dev.sysmoon.harbour.core.Role
+import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Skip
 import dev.sysmoon.harbour.core.Skips
 import dev.sysmoon.harbour.core.Sound
+import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.core.Words
 import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.Net
@@ -80,6 +84,7 @@ import dev.sysmoon.harbour.ui.OK
 import dev.sysmoon.harbour.ui.Toast
 import dev.sysmoon.harbour.ui.direction
 import java.io.File
+import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -1019,8 +1024,14 @@ class PlayerActivity : Activity() {
     }
 
     private fun others(n: Now, of: Actor) {
-        bill.ask(of)
-        asks.execute {
+        val known = intent.getBooleanExtra(KNOWN, false)
+        bill.ask(of, known)
+        // Not behind anything else, as it goes further than Silo and may take a moment.
+        if (known) Thread({
+            val shown = runCatching { counter.known(of, n.film.id, n.film.series, n.person, n.proof) }.getOrNull()
+            main.post { if (now === n) bill.answer(of, shown, if (shown == null) "Silo isn't answering" else "There's nothing else with them in your library") }
+        }, "known for").start()
+        else asks.execute {
             val all = runCatching { counter.others(of.id, n.person, n.proof) }.getOrNull()
             main.post { if (now === n) bill.answer(of, Cast.others(all.orEmpty(), n.film.id, n.film.series), if (all == null) "Silo isn't answering" else "There's nothing else with them in your library") }
         }
@@ -1031,6 +1042,40 @@ class PlayerActivity : Activity() {
         panel.show("other", card.title, listOf(
             Choice("watch", "Watch it now", if (card.position > 0) "Carries on from where you were" else "Your place in this one is kept"),
             Choice("want", if (f.listed) "Take off your watchlist" else "Add to your watchlist")))
+    }
+
+    /** Something that isn't here: what it is, and asking for it. Up at once with what's known already, and what Silo says arrives in place. */
+    private fun lacking(n: Now, r: Role) {
+        val year = if (r.year > 0) "${r.year} \u00b7 " else ""
+        fun say(all: List<Choice>, lead: String = "Not in your library") = panel.show("lack", r.title, all, lead = year + lead, about = r.about)
+        val whole = Choice("ask", if (r.series) "Ask for all of it" else "Ask for it", WHEN)
+        if (!bill.asks) return say(emptyList())
+        // Which series of a show there are isn't known yet, and a button that changed under a thumb could ask for the wrong thing.
+        say(if (r.series) emptyList() else listOf(whole))
+        Thread({
+            val w = runCatching { Wanted.detail(counter.ask("/requests/detail/${if (r.series) "series" else "movie"}/${r.tmdb}", "GET", null, n.person, n.proof), LocalDate.now()) }.onFailure { Log.w("Harbour", "Whether it can be asked for: ${it.message}") }.getOrNull()
+            main.post {
+                if (now !== n || panel.kind != "lack" || bill.role?.key != r.key) return@post
+                val left = w?.left.orEmpty().map { it.number }
+                when {
+                    w == null -> if (r.series) say(listOf(whole))
+                    w.library.isNotEmpty() -> Card("silo:${w.library}", CardKind.TITLE, r.title, "Silo", if (r.year > 0) "${r.year}" else "", target = if (r.series) "" else w.library, silo = SiloFacts(w.library, w.type, if (r.series) w.library else "")).let { bill.found(r, it); about(it) }
+                    w.coming -> say(emptyList(), "Asked for \u00b7 ${w.going(System.currentTimeMillis())}")
+                    !w.can -> say(emptyList(), w.refusal)
+                    left.size == 1 -> say(listOf(Choice("ask:${left[0]}", "Ask for series ${left[0]}", WHEN)))
+                    left.size > 1 -> say(listOf(Choice("ask:${left[0]}", "Ask for series ${left[0]}", WHEN), Choice("ask:${left.joinToString(",")}", if (left.size < w.parts.size) "Ask for the other ${left.size}" else "Ask for all ${left.size}")))
+                    r.series -> say(listOf(whole))
+                }
+            }
+        }, "looking further").start()
+    }
+
+    private fun ask(n: Now, r: Role, series: String) {
+        toast.say("Asking for ${r.title}")
+        tells.execute {
+            val why = runCatching { counter.wish(r.wish().ask(series.split(',').mapNotNull(String::toIntOrNull)), n.person, n.proof) }.getOrDefault("Harbour isn't answering")
+            main.post { toast.say(why ?: "Asked for. Harbour says when it's here") }
+        }
     }
 
     private fun want(n: Now, card: Card) {
@@ -1089,6 +1134,7 @@ class PlayerActivity : Activity() {
                 "next" -> playNext()
                 "more" -> panel.show("more", "More", listOf(Choice("start", "From the beginning"), Choice("silo", "Play it in Silo instead")))
             }
+            "lack" -> bill.role?.let { panel.close(); ask(n, it, c.id.substringAfter(':', "")) }
             "other" -> bill.film?.let { panel.close(); if (c.id == "watch") instead(n, it) else want(n, it) }
             "more" -> when (c.id) {
                 "start" -> { panel.close(); go(0.0) }
@@ -1157,7 +1203,7 @@ class PlayerActivity : Activity() {
     }
 
     /** Back from a list to the one before it. */
-    private fun out() { if (panel.kind == "menu" || panel.kind == "other") panel.close() else menu(panel.kind) }
+    private fun out() { if (panel.kind == "menu" || panel.kind == "other" || panel.kind == "lack") panel.close() else menu(panel.kind) }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
@@ -1191,7 +1237,11 @@ class PlayerActivity : Activity() {
                 folds()
                 if (dir == Dir.LEFT || dir == Dir.RIGHT) bill.move(dir == Dir.RIGHT)
                 else if (once && dir == Dir.DOWN) { if (!bill.back()) { if (now?.parts.isNullOrEmpty()) bill.close() else parts() } }
-                else if (once && dir == null) { val n = now; val f = bill.face; if (n != null && f != null) others(n, f) else bill.film?.let(::about) }
+                else if (once && dir == null) now?.let { n ->
+                    val f = bill.face
+                    val r = bill.role
+                    if (f != null) others(n, f) else if (r == null || r.card != null) bill.film?.let(::about) else if (r.all.isNotEmpty()) bill.enter(r) else lacking(n, r)
+                }
             }
             dir == Dir.LEFT || dir == Dir.RIGHT -> if (down) skip(dir == Dir.RIGHT, e.repeatCount)
             dir == Dir.UP -> if (once) parts()
@@ -1311,6 +1361,9 @@ class PlayerActivity : Activity() {
         const val ALONE = "alone"
         /** Where Immich's face matcher is. */
         private const val FACES = "faces"
+        /** Whether to say what people are known for, and not only what's here. */
+        private const val KNOWN = "known"
+        private const val WHEN = "Harbour says when it's here"
         /** How long HDMI's sound may take to go, once the picture has changed, and then to come back. */
         private const val GOES = 2_000L
         private const val RETURNS = 4_000L
@@ -1322,9 +1375,9 @@ class PlayerActivity : Activity() {
         private const val CAST = "Cast"
         private const val END = "At the end of this"
 
-        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int, behind: List<File>, server: String, faces: String = ""): Intent = Intent(context, PlayerActivity::class.java)
+        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int, behind: List<File>, server: String, faces: String = "", known: Boolean = false): Intent = Intent(context, PlayerActivity::class.java)
             .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(AT, at).putExtra(CHILD, who.child)
-            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(SERVER, server).putExtra(FACES, faces).putExtra(PRESSED, SystemClock.elapsedRealtime())
+            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(SERVER, server).putExtra(FACES, faces).putExtra(KNOWN, known).putExtra(PRESSED, SystemClock.elapsedRealtime())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }

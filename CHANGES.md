@@ -1,5 +1,17 @@
 # Changes
 
+## 0.14.0: What you know them from
+
+Press OK on someone under Cast, and Harbour now shows what they're best known for first, whether or not you have it.
+
+- They slide to the left and stay there, with their age, and the posters fill the rest.
+- A white play badge means it's in your library, and a gold tick that you've seen it. No badge means you don't have it.
+- A series of films takes one place. OK opens it to show them all.
+- After their best 20 comes a thin line, and then whatever else you have with them in it.
+- OK on something you don't have says what it's about, and you can ask for it there and then, if Silo lets you.
+- It needs a free key from TMDB, the online film database, once on each TV: on the set-up page, under **Silo**. Without one, nothing changes. A child's profile never uses it.
+- TMDB is only asked when you press OK on someone, and only told who.
+
 ## 0.13.0: Who's in the scene
 
 Pause something in Harbour and press Up twice: whoever is in the scene now comes first, with the rest of the cast behind them.

@@ -81,6 +81,7 @@ Choosing a film opens Silo, finds its SiloCast receiver on this TV, and asks it 
 * After a pause it goes back 3 seconds, so a sound system that has gone to sleep doesn't miss anything. **After a pause, go back**, under the gear, changes that for each TV.
 * Up opens the chapters, or even scenes where a film has no good ones.
 * Up again shows who's in it, with their faces. OK on someone shows what else you have with them in it, starting with what you've seen, which has a tick. OK on one of those plays it instead, or puts it on your watchlist. For a series it's the main cast, as Silo doesn't say who is in each episode.
+* With a free key from TMDB, OK on someone shows what they're best known for first, whether or not you have it. [Setting that up](#what-you-know-them-from) takes a minute.
 * With Immich at home, pausing also works out who is in the scene and puts them first. [Setting that up](#whos-in-the-scene) takes a minute.
 * Down has subtitles, sound, the next episode, a sleep timer, other versions, and playing it in Silo's app instead.
 
@@ -251,6 +252,21 @@ Pause something in Harbour, press Up twice, and whoever is in the scene comes fi
 * It only knows people Silo has a photo of. In a series, that leaves out guests.
 * While something plays, a small picture is kept every few seconds, in memory only. They are sent when you pause, or open the cast, and not otherwise. Cartoons are left alone, and so is anyone who's only heard.
 * Some TVs can't copy some films, most likely in HDR or Dolby Vision. Then Silo's own small preview pictures are used, which know fewer people.
+
+## What you know them from
+
+You recognise a voice, but what you know it from isn't in your library. Press OK on someone under Cast, and Harbour shows what they're best known for, best known first, and then whatever else you have with them in it.
+
+1. Make a free account at [themoviedb.org](https://www.themoviedb.org), then a key under **Settings**, **API**. Either of the two it gives you will do.
+2. On the phone page, under **Silo**, type it under **What people are known for**. It's asked something there and then, so a mistake shows at once.
+
+* A white play badge means it's in your library, and a gold tick that you've seen it. No badge means you don't have it: OK says what it's about, and you can ask for it if Silo lets you.
+* A series of films takes one place, and OK opens it. TMDB doesn't say which films belong together, so Harbour goes by their titles and by who the person was in them.
+* TMDB doesn't say what people are known for either. Harbour goes by how many people have rated each thing, and how large a part they had in it. Being in a show for years counts for a lot, and being on it as themselves doesn't count.
+* TMDB is only asked when you press OK on someone, and only told who. The posters of what you don't have come from TMDB too. What it says is kept on the TV for a month, so the next time is immediate.
+* If TMDB takes more than four seconds, you get what's in your library, as you do without a key. A child's profile always does.
+
+This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
 
 ## Setting up another TV from this one
 

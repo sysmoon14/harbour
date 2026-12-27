@@ -32,7 +32,9 @@ object Cast {
     }
     fun voice(part: String) = "(voice" in part.lowercase()
 
-    fun others(person: String) = "/catalog?source=person&person_id=$person&type=video&sort=-release_date&limit=$MOST&skip_total=true"
+    fun others(person: String, most: Int = MOST) = "/catalog?source=person&person_id=$person&type=video&sort=-release_date&limit=$most&skip_total=true"
+    /** As good as everything of theirs there is. */
+    const val ALL = 100
 
     /** Not what's on now, whose [film] and [show] these are. What they've seen comes first, as that's where they'll know them from. */
     fun others(all: List<Card>, film: String, show: String): List<Card> =

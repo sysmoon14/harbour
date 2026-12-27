@@ -13,6 +13,7 @@ import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Cast
 import dev.sysmoon.harbour.core.Actor
+import dev.sysmoon.harbour.core.Fame
 import dev.sysmoon.harbour.core.Film
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.SiloCards
@@ -24,6 +25,8 @@ import dev.sysmoon.harbour.play.Talents
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
+import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.FutureTask
@@ -55,17 +58,24 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         get() = Hub.prefs.getString("faces.url", "").orEmpty()
         set(v) { Hub.prefs.edit().putString("faces.url", v).apply() }
 
+    /** Our key for TMDB, which knows what everyone has been in, here or not. Empty for none. */
+    var tmdb: String
+        get() = Hub.prefs.getString("tmdb.key", "").orEmpty()
+        set(v) { Hub.prefs.edit().putString("tmdb.key", v).apply() }
+    /** Never for a child: most of what grown-ups are known for isn't for them. */
+    private fun fame(who: Profile) = tmdb.isNotEmpty() && !who.child
+
     /** Main thread. Silo is asked at once, while the player is still getting itself on screen. [behind] is where there may be a picture for it to open with. */
     fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList()): Intent {
         val id = begin(card.target, who.id, if (fresh) 0.0 else null)
-        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind, behind, silo.base, faces)
+        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind, behind, silo.base, faces, fame(who))
     }
 
     /** Main thread. What's on a card, which always plays here: Silo's own app would want to know who's watching. */
     fun open(tag: Tag, who: Profile, behind: List<File>): Intent {
         val c = tag.card
         val id = begin(tag.plays, who.id, null, silo.proof(who.id), show = tag.show && tag.next, any = if (tag.show && !tag.next) tag.type else "")
-        return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), 0.0, c?.logo.orEmpty(), rewind, behind, silo.base, faces)
+        return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), 0.0, c?.logo.orEmpty(), rewind, behind, silo.base, faces, fame(who))
     }
 
     /** What is on, or on its way: the film itself, the show it's from, and what was asked for. */
@@ -116,6 +126,46 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
             .also { Log.i("Harbour", "What else they're in, ${it.size} of them, after ${SystemClock.elapsedRealtime() - began} ms") }
     }
 
+    /** What [face] is known for, whether it's here or not, and then the rest of what is. Not what's on, which is [film] or an episode of [show]. */
+    fun known(face: String, name: String, film: String, show: String, person: String, proof: String?): Fame.Shown {
+        val began = SystemClock.elapsedRealtime()
+        val file = File(File(context.cacheDir, "known"), MessageDigest.getInstance("SHA-1").digest("${silo.base}|$face|$name".toByteArray()).joinToString("") { "%02x".format(it) })
+        // TMDB has its own thread, as it may be slow, and what it says is worth keeping even if nobody waited for it.
+        val fame = FutureTask { fame(face, person, proof, file) }
+        Thread(fame, "known for").start()
+        val here = Fame.library(silo.call(Cast.others(Uri.encode(face), Cast.ALL) + "&poster_width=${Frames.POSTER}&backdrop_width=${Frames.WIDE}&logo_width=${Art.LOGO_W}", person, null, proof = proof).optJSONArray("items") ?: JSONArray(), silo.base)
+        val told = SystemClock.elapsedRealtime() - began
+        val f = try { fame.get(maxOf(1L, PATIENCE - told), TimeUnit.MILLISECONDS) } catch (e: Exception) { Log.w("Harbour", "What they're known for: ${(e.cause ?: e).let { it.message ?: it.javaClass.simpleName }}"); Fame.NOTHING }
+        Log.i("Harbour", "What they're known for, ${f.known.size} of them, after ${SystemClock.elapsedRealtime() - began} ms, and ${here.size} here after $told ms")
+        return f.with(here, film, show, Hub.wishes.may(person), LocalDate.now())
+    }
+
+    /** TMDB is only told who. Silo knows them by TMDB's number, or by IMDb's. */
+    private fun fame(face: String, person: String, proof: String?, file: File): Fame {
+        // Nothing of TMDB's may be kept for more than six months, even if it never answers again.
+        val age = System.currentTimeMillis() - file.lastModified()
+        if (age > OLD) file.delete()
+        val kept = { runCatching { Fame.saved(JSONObject(file.readText())) }.getOrNull() }
+        if (age < FRESH) kept()?.let { return it }
+        return try {
+            fun ask(path: String) = tmdb.let { Net.json(Fame.address(path, it), Fame.headers(it)) }
+            val who = silo.call("/catalog/people/${Uri.encode(face)}", person, null, proof = proof)
+            val id = who.optString("tmdb_id").toIntOrNull() ?: who.optString("imdb_id").takeIf { it.startsWith("nm") }?.let { Fame.found(ask(Fame.find(Uri.encode(it)))) } ?: 0
+            check(id > 0) { "Silo doesn't know who that is at TMDB" }
+            Fame.of(ask(Fame.ask(id)), LocalDate.now()).also { f ->
+                file.parentFile!!.mkdirs()
+                file.parentFile!!.listFiles()?.let { all -> all.filter { System.currentTimeMillis() - it.lastModified() > OLD }.plus(all.sortedBy { it.lastModified() }.dropLast(MOST)).forEach { it.delete() } }
+                File(file.path + ".part").let { it.writeText(f.toJson().toString()); it.renameTo(file) }
+            }
+        } catch (e: Exception) { kept() ?: throw e }
+    }
+
+    /** Asks for something that isn't here, for whoever is watching. Null if that went well, or why it didn't. */
+    fun wish(body: JSONObject, person: String, proof: String?): String? {
+        val who = silo.profiles.firstOrNull { it.id == person } ?: return "Nobody is watching"
+        return if (who.child) "Not from a child's profile" else Hub.wishes.ask(body, who, proof)
+    }
+
     private fun opening(id: String, film: String, person: String, at: Double?, proof: String?, file: String, wanted: String): JSONObject {
         val began = SystemClock.elapsedRealtime()
         val about = silo.call("/watch/${Uri.encode(film)}", person, null, proof = proof)
@@ -159,5 +209,14 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     fun hand(film: String, title: String, at: Double, person: String): Boolean {
         val who = silo.profiles.firstOrNull { it.id == person } ?: return false
         return silo.play(Card("player", CardKind.TITLE, title, "Silo", target = film, position = at, silo = SiloFacts(film, "")), who).also { if (it) Hub.askWho = true }
+    }
+
+    private companion object {
+        /** How long TMDB has to answer, with somebody waiting for it. */
+        const val PATIENCE = 4_000L
+        const val DAY = 24 * 60 * 60_000L
+        const val FRESH = 30 * DAY
+        const val OLD = 170 * DAY
+        const val MOST = 300
     }
 }

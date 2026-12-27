@@ -17,7 +17,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Fame
 import dev.sysmoon.harbour.core.SiloFacts
+import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.play.Controls
 import dev.sysmoon.harbour.play.Frames
@@ -170,6 +172,11 @@ class PlayerTest {
         val path = x.path.removePrefix("/api/v2")
         if (path == "/playback/start") Thread.sleep(slow)
         return when {
+            path.startsWith("/3/") -> tmdb(path.removePrefix("/3"), x)
+            path.startsWith("/t/p/") -> if ("gone" in path) Answer(404, "") else Answer(200, file = poster(path.substringAfterLast('/').removeSuffix(".jpg")))
+            path.startsWith("/catalog/people/") -> Answer(200, """{"id":"1","name":"Ada Vale","tmdb_id":"$numbered","imdb_id":"nm0000501"}""")
+            path.startsWith("/requests/detail/") -> if (further.isEmpty()) Answer(500, "") else Answer(200, further)
+            path == "/requests" -> Answer(taken, """{"id":"r1","media_type":"movie","tmdb_id":31,"title":"The Quiet Shore","state":"pending"}""")
             path == "/ping" -> Answer(200, "pong")
             path == "/predict" -> match(x)
             path == "/profiles" -> Answer(200, """{"items":[{"id":"p1","name":"Nell","has_pin":false,"avatar":"upload:n","avatar_url":"/api/v2/art/nell.png?sig=1"}]}""")
@@ -182,7 +189,7 @@ class PlayerTest {
             silent && path.startsWith("/catalog") -> Answer(500, "")
             path == "/catalog/items/harbour-lights" -> Answer(200, """{"content_id":"harbour-lights","type":"series","play_content_id":"hl3","cast":[]}""")
             path.startsWith("/catalog/items/") -> Answer(200, """{"content_id":"show","type":"series","genres":$kinds,"cast":[${billed.mapIndexed { i, (n, c) -> """{"person_id":"${i + 1}","name":"$n","character":"$c","order":$i${if (i == 6) "" else ""","photo_url":"/api/v2/face/$i.jpg?sig=1""""}}""" }.joinToString(",")}]}""")
-            path == "/catalog" -> Answer(200, """{"items":[${if ("person_id=1&" !in x.query) "" else listOf(title("tides", "Tides", "movie", 2024), title("show", "Some Show", "series", 2023), title("harbour-lights", "Harbour Lights", "series", 2021), title("snow", "Snow at Christmas", "movie", 1994, ""","runtime":103,"user_state":{"played":true}"""), title("long", "The Long Road to the Very Edge of the World", "movie", 1988)).joinToString(",")}]}""")
+            path == "/catalog" -> Answer(200, """{"items":[${if ("person_id=1&" !in x.query) "" else listOf(title("tides", "Tides", "movie", 2024, ""","tmdb_id":"42","poster_url":"/t/p/w342/tides.jpg?sig=1""""), title("show", "Some Show", "series", 2023), title("harbour-lights", "Harbour Lights", "series", 2021), title("snow", "Snow at Christmas", "movie", 1994, ""","tmdb_id":"41","poster_url":"/t/p/w342/snow.jpg?sig=1","runtime":103,"user_state":{"played":true}"""), title("long", "The Long Road to the Very Edge of the World", "movie", 1988)).joinToString(",")}]}""")
             path.startsWith("/watchlist/") -> Answer(204, "")
             path.startsWith("/face/") -> pictures[path]?.let { Answer(200, file = it) } ?: Answer(404, "")
             path == "/settings/values/effective" -> Answer(200, """{"items":[{"key":"playback.intro_skip_mode","value":"$intro"},{"key":"playback.auto_skip_recap","value":false}]}""")
@@ -196,6 +203,33 @@ class PlayerTest {
             path.startsWith("/subtitle-prefs/") || path.startsWith("/audio-prefs/") -> Answer(204, "")
             else -> Answer(404, "")
         }
+    }
+
+    // TMDB, which knows what everyone has been in.
+    @Volatile private var numbered = "501"
+    @Volatile private var further = ""
+    @Volatile private var taken = 201
+    @Volatile private var tmdbSays = 200
+    @Volatile private var tmdbTakes = 0L
+    private fun credit(id: Int, title: String, year: Int, part: String, votes: Int, order: Int = 0) = """{"media_type":"movie","id":$id,"title":"$title","release_date":"$year-05-01","character":"$part","vote_count":$votes,"order":$order,"poster_path":"/${if (title == "gone") title else "$id"}.jpg","overview":"$title, in which a lighthouse keeper's daughter finds a boat with nobody in it, and goes to sea to find out where it came from.","genre_ids":[18]}"""
+    private val credits get() = listOf(credit(11, "The Lantern", 2001, "Wren", 20_000), credit(12, "The Lantern and the Long Winter", 2003, "Wren", 15_000), credit(13, "The Lantern and the Last Boat", 2006, "Wren", 16_000), credit(31, "The Quiet Shore", 2012, "Alice Pike (voice)", 9_000), credit(41, "Snow at Christmas", 1994, "Holly", 6_000),
+        credit(42, "Tides", 2024, "Captain Alder", 4_000), credit(51, "Glass Houses", 2009, "Mrs. Penhaligon-Carstairs", 3_000), credit(99, "The One About Her", 2015, "Self", 90_000), credit(52, "gone", 2010, "Ghost", 2_000),
+        """{"media_type":"tv","id":71,"name":"Night Ferry","first_air_date":"2016-01-01","character":"DI Marsh","vote_count":400,"episode_count":48,"poster_path":"/71.jpg","overview":"","genre_ids":[80]}""") + (0 until 6).map { credit(60 + it, "Small Part ${'A' + it}", 1990 + it, "Nurse", 900 - it, 5) }
+    private fun tmdb(path: String, x: Asked): Answer {
+        assertEquals(if ("Bearer" in x.headers["authorization"].orEmpty()) "" else TMDB, Regex("api_key=(\\w+)").find(x.query)?.groupValues?.get(1).orEmpty())
+        assertFalse("who, and nothing about what's on", listOf("e4", "show", "p1", "Nell", "Ada").any { it in x.path + x.query })
+        Thread.sleep(tmdbTakes)
+        return when {
+            tmdbSays != 200 -> Answer(tmdbSays, "")
+            path == "/find/nm0000501" -> Answer(200, """{"person_results":[{"id":501}]}""")
+            path == "/person/501" -> Answer(200, """{"id":501,"birthday":"1961-09-18","deathday":"2013-06-19","combined_credits":{"cast":[${credits.joinToString(",")}],"crew":[]}}""")
+            else -> Answer(404, "")
+        }
+    }
+    private fun poster(name: String) = picture(342, 513) { drawColor(shade(name.hashCode() and 255)); drawCircle(171f, 190f, 90f, ink(0x66FFFFFF)); drawText(name, 40f, 440f, ink(0xFFFFFFFF.toInt(), 90f)) }
+    private fun knowing() {
+        Hub.prefs.edit().putString("tmdb.key", TMDB).putBoolean("wish.on.p1", true).commit()
+        Fame.API = silo.url + "/3"; Wanted.PICTURES = silo.url + "/t/p"
     }
 
     // Immich's face matcher, which knows people by the colour behind them here.
@@ -252,6 +286,8 @@ class PlayerTest {
         rest(300)
         PlayerActivity.make = real
         silo.close()
+        Fame.API = "https://api.themoviedb.org/3"; Wanted.PICTURES = "https://image.tmdb.org/t/p"
+        File(RuntimeEnvironment.getApplication().cacheDir, "known").deleteRecursively()
         Hub.prefs.edit().clear().commit()
         Kit.dress(false)
         File(RuntimeEnvironment.getApplication().cacheDir, "film").deleteRecursively()
@@ -778,6 +814,62 @@ class PlayerTest {
         assertEquals("/api/v2/watch/hl3", calls.last { "/watch/" in it.path && !it.path.endsWith("trickplay") }.path); p.picture(); looper.idleFor(Duration.ofMillis(400)); assertTrue(p.going)
     }
 
+    /** To what the first on the bill is known for. */
+    private fun ask() { key(up, 2); assertTrue(bill.open); until("their name") { bill.face != null }; assertEquals("Ada Vale", bill.face!!.name); key(ok); assertEquals("Ada Vale", bill.who!!.name) }
+    /** The highlighted one and all that follow, as they're marked: + for here, * for seen. */
+    private fun along(n: Int): List<String> = List(n) { bill.role!!.let { r -> r.title + (if (r.seen) "*" else if (r.here) "+" else "") }.also { key(right) } }
+
+    @Test fun `what they're known for, whether it's here or not`() {
+        knowing(); about = chapters; watching(); ask(); assertNull(bill.role); looper.idleFor(Duration.ofMillis(80)); drawn(); until("what they're known for") { bill.role != null }
+        assertEquals(1, said("/person/501").size); assertEquals("append_to_response=combined_credits&api_key=$TMDB", said("/person/501").single().query)
+        until("their posters") { drawn(); said("/11.jpg").isNotEmpty() && said("/tides.jpg").isNotEmpty() && said("/gone.jpg").isNotEmpty() }; rest(); shot("player-known"); assertEquals("Silo has its own of what's here", 0, said("/42.jpg").size)
+        assertEquals("3 films", bill.role!!.line)
+        assertEquals("best known first, then what else is here", listOf("The Lantern", "The Quiet Shore", "Snow at Christmas*", "Tides+", "Glass Houses", "gone", "Night Ferry"), along(7)); shot("player-known-on")
+        key(right, 20); assertEquals("The Long Road to the Very Edge of the World", bill.role!!.title); assertEquals("Harbour Lights", run { key(left); bill.role!!.title }); until("their posters") { drawn(); said("/65.jpg").isNotEmpty() }; rest(); shot("player-known-more"); key(left); rest(300); shot("player-known-last"); assertTrue(p.going && p.sought.isEmpty())
+        // The films in a series, and back the way they came.
+        key(left, 20); key(ok); assertFalse(panel.open); until("their posters") { drawn(); said("/13.jpg").isNotEmpty() }; rest(); shot("player-known-series"); assertEquals(listOf("The Lantern", "The Lantern and the Long Winter", "The Lantern and the Last Boat"), along(3))
+        key(back); assertEquals("just where they were", "The Lantern", bill.role!!.title); assertEquals(3, bill.role!!.all.size); key(ok); key(down); key(down); assertNull(bill.who); assertEquals("Ada Vale", bill.face!!.name); rest(); shot("player-known-back"); key(back); assertFalse(bill.open || a.isFinishing)
+        // TMDB isn't asked the same thing twice.
+        ask(); until("at once") { bill.role != null }; assertEquals(1, said("/person/501").size); assertEquals("nor is Silo asked who they are", 1, said("/people/1").size)
+    }
+
+    @Test fun `asking for what isn't here`() {
+        knowing(); further = """{"media_type":"movie","tmdb_id":31,"title":"The Quiet Shore","year":2012,"request":{"requestable":true}}"""; about = chapters; watching(); ask(); until("what they're known for") { bill.role != null }
+        key(right); key(ok); assertEquals("lack", panel.kind); assertEquals("there at once", "Ask for it", panel.picked!!.label); until("looked into") { said("/requests/detail/movie/31").size == 1 }; rest(); shot("player-known-lacking"); assertEquals("Ask for it", panel.picked!!.label)
+        key(back); assertTrue(bill.open && !panel.open); key(ok); key(ok); assertFalse(panel.open); until("asked") { said("/requests").size == 1 }; until("said") { "Asked for" in told }
+        JSONObject(said("/requests").single().body).let { assertEquals(31, it.getInt("tmdb_id")); assertEquals("movie", it.getString("media_type")); assertEquals("The Quiet Shore", it.getString("title")); assertEquals("/31.jpg", it.getString("poster_path")); assertFalse(it.has("seasons")) }
+        assertEquals("p1", said("/requests").single().headers["x-profile-id"]); until("waited for") { Hub.prefs.getStringSet("wish.waiting", null) == setOf("p1|r1") }; assertTrue(p.going)
+        // Somebody already has.
+        further = """{"media_type":"movie","tmdb_id":31,"title":"The Quiet Shore","request":{"state":"approved","request_id":"r1"}}"""; key(ok); until("no more to do") { panel.picked == null }; shot("player-known-asked"); key(ok); assertTrue(panel.open); key(back); assertEquals(1, said("/requests").size)
+        // Silo has it after all, though not with them in it.
+        further = """{"media_type":"movie","tmdb_id":31,"title":"The Quiet Shore","library_content_id":"quiet","request":{}}"""; key(ok); until("something to watch") { panel.kind == "other" }; assertEquals("watch", panel.picked!!.id); assertTrue(bill.role!!.here); key(ok); until("the other one") { said("/watch/quiet").isNotEmpty() }
+    }
+
+    @Test fun `asking for a show, a series at a time`() {
+        fun parts(vararg got: String) = """{"media_type":"series","tmdb_id":71,"title":"Night Ferry","request":{"requestable":true},"seasons":[${got.mapIndexed { i, g -> """{"season_number":${i + 1},"episode_count":8,"availability":"$g","air_date":"2016-01-01"}""" }.joinToString(",")}]}"""
+        knowing(); further = parts("missing", "missing", "missing"); about = chapters; watching(); ask(); until("what they're known for") { bill.role != null }; repeat(20) { if (bill.role!!.title != "Night Ferry") key(right) }
+        key(ok); assertNull("nothing to press until it's known what there is", panel.picked); until("its series") { panel.picked != null }; assertEquals("Ask for series 1", panel.picked!!.label); shot("player-known-show"); key(down); assertEquals("Ask for all 3", panel.picked!!.label); key(up); key(ok)
+        until("asked") { said("/requests").size == 1 }; assertEquals("[1]", JSONObject(said("/requests").last().body).getJSONArray("seasons").toString())
+        further = parts("available", "missing", "missing"); key(ok); until("its series") { panel.picked != null }; key(down); assertEquals("Ask for the other 2", panel.picked!!.label); key(ok); until("asked") { said("/requests").size == 2 }; assertEquals("[2,3]", JSONObject(said("/requests").last().body).getJSONArray("seasons").toString())
+        taken = 429; further = parts("available", "available", "missing"); key(ok); until("its series") { panel.picked != null }; assertEquals("Ask for series 3", panel.picked!!.label); key(ok); until("why not") { "as many as you can" in told }
+    }
+
+    @Test fun `asking is up to Silo, and TMDB may have nothing to say`() {
+        knowing(); Hub.prefs.edit().putBoolean("wish.on.p1", false).commit(); numbered = ""; about = chapters; watching(); ask(); until("what they're known for") { bill.role != null }; assertEquals("found by its other number", 1, said("/find/nm0000501").size)
+        key(right); key(ok); assertEquals("lack", panel.kind); assertNull(panel.picked); rest(); shot("player-known-cannot"); assertEquals(0, said("/requests/detail/movie/31").size); key(back)
+        // A key that has stopped working, on another day.
+        key(back, 2); File(RuntimeEnvironment.getApplication().cacheDir, "known").deleteRecursively(); tmdbSays = 401; ask(); until("what's here") { bill.role != null }; assertEquals(listOf("Snow at Christmas*", "Tides+", "Harbour Lights+", "The Long Road to the Very Edge of the World+"), along(4)); rest(); shot("player-known-only-here")
+        // Nor do they wait for it for ever, and what it says in the end is there the next time.
+        key(back, 2); tmdbSays = 200; tmdbTakes = 4_600; ask(); until("what's here") { bill.role != null }; assertEquals("Snow at Christmas", bill.role!!.title); until("heard, all the same") { File(RuntimeEnvironment.getApplication().cacheDir, "known").list().orEmpty().any { !it.endsWith(".part") } }
+        key(back, 2); ask(); until("at once") { bill.role != null }; assertEquals("The Lantern", bill.role!!.title)
+        key(back, 2); silent = true; ask(); rest(); assertNull(bill.role); shot("player-known-silent"); key(ok); assertFalse(panel.open)
+    }
+
+    @Test fun `a child sees only what's here, and TMDB isn't asked`() {
+        knowing(); about = chapters; c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Profile("p1", "Nell", false, "\uD83E\uDD8A", child = true), false)).setup()
+        until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }; p.picture(); looper.idleFor(Duration.ofMillis(400)); ask(); until("what they're in") { bill.film != null }; assertNull(bill.role); assertEquals("Snow at Christmas", bill.film!!.title); assertEquals(0, calls.count { it.path.startsWith("/3/") })
+    }
+
     @Test fun `nobody known, nobody answering`() {
         about = chapters; silent = true; watching(); key(up, 2); assertTrue(bill.open); until("tried") { said("/catalog/items/show").isNotEmpty() }; rest(); shot("player-cast-none"); assertNull(bill.face); key(ok); assertTrue(bill.open); assertNull(bill.who)
         silent = false; key(back); key(up); until("tried again") { strip.above == "Cast" }; key(up); key(right); key(ok); until("said") { said("/catalog").size == 1 }; rest(); assertNull("nothing else", bill.film); shot("player-cast-nothing-else"); key(ok); assertFalse(panel.open)
@@ -932,4 +1024,6 @@ class PlayerTest {
         key(back); c.pause().stop().destroy()
         until("still stopped") { said("/playback/s1", "DELETE").isNotEmpty() }
     }
+
+    private companion object { const val TMDB = "0123456789abcdef0123456789abcdef" }
 }

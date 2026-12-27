@@ -246,5 +246,7 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
         const val MOST = 240
         /** As large as they're ever drawn. */
         const val WIDE = 530
+        /** And posters. */
+        const val POSTER = 342
     }
 }

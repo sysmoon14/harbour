@@ -433,7 +433,10 @@ class Panel(context: Context) : Layer(context) {
     /** The first list has no title: it's plain what it is. */
     private val first get() = title.isEmpty()
     private val row get() = if (first) 98f else 88f
-    private val start get() = if (first) 24f else 112f
+    /** Said under the title, before anything there is to choose. */
+    private var lead = ""
+    private var about = emptyList<String>()
+    private val start get() = if (first) 24f else if (lead.isEmpty()) 112f else 150f + if (about.isEmpty()) 0f else about.size * LINE + 10f
 
     private val shown = Glide(this, 0f, 160)
     private val spot = Glide(this, 0f, 120)
@@ -443,14 +446,19 @@ class Panel(context: Context) : Layer(context) {
     private val label = Kit.text(Kit.strong, 28f, Kit.TEXT)
     private val note = Kit.text(Kit.body, 24f, Kit.MUTED)
     private val value = Kit.text(Kit.body, 28f, Kit.MUTED).apply { textAlign = Paint.Align.RIGHT }
+    private val key = Kit.text(Kit.strong, 24f, Kit.gold)
+    private val words = Kit.text(Kit.body, 25f, 0xFFD5DDE6.toInt())
     private val gold = Kit.fill(Kit.gold)
     private val tick = Kit.stroke(Kit.TEXT, 4.5f)
     private val icon = Kit.stroke(Kit.TEXT, 2.2f)
 
-    override fun dress() { gold.color = Kit.gold; invalidate() }
+    override fun dress() { gold.color = Kit.gold; key.color = Kit.gold; invalidate() }
 
-    fun show(kind: String, title: String, choices: List<Choice>, from: Int = 0) {
+    /** With a [lead] it says something before asking: that, and then what it's [about]. There may be nothing to choose. */
+    fun show(kind: String, title: String, choices: List<Choice>, from: Int = 0, lead: String = "", about: String = "") {
         val new = !open
+        this.lead = lead
+        this.about = Kit.wrap(about, words, W - 96f, 5)
         this.kind = kind
         this.title = title
         this.choices = choices
@@ -484,13 +492,15 @@ class Panel(context: Context) : Layer(context) {
         c.translate(L + (1f - a) * 80f, TOP)
         val tall = start + minOf(choices.size, ROOM) * row + 14f
         Glass.pane(c, 0f, 0f, W, tall, 32f, lone = true)
-        if (!first) c.drawText(title, 48f, 74f, head)
+        if (!first) c.drawText(Kit.cut(title, head, W - 96f), 48f, 74f, head)
+        if (lead.isNotEmpty()) c.drawText(lead, 48f, 116f, key)
+        about.forEachIndexed { i, s -> c.drawText(s, 48f, 163f + i * LINE, words) }
         val under = c.save()
         // More than there's room for goes on under the edge.
-        c.clipRect(0f, if (first) 0f else 96f, W, tall - 4f)
+        c.clipRect(0f, if (first) 0f else start - 16f, W, tall - 4f)
         val y0 = start - top.step() * row
         val s = spot.step()
-        c.drawRoundRect(22f, y0 + s * row, W - 22f, y0 + s * row + row - 10f, 22f, 22f, gold)
+        if (choices.isNotEmpty()) c.drawRoundRect(22f, y0 + s * row, W - 22f, y0 + s * row + row - 10f, 22f, 22f, gold)
         choices.forEachIndexed { i, it ->
             val y = y0 + i * row
             if (y < -row || y > tall) return@forEachIndexed
@@ -522,5 +532,6 @@ class Panel(context: Context) : Layer(context) {
         const val TOP = 48f
         const val W = 572f
         const val ROOM = 9
+        const val LINE = 36f
     }
 }
