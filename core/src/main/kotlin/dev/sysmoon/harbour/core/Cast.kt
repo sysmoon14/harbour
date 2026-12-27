@@ -4,7 +4,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Someone in a film: [part] is who they are in it, and [id] is what Silo knows them by. If it's a [cartoon] they're never on the screen. */
-data class Actor(val id: String, val name: String, val part: String, val picture: String, val cartoon: Boolean = false)
+data class Actor(val id: String, val name: String, val part: String, val picture: String, val cartoon: Boolean = false) {
+    /** For where there's no picture of them. */
+    val initials: String get() = name.split(' ').filter { it.isNotEmpty() }.let { if (it.isEmpty()) "" else listOf(it.first(), it.last()).take(it.size).joinToString("") { n -> n.take(1) }.uppercase() }
+}
 
 /** Who's in a film, and what else there is with them in it. */
 object Cast {
@@ -17,7 +20,7 @@ object Cast {
     fun ask(film: String) = "/catalog/items/$film?photo_width=$WIDE"
 
     fun of(o: JSONObject, base: String): List<Actor> = cartoon(o).let { drawn -> o.optJSONArray("cast").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
-        .filter { it.said("person_id").isNotEmpty() && it.said("name").isNotEmpty() }
+        .filter { it.said("person_id").isNotEmpty() && it.said("name").isNotBlank() }
         // Someone who plays two parts is still only one face.
         .groupBy { it.said("person_id") }.values.take(MOST)
         .map { all -> all.first().let { o -> Actor(o.said("person_id"), o.said("name").trim(), all.map { it.said("character").trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", "), SiloCards.address(base, o.said("photo_url")), drawn) } } }

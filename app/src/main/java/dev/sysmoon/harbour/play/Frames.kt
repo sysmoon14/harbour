@@ -98,6 +98,12 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
         kept.evictAll()
     }
 
+    /** Throws out the oldest, for somewhere that's never closed. */
+    fun tidy() { if (!hand.isShutdown) hand.execute { prune() } }
+
+    /** Lets go of what's in memory. It's all still here to be read back. */
+    fun trim() = kept.evictAll()
+
     fun close() {
         end()
         hand.execute { shut(); prune() }

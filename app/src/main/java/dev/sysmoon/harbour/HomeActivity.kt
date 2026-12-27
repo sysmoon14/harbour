@@ -235,6 +235,7 @@ class HomeActivity : Activity() {
         Hub.main.removeCallbacks(gone)
         Hub.homePressed = { hasWindowFocus().also { if (it) pressedHome() } }
         Hub.errand = false
+        if (outing) { outing = false; backAt = SystemClock.uptimeMillis() }
         speaking = false
         // Back before it had even covered this, so it never began.
         playing = null
@@ -310,6 +311,9 @@ class HomeActivity : Activity() {
     private fun pressedHome() {
         // Home from a channel is the menus, where it carries on in a corner. Home again is the channel.
         if (viewer.full || viewer.guide && viewer.on != null) return viewer.shrink()
+        // Back from a trailer is still them. Home from there could be anybody, and could have come by way of anything.
+        if (outing) { outing = false; Hub.askWho = true; return }
+        if (backAt > 0 && SystemClock.uptimeMillis() - backAt < 700) { backAt = 0; Hub.askWho = true; return askWho() }
         // On the way in from an app this can come first or second. Either way the question stands.
         if (resting) { setResting(false); return askWho() }
         if (aside) setAside(false)
@@ -320,6 +324,10 @@ class HomeActivity : Activity() {
         moving = false
         if (nav.reset()) draw()
     }
+
+    /** They're off watching a trailer somewhere else, and when they were last back from one. */
+    private var outing = false
+    private var backAt = 0L
 
     /** Whatever is open over the menus. */
     private fun closeAll() { chooser.close(); page.close(); details.close(); deafen(); browse.close() }
@@ -351,6 +359,8 @@ class HomeActivity : Activity() {
         // Whoever it is has a PIN, and hasn't entered it. That comes first.
         if (Hub.silo.locked) return false
         Hub.askWho = false
+        // Its page has the screen to itself, so whatever was on goes on in its corner.
+        if (viewer.full || viewer.guide && viewer.on != null) viewer.shrink() else viewer.shut()
         closeAll()
         takeData(now = true)
         Hub.silo.find(title) { found ->
@@ -383,7 +393,7 @@ class HomeActivity : Activity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_BACKGROUND) { Hub.art.trim(); Hub.house.pictures.clear() }
+        if (level >= TRIM_MEMORY_BACKGROUND) { Hub.art.trim(); Hub.house.pictures.clear(); details.trim() }
     }
 
     // Presses.
@@ -1025,14 +1035,22 @@ class HomeActivity : Activity() {
     private val looking = object : Details.Home {
         override fun play(card: Card, fresh: Boolean, file: String) = open(card, fresh, file)
         override fun behind(card: Card) = director.kept(card) to director.behind(card).second
-        override fun wish(w: Wanted) { Hub.wishes.note(w); wish(w, null) }
+        override fun wish(w: Wanted) { wish(Hub.wishes.note(w), null) }
+        override fun elsewhere(ways: List<Intent>): Boolean {
+            Hub.errand = true
+            outing = ways.any { runCatching { startActivity(it) }.isSuccess }
+            if (!outing) Hub.errand = false
+            return outing
+        }
         override fun choose(kind: String, title: String, choices: List<Choice>, start: Int) = chooser.show(kind, title, "", Chooser.Shape.LIST, choices, start)
         override fun silo(card: Card) { whole = card; act("page", card) }
         override fun say(what: String) = toast.say(what)
         override fun changed(card: Card) = browse.swap(card)
 
         /** The ones on the page itself aren't said again. */
-        override fun more(card: Card?, whole: Card, from: SiloFacts?) {
+        override fun more(card: Card?, whole: Card) {
+            // As it is on Carry on now. What was pressed to get here may have been watched since.
+            val from = Hub.shelves[Hub.CARRY_ON].asSequence().flatMap { it.cards }.mapNotNull { it.silo }.firstOrNull { it.id == whole.silo?.id || it.series.isNotEmpty() && it.series == whole.silo?.id }
             val f = card?.silo
             about = card ?: whole
             this@HomeActivity.whole = whole

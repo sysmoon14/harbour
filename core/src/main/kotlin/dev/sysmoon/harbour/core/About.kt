@@ -97,7 +97,7 @@ data class About(
     fun card(had: Card? = null): Card {
         val same = had?.silo?.takeIf { it.id == id }
         return Card("silo:$id", CardKind.TITLE, title, "Silo", facts(), art = had?.art?.ifEmpty { null } ?: backdrop, progress = if (at > 0) (at / length).toFloat() else -1f, target = if (show) plays else id, position = at, logo = logo.ifEmpty { had?.logo.orEmpty() },
-            silo = SiloFacts(id, type, if (show) id else "", same?.from.orEmpty(), same?.stamp.orEmpty(), listed, seen), quality = quality)
+            silo = SiloFacts(id, type, if (show) id else "", same?.from.orEmpty(), same?.stamp.orEmpty(), listed, seen), quality = quality, hint = had?.hint.orEmpty())
     }
 
     companion object {
@@ -144,7 +144,7 @@ data class About(
         internal fun day(said: String): String = runCatching { LocalDate.parse(said.take(10)).format(SAID) }.getOrDefault("")
 
         /** Once each, whatever they did, with a word for all of it. */
-        private fun crew(o: JSONObject, base: String): List<Actor> = o.all("crew").filter { it.said("person_id").isNotEmpty() && it.said("name").isNotEmpty() }
+        private fun crew(o: JSONObject, base: String): List<Actor> = o.all("crew").filter { it.said("person_id").isNotEmpty() && it.said("name").isNotBlank() }
             .groupBy { it.said("person_id") }.values.sortedBy { all -> all.minOf { p -> JOBS.indexOf(p.said("job").lowercase()).let { if (it < 0) JOBS.size else it } } }.take(CREW)
             .map { all -> all.first().let { p -> Actor(p.said("person_id"), p.said("name").trim(), all.map { job(it.said("job")) }.filter { it.isNotEmpty() }.distinct().joinToString(", "), SiloCards.address(base, p.said("photo_url"))) } }
         private fun job(said: String) = if (said.equals("Original Music Composer", true)) "Music" else said.trim()

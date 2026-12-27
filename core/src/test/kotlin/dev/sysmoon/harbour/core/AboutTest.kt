@@ -24,6 +24,12 @@ class AboutTest {
             {"file_id":12,"resolution":"1080p","file_size":905000000,"audio_tracks":[{"codec":"aac","channels":2,"language":"und"}]}],
         "subtitles":[{"language":"es","source":"downloaded"}]}""")
 
+    @Test fun `a name with nothing in it isn't anybody`() {
+        val a = about("""{"content_id":"f2","type":"movie","title":"T","cast":[{"person_id":"1","name":" "},{"person_id":"2","name":" Ada  Vale "}],"crew":[{"person_id":"3","name":"  ","job":"Writer"},{"person_id":"4","name":"Cher","job":"Music"}]}""")
+        assertEquals(listOf("Ada  Vale"), a.cast.map { it.name }); assertEquals(listOf("Cher"), a.crew.map { it.name })
+        assertEquals(listOf("AV", "C"), (a.cast + a.crew).map { it.initials }); assertEquals("", Actor("5", " ", "", "").initials)
+    }
+
     @Test fun `a film, in the words that go on the screen`() {
         assertEquals("2010 \u00b7 10 min left \u00b7 PG \u00b7 Animation, Fantasy, Adventure", film.facts())
         assertEquals("2010 \u00b7 10 min left \u00b7 PG", film.facts(brief = true))
