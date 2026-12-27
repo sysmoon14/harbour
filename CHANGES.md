@@ -15,6 +15,7 @@
 **Watching and searching**
 
 - In a film, holding OK opens the menu, as it does on a channel. It doesn't leave the film paused.
+- Changing channel no longer uses something Android 9 doesn't properly have, which could have closed Harbour on those TVs.
 - In search, something on a channel without a badge has the programme's name in large letters, with the channel underneath. It was the other way round.
 
 **Easier to read**
