@@ -83,6 +83,15 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         settle()
     }
 
+    /** Puts the highlight on [id], if it's in the row that is showing. */
+    fun point(id: String) {
+        val r = row ?: return
+        val at = r.cards.indexOf(id)
+        if (at < 0) return
+        lastCard[tab][r.id] = at
+        if (focus.zone == Zone.RAIL) focus = Focus(Zone.RAIL, at)
+    }
+
     /** True when the highlight moved. */
     fun move(dir: Dir): Boolean {
         touched = true

@@ -4,7 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
-import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.Keeping
 import dev.sysmoon.harbour.core.LiveRules
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
@@ -18,6 +18,14 @@ import dev.sysmoon.harbour.core.Timings
  * [changed] runs when the picture comes, and when it goes by itself.
  */
 class Live(private val view: Backdrop, private val changed: () -> Unit) {
+    /** Someone chose it, so it is on with its sound, and stays until they leave it. */
+    var watched = false
+        private set
+    private var keeping = Keeping()
+    private val steady = Runnable { keeping.steady() }
+    /** Something to say about a channel being watched. True when it has been given up on. */
+    var said: (String, Boolean) -> Unit = { _, _ -> }
+
     private var card: Card? = null
     private var stream: Stream? = null
     /** Someone has stopped here for long enough. */
@@ -54,11 +62,39 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         return true
     }
 
+    /** Puts it on, with its sound. One already playing behind its card carries on where it is. */
+    fun watch(next: Card) {
+        if (!with(next)) { if (card != null) stop(); card = next; since = SystemClock.uptimeMillis() }
+        keeping = Keeping()
+        watched = true
+        wanted = true
+        view.loud = true
+        val s = stream
+        // What has been asked so far was only about a picture, and nobody would have waited for the answer.
+        if (s == null) return ask()
+        if (!tuned) tune(s)
+        // Behind the menus it was never sharper than the menus are. If the channel has better, that's what they came for.
+        val mine = turn
+        Hub.ferry.stream(next, tried.toList(), chosen = true, still = { mine == turn && watched }) { found, _ ->
+            if (mine == turn && watched && found != null && found.id != s.id) { stream = found; tune(found) }
+        }
+    }
+
+    /** Back behind the menus, without its sound. */
+    fun unwatch() {
+        if (!watched) return
+        watched = false
+        view.loud = false
+        Hub.main.removeCallbacks(steady)
+        if (!on) stop()
+    }
+
     /** Quick, whatever it was doing. */
     fun stop() {
         if (card == null) return
         turn++
         Hub.main.removeCallbacks(again)
+        Hub.main.removeCallbacks(steady)
         card = null
         stream = null
         wanted = false
@@ -76,7 +112,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     private fun ask() {
         val c = card ?: return
         val mine = ++turn
-        Hub.ferry.stream(c, tried.toList(), still = { mine == turn }) { found, snag ->
+        Hub.ferry.stream(c, tried.toList(), watched, still = { mine == turn }) { found, snag ->
             if (mine != turn) return@stream
             stream = found
             if (found == null) trouble(snag ?: Snag.NONE) else if (wanted) tune(found)
@@ -89,6 +125,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         view.tune(s, began = {
             if (mine != turn) return@tune
             showing = true
+            if (watched) { Hub.main.removeCallbacks(steady); Hub.main.postDelayed(steady, STEADY_MS) }
             old = false
             if (since > 0) starts.add((SystemClock.uptimeMillis() - since).toFloat())
             since = 0
@@ -104,6 +141,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         old = why == Snag.OLD
         stream = null
         val was = showing
+        if (watched) return persist(why, c, s)
         letGo()
         if (why == Snag.GONE && s != null) Hub.ferry.failed(c, s)
         val next = rules.after(why, c.id, before)
@@ -115,7 +153,30 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         if (was) changed()
     }
 
+    /** Somebody is waiting for it. The last picture stays where it is meanwhile. */
+    private fun persist(why: Snag, c: Card, s: Stream?) {
+        showing = false
+        // It may still have the account's stream, which the next go will need.
+        view.drop()
+        Hub.main.removeCallbacks(steady)
+        if (s != null && why != Snag.FULL && why != Snag.DROPPED) Hub.ferry.failed(c, s)
+        val next = keeping.after(why)
+        if (next == null) {
+            // Nor behind the menus, for a while.
+            rules.after(why, c.id, List(4) { why })
+            stop()
+            return said(keeping.sorry(c.big.ifEmpty { c.title }, why), true)
+        }
+        said(next.say, false)
+        if (next.other && s != null) tried += s.id
+        if (next.afresh) tried.clear()
+        turn++
+        Hub.main.postDelayed(again, next.ms)
+    }
+
     companion object {
+        /** Playing for this long, a channel has settled. */
+        private const val STEADY_MS = 30_000L
         private val rules = LiveRules { SystemClock.elapsedRealtime() }
 
         /** Still a trial, so only for those who have asked for it. */

@@ -49,7 +49,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         addView(still, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    override fun onDraw(canvas: Canvas) { if (floor) canvas.drawColor(Kit.INK) }
+    override fun onDraw(canvas: Canvas) { if (floor) canvas.drawColor(if (loud) 0xFF000000.toInt() else Kit.INK) }
 
     /** The picture that is up, or is on its way up. */
     val picture: Bitmap? get() = still.now
@@ -85,12 +85,25 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
     /** Starts a channel behind the picture, which lets it through once there's something to see. [ended] runs at most once, and only if it went by itself. */
     fun tune(stream: Stream, began: () -> Unit, ended: (Snag) -> Unit) {
-        stopAerial(LEAVING)
-        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(true); began() }, ended).open()
+        // From one channel to another with nothing over them, the last picture stays up until there's a new one.
+        if (loud) { letGo(); removeCallbacks(shut); leftAt = 0 } else stopAerial(LEAVING)
+        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(true); began() }, ended).also { it.loud(loud) }.open()
     }
+
+    /** Somebody is watching the channel, with nothing in front of it: it has its sound, and is all there. */
+    var loud = false
+        set(on) {
+            if (field == on) return
+            field = on
+            player?.loud(on)
+            if (floor) invalidate()
+            if (shape > 0f) fit(shape)
+        }
+    private var shape = 0f
 
     private fun layer(): SurfaceHolder {
         val view = surface ?: SurfaceView(context).also { surface = it; addView(it, 0, whole()) }
+        shape = 0f
         if (view.layoutParams.width != LayoutParams.MATCH_PARENT || view.layoutParams.height != LayoutParams.MATCH_PARENT) view.layoutParams = whole()
         view.visibility = View.VISIBLE
         return view.holder
@@ -98,12 +111,14 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
     private fun whole() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER)
 
-    /** A squarer picture fills the screen from side to side and loses a little top and bottom: black bars would show behind the menus. */
+    /** A squarer picture fills the screen from side to side and loses a little top and bottom: black bars would show behind the menus. Watched, it has its bars. */
     private fun fit(ratio: Float) {
+        shape = ratio
         val view = surface ?: return
         if (width == 0 || height == 0) return
         val screen = width / height.toFloat()
         view.layoutParams = if (abs(ratio / screen - 1f) < .02f) whole()
+            else if (loud) (if (ratio < screen) LayoutParams((height * ratio).toInt(), height, Gravity.CENTER) else LayoutParams(width, (width / ratio).toInt(), Gravity.CENTER))
             else if (ratio < screen) LayoutParams(width, (width / ratio).toInt(), Gravity.CENTER)
             else LayoutParams((height * ratio).toInt(), height, Gravity.CENTER)
     }
@@ -116,6 +131,9 @@ class Backdrop(context: Context) : FrameLayout(context) {
         still.reveal(false, ms)
         Glass.moving(false)
     }
+
+    /** Lets go of a channel that has stopped by itself, and leaves its last picture where it is. */
+    fun drop() = letGo()
 
     private fun letGo() {
         live = false

@@ -59,6 +59,34 @@ class LiveRules(private val clock: () -> Long) {
     private val STREAMS = setOf(Snag.REFUSED, Snag.GONE, Snag.LATE, Snag.HDR, Snag.BROKEN)
 }
 
+/**
+ * What to do when a channel somebody chose stops, or won't start. It was asked for, so unlike a picture behind the menus it is worth
+ * as many goes as it has streams, and a word about what is happening.
+ */
+class Keeping {
+    private var full = 0
+    private var dropped = 0
+    private var rounds = 0
+
+    /** Have another go in [ms]: without the stream that was tried if [other], or from the best one again if [afresh]. */
+    data class Next(val ms: Long, val say: String, val other: Boolean = false, val afresh: Boolean = false)
+
+    /** It has played for long enough that whatever goes wrong next is something new. */
+    fun steady() { full = 0; dropped = 0; rounds = 0 }
+
+    /** Null when there's nothing left to try. */
+    fun after(snag: Snag): Next? = when (snag) {
+        // The provider takes a few seconds to notice that the last channel has been let go.
+        Snag.FULL -> if (full++ < 4) Next(2_500, "Your TV account is in use. Trying again\u2026") else null
+        Snag.DROPPED -> if (dropped++ < 1) Next(300, "It stopped. Starting it again\u2026") else Next(0, "It stopped. Trying another stream\u2026", other = true)
+        Snag.NONE -> if (rounds++ < 2) Next(1_500, "Trying again\u2026", afresh = true) else null
+        else -> Next(0, "Trying another stream\u2026", other = true)
+    }
+
+    /** What to say when it's given up on. */
+    fun sorry(channel: String, snag: Snag): String = if (snag == Snag.FULL) "Your TV account is in use, probably on another TV" else "$channel isn't playing just now"
+}
+
 object LiveTv {
     /** Ferry's answer: something to play, or why not. */
     fun of(json: String): Pair<Stream?, Snag?> {

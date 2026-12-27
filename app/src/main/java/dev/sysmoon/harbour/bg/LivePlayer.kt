@@ -7,6 +7,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.SurfaceHolder
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.MediaItem
@@ -20,7 +21,9 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -41,6 +44,13 @@ abstract class Clip(protected val holder: SurfaceHolder) : SurfaceHolder.Callbac
         protected set
     @Volatile protected var over = false
         private set
+    /** Somebody is watching it, rather than going past, so it has its sound and all there is of the picture. */
+    @Volatile var loud = false
+        private set
+
+    fun loud(on: Boolean) { if (loud != on) { loud = on; worker.post { if (!over) louder() } } }
+    /** On the clip's own thread, after [loud] has changed. */
+    protected open fun louder() = Unit
 
     fun open(): Clip = apply {
         holder.addCallback(this)
@@ -75,8 +85,8 @@ abstract class Clip(protected val holder: SurfaceHolder) : SurfaceHolder.Callbac
 }
 
 /**
- * One channel. It never makes a sound, keeps only a few seconds in hand, and never changes how the TV is running: not its
- * refresh rate, nor into HDR and back.
+ * One channel. Behind the menus it never makes a sound, keeps only a few seconds in hand, and never changes how the TV is running:
+ * not its refresh rate, nor into HDR and back. Once it's [loud] it does all of that, without starting again.
  */
 @OptIn(UnstableApi::class)
 class LivePlayer(
@@ -100,12 +110,11 @@ class LivePlayer(
             val p = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
                 .setLooper(worker.looper)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(http, kinds).setLoadErrorHandlingPolicy(Refusals))
-                .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 10_000, 500, 1_500).setTargetBufferBytes(10 shl 20).build())
+                .setLoadControl(Reach { loud })
                 .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
                 .build()
             player = p
-            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).setMaxVideoSize(1920, 1080).build()
+            louder()
             p.addListener(this)
             p.setVideoSurface(holder.surface)
             p.setMediaItem(MediaItem.fromUri(stream.url))
@@ -116,6 +125,19 @@ class LivePlayer(
             Log.w("Harbour", "Channel: $e")
             finish(Snag.BROKEN)
         }
+    }
+
+    override fun louder() {
+        val p = player ?: return
+        val on = loud
+        // Before there's a sound to hear, so whatever else is playing makes way for it.
+        p.setAudioAttributes(SOUND, on)
+        p.videoChangeFrameRateStrategy = if (on) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !on).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .apply { if (on) clearVideoSizeConstraints() else setMaxVideoSize(1920, 1080) }.build()
+        // Losing the sound to something else pauses it. Nothing behind the menus is ever paused.
+        if (!on) p.playWhenReady = true
     }
 
     override fun end() {
@@ -130,7 +152,7 @@ class LivePlayer(
         // Radio, or something this TV has no decoder for.
         if (video.isEmpty()) return finish(Snag.NONE)
         if (video.none { it.isSelected }) return finish(Snag.BROKEN)
-        for (g in video) for (i in 0 until g.length) if (g.isTrackSelected(i) && ColorInfo.isTransferHdr(g.getTrackFormat(i).colorInfo)) return finish(Snag.HDR)
+        if (!loud) for (g in video) for (i in 0 until g.length) if (g.isTrackSelected(i) && ColorInfo.isTransferHdr(g.getTrackFormat(i).colorInfo)) return finish(Snag.HDR)
     }
 
     override fun onVideoSizeChanged(size: VideoSize) {
@@ -162,6 +184,8 @@ class LivePlayer(
     }
 
     companion object {
+        private val SOUND = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+
         /** No picture for this long means there won't be one. */
         const val LATE_MS = 8_000
 
@@ -177,4 +201,14 @@ class LivePlayer(
                 if (generateSequence<Throwable>(info.exception) { it.cause }.any { it is HttpDataSource.InvalidResponseCodeException || it is java.net.ProtocolException }) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
     }
+}
+
+/** How much of a channel to keep in hand: a few seconds behind the menus, and enough to ride out a bad patch once somebody is watching. */
+@OptIn(UnstableApi::class)
+private class Reach(private val loud: () -> Boolean) :
+    DefaultLoadControl(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE), 15_000, 50_000, 500, 5_000, 48 shl 20, false, 0, false) {
+    override fun shouldContinueLoading(p: LoadControl.Parameters): Boolean =
+        if (!loud() && (p.bufferedDurationUs >= 10_000_000 || p.bufferedDurationUs >= 1_500_000 && getAllocator().totalBytesAllocated >= 10 shl 20)) false else super.shouldContinueLoading(p)
+
+    override fun shouldStartPlayback(p: LoadControl.Parameters): Boolean = !loud() && p.bufferedDurationUs >= 1_500_000 || super.shouldStartPlayback(p)
 }

@@ -105,6 +105,8 @@ object Hub {
 
     /** Nobody has said who is watching since the TV last left the home screen, or went to sleep. */
     var askWho = true
+    /** A channel is on, with its sound. */
+    @Volatile var watching = false
     /** Off to a screen of Harbour's own, so coming back isn't coming home. */
     var errand = false
 
@@ -147,6 +149,7 @@ object Hub {
         backdrops = Store(context, gate)
         updates = Updates(context)
         silo.player.warm()
+        ferry.own.start()
         // Asleep, or left long enough for a screensaver: whoever picks up the remote next may be someone else.
         context.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { askWho = true }

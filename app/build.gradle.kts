@@ -56,6 +56,9 @@ kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":tv"))
+    // To ask it things.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Plays Home Assistant's camera streams, which Android's own player can't.
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-exoplayer-hls:1.8.0")

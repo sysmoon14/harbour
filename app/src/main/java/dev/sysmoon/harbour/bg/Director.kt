@@ -82,9 +82,31 @@ class Director(private val view: Backdrop, private val store: Store, private val
 
     private fun welcome(card: Card) = Live.on && card.kind == CardKind.CHANNEL && running && !young && !Hub.silo.young && !resting && !enough && clear()
 
+    /** A channel's picture is up. */
+    val onAir: Boolean get() = live.showing
+    /** Somebody is watching a channel, with nothing in front of it. */
+    val watching: Boolean get() = live.watched
+    var said: (String, Boolean) -> Unit by live::said
+
+    /** Puts [card] on with its sound. The menus are on their way out. */
+    fun watch(card: Card) {
+        for (r in arrayOf(tooLong, coming, arriving, cover, bare)) Hub.main.removeCallbacks(r)
+        asks++
+        stopped = card
+        live.watch(card)
+    }
+
+    /** The menus are coming back, over the same channel if that's wanted. */
+    fun unwatch() {
+        if (!live.watched) return
+        live.unwatch()
+        if (!live.with(stopped)) { onLive(false); if (!view.busy) Hub.main.postDelayed(cover, COVER_MS) }
+        press()
+    }
+
     /** Something is going to cover the menus for a while, so a channel behind them would be playing to nobody. */
     fun hush() {
-        if (!live.with(stopped)) return
+        if (live.watched || !live.with(stopped)) return
         val was = live.showing
         live.stop()
         Hub.main.removeCallbacks(bare)
@@ -94,7 +116,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
 
     /** Called on every press, so it only takes note. */
     fun about(card: Card, row: List<Card>) {
-        if (!follow && !Live.on) return
+        if (live.watched || !follow && !Live.on) return
         near = row
         if (card == stopped) return
         if (card.id != stopped?.id) { hush(); live.since = SystemClock.uptimeMillis() }
@@ -104,6 +126,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
 
     /** Someone pressed something: the picture waits until they've stopped. */
     fun press() {
+        if (live.watched) return
         enough = false
         view.press()
         Hub.main.removeCallbacks(tooLong)
@@ -119,14 +142,14 @@ class Director(private val view: Backdrop, private val store: Store, private val
         asks++
         Hub.main.removeCallbacks(arriving)
         Hub.main.removeCallbacks(coming)
-        if (!running || resting || aside || !follow && !Live.on) return
+        if (!running || resting || aside || live.watched || !follow && !Live.on) return
         Hub.main.postDelayed(arriving, STOP_MS)
         if (Live.on) Hub.main.postDelayed(coming, ASK_MS)
     }
 
     /** [fresh] when what is up was for somebody else, and has to go whatever is found. */
     private fun arrive(fresh: Boolean = false) {
-        if (!running || resting || aside) return
+        if (!running || resting || aside || live.watched) return
         val card = stopped
         if (!fresh && card != null) {
             if (live.showing && live.with(card)) return
@@ -226,6 +249,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
     fun stop() {
         if (running && resting) left = SystemClock.uptimeMillis()
         running = false
+        live.unwatch()
         hush()
         Hub.main.removeCallbacks(tooLong)
         scenery.stop()

@@ -183,12 +183,14 @@ object FerryCards {
             val o = a.getJSONObject(i)
             val name = o.getString("name")
             val tvg = o.optString("tvgId").takeIf { it.isNotEmpty() && it != "null" }
-            Card("ferry:" + o.getString("id"), CardKind.CHANNEL, name, "Ferry", hint = "OK tunes in", big = name, colour = COLOURS[i % COLOURS.size],
-                logo = o.optString("logo").takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty(),
-                // This very channel: others can have the same guide id, which is only for if the playlist has renamed it.
-                target = "ferry://channel/" + enc(o.getString("id")) + if (tvg != null) "?tvg=" + enc(tvg) else "")
+            channel(i, o.getString("id"), name, tvg, o.optString("logo"))
         }
     }
+
+    fun channel(i: Int, id: String, name: String, tvg: String?, logo: String?) = Card("ferry:$id", CardKind.CHANNEL, name, "Ferry", hint = "OK tunes in", big = name, colour = COLOURS[Math.floorMod(i, COLOURS.size)],
+        logo = logo.orEmpty().takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty(),
+        // This very channel: others can have the same guide id, which is only for if the playlist has renamed it.
+        target = "ferry://channel/" + enc(id) + if (tvg != null) "?tvg=" + enc(tvg) else "")
 
     /** What a channel is showing, and what follows it. Times are epoch milliseconds. */
     data class Showing(val title: String, val start: Long, val stop: Long, val next: String, val nextStop: Long)

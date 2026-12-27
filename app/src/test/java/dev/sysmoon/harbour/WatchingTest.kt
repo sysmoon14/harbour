@@ -1,0 +1,298 @@
+package dev.sysmoon.harbour
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.SurfaceHolder
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import dev.sysmoon.harbour.bg.Backdrop
+import dev.sysmoon.harbour.bg.Clip
+import dev.sysmoon.harbour.bg.Live
+import dev.sysmoon.harbour.bg.LivePlayer
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.Row
+import dev.sysmoon.harbour.core.Snag
+import dev.sysmoon.harbour.core.Stream
+import dev.sysmoon.harbour.link.Telly
+import dev.sysmoon.harbour.link.Updates
+import dev.sysmoon.harbour.ui.Banner
+import dev.sysmoon.harbour.ui.Tabs
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Channels watched in Harbour itself: OK gives the one behind the card its sound, and the menus get out of its way. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [30, 34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class WatchingTest {
+    private class Pretend(holder: SurfaceHolder, val stream: Stream, private val first: () -> Unit, private val end: (Snag) -> Unit) : Clip(holder) {
+        val gone get() = over
+        override fun begin() = Unit
+        override fun end() = Unit
+        fun picture() { showing = true; first() }
+        fun trouble(why: Snag) { showing = false; end(why) }
+    }
+
+    private val looper = shadowOf(Looper.getMainLooper())
+    private val played = ArrayList<Pretend>()
+    private val asked = CopyOnWriteArrayList<String>()
+    private val turnedDown = CopyOnWriteArrayList<String>()
+    /** What there is to play, best first. The first few of each channel's are too sharp for behind the menus. */
+    @Volatile private var streams: (String) -> List<String> = { listOf("$it-1", "$it-2") }
+    @Volatile private var sharp = emptySet<String>()
+    @Volatile private var full = false
+    private val telly = object : Telly {
+        override fun favourites() = emptyList<Card>()
+        override fun showing() = emptyMap<String, FerryCards.Showing>()
+        override fun popular() = FerryCards.Popular(emptyList(), emptyMap())
+        override fun bells() = emptyList<FerryCards.Bell>()
+        override fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?> {
+            asked += id + (if (chosen) " chosen" else "") + tried.joinToString("") { " -$it" }
+            if (full) return null to Snag.FULL
+            val s = streams(id).firstOrNull { it !in tried && (chosen || it !in sharp) } ?: return null to Snag.NONE
+            return Stream(s, "http://tv/$s.ts", "Harbour") to null
+        }
+        override fun failed(id: String, stream: String) { turnedDown += stream }
+        override fun find(text: String) = emptyList<FerryCards.Found>()
+        override fun later(id: String) = emptyList<FerryCards.Later>()
+        override fun remind(id: String, start: Long, on: Boolean) = Unit
+        override fun take() = emptyList<FerryCards.Bell>()
+    }
+    private lateinit var c: ActivityController<HomeActivity>
+    private val a get() = c.get()
+
+    private fun channel(id: String, name: String, now: String = "") = Card("ferry:$id", CardKind.CHANNEL, name, "Ferry", if (now.isEmpty()) "" else "$now \u00b7 until 21:00", "OK tunes in", big = name, now = now, progress = if (now.isEmpty()) -1f else .4f, target = "ferry://channel/$id")
+    private val channels = listOf(channel("bbc1", "BBC One", "The Repair Shop"), channel("itv1", "ITV1", "Coronation Street"), channel("c4", "Channel 4")) + FerryCards.links
+
+    @Before fun start() {
+        Later.start(looper)
+        dev.sysmoon.harbour.ui.Glass.behind(null)
+        Updates.BASE = "http://127.0.0.1:9"
+        Backdrop.make = { _, holder, stream, _, first, end -> Pretend(holder, stream, first, end).also { played += it } }
+        Hub.askWho = false
+        Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").commit()
+        Hub.ferry.pretend = telly
+        Live.on = true
+        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+    }
+
+    @After fun stop() {
+        if (::c.isInitialized) c.pause().stop().destroy()
+        Hub.ferry.pretend = null
+        Backdrop.make = ::LivePlayer
+        Live.on = false
+        Hub.prefs.edit().clear().commit()
+    }
+
+    private fun home() {
+        c = Robolectric.buildActivity(HomeActivity::class.java).setup()
+        looper.idleFor(Duration.ofSeconds(1))
+        Hub.lay(Hub.LIVE, listOf(Row("only", "", channels)), save = null)
+        looper.idleFor(Duration.ofSeconds(1))
+        key(above, above, down, right, down)
+    }
+    private fun pass(ms: Long) = looper.idleFor(Duration.ofMillis(ms))
+    private fun until(what: String, step: Long = 0, ok: () -> Boolean) {
+        repeat(PATIENCE) { if (step > 0) pass(step) else looper.idle(); if (ok()) return; Thread.sleep(10) }
+        throw AssertionError("Never happened: $what. Asked: $asked. Played: ${played.map { it.stream.id }}")
+    }
+    private fun key(vararg codes: Int) = codes.forEach { code ->
+        val t = android.os.SystemClock.uptimeMillis()
+        a.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        a.dispatchKeyEvent(KeyEvent(t, t + 40, KeyEvent.ACTION_UP, code, 0))
+    }
+    private val ok = KeyEvent.KEYCODE_DPAD_CENTER; private val left = KeyEvent.KEYCODE_DPAD_LEFT; private val right = KeyEvent.KEYCODE_DPAD_RIGHT
+    private val above = KeyEvent.KEYCODE_DPAD_UP; private val down = KeyEvent.KEYCODE_DPAD_DOWN; private val back = KeyEvent.KEYCODE_BACK
+
+    private fun <T : View> find(type: Class<T>): T = seek(a.window.decorView, type)!!
+    private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
+    private val menus: View get() = generateSequence<View>(find(Tabs::class.java)) { it.parent as? View }.elementAt(2)
+    private val banner get() = find(Banner::class.java)
+    private val awake get() = a.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+    private val playing get() = played.filterNot { it.gone }
+    private fun behind() { home(); until("the first channel starts", 100) { played.size == 1 }; played[0].picture() }
+    private fun watching() { behind(); key(ok); pass(500) }
+
+    @Test fun `OK gives the channel behind the card its sound, without starting it again`() {
+        behind()
+        assertFalse("silent behind the menus", played[0].loud)
+        key(ok)
+        assertTrue("by the time the press is over", played[0].loud)
+        assertNull("nothing else opens", shadowOf(a).nextStartedActivity)
+        pass(500)
+        assertEquals(View.INVISIBLE, menus.visibility)
+        assertTrue(awake && Hub.watching && banner.up)
+        until("the best there is is asked about") { "bbc1 chosen" in asked }
+        pass(4_500)
+        assertEquals("it was the best already, so it carries on", 1, played.size)
+        assertFalse(played[0].gone)
+        assertFalse("what it is goes away by itself", banner.up)
+    }
+
+    @Test fun `Back brings the menus back over it, silent, on the same card`() {
+        watching()
+        key(back)
+        assertFalse(played[0].loud)
+        assertFalse(played[0].gone)
+        assertFalse(awake || Hub.watching)
+        pass(3_000)
+        assertEquals(View.VISIBLE, menus.visibility)
+        assertEquals(1f, menus.alpha)
+        assertEquals("not joined again", 1, played.size)
+        key(ok)
+        assertTrue("and in again", played[0].loud)
+    }
+
+    @Test fun `Home is the same`() {
+        watching()
+        c.newIntent(android.content.Intent(android.content.Intent.ACTION_MAIN))
+        pass(500)
+        assertFalse(Hub.watching || played[0].loud || played[0].gone)
+        assertEquals(View.VISIBLE, menus.visibility)
+    }
+
+    @Test fun `with nothing playing behind the menus, OK still plays it here and Back stops it`() {
+        Live.on = false
+        home()
+        pass(3_000)
+        assertTrue(asked.isEmpty())
+        key(ok)
+        assertTrue("its name is up while it comes", banner.up)
+        until("it starts") { played.size == 1 }
+        assertTrue(played[0].loud)
+        pass(6_000)
+        assertTrue("still up, as there's nothing else to see", banner.up)
+        played[0].picture()
+        pass(4_500)
+        assertFalse(banner.up)
+        key(back); pass(1_000)
+        assertTrue(played[0].gone)
+        assertEquals(View.VISIBLE, menus.visibility)
+    }
+
+    @Test fun `a sharper stream takes over once somebody is watching`() {
+        sharp = setOf("bbc1-1")
+        behind()
+        assertEquals("bbc1-2", played[0].stream.id)
+        key(ok)
+        until("the sharper one starts") { played.size == 2 }
+        assertEquals("bbc1-1", played[1].stream.id)
+        assertTrue(played[1].loud && played[0].gone)
+    }
+
+    @Test fun `up and down change channel, and only the one they stop on is opened`() {
+        watching()
+        key(above); assertEquals("ferry:itv1", banner.about)
+        pass(100); key(above); assertEquals("ferry:c4", banner.about)
+        assertFalse("the last one stays until there's another", played[0].gone)
+        until("it's tuned", 50) { played.size == 2 }
+        assertEquals("c4-1", played[1].stream.id)
+        assertTrue(played[1].loud)
+        assertEquals(1, playing.size)
+        assertTrue(asked.none { it.startsWith("itv1") })
+        // Round past the end, over the cards that aren't channels.
+        played[1].picture(); key(above); assertEquals("ferry:bbc1", banner.about)
+        key(down); assertEquals("ferry:c4", banner.about)
+        pass(1_000); key(back); pass(500)
+        key(ok)
+        assertEquals("the menus are where they left off", "ferry:c4", banner.about)
+    }
+
+    @Test fun `one that stops is started again, then another is tried, saying so`() {
+        watching()
+        played[0].trouble(Snag.DROPPED)
+        assertTrue(banner.up)
+        until("the same one again", 100) { played.size == 2 }
+        assertEquals("bbc1-1", played[1].stream.id)
+        played[1].trouble(Snag.GONE)
+        until("the other", 100) { played.size == 3 }
+        assertEquals("bbc1-2", played[2].stream.id)
+        until("and it's remembered") { turnedDown.toList() == listOf("bbc1-1") }
+        assertTrue(played[2].loud)
+        assertEquals(View.INVISIBLE, menus.visibility)
+    }
+
+    @Test fun `with nothing left to try, the menus come back`() {
+        watching()
+        streams = { emptyList() }
+        played[0].trouble(Snag.BROKEN)
+        until("given up", 200) { !Hub.watching }
+        pass(500)
+        assertEquals(View.VISIBLE, menus.visibility)
+        assertTrue(playing.isEmpty())
+    }
+
+    @Test fun `a full account is tried for a while`() {
+        full = true
+        home()
+        key(ok)
+        until("given up", 200) { !Hub.watching }
+        assertEquals(5, asked.count { it.startsWith("bbc1 chosen") })
+    }
+
+    @Test fun `another app has the decoder and the sound to itself`() {
+        watching()
+        c.pause()
+        assertTrue(played[0].gone)
+        assertFalse(Hub.watching || awake)
+        c.stop()
+        pass(2_000)
+        assertEquals(1, played.size)
+        c.restart().start().resume()
+        pass(300)
+        assertEquals("the menus are there to come back to", View.VISIBLE, menus.visibility)
+        assertEquals(1f, menus.alpha)
+    }
+
+    @Test fun `left alone, it isn't interrupted`() {
+        watching()
+        pass(30 * 60_000)
+        assertFalse(played[0].gone)
+        assertTrue(played[0].loud)
+        assertEquals(1, played.size)
+    }
+
+    @Test fun `the last channel is a card of its own`() {
+        watching()
+        key(above); pass(1_000); key(back); pass(500)
+        val before = played.size
+        key(right, right)
+        until("nothing's behind that one", 100) { playing.isEmpty() || played.size > before }
+        key(ok)
+        assertEquals("ferry:itv1", banner.about)
+        assertTrue(Hub.watching)
+    }
+
+    @Test fun `what's drawn over it`() {
+        watching()
+        val view = a.window.decorView
+        view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, 1920, 1080)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        repeat(3) { view.draw(Canvas(b)); pass(300) }
+        b.eraseColor(0)
+        view.draw(Canvas(b))
+        File("build/screens").mkdirs()
+        File("build/screens/watching-${android.os.Build.VERSION.SDK_INT}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}

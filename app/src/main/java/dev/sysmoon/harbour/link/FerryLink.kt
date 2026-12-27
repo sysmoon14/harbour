@@ -20,7 +20,7 @@ import java.util.Locale
 /** Ferry on this TV. */
 class FerryLink {
     private val token get() = Hub.prefs.getString("ferry.token", "").orEmpty()
-    private val auth get() = mapOf("Authorization" to "Bearer $token")
+    val auth get() = mapOf("Authorization" to "Bearer $token")
     private var at = 0L
 
     // Main thread.
@@ -36,21 +36,22 @@ class FerryLink {
         val now = SystemClock.elapsedRealtime()
         // Only this programme and the next are known, and a child's are over in ten minutes. So once one ends, it's time to ask again.
         val over = System.currentTimeMillis().let { t -> (showing.values + popular.showing.values).any { t >= it.stop } }
-        if (token.isEmpty() || (at > 0 && now - at < if (home) 20_000 else if (over) 55_000 else 10 * 60_000)) return tick()
+        if (none || (at > 0 && now - at < if (home) 20_000 else if (over) 55_000 else 10 * 60_000)) return tick()
         at = now
         // What follows is known already, so nothing waits for the answer.
         tick()
         Hub.background("Ferry favourites") {
-            val next = try { FerryCards.favourites(Net.text("$BASE/api/favourites", auth)) } catch (e: Exception) {
+            val from = telly
+            val next = try { from.favourites() } catch (e: Exception) {
                 // Ferry may still be waking up with the TV.
                 Hub.main.post { at = now - 8 * 60_000 }
                 throw e
             }
             // An older Ferry doesn't know what's on. The channels are still worth having.
-            val on = runCatching { FerryCards.showing(Net.text("$BASE/api/favourites/now", auth)) }.getOrDefault(emptyMap())
-            val most = runCatching { FerryCards.popular(Net.text("$BASE/api/popular/now", auth)) }.getOrDefault(FerryCards.Popular(emptyList(), emptyMap()))
-            val set = runCatching { FerryCards.bells(Net.text("$BASE/api/reminders", auth)) }.getOrNull()
-            Hub.main.post { cards = next; showing = on; popular = most; bells = set; tick() }
+            val on = runCatching { from.showing() }.getOrDefault(emptyMap())
+            val most = runCatching { from.popular() }.getOrDefault(FerryCards.Popular(emptyList(), emptyMap()))
+            val set = runCatching { from.bells() }.getOrNull()
+            Hub.main.post { if (from !== telly) return@post; cards = next; showing = on; popular = most; bells = set; tick() }
         }
     }
 
@@ -69,16 +70,44 @@ class FerryLink {
     private fun at(t: Long): String = clock.format(Date(t))
     private fun ringed(cards: List<Card>, now: Long) = bells?.takeIf { !Hub.silo.young }?.let { FerryCards.ring(cards, it, now, ::at) } ?: cards
 
+    // Where it all comes from.
+
+    /** Ferry, asked over its own connection. */
+    private val away = object : Telly {
+        override fun favourites() = FerryCards.favourites(Net.text("$BASE/api/favourites", auth))
+        override fun showing() = FerryCards.showing(Net.text("$BASE/api/favourites/now", auth))
+        override fun popular() = FerryCards.popular(Net.text("$BASE/api/popular/now", auth))
+        override fun bells() = FerryCards.bells(Net.text("$BASE/api/reminders", auth))
+        override fun stream(id: String, tried: List<String>, chosen: Boolean) =
+            LiveTv.of(Net.text("$BASE/api/channels/${enc(id)}/stream?max=1080" + tried.joinToString("") { "&skip=" + enc(it) }, auth, readTimeout = LONGEST_MS))
+        override fun failed(id: String, stream: String) { Net.text("$BASE/api/channels/${enc(id)}/stream/failed", auth, JSONObject().put("stream", stream)) }
+        override fun find(text: String) = FerryCards.found(Net.text("$BASE/api/programmes?q=${enc(text)}", auth))
+        override fun later(id: String) = FerryCards.later(Net.text("$BASE/api/channels/${enc(id)}/later", auth))
+        override fun remind(id: String, start: Long, on: Boolean) { Net.text("$BASE/api/reminders", auth, JSONObject().put("channelId", id).put("start", start).put("on", on)) }
+        override fun take() = FerryCards.bells(Net.text("$BASE/api/reminders/take", auth, JSONObject()))
+        private fun enc(s: String) = android.net.Uri.encode(s)
+    }
+    /** Live TV of Harbour's own. */
+    val own by lazy { OwnTv(Hub.app) }
+    /** Tests have one that only pretends. */
+    internal var pretend: Telly? = null
+    private val telly: Telly get() = pretend ?: if (own.ready) own else away
+    /** Channels play here, rather than in Ferry. */
+    val here get() = pretend != null || own.ready
+    /** There is nowhere to get channels from. */
+    private val none get() = token.isEmpty() && !here
+
+    /** Channels come from somewhere else now, so everything about them is asked again. */
+    fun changed() { at = 0; bells = null; refresh() }
+
     // Channels playing in Harbour itself.
 
     val paired get() = token.isNotEmpty()
 
     /** What to play for a channel, leaving out what has been [tried], or why there is nothing. Ferry only ever says so to apps on this TV. */
-    fun stream(card: Card, tried: List<String>, still: () -> Boolean, found: (Stream?, Snag?) -> Unit) = Hub.tuner.execute {
+    fun stream(card: Card, tried: List<String>, chosen: Boolean, still: () -> Boolean, found: (Stream?, Snag?) -> Unit) = Hub.tuner.execute {
         if (!still()) return@execute
-        val (stream, snag) = if (!paired) null to Snag.SILENT else try {
-            LiveTv.of(Net.text("$BASE/api/channels/${id(card)}/stream?max=1080" + tried.joinToString("") { "&skip=" + android.net.Uri.encode(it) }, auth, readTimeout = LONGEST_MS))
-        } catch (e: Exception) {
+        val (stream, snag) = if (none) null to Snag.SILENT else try { telly.stream(FerryCards.channel(card), tried, chosen) } catch (e: Exception) {
             null to if ((e as? HttpFailure)?.code == 404) Snag.OLD else Snag.SILENT
         }
         Hub.main.post { if (still()) found(stream, snag) }
@@ -86,13 +115,13 @@ class FerryLink {
 
     /** Finds out whether the Ferry here is new enough to ask. */
     fun playable(known: () -> Unit) = Hub.tuner.execute {
-        val old = try { Net.text("$BASE/api/channels/-/stream", auth, readTimeout = LONGEST_MS); false } catch (e: Exception) { (e as? HttpFailure)?.code == 404 }
+        val old = !here && try { Net.text("$BASE/api/channels/-/stream", auth, readTimeout = LONGEST_MS); false } catch (e: Exception) { (e as? HttpFailure)?.code == 404 }
         Hub.main.post { dev.sysmoon.harbour.bg.Live.old = old; known() }
     }
 
     /** The provider hasn't got one Ferry named, so it can stop putting it first. */
     fun failed(card: Card, stream: Stream) = Hub.background("A channel's stream") {
-        Net.text("$BASE/api/channels/${id(card)}/stream/failed", auth, JSONObject().put("stream", stream.id))
+        telly.failed(FerryCards.channel(card), stream.id)
     }
 
     // Reminders. Ferry keeps them, so they are the same whether they were set here or in its guide.
@@ -108,10 +137,10 @@ class FerryLink {
 
     /** What is on TV by that name, now and to come. Not for a child, and nothing at all if Ferry isn't here, or is too old to say. */
     fun find(text: String, still: () -> Boolean, found: (List<FerryCards.Found>) -> Unit) {
-        if (token.isEmpty() || Hub.silo.young) return
+        if (none || Hub.silo.young) return
         Hub.tuner.execute {
             if (!still()) return@execute
-            val list = try { FerryCards.found(Net.text("$BASE/api/programmes?q=${android.net.Uri.encode(text)}", auth)) } catch (e: Exception) {
+            val list = try { telly.find(text) } catch (e: Exception) {
                 Log.w("Harbour", "What's on TV: ${e.message}")
                 emptyList()
             }
@@ -122,7 +151,7 @@ class FerryLink {
     /** What is on a channel now and next. Null when Ferry can't say, and then whether that's because it is an old one. */
     fun later(card: Card, found: (List<FerryCards.Later>?, Boolean) -> Unit) = Hub.tuner.execute {
         var old = false
-        val list = try { FerryCards.later(Net.text("$BASE/api/channels/${id(card)}/later", auth)) } catch (e: Exception) {
+        val list = try { telly.later(FerryCards.channel(card)) } catch (e: Exception) {
             old = (e as? HttpFailure)?.code == 404
             Log.w("Harbour", "What's on later: ${e.message}")
             null
@@ -132,18 +161,18 @@ class FerryLink {
 
     /** Sets a reminder or takes it off. */
     fun remind(card: Card, start: Long, on: Boolean, done: (Boolean) -> Unit) = Hub.quick.execute {
-        val ok = runCatching { Net.text("$BASE/api/reminders", auth, JSONObject().put("channelId", FerryCards.channel(card)).put("start", start).put("on", on)) }.onFailure { Log.w("Harbour", "Reminder: ${it.message}") }.isSuccess
-        val set = if (ok) runCatching { FerryCards.bells(Net.text("$BASE/api/reminders", auth)) }.getOrNull() else null
+        val ok = runCatching { telly.remind(FerryCards.channel(card), start, on) }.onFailure { Log.w("Harbour", "Reminder: ${it.message}") }.isSuccess
+        val set = if (ok) runCatching { telly.bells() }.getOrNull() else null
         Hub.main.post { if (set != null) { bells = set; tick() }; done(ok) }
     }
 
-    private fun id(card: Card) = android.net.Uri.encode(FerryCards.channel(card))
-
     /** Shows whatever has come due. Ferry forgets one once it has been handed over, so not unless somebody would see it. */
     fun take() {
-        if (token.isEmpty() || !Hub.canSay) return
+        if (none || !Hub.canSay) return
         Hub.tuner.execute {
-            val due = runCatching { FerryCards.bells(Net.text("$BASE/api/reminders/take", auth, JSONObject())) }.getOrDefault(emptyList())
+            val from = telly
+            // Football is still Ferry's to follow.
+            val due = runCatching { from.take() }.getOrDefault(emptyList()) + if (from === away || !paired) emptyList() else runCatching { away.take() }.getOrDefault(emptyList()).filter { it.match.isNotEmpty() }
             if (due.isEmpty()) return@execute
             Hub.main.post {
                 val now = System.currentTimeMillis()
