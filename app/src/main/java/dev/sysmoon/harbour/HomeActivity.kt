@@ -524,6 +524,7 @@ class HomeActivity : Activity() {
                 f.index == TopBar.FIND -> search()
                 f.index == TopBar.SETTINGS -> settings()
                 f.index == TopBar.REST -> setResting(true)
+                f.index == TopBar.ROOM -> if (nav.toRoom()) draw()
                 !Hub.silo.ready -> setUp()
                 else -> whosWatching()
             }
@@ -1276,6 +1277,7 @@ class HomeActivity : Activity() {
         top.profile = Hub.silo.profile
         top.weather = Hub.house.weather
         top.news = Hub.updates.ready != null
+        top.room = Hub.house.room.takeIf { Hub.chips.isNotEmpty() || Hub.cameras.isNotEmpty() }
         top.invalidate()
         corner.lit = f.zone == Zone.CORNER
         top.focused = if (f.zone == Zone.TOP) f.index else -1
@@ -1296,7 +1298,7 @@ class HomeActivity : Activity() {
         if (chooser.open) chooser.invalidate()
         if (browse.open) browse.invalidate()
         dock.show(Hub.house.room, Hub.chips, Hub.cameras, Hub.house.note)
-        dock.next = if (f.zone == Zone.RAIL || f.zone == Zone.TABS) rows.getOrNull(nav.shelf + 1)?.title.orEmpty() else ""
+        dock.next = if (f.zone == Zone.RAIL || f.zone == Zone.TABS) below(rows.drop(nav.shelf + 1)) else ""
         if (dock.up != (f.zone == Zone.ROOM)) {
             dock.raise(!dock.up)
             val ms = if (dock.up) 130L else 200L
@@ -1309,6 +1311,12 @@ class HomeActivity : Activity() {
         shownShelf = nav.shelf
         shownCard = nav.card
     }
+    /** The next row down by name, and how many there are after it. */
+    private fun below(rows: List<Row>): String {
+        val next = rows.firstOrNull()?.title.orEmpty()
+        return if (next.isEmpty() || rows.size == 1) next else "$next and ${rows.size - 1} more"
+    }
+
     /** Just back: things are where they are now, rather than on their way there. */
     private var returning = false
     private var shownCard = 0

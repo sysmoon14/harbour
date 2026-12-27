@@ -126,7 +126,7 @@ class Scrim(context: Context) : Layer(context) {
     }
 }
 
-/** Who's watching, search, settings and the screensaver on the left; weather, date and time on the right. */
+/** Who's watching, search, settings, the screensaver and this room on the left; weather, date and time on the right. */
 class TopBar(context: Context, private val pictures: Pictures) : Layer(context) {
     var profile: Profile? = null
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -139,11 +139,16 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
     /** A dot on the settings button: there is something new in there. */
     var news = false
         set(v) { if (field != v) { field = v; invalidate() } }
-    /** One of [WHO], [FIND], [SETTINGS] and [REST], or -1. */
+    /** What the room is called, for the button that goes to its controls. Null when it has none, and then there's no button. */
+    var room: String? = null
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** One of [WHO], [FIND], [SETTINGS], [REST] and [ROOM], or -1. */
     var focused = -1
         set(v) { if (field != v) { field = v; invalidate() } }
 
     private val name = Kit.text(Kit.strong, 26f, Kit.TEXT)
+    /** What a button with only an icon is for, under it while the highlight is there. */
+    private val called = Kit.text(Kit.strong, 24f, Kit.TEXT).apply { textAlign = Paint.Align.CENTER }
     private val faces = Faces(20f)
     private val date = Kit.text(Kit.body, 26f, Kit.TEXT).apply { textAlign = Paint.Align.RIGHT }
     private val clock = Kit.text(Kit.display, 52f, Kit.TEXT, -1f).apply { textAlign = Paint.Align.RIGHT; fontFeatureSettings = "tnum" }
@@ -163,6 +168,7 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
         more = if (young) 4f else 0f
         name.typeface = if (young) Kit.display else Kit.strong
         name.textSize = if (young) 31f else 26f
+        called.textSize = if (young) 28f else 24f
         date.typeface = if (young) Kit.strong else Kit.body
         clock.textSize = if (young) 57f else 52f
         line.strokeWidth = if (young) 2.8f else 1.8f
@@ -203,7 +209,9 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
         var x = 96f + w + 18f
         val wide = 64f + 2 * more
         for ((i, icon) in ICONS.withIndex()) {
+            if (i + 1 == ROOM && room == null) break
             round(c, x, x + wide, focused == i + 1)
+            if (focused == i + 1) Kit.words(c, if (i + 1 == ROOM) room.orEmpty().ifEmpty { "Home" } else NAMES[i], x + wide / 2f, 148f + more * 2f, called)
             Icons.draw(c, icon, x + 17f + more / 2f, 65f - more / 2f, 30f + more, line)
             if (news && i + 1 == SETTINGS) c.drawCircle(x + wide - 12f, 60f - more, 8f, dot)
             x += wide + 18f
@@ -223,8 +231,11 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
         const val FIND = 1
         const val SETTINGS = 2
         const val REST = 3
+        /** After the [COUNT] that are always there. */
+        const val ROOM = 4
         const val COUNT = 4
-        private val ICONS = listOf("find", "gear", "moon")
+        private val ICONS = listOf("find", "gear", "moon", "lamp")
+        private val NAMES = listOf("Search", "Settings", "Screensaver")
         private val BRIGHT = setOf("sun", "moon", "bolt")
     }
 }

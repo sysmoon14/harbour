@@ -134,6 +134,17 @@ class ScreensTest {
         c.pause().stop().destroy()
     }
 
+    @Test fun `the room's button is along the top, and goes straight to its controls`() {
+        val c = Robolectric.buildActivity(HomeActivity::class.java).setup(); val a = c.get(); val root = a.window.decorView
+        scene(root); fill(); looper.idleFor(Duration.ofSeconds(1))
+        val dock = find(root, Dock::class.java)
+        a.key(KeyEvent.KEYCODE_DPAD_UP); a.key(KeyEvent.KEYCODE_DPAD_UP); repeat(4) { a.key(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        shot(root, "top-room"); assertFalse(dock.up)
+        a.key(KeyEvent.KEYCODE_DPAD_CENTER); assertTrue(dock.up)
+        a.key(KeyEvent.KEYCODE_BACK); assertFalse(dock.up)
+        c.pause().stop().destroy()
+    }
+
     @Test fun popular() {
         val c = Robolectric.buildActivity(HomeActivity::class.java).setup()
         val a = c.get(); val root = a.window.decorView
