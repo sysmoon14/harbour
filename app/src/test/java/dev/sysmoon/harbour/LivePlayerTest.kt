@@ -30,7 +30,13 @@ class LivePlayerTest {
     private var server: StandIn? = null
     private var player: dev.sysmoon.harbour.bg.Clip? = null
 
-    @After fun stop() { player?.release(); server?.close() }
+    /** It has to have finished before the clock starts again for the next test: a player still closing would then wait for hours, and hold up the next one. */
+    @After fun stop() {
+        val done = java.util.concurrent.CountDownLatch(1)
+        player?.release { done.countDown() } ?: done.countDown()
+        repeat(PATIENCE) { if (done.count > 0) { looper.idleFor(Duration.ofMillis(50)); done.await(20, java.util.concurrent.TimeUnit.MILLISECONDS) } }
+        server?.close()
+    }
 
     /** What came of playing something [answer]ed like that. */
     private fun play(answer: Answer): Snag {
@@ -47,7 +53,8 @@ class LivePlayerTest {
             if (ends.isNotEmpty()) { assertFalse(p.showing); return ends[0] }
             Thread.sleep(20)
         }
-        throw AssertionError("It never said. Asked ${asked.size} times")
+        val busy = Thread.getAllStackTraces().filterKeys { "aerial" in it.name || "ExoPlayer" in it.name || "Loader" in it.name }.map { (t, at) -> "${t.name} ${t.state}\n" + at.take(14).joinToString("\n") { "    $it" } }
+        throw AssertionError("It never said. Asked ${asked.size} times\n" + busy.joinToString("\n"))
     }
 
     @Test fun `turned down is believed the first time, and never asked twice`() {

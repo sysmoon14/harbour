@@ -258,12 +258,12 @@ class ConnectionsTest {
         unlock()
         assertTrue("refused" in page("/api/ferry", JSONObject().put("pin", "1")).second.getString("error"))
         assertTrue(page("/api/ferry", JSONObject().put("pin", "4321")).second.getBoolean("ferry"))
-        until("favourites") { Hub.cards(Hub.LIVE).firstOrNull()?.title == "BBC One" && Hub.cards(Hub.LIVE).size > 1 }
-        assertEquals("an older Ferry just doesn't say what's on", "" to -1f, Hub.cards(Hub.LIVE)[0].let { it.meta to it.progress })
+        until("favourites") { Hub.cards(Hub.LIVE).map { it.title } == listOf("TV guide", "BBC One", "Last channel") }
+        assertEquals("an older Ferry just doesn't say what's on", "" to -1f, Hub.cards(Hub.LIVE)[1].let { it.meta to it.progress })
         old = false
         looper.idleFor(Duration.ofMinutes(11)); Hub.ferry.refresh()
-        until("what's on") { Hub.cards(Hub.LIVE)[0].meta.startsWith("News") }
-        assertEquals(.5f, Hub.cards(Hub.LIVE)[0].progress, .01f)
+        until("what's on") { Hub.cards(Hub.LIVE)[1].meta.startsWith("News") }
+        assertEquals(.5f, Hub.cards(Hub.LIVE)[1].progress, .01f)
         assertEquals(listOf("Your channels", "Popular now"), Hub.shelves[Hub.LIVE].map { it.title })
         val (match, one) = Hub.shelves[Hub.LIVE][1].cards
         assertEquals(listOf("Leeds v Everton", "Premier League", "ferry://channel/7"), listOf(match.title, match.source, match.target))
