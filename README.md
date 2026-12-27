@@ -221,6 +221,7 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 
 * On a channel that keeps recordings you can pause, wind back, and start what's on from the beginning. While you're behind, left and right skip half a minute and down returns to what's on now.
 * The corner picture can be reached from the top of the menus. OK opens it and Back stops it. Opening a film or another app stops it too.
+* A phone's remote, a voice or Home Assistant can pause it, stop it and change it, and see what it's showing, as with any other player on the TV.
 * A channel that stops is started again, then its other streams are tried. If your TV account's streams are all in use it goes on trying for ten seconds.
 * After four hours without a press it asks whether you're still watching. **Ask if you're still watching** changes that.
 

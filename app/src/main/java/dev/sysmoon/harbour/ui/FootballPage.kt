@@ -105,7 +105,7 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
             !desk.here -> if (desk.waiting) "Getting the matches" else "No competitions are followed yet. Choose some in Harbour\u2019s settings on your phone, under Live TV."
             here == FootballNav.CLUBS && nav.club == null -> if (desk.clubless) "The list of clubs won\u2019t come just now. Try again in a minute." else "Getting the clubs"
             desk.waiting -> "Getting the matches"
-            nav.club != null -> "They have no matches coming up in the competitions you follow"
+            nav.club != null -> "There are no matches coming up in the competitions you follow"
             here == FootballNav.MINE -> "Your teams have no matches coming up"
             here == FootballNav.TODAY -> "There are no matches today"
             else -> "There are no matches coming up"
