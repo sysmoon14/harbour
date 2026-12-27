@@ -63,7 +63,10 @@ class Art(context: Context) : Pictures {
         when (card.kind) {
             // One being looked at in an icon pack isn't kept: there are thousands, and they are quick to draw.
             CardKind.APP -> if (card.id == card.art) runCatching { Drawn(fast(worn(card.art)), named = true) }.getOrNull() else (if (card.art.isEmpty()) null else runCatching { once(card.picture) { Drawn(fast(worn(card.art)), named = true) } }.getOrNull()) ?: banner(card.target)?.let { Drawn(it, named = true) }
-            CardKind.CHANNEL -> once(card.picture) { Drawn(badge(card.logo), named = true) }
+            CardKind.CHANNEL -> try { once(card.picture) { Drawn(badge(card.logo), named = true) } } catch (e: Exception) {
+                if (card.logo.isNotEmpty()) android.util.Log.w("Harbour", "No logo for ${card.big.ifEmpty { card.title }}: ${e.message}")
+                null
+            }
             CardKind.MATCH -> once(card.picture) { Drawn(versus(card), named = true) }
             // Lettering that wouldn't come this time may come the next, so without it a card isn't finished.
             else -> once(card.picture, keep = { it.named || card.logo.isEmpty() }) { title(card) }
