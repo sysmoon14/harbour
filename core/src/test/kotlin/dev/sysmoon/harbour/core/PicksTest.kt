@@ -52,7 +52,10 @@ class PicksTest {
     @Test fun `each press goes to the next choice, and round again`() {
         var n = Idling.ASIDE_USUAL
         assertEquals(listOf(20, 30, 60, 0, 5, 10), List(6) { Idling.after(Idling.ASIDE, n).also { n = it } })
+        n = Idling.ASIDE_USUAL
+        assertEquals("and back the other way", listOf(5, 0, 60, 30, 20, 10), List(6) { Idling.after(Idling.ASIDE, n, -1).also { n = it } })
         assertEquals("one that isn't a choice any more", 1, Idling.after(Idling.AWAY, 4))
+        assertEquals("nor going back", Idling.AWAY.last(), Idling.after(Idling.AWAY, 4, -1))
         assertEquals(listOf("10 seconds", "1 minute", "Never"), listOf(10, 60, 0).map(Idling::seconds)); assertEquals(listOf("1 minute", "3 minutes", "Never"), listOf(1, 3, 0).map(Idling::minutes))
     }
 }

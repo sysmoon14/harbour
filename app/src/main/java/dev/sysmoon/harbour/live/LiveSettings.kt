@@ -87,14 +87,14 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
             if (some) Choice("again", "Download everything again now") else null,
             if (k != null && some) Choice("bells", "Reminders", if (k.bells.isEmpty()) "None" else "${k.bells.size}") else null,
             if (k != null && k.hidden.isNotEmpty()) Choice("hidden", "Hidden channels", "${k.hidden.size}") else null,
-            if (k != null && some) Choice("idle", "Ask if you\u2019re still watching", if (k.idle == 0) "Never" else if (k.idle == 1) "After an hour" else "After ${k.idle} hours") else null,
-            if (k != null && some) Choice("matches", "Football on the home screen", if (Hub.live.matchRow) "On" else "Off") else null,
-            Choice("behind", "Play channels as you browse", if (Live.on) "On" else "Off"),
+            if (k != null && some) Choice("idle", "Ask if you\u2019re still watching", if (k.idle == 0) "Never" else if (k.idle == 1) "After an hour" else "After ${k.idle} hours", turns = true) else null,
+            if (k != null && some) Choice("matches", "Football on the home screen", if (Hub.live.matchRow) "On" else "Off", turns = true) else null,
+            Choice("behind", "Play channels as you browse", if (Live.on) "On" else "Off", turns = true),
             Choice("phone", if (some || k == null) "Change channels from your phone" else "Set up live TV from your phone"))
     }
 
-    /** What was picked. False if it isn't one of these lists. */
-    fun chose(kind: String, choice: Choice): Boolean {
+    /** What was picked, or how far along to go in what it can be. False if it isn't one of these lists. */
+    fun chose(kind: String, choice: Choice, by: Int = 1): Boolean {
         if (kind !in MINE) return false
         when (kind) {
             TOP -> when (choice.id) {
@@ -104,7 +104,8 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
                 "bells" -> chooser.show(BELLS, "Reminders", "OK takes one off", Chooser.Shape.LIST, known?.bells.orEmpty().ifEmpty { NO_BELLS })
                 "hidden" -> chooser.show(HIDDEN, "Hidden channels", "OK brings one back", Chooser.Shape.LIST, known?.hidden.orEmpty())
                 "idle" -> known?.let { k ->
-                    val next = HOURS.firstOrNull { it > k.idle } ?: 0
+                    // It can have been set to something else from a phone.
+                    val next = if (by > 0) HOURS.firstOrNull { it > k.idle } ?: 0 else if (k.idle == 0) HOURS.last() else HOURS.lastOrNull { it < k.idle } ?: 0
                     known = Known(k.playlists, k.busy, next, k.hidden, k.bells)
                     chooser.update(rows())
                     work { askAfter(next) }

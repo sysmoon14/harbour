@@ -14,6 +14,6 @@ object Idling {
 
     fun seconds(n: Int) = if (n == 0) "Never" else if (n == 60) "1 minute" else "$n seconds"
     fun minutes(n: Int) = if (n == 0) "Never" else if (n == 1) "1 minute" else "$n minutes"
-    /** The next choice along, for a button that goes round them. */
-    fun after(all: List<Int>, now: Int) = all[(all.indexOf(now) + 1) % all.size]
+    /** The choice [by] places along, going round from the last to the first. From one that isn't a choice any more it's the first, or the last going back. */
+    fun after(all: List<Int>, now: Int, by: Int = 1) = all[Math.floorMod(all.indexOf(now).let { if (it < 0 && by < 0) 0 else it } + by, all.size)]
 }
