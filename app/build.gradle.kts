@@ -40,6 +40,8 @@ android {
 
     buildFeatures { buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    // What both of them test with.
+    sourceSets["test"].kotlin.srcDir("../testing")
     testOptions.unitTests.isIncludeAndroidResources = true
     testOptions.unitTests.all {
         // Google's own copy of Maven Central, for the Android the tests run on: Central turns GitHub's machines away when they are busy.

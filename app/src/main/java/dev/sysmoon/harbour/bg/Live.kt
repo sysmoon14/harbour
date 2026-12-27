@@ -11,6 +11,7 @@ import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.core.Timings
+import dev.sysmoon.harbour.tv.home.Payloads
 import dev.sysmoon.harbour.tv.play.AfterRecording
 import dev.sysmoon.harbour.tv.play.PlaybackState
 import dev.sysmoon.harbour.tv.play.Skip
@@ -322,6 +323,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         Hub.main.removeCallbacks(steady)
         if (s != null && why != Snag.FULL && why != Snag.DROPPED) Hub.live.failed(c, s)
         val next = keeping.after(why)
+        if (next != null) Hub.live.happened.tryEmit(if (next.other) Payloads.event("failover", "channel" to c.big.ifEmpty { c.title }, "reason" to why.said, "from_stream" to tried.size + 1, "to_stream" to tried.size + 2)
+            else Payloads.event("backstop", "channel" to c.big.ifEmpty { c.title }, "reason" to why.said, "action" to "retune"))
         if (next == null) {
             // Nor behind the menus, for a while.
             rules.after(why, c.id, List(4) { why })

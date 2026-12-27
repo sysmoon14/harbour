@@ -45,7 +45,11 @@ import dev.sysmoon.harbour.tv.undo
 import dev.sysmoon.harbour.tv.useFeeds
 import dev.sysmoon.harbour.tv.useGroups
 import dev.sysmoon.harbour.tv.useSportsGuides
+import dev.sysmoon.harbour.tv.home.Bridge
+import dev.sysmoon.harbour.tv.home.home
+import dev.sysmoon.harbour.tv.home.setHome
 import dev.sysmoon.harbour.tv.data.BbcIplayer
+import dev.sysmoon.harbour.tv.data.MqttConfig
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.Competition
 import dev.sysmoon.harbour.tv.data.SkyLineup
@@ -133,6 +137,8 @@ class LiveActions {
                 if (o.has("behind")) Live.on = o.getBoolean("behind")
                 if (o.has("matches")) Hub.live.matchRow = o.getBoolean("matches")
             }
+            "/home" -> setHome(broker(o, home()))
+            "/home/test" -> { Bridge.test(broker(o, home())); return JSONObject().put("said", "It answered, and let this TV in") }
             "/gaps" -> guide.start(GuideJobs(gaps = true))
             "/teams" -> return JSONObject().put("teams", JSONArray(clubs().map { JSONObject().put("id", it.id).put("name", it.name) }))
             "/reminders" -> { if (o.has("cancel")) cancel(o.getString("cancel")); if (o.has("forget")) forget(o.getString("forget")); Hub.main.post { Hub.live.changed() } }
@@ -153,6 +159,26 @@ class LiveActions {
             else -> throw IllegalArgumentException("Unknown request")
         }
         return state()
+    }
+
+    /** What has been typed, over what was there. A password left empty stays, but not for somewhere else. */
+    private fun broker(o: JSONObject, was: MqttConfig): MqttConfig {
+        val host = o.optString("host", was.host).trim()
+        val on = o.optBoolean("on", was.enabled)
+        require(!on || host.isNotEmpty()) { "enter the broker\u2019s address" }
+        val port = o.optInt("port", was.port)
+        require(port in 1..65_535) { "that isn\u2019t a port" }
+        fun topic(key: String, old: String) = o.optString(key, old).trim().trim('/').ifEmpty { old }.also { t -> require(t.none { it in "+#" }) { "a topic can\u2019t have + or # in it" } }
+        val user = o.optString("username", was.username).trim()
+        return MqttConfig(on, host, port, user, o.optString("password").ifEmpty { if (user.isNotEmpty() && host == was.host) was.password else "" }, topic("prefix", was.discoveryPrefix), topic("base", base(was)), o.optBoolean("tls", was.tls))
+    }
+    /** Ferry's topics begin with its own name, and whatever listens to those still can. */
+    private fun base(c: MqttConfig) = if (c.host.isEmpty()) "harbour" else c.baseTopic
+
+    private suspend fun Tv.homeState() = home().let { c ->
+        val link = own.controls?.bridge?.link?.value
+        JSONObject().put("on", c.enabled).put("host", c.host).put("port", c.port).put("username", c.username).put("password", c.password.isNotEmpty()).put("tls", c.tls).put("prefix", c.discoveryPrefix).put("base", base(c))
+            .put("up", link?.up == true).put("since", link?.since ?: 0).put("trouble", link?.trouble.orEmpty())
     }
 
     private fun JSONObject.names(key: String) = optJSONArray(key).let { a -> if (a == null) emptyList() else List(a.length()) { a.getString(it) } }
@@ -196,6 +222,7 @@ class LiveActions {
             .put("mine", JSONArray(favourites().map(::channel))).put("hidden", JSONArray(hidden().map(::channel)))
             .put("reminders", JSONArray(reminders.reminders.value.map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName).put("start", it.start).put("every", it.rule != null) }))
             .put("rules", JSONArray(rules.rules.value.map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName) }))
+            .put("home", homeState())
             .put("undo", before?.let { JSONObject().put("at", it.at).put("from", it.from) })
             .put("follow", JSONObject().put("name", Follow.leader).put("url", Follow.url).put("at", Follow.at).put("trouble", Follow.trouble).put("followers", JSONArray(Follow.followers.map { JSONObject().put("id", it.id).put("name", it.name) })))
             .put("ferry", JSONObject().put("here", Ferry.installed).put("paired", Ferry.paired).put("with", Hub.prefs.getString(OwnTv.WITH, "")))

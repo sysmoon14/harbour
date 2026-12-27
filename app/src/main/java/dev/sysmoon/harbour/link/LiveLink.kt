@@ -15,9 +15,13 @@ import dev.sysmoon.harbour.core.GuideWords
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Sign
+import dev.sysmoon.harbour.core.Signal
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.tv.play.PlaybackState
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,6 +40,8 @@ class LiveLink {
     private var turn = 0
     private var told = 0
     private var toldAll = 0
+    /** The same for reminders, which can change while it's being answered. */
+    private var rung = 0
     private val clock = SimpleDateFormat("HH:mm", Locale.UK)
     /** The reminders there are. Null until they've been read. */
     private var bells: List<LiveCards.Bell>? = null
@@ -63,7 +69,7 @@ class LiveLink {
             val on = runCatching { from.showing() }.getOrDefault(emptyMap())
             val most = runCatching { from.popular() }.getOrDefault(LiveCards.Popular(emptyList(), emptyMap()))
             val set = runCatching { from.bells() }.getOrNull()
-            Hub.main.post { if (from !== telly || mine < told) return@post; told = mine; cards = next; showing = on; popular = most; bells = set; heard = true; tick(); guide.warm(); matches.round() }
+            Hub.main.post { if (from !== telly || mine < told) return@post; told = mine; cards = next; showing = on; popular = most; if (mine > rung) bells = set; heard = true; tick(); guide.warm(); matches.round() }
             // Your own never wait for them.
             if (!all) return@background
             val rest = runCatching { from.shelves() }.onFailure { Log.w("Harbour", "Your groups: ${it.message}") }.getOrNull() ?: return@background
@@ -126,6 +132,16 @@ class LiveLink {
 
     /** The channels, the guide or what's set up is different, so everything about them is asked again. */
     fun changed() { at = 0; shelvesAt = 0; refresh(); if (here) { guide.refresh(); matches.changed() } }
+
+    // For Home Assistant, beyond what's on.
+    /** When what's on goes off by itself, or 0. */
+    val bedtime = MutableStateFlow(0L)
+    /** What has just gone wrong or come to an end, as it's to be said. */
+    val happened = MutableSharedFlow<String>(extraBufferCapacity = 20, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** What's reaching the TV of the channel that's on. From any thread. */
+    @Volatile var signal: () -> Signal? = { null }
+    /** Does something to what's on, for whoever isn't holding the remote. False when nothing is. Main thread, and null when there's no home screen. */
+    var asked: ((what: String, how: String) -> Boolean)? = null
 
     /** What has been put on, for whoever else wants to know. */
     fun onScreen(channel: String?, stream: String?, state: PlaybackState, tape: Show?) = telly.onScreen(channel, stream, state, tape)
@@ -211,7 +227,7 @@ class LiveLink {
     private fun set(what: String, how: (Telly) -> Unit, done: (Boolean) -> Unit) = with(Hub.quick) { telly ->
         val ok = runCatching { how(telly) }.onFailure { Log.w("Harbour", "$what: ${it.message}") }.isSuccess
         val set = if (ok) runCatching { telly.bells() }.getOrNull() else null
-        Hub.main.post { if (set != null) { bells = set; tick() }; done(ok) }
+        Hub.main.post { if (set != null) { rung = turn; bells = set; tick() }; done(ok) }
     }
 
     /** Shows whatever has come due. One that has been handed over is forgotten, so not unless somebody would see it. */
@@ -228,6 +244,7 @@ class LiveLink {
             val now = System.currentTimeMillis()
             // A child can be told it's nearly time, but not taken there.
             due.forEach { b -> Hub.say(b.notice(now, ::at).let { if (Hub.silo.young) it.copy(opens = "") else it }) }
+            rung = turn
             bells = bells?.filter { b -> due.none { it.id == b.id && it.start == b.start } }
             tick()
         }

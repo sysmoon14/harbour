@@ -12,6 +12,8 @@ import dev.sysmoon.harbour.link.Stage
 import dev.sysmoon.harbour.tv.data.FootballData
 import dev.sysmoon.harbour.tv.follow
 import dev.sysmoon.harbour.tv.play.PlaybackState
+import dev.sysmoon.harbour.tv.home.setHome
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,7 +72,7 @@ http://tv/live/a/b/3.ts
     }
     private val clubs = """{"sports":[{"leagues":[{"teams":[${listOf("357" to "Leeds United", "368" to "Everton", "359" to "Arsenal", "363" to "Chelsea").joinToString { (id, n) -> """{"team":{"id":"$id","displayName":"$n","shortDisplayName":"${n.substringBefore(' ')}"}}""" }}]}]}]}"""
     private val export get() = """{"ferryExport":1,"includesPasswords":true,"from":"Snug","sources":[{"ref":7,"name":"Mine","type":"M3U","url":"${provider.url}/list.m3u","epgUrl":"${provider.url}/guide.xml"}],
-"settings":{"mergeDuplicates":true,"idleStopHours":3,"competitions":[]},"channels":[
+"settings":{${if (home.isEmpty()) "" else "\"mqtt\":$home,"}"mergeDuplicates":true,"idleStopHours":3,"competitions":[]},"channels":[
 {"source":7,"name":"ITV1","tvgId":"itv1.uk","streamUrl":"http://tv/live/a/b/2.ts","favourite":true,"sortOrder":0},
 {"source":7,"name":"BBC One","tvgId":"bbc1.uk","streamUrl":"http://tv/live/a/b/1.ts","favourite":true,"sortOrder":1}]}"""
 
@@ -82,6 +84,7 @@ http://tv/live/a/b/3.ts
             if (gone) Answer(503) else when (r.path) {
                 "/api/export" -> Answer(200, export)
                 "/api/reminders" -> Answer(200, """[{"channelId":"x","channel":"BBC One","title":"The News","start":${began + hour},"stop":${began + 2 * hour}}]""")
+                "/api/mqtt" -> { if (r.method == "PUT") asked += "PUT ${JSONObject(r.body).getBoolean("enabled")}"; Answer(200, home) }
                 "/api/sync" -> Answer(200, """{"following":true,"name":"Kitchen"}""")
                 "/api/reminders/take" -> Answer(200, """[{"channelId":"x","channel":"BBC One","title":"The News","start":${began + hour},"stop":${began + 2 * hour}},{"channelId":"y","channel":"ITV1","title":"Set since","start":${began + 3 * hour},"stop":${began + 4 * hour}}]""")
                 else -> Answer(200, "[]")
@@ -107,6 +110,39 @@ http://tv/live/a/b/3.ts
         repeat(PATIENCE) { looper.idle(); if (ok()) return; Thread.sleep(20) }
         throw AssertionError("Never happened: $what. Asked: $asked. Note: ${Hub.live.own.note}\n" + org.robolectric.shadows.ShadowLog.getLogs().filter { it.type >= 5 }.takeLast(20).joinToString("\n") { "${it.tag}: ${it.msg} ${it.throwable ?: ""}" })
     }
+
+    @Test fun `it takes Ferry's place in Home Assistant, as the same TV`() {
+        val broker = dev.sysmoon.harbour.tv.home.Broker("sesame")
+        home = """{"enabled":true,"host":"127.0.0.1","port":${broker.port},"username":"tv","password":"sesame","baseTopic":"ferry"}"""
+        org.robolectric.Shadows.shadowOf(Hub.app.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = "dev.sysmoon.ferry" })
+        broker.kept["homeassistant/sensor/ferry_aaaa1111/state/config"] = """{"unique_id":"ferry_aaaa1111_state","device":{"name":"Snug"}}"""
+        broker.kept["homeassistant/sensor/ferry_bbbb2222/state/config"] = """{"unique_id":"ferry_bbbb2222_state","device":{"name":"Kitchen"}}"""
+        broker.kept["ferry/bbbb2222/availability"] = "online"
+        try {
+            Hub.live.own.start()
+            until("Home Assistant has it") { broker.kept["ferry/aaaa1111/availability"] == "online" && "BBC One" in broker.kept["homeassistant/select/ferry_aaaa1111/channel/config"].orEmpty() }
+            assertEquals("Ferry has left it", listOf("PUT false"), asked.filter { it.startsWith("PUT") })
+            assertEquals("and nobody else", listOf("ferry-aaaa1111"), broker.clients)
+            until("its reminders") { "count" in broker.kept["ferry/aaaa1111/reminders"].orEmpty() }
+            // Asked for by name, with Harbour nowhere to be seen.
+            val app = org.robolectric.Shadows.shadowOf(Hub.app as android.app.Application); while (app.nextStartedActivity != null) Unit
+            fun opened(payload: String, command: String = "play"): String? { broker.tell("house", "ferry/aaaa1111/cmd/$command", payload, false); var i: android.content.Intent? = null; until("it opens on $payload") { i = app.nextStartedActivity; i != null }; return i!!.getStringExtra(HomeActivity.CHANNEL) }
+            val bbc = Hub.live.own.favourites().first { it.title == "BBC One" }.let(LiveCards::channel); val itv = Hub.live.own.favourites().first { it.title == "ITV1" }.let(LiveCards::channel)
+            assertEquals(bbc, opened("BBC One", "channel")); assertEquals(itv, opened("tvg:itv1.uk")); assertEquals(bbc, opened("id:$bbc")); assertEquals(itv, opened("itv1"))
+            Hub.live.onScreen(bbc, null, dev.sysmoon.harbour.tv.play.PlaybackState.PLAYING, null)
+            until("what's on") { JSONObject(broker.kept.getValue("ferry/aaaa1111/state")).let { it.optString("channel") == "BBC One" && it.optString("programme") == "The Repair Shop" && it.optString("state") == "playing" } }
+            Hub.live.onScreen(null, null, dev.sysmoon.harbour.tv.play.PlaybackState.IDLE, null)
+            until("nothing on") { JSONObject(broker.kept.getValue("ferry/aaaa1111/state")).optString("state") == "idle" }
+            // What's kept outlasts a test, so it's put back as it was.
+            until("Ferry's reminder came too") { Hub.live.own.bells().singleOrNull()?.let(Hub.live.own::brought) == true }
+            Hub.live.own.bells().forEach { Hub.live.own.remind(it.id, it.start, false) }
+            Hub.live.own.ask { setHome(dev.sysmoon.harbour.tv.data.MqttConfig()) }
+            until("and says so when it goes") { broker.kept["ferry/aaaa1111/availability"] == "offline" }
+        } finally { broker.close(); org.robolectric.Shadows.shadowOf(Hub.app.packageManager).removePackage("dev.sysmoon.ferry") }
+    }
+
+    /** Where Ferry was told Home Assistant is. */
+    private var home = ""
 
     @Test fun `everything set up in Ferry is here, and stays when Ferry has gone`() {
         val link = Hub.live

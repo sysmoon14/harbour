@@ -79,6 +79,20 @@
 <label class="pick first"><input type="checkbox" id="behind"><span>Play channels as you browse, before you press OK</span></label>
 <label>With no button pressed, ask if anyone&#8217;s still watching after<select id="idle"></select></label></div></details>
 
+<details id="d-home"><summary><h2>Home Assistant</h2><span class="tag" id="t-home"></span></summary><div>
+<p id="home-note"></p>
+<form id="home"><label class="pick first"><input type="checkbox" id="h-on"><span>Show live TV in Home Assistant</span></label>
+<p>What&#8217;s on, your channels, the sleep timer and buttons for all of it appear there by themselves. Home Assistant needs its MQTT integration for this.</p>
+<label>Broker address<input id="h-host" type="text" inputmode="url" autocapitalize="none" autocomplete="off" placeholder="192.168.1.10"></label>
+<label>Port<input id="h-port" type="number" inputmode="numeric" min="1" max="65535" required></label>
+<label>Username<input id="h-user" autocapitalize="none" autocomplete="off"></label>
+<label>Password<input id="h-pass" type="password" autocomplete="off"></label>
+<label class="pick"><input type="checkbox" id="h-tls"><span>Use a secure connection (TLS)</span></label>
+<details><summary><h3 style="margin:0 auto 0 0">Topics</h3></summary><div>
+<label>Where Home Assistant looks for new things<input id="h-prefix" autocapitalize="none" autocomplete="off"></label>
+<label>What this TV&#8217;s own begin with<input id="h-base" autocapitalize="none" autocomplete="off"></label></div></details>
+<button>Save</button><button id="h-test" class="plain" type="button">Try it</button><p class="err" role="alert"></p></form></div></details>
+
 <details id="d-follow"><summary><h2>Another TV</h2><span class="tag" id="t-follow"></span></summary><div>
 <p>Keep live TV the same on two TVs. This one follows the other: every quarter of an hour it picks up whatever has changed there.</p>
 <div id="following" hidden><p id="following-note"></p><div class="pair"><button id="follow-now" type="button">Look now</button><button id="follow-stop" class="plain" type="button">Stop following</button></div></div>
@@ -164,6 +178,15 @@ function show(s) {
   const bells = [...s.rules.map(r => ({...r, all: true})), ...s.reminders.filter(r => !r.every)];
   tag('t-bells', bells.length > 0, n(bells.length), 'None set');
   fill('bells', bells, () => bells.length ? bells.map(r => item(r.all ? (r.title ? 'Every ' + r.title : 'Every match of my teams') : r.title, [small([r.channel, r.start ? at(r.start) : ''].filter(Boolean).join(', '))], button('Remove', 'Remove the reminder for ' + (r.title || 'my teams'), async () => show(await call('/api/tv/reminders', r.all ? {forget: r.key} : {cancel: r.key}))))) : [said('None set.')]);
+
+  const h = s.home;
+  tag('t-home', h.up, 'Connected', !h.on ? 'Off' : h.trouble ? 'Not connected' : 'Connecting');
+  $('home-note').textContent = h.on && h.trouble && !h.up ? 'Not connected since ' + at(h.since) + ': ' + h.trouble + (/[.]$/.test(h.trouble) ? '' : '.') + ' It keeps trying.' : '';
+  if (drawn.home !== JSON.stringify([h.on, h.host, h.port, h.username, h.password, h.tls, h.prefix, h.base]) && !$('home').contains(document.activeElement)) {
+    drawn.home = JSON.stringify([h.on, h.host, h.port, h.username, h.password, h.tls, h.prefix, h.base]);
+    $('h-on').checked = h.on; $('h-host').value = h.host; $('h-port').value = h.port; $('h-user').value = h.username; $('h-tls').checked = h.tls; $('h-prefix').value = h.prefix; $('h-base').value = h.base;
+    $('h-pass').value = ''; $('h-pass').placeholder = h.password ? 'Saved. Leave empty to keep it.' : '';
+  }
 
   const w = s.follow;
   tag('t-follow', !!led || w.followers.length > 0, led ? 'Follows ' + led : 'Followed by ' + w.followers.map(x => x.name).join(', '), '');
@@ -311,6 +334,10 @@ on('follow-now', 'click', async () => { try { show(await call('/api/tv/follow', 
 on('follow-stop', 'click', async () => { try { show(await call('/api/tv/follow', {stop: true})); toast('Everything stays as it is now') } catch (f) { toast(why(f), true) } });
 form('ferry', async () => did(await call('/api/tv/ferry', state.ferry.paired ? {} : {pin: $('ferry-pin').value})));
 function did(s) { show(s); if (s.did) { toast(s.did); $('how').textContent = s.did } }
+const broker = () => ({on: $('h-on').checked, host: $('h-host').value, port: +$('h-port').value, username: $('h-user').value, password: $('h-pass').value, tls: $('h-tls').checked, prefix: $('h-prefix').value, base: $('h-base').value});
+form('home', async () => { drawn.home = null; document.activeElement?.blur(); show(await call('/api/tv/home', broker())); toast('Saved') });
+on('h-test', 'click', async e => { const b = e.target, x = $('home').querySelector('.err'); x.textContent = ''; b.disabled = true; try { toast((await call('/api/tv/home/test', {...broker(), on: true})).said) } catch (f) { x.textContent = why(f) } b.disabled = false });
+
 on('backup', 'click', async () => {
   try {
     const f = await call('/api/tv/backup', {logins: $('logins').checked}), a = el('a', {href: URL.createObjectURL(new Blob([JSON.stringify(f, null, 1)], {type: 'application/json'})), download: 'harbour-live-tv-' + new Date().toISOString().slice(0, 10) + '.json'});

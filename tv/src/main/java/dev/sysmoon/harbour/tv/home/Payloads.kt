@@ -38,7 +38,7 @@ data class Crash(val at: Long, val error: String, val version: String, val where
  * What is said to Home Assistant, word for word as Ferry said it, so that whatever was made there for this TV goes on working: the
  * topics are ferry/<id>/…, and what's asked for comes on ferry/<id>/cmd/….
  */
-internal class Payloads(private val me: Known, private val prefix: String, private val base: String, version: String, page: String?) {
+class Payloads internal constructor(private val me: Known, private val prefix: String, private val base: String, version: String, page: String?) {
     /** A topic, and what's kept there. */
     class Said(val topic: String, val text: String)
 
@@ -167,7 +167,7 @@ internal class Payloads(private val me: Known, private val prefix: String, priva
         }.toString()
 
         /** Something that happens once. */
-        fun event(type: String, vararg more: Pair<String, String>) = buildJsonObject { put("event_type", type); more.forEach { (k, v) -> put(k, v) } }.toString()
+        fun event(type: String, vararg more: Pair<String, Any>) = json(mapOf("event_type" to type) + more)
         fun due(r: Reminder) = event("reminder", "title" to r.title, "channel" to r.channelName, "channel_id" to r.channelId, "start" to moment(r.start))
 
         /** Which TV something kept by the broker is about, going by what's said of its state. Null when it isn't one. */

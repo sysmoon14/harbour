@@ -200,12 +200,16 @@ class OwnTv(private val context: Context) : Telly {
             launch { t.worked.collect { Hub.main.post { Hub.live.changed() } } }
             launch { t.playlistsAsTheyChange().collect(::look) }
             launch { moveIn(t) }
+            controls = HomeControls(context, t, this).also { it.start() }
             Follow.keep(this, t, busy)
         }
     }
 
     /** Tests close it, and nothing else does. */
-    fun stop() { scope.cancel(); if (made.isCompleted) tv.close() }
+    fun stop() { controls?.stop(); scope.cancel(); if (made.isCompleted) tv.close() }
+    /** This TV in Home Assistant, once the engine is there. */
+    @Volatile var controls: HomeControls? = null
+        private set
 
     private fun look(sources: List<SourceEntity>) {
         val next = when {
@@ -240,7 +244,7 @@ class OwnTv(private val context: Context) : Telly {
         moving = true
         note = ""
         look(t.playlists())
-        val done = try { t.adopt(Ferry.setup()).also { Hub.prefs.edit().putBoolean(MOVED, true).putString(WITH, Ferry.following()).apply() } } finally { moving = false; look(t.playlists()) }
+        val done = try { t.adopt(Ferry.setup().also { Hub.prefs.edit().putString(HomeControls.WAS, it.from).apply() }).also { Hub.prefs.edit().putBoolean(MOVED, true).putString(WITH, Ferry.following()).apply() } } finally { moving = false; look(t.playlists()) }
         // They're about channels, which take a few seconds to come.
         scope.launch {
             var tries = 0

@@ -259,6 +259,28 @@ class WatchingTest {
         c.resume()
     }
 
+    @Test fun `what Home Assistant asks for is done to what's on, wherever that is`() {
+        home()
+        fun ask(what: String, how: String = "") = Hub.live.asked!!(what, how)
+        assertFalse("there's nothing on", ask("up") || ask("pause") || ask("stop"))
+        key(ok); until("on", 50) { played.isNotEmpty() && played.last().loud }
+        assertTrue(ask("up")); until("the next one", 50) { played.size >= 2 && played.last().loud }
+        assertEquals("live:itv1", banner.about)
+        assertTrue(ask("previous_channel")); until("and back", 50) { banner.about == "live:bbc1" && played.last().stream.id == "bbc1-1" && played.last().loud }
+        assertTrue(ask("pause")); pass(200); assertTrue(played.last().held)
+        assertTrue(ask("pause")); pass(200); assertFalse(played.last().held)
+        assertTrue(ask("sleep", "30")); assertTrue(Hub.live.bedtime.value > System.currentTimeMillis() + 29 * 60_000)
+        assertTrue(ask("sleep", "0")); assertEquals(0L, Hub.live.bedtime.value)
+        goHome(); assertTrue(corner.up)
+        assertTrue(ask("sleep", "15")); assertTrue("that needn't disturb the menus", corner.up)
+        assertTrue(ask("down")); pass(500); assertFalse("but another channel is looked at", corner.up)
+        assertEquals(View.INVISIBLE, menus.visibility)
+        key(KeyEvent.KEYCODE_GUIDE); pass(300); assertTrue(page.open)
+        assertTrue(ask("up")); pass(500); assertFalse(page.open); assertTrue(Hub.watching)
+        assertTrue(ask("stop")); pass(500)
+        assertFalse(Hub.watching); assertEquals(View.VISIBLE, menus.visibility); assertEquals(0L, Hub.live.bedtime.value)
+    }
+
     @Test fun `the corner is reached from the top, where OK opens it and Back stops it`() {
         watching(); goHome()
         key(above, above, above)

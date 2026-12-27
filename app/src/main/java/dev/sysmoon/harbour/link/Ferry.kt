@@ -41,5 +41,12 @@ object Ferry {
             .map { o -> told(o).let { LiveCards.Bell(o.optString("channelId"), it.channel, it.title, it.start, it.stop, it.match.orEmpty()) } }
     }.getOrDefault(emptyList())
 
+    /** Has it leave Home Assistant to Harbour, as there can only be one of this TV there. True once that's certain. */
+    fun hush(): Boolean = paired && runCatching {
+        val o = Net.json("$BASE/api/mqtt", auth)
+        if (o.optBoolean("enabled")) Net.text("$BASE/api/mqtt", auth, JSONObject(o.toString()).put("enabled", false), method = "PUT")
+        true
+    }.getOrDefault(false)
+
     private fun told(o: JSONObject) = Told(o.optString("channel"), o.optString("title"), o.getLong("start"), o.getLong("stop"), o.optString("fixtureId").takeIf { it.isNotEmpty() && it != "null" })
 }

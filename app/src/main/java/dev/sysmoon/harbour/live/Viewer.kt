@@ -17,6 +17,7 @@ import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Station
 import dev.sysmoon.harbour.link.Fixtures
 import dev.sysmoon.harbour.link.Listings
+import dev.sysmoon.harbour.tv.home.Payloads
 import dev.sysmoon.harbour.play.Lines
 import dev.sysmoon.harbour.play.Panel
 import dev.sysmoon.harbour.tv.Feed
@@ -104,6 +105,8 @@ class Viewer(private val home: Home, private val director: Director, private val
         views.guide.belled = { s, show -> Hub.live.bell(s.id, show.start) }
         desk.changed = ::fresh
         fixtures.changed = { if (ball && page.open) page.lay() }
+        Hub.live.signal = { if (on != null) backdrop.clip?.signal else null }
+        Hub.live.asked = ::asked
         backdrop.how = Filling.entries.firstOrNull { it.name == Hub.prefs.getString(HOW, null) } ?: Filling.FIT
     }
     /** Nothing is in the corner of the football but what somebody put there. */
@@ -526,14 +529,36 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     private var bedtime = 0L
     private val warn = Runnable { if (full) banner.show(airing(), "Going off in a minute. Hold OK to change that.", stays = true) else home.say("This channel goes off in a minute") }
-    private val night = Runnable { bedtime = 0; off() }
+    private val night = Runnable { bedtime = 0; Hub.live.happened.tryEmit(Payloads.event("sleep")); off() }
     private fun bed(minutes: Int) {
         Hub.main.removeCallbacks(warn)
         Hub.main.removeCallbacks(night)
         bedtime = if (minutes <= 0) 0 else SystemClock.elapsedRealtime() + minutes * 60_000L
+        Hub.live.bedtime.value = if (minutes <= 0) 0 else System.currentTimeMillis() + minutes * 60_000L
         if (minutes <= 0) return
         Hub.main.postDelayed(warn, (minutes - 1) * 60_000L)
         Hub.main.postDelayed(night, minutes * 60_000L)
+    }
+
+    // From somewhere other than the remote.
+
+    /** Does what a button in Home Assistant says. False when there's nothing on for it to be about. */
+    private fun asked(what: String, how: String): Boolean {
+        val c = on ?: return false
+        lasting()
+        // What's changed is looked at, so it has the screen again.
+        if (what !in QUIET && !full) { if (page.open) { val corner = small; shut(); if (corner) grow() } else grow() }
+        when (what) {
+            "up" -> hop(1)
+            "down" -> hop(-1)
+            "previous_channel" -> swap()
+            "live" -> if (live.tape != null || live.paused) live.back()
+            "stop" -> off()
+            "pause" -> if (live.paused) resume() else pause()
+            "stream" -> if (LiveCards.channel(c) == how) { live.stop(); director.watch(c); banner.show(airing(), stays = true) }
+            "sleep" -> { bed(how.toIntOrNull() ?: 0); if (full) banner.show(airing(), if (bedtime == 0L) "The sleep timer is off" else "It goes off in $how minutes") }
+        }
+        return true
     }
 
     /** Hours without a press, and it gives the TV account its stream back rather than play all night. */
@@ -767,13 +792,15 @@ class Viewer(private val home: Home, private val director: Director, private val
         return true
     }
 
-    fun forget() { for (r in arrayOf(landing, seen, facts, commit, still, gone, warn, night)) Hub.main.removeCallbacks(r); desk.changed = {}; fixtures.changed = {}; fixtures.close() }
+    fun forget() { Hub.live.asked = null; Hub.live.signal = { null }; for (r in arrayOf(landing, seen, facts, commit, still, gone, warn, night)) Hub.main.removeCallbacks(r); desk.changed = {}; fixtures.changed = {}; fixtures.close() }
 
     /** A picture has come that may be one of these. */
     fun arrived() { if (ball && page.open) page.invalidate() }
 
     companion object {
         const val LAST = "live.last"
+        /** Asked for from elsewhere, these needn't disturb whoever is in the menus. */
+        private val QUIET = setOf("sleep", "stop")
         private const val HOW = "live.picture"
         private const val AGAIN = "That didn\u2019t work. Try it again in a moment."
         private const val ASK = "Still watching? Press any button to carry on."
