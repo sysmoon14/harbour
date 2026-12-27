@@ -241,7 +241,7 @@ adb shell 'settings put secure screensaver_components dev.sysmoon.harbour/.bg.Sc
 
 ## Who's in the scene
 
-Pause something in Harbour, press Up twice, and whoever is in the scene comes first, with the rest of the cast behind them. Immich's machine learning, which finds the faces in your photos, finds them in the film too, and Harbour compares them with Silo's photos of the cast. Nothing leaves your home, and nothing is added to Immich.
+Pause something in Harbour, press Up twice, and whoever is in the scene comes first, apart from the rest of the cast. It works without pausing too, and then takes a moment longer. Immich's machine learning, which finds the faces in your photos, finds them in the film too, and Harbour compares them with Silo's photos of the cast. Nothing leaves your home, and nothing is added to Immich.
 
 1. Open port 3003 on Immich's machine learning container. In Docker Compose, put `ports: ["3003:3003"]` under `immich-machine-learning`. It has no password, so keep it to your own network.
 2. If the TV is on another network from that machine, let it through to that port as well.

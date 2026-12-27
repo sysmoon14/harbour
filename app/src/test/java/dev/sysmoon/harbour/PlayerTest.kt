@@ -723,6 +723,8 @@ class PlayerTest {
 
     /** The row as it stands, from wherever they are to the end. */
     private fun row(n: Int): List<String> = List(n) { bill.face!!.name.also { key(right) } }.also { key(left, 12) }
+    /** How many stand apart from the rest. */
+    private val apart get() = bill.javaClass.getDeclaredField("people").apply { isAccessible = true }.get(bill)!!.let { l -> l.javaClass.getDeclaredField("split").apply { isAccessible = true }.getInt(l) }
     private val scene get() = bill.javaClass.getDeclaredField("near").apply { isAccessible = true }.get(bill) as List<*>
 
     @Test fun `whoever is in the scene comes first`() {
@@ -733,9 +735,9 @@ class PlayerTest {
         showing = listOf(4, 0); stopIt(); until("known before anyone asks") { scene == listOf("5", "1", "3") }; assertEquals("what's on the screen is asked about first", listOf(4, 0), studied[before])
         assertTrue("nothing in the way of the pause", controls.up && !bill.open)
         val asked = studied.size; key(up, 2); assertTrue(bill.open); assertEquals("those on the screen, then a moment ago, then the rest as they're billed", listOf("Edie Lund", "Ada Vale", "Cleo Hart", "Bo Marsh", "Dan Osei"), row(5))
-        until("their pictures") { drawn(); said("/face/5.jpg").isNotEmpty() }; rest(); shot("player-scene"); key(right, 4); rest(300); shot("player-scene-others"); assertEquals("and not asked all over again", asked, studied.size)
+        until("their pictures") { drawn(); said("/face/5.jpg").isNotEmpty() }; rest(); assertEquals("three of them, standing apart", 3, apart); shot("player-scene"); key(right, 4); rest(300); shot("player-scene-others"); key(right, 3); rest(300); shot("player-scene-far"); key(left, 3); assertEquals("and not asked all over again", asked, studied.size)
         // Somewhere else, with nobody in it.
-        key(back); showing = emptyList(); stopIt2(); p.position = 700_000; rest(); key(up, 2); assertEquals("nobody left over from there", "Ada Vale", bill.face!!.name); assertEquals(emptyList<Any>(), scene)
+        key(back); showing = emptyList(); stopIt2(); p.position = 700_000; rest(); key(up, 2); assertEquals("nobody left over from there", "Ada Vale", bill.face!!.name); assertEquals(emptyList<Any>(), scene); assertEquals("all one row", 0, apart)
         // The next time, everyone's known already.
         val faces = studied.size; key(back); c.pause().stop().destroy(); players.clear(); showing = listOf(3); open(); p.picture(); p.ahead = 60_000; looper.idleFor(Duration.ofSeconds(16)); until("asked who's in it") { said("/catalog/items/e4").size == 2 }; rest()
         stopIt(); until("him") { scene == listOf("4") }; assertTrue("only the film's own pictures were sent", studied.drop(faces).all { it == listOf(3) })
@@ -748,11 +750,14 @@ class PlayerTest {
         p.ahead = 12_000; looper.idleFor(Duration.ofSeconds(2)); until("before the first quarter of a minute is out") { studied.size >= 7 }; assertEquals(1, said("/catalog/items/e4").size)
         // Someone quicker than that still hears, as each of them is learnt.
         c.pause().stop().destroy(); players.clear(); File(RuntimeEnvironment.getApplication().cacheDir, "faces").deleteRecursively(); showing = listOf(4); thinking = 60; watching(); stopIt(); key(up, 2); until("the one on the screen, first") { scene == listOf("5") && bill.face?.name == "Edie Lund" }
+        shot("player-scene-sliding"); rest(400); assertEquals(1, apart); shot("player-scene-one")
+        // The first on the bill is first either way, and still stands apart.
+        key(back); stopIt2(); showing = listOf(0); p.position = 500_000; stopIt(); until("her") { scene == listOf("1") }; key(up, 2); assertEquals(listOf("Ada Vale", "Bo Marsh"), row(2)); assertEquals(1, apart)
     }
 
     @Test fun `nothing changes places under their thumb`() {
         recognising(); about = chapters; showing = listOf(4); watching(); key(up); until("somewhere to go") { strip.above == "Cast" }; until("studied") { studied.size >= 7 }; thinking = 700
-        key(up); key(right, 2); assertEquals("Cleo Hart", bill.face!!.name); until("known") { scene == listOf("5") }; assertEquals("Cleo Hart", bill.face!!.name); assertEquals("shown where they are", "Edie Lund", run { key(right, 2); bill.face!!.name }); rest(); shot("player-scene-moved")
+        key(up); key(right, 2); assertEquals("Cleo Hart", bill.face!!.name); until("known") { scene == listOf("5") }; assertEquals("Cleo Hart", bill.face!!.name); assertEquals("and no gap opens either", 0, apart); assertEquals("shown where they are", "Edie Lund", run { key(right, 2); bill.face!!.name }); rest(); shot("player-scene-moved")
         key(ok); until("what else") { bill.who != null }; key(back); assertEquals("Edie Lund", bill.face!!.name); key(back); key(up, 2); assertEquals("first the next time", "Edie Lund", bill.face!!.name); assertEquals("Edie Lund", row(2)[0]); assertTrue(p.going)
     }
 
