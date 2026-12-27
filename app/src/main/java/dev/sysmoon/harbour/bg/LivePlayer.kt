@@ -76,9 +76,9 @@ abstract class Clip(protected val holder: SurfaceHolder) : SurfaceHolder.Callbac
         private set
     fun hold(on: Boolean) { if (held != on) { held = on; worker.post { if (!over) holding() } } }
     protected open fun holding() = Unit
-    /** How far into it this has got, and how long it is if it can jump about, in milliseconds. */
+    /** How far into it this has got, and how much of it is in hand to jump to, in milliseconds. */
     open val at: Long get() = 0
-    open val length: Long get() = 0
+    open val reach: Long get() = 0
     /** More of it is still coming. */
     open val coming: Boolean get() = true
     open fun seek(to: Long) = Unit
@@ -144,7 +144,7 @@ class LivePlayer(
 
     @Volatile override var at = 0L
         private set
-    @Volatile override var length = 0L
+    @Volatile override var reach = 0L
         private set
     @Volatile override var coming = true
         private set
@@ -161,7 +161,7 @@ class LivePlayer(
     private fun look() {
         val p = player ?: return
         at = p.currentPosition.coerceAtLeast(0)
-        length = if (p.isCurrentMediaItemSeekable && !p.isCurrentMediaItemLive && p.duration > 0) p.duration else 0
+        reach = if (p.isCurrentMediaItemSeekable && !p.isCurrentMediaItemLive && p.duration > 0) p.bufferedPosition else 0
         coming = p.isLoading
         val v = p.videoFormat
         val a = p.audioFormat

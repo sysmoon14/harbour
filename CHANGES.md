@@ -1,5 +1,10 @@
 # Changes
 
+## 0.16.2: Recordings that keep going
+
+- Skipping several times in a row through a recording no longer freezes the picture and drops you back to live. A short skip forward is there at once, and a longer one takes about two seconds.
+- If the provider trips up part way through a recording, it's picked up again from the same place.
+
 ## 0.16.1: Live TV, tidied up
 
 - Up and down show what's on the other channels while yours carries on, and OK goes to one. Back or a few seconds' wait stays where you are. The channel buttons still change channel straight away.

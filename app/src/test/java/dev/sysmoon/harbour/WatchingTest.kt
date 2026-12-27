@@ -66,7 +66,7 @@ class WatchingTest {
         fun picture(fourK: Boolean = false) { showing = true; grand = fourK; first() }
         var nudged = 0
         override var at = 0L
-        override var length = 0L
+        override var reach = 0L
         override var coming = true
         val sought = ArrayList<Long>()
         override fun seek(to: Long) { sought += to; at = to }
@@ -455,23 +455,38 @@ class WatchingTest {
         until("it's asked for", 50) { played.size == 2 }
         assertEquals("bbc1-tape", played[1].stream.id)
         assertTrue(asked.any { it.startsWith("bbc1 again bbc1 at") && it.endsWith("+0") })
-        val tape = played[1].apply { length = HOUR; picture() }
+        val tape = played[1].apply { picture() }
         assertFalse(page.open)
-        tape.at = 10 * 60_000
+        tape.at = 10 * 60_000; tape.reach = tape.at + 50_000
         key(right); assertEquals("half a minute on", 10 * 60_000L + 30_000, tape.sought.single())
         shot("recording")
-        key(left, left); assertEquals(10 * 60_000L - 30_000, tape.sought.last())
+        // Further than the TV already has, it's asked for afresh, and only for where they end up. That goes by whole minutes.
+        key(right, right); pass(200); assertEquals("not in what it has", 1, tape.sought.size); assertEquals(2, played.size)
+        until("asked for", 50) { played.size == 3 }; assertTrue(tape.gone); assertEquals(1, asked.count { it.endsWith("+12") }); assertTrue(asked.none { it.endsWith("+11") })
+        played[2].picture(); key(left, left, left); until("and back", 50) { played.size == 4 }; assertTrue(asked.any { it.endsWith("+10") }); assertTrue(tape.sought.size == 1 && played[2].sought.isEmpty())
+        played[3].picture(); pass(90_000)
+        played[3].at = 20 * 60_000L
+        played[3].trouble(Snag.DROPPED)
+        until("on from where it broke off", 50) { asked.any { it.endsWith("+30") } && played.size == 5 }
+        played[4].picture()
         pass(90_000)
-        tape.at = 30 * 60_000L
-        tape.trouble(Snag.DROPPED)
-        until("on from where it broke off", 50) { asked.any { it.endsWith("+30") } && played.size == 3 }
-        played[2].apply { length = HOUR / 2; picture() }
-        pass(90_000)
-        played[2].at = 29 * 60_000L
-        played[2].trouble(Snag.DROPPED)
+        played[4].at = 29 * 60_000L
+        played[4].trouble(Snag.DROPPED)
         until("and then what came next", 50) { "bbc1 again What came next +0" in asked || played.last().stream.id == "bbc1-1" }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         until("down is back to now", 50) { played.last().stream.id == "bbc1-1" }
+    }
+
+    @Test fun `a recording that trips up is picked up again, and only so often`() {
+        guided = true
+        watching(); until("its listings") { nav.rows.isNotEmpty() && nav.shows.isNotEmpty() }
+        key(KeyEvent.KEYCODE_GUIDE); until("and in the guide") { nav.show != null }; before(nav.show!!); key(ok)
+        until("the recording", 50) { played.size == 2 }; played[1].picture()
+        key(right); until("a skip", 50) { played.size == 3 }; assertTrue(asked.last { "again" in it }.endsWith("+1"))
+        played[2].trouble(Snag.LATE); assertTrue("not back to live", Hub.watching); pass(300); assertEquals("a moment for the provider", 3, played.size)
+        until("asked again, for the same place", 50) { played.size == 4 }; assertEquals("bbc1-tape", played[3].stream.id); assertEquals(2, asked.count { "again" in it && it.endsWith("+1") })
+        played[3].picture(); played[3].trouble(Snag.DROPPED); until("and once more", 50) { played.size == 5 }; assertEquals("bbc1-tape", played[4].stream.id)
+        played[4].trouble(Snag.GONE); until("and then it gives up on it", 100) { played.size == 6 }; assertEquals("bbc1-1", played[5].stream.id)
     }
 
     @Test fun `without a recording it says so, and what's on now plays`() {

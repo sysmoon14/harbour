@@ -79,6 +79,10 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     private var skipping: (() -> Unit)? = null
     private val land = Runnable { val go = skipping; skipping = null; going = null; go?.invoke() }
 
+    /** The recording that has had a picture, so there is one, and how often it has stopped short since it last played for a while. */
+    private var seen: Show? = null
+    private var stumbles = 0
+
     /** How far into [Tape.show] it has got. */
     val place: Long get() = tape?.let { t -> (if (lost) kept else t.base + (view.clip?.at ?: 0)).coerceIn(0, t.show.stop - t.show.start) } ?: 0
     /** The moment on the screen. */
@@ -174,6 +178,15 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         showing = false
         view.drop()
         if (paused) { kept = at; lost = true; return }
+        if (played >= WORKING_MS) stumbles = 0
+        // It has been playing, and there's more of it to come, so it's the provider that has tripped up. It's asked again, a couple of times.
+        val left = minOf(t.show.stop, System.currentTimeMillis()) - t.show.start - at
+        if (t.show == seen && left > END_MS) {
+            if (stumbles++ >= 2) return back("That recording keeps stopping, so this is what\u2019s on now")
+            val mine = ++turn
+            Hub.main.postDelayed({ if (mine == turn) replay(c, t.show, at, t.carried) }, STUMBLE_MS)
+            return
+        }
         val gone = t.carried && played < WORKING_MS
         when (if (gone) AfterRecording.LIVE else afterRecording(at, t.show.stop - t.show.start, played, stillOn = t.show.stop > System.currentTimeMillis())) {
             AfterRecording.RESUME -> replay(c, t.show, at)
@@ -230,8 +243,11 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         val length = what.stop - what.start
         val to = ((going ?: here) + by).coerceAtLeast(0)
         val clip = view.clip
-        val within = t != null && clip != null && !lost && clip.length > 0 && to >= t.base
+        // What the TV already has of it is there at once. For anywhere else it's asked for afresh: jumping about in the provider's own
+        // file can take it so long that the picture never comes back.
+        val within = t != null && clip != null && !lost && to - t.base in clip.at..clip.reach - SPARE_MS
         going = minOf(to, length)
+        stumbles = 0
         Hub.main.removeCallbacks(land)
         skipping = {
             when (val s = skipTo(here, to, length, System.currentTimeMillis() - what.start, wholeMinutes = !within)) {
@@ -286,6 +302,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         view.tune(s, began = {
             if (mine != turn) return@tune
             showing = true
+            tape?.let { if (seen != it.show) { seen = it.show; stumbles = 0 } }
             if (watched) { Hub.main.removeCallbacks(steady); Hub.main.postDelayed(steady, STEADY_MS) }
             if (since > 0) starts.add((SystemClock.uptimeMillis() - since).toFloat())
             since = 0
@@ -345,6 +362,12 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         /** Played for this long, a recording is there to be played. */
         private const val WORKING_MS = 60_000L
         private const val GATHER_MS = 400L
+        /** As near to the end of what's in hand as is worth jumping to. */
+        private const val SPARE_MS = 3_000L
+        /** With less than this left, a recording that stops has finished. */
+        private const val END_MS = 3 * 60_000L
+        /** Long enough for the provider to have noticed that the last one has been let go. */
+        private const val STUMBLE_MS = 700L
         private val rules = LiveRules { SystemClock.elapsedRealtime() }
 
         /** Channels play as you stop on them. */
