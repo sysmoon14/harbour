@@ -1,0 +1,223 @@
+package dev.sysmoon.harbour.tv.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import kotlinx.serialization.builtins.serializer
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore("settings")
+
+class Settings(private val context: Context) {
+    private val store get() = context.dataStore
+
+    private object Keys {
+        val recents = stringPreferencesKey("recent_channels")
+        val myTeams = stringSetPreferencesKey("my_teams")
+        val competitions = stringSetPreferencesKey("competitions")
+        val footballPicks = stringPreferencesKey("football_picks")
+        val sportsGuides = booleanPreferencesKey("sports_guides")
+        val reminders = stringPreferencesKey("reminders")
+        val guideComfortable = booleanPreferencesKey("guide_comfortable")
+        val goalAlerts = booleanPreferencesKey("goal_alerts")
+        val recentSearches = stringPreferencesKey("recent_searches")
+        val lastChannel = stringPreferencesKey("last_channel")
+        val hiddenGroups = stringSetPreferencesKey("hidden_groups")
+        val mergeDuplicates = booleanPreferencesKey("merge_duplicates")
+        val skyLayout = booleanPreferencesKey("sky_layout")
+        val skyRegion = intPreferencesKey("sky_region")
+        val skyExtraGroups = stringSetPreferencesKey("sky_extra_groups")
+        val skyOverrides = stringSetPreferencesKey("sky_overrides")
+        val pinnedStreams = stringSetPreferencesKey("pinned_streams")
+        val streamFailures = stringSetPreferencesKey("stream_failures")
+        val backupEpgUrls = stringPreferencesKey("backup_epg_urls")
+        val resumeLastChannel = booleanPreferencesKey("resume_last_channel")
+        val tunnelling = booleanPreferencesKey("tunnelling")
+        val zoom = stringPreferencesKey("zoom")
+        val idleStopHours = intPreferencesKey("idle_stop_hours")
+        val lastSection = stringPreferencesKey("last_section")
+        val lastGroup = stringPreferencesKey("last_group")
+    }
+
+    /** Fill foreign sports channels' listings from other countries' guides (on by default). */
+    suspend fun sportsGuides(): Boolean = store.data.first()[Keys.sportsGuides] ?: true
+    suspend fun setSportsGuides(on: Boolean) = store.edit { it[Keys.sportsGuides] = on }
+
+    // Every setting lives in one file and any write wakes every flow. These two set off a week of
+    // fixtures being read, so they speak up only when they change themselves.
+    /** Football: ESPN ids of the user's clubs. */
+    val myTeams: Flow<Set<String>> = store.data.map { it[Keys.myTeams] ?: emptySet() }.distinctUntilChanged()
+    suspend fun toggleMyTeam(id: String) = store.edit { p ->
+        val old = p[Keys.myTeams] ?: emptySet()
+        p[Keys.myTeams] = if (id in old) old - id else old + id
+    }
+
+    /** Competitions shown on the Sports screen (Competition names); the defaults until set. */
+    val competitions: Flow<Set<String>> = store.data.map { it[Keys.competitions] ?: Competition.DEFAULT }.distinctUntilChanged()
+    suspend fun competitions(): Set<String> = competitions.first()
+    suspend fun setCompetitions(names: Set<String>) = store.edit { it[Keys.competitions] = names }
+
+    /** Streams that showed each competition before (competition name → [streamKey]s, newest first; channel ids from older versions). */
+    suspend fun footballPicks(): Map<String, List<String>> =
+        store.data.first()[Keys.footballPicks]?.let { runCatching { json.decodeFromString(picksSerializer, it) }.getOrNull() } ?: emptyMap()
+    suspend fun recordFootballPicks(competition: String, keys: List<String>) = store.edit { p ->
+        val old = p[Keys.footballPicks]?.let { runCatching { json.decodeFromString(picksSerializer, it) }.getOrNull() } ?: emptyMap()
+        val list = (keys + old[competition].orEmpty().filterNot { it in keys }).take(24)
+        p[Keys.footballPicks] = json.encodeToString(picksSerializer, old + (competition to list))
+    }
+
+    /** Recently watched channel ids, newest first. */
+    val recents: Flow<List<String>> = store.data.map { p -> p[Keys.recents]?.split(',')?.filter { it.isNotEmpty() } ?: emptyList() }
+    suspend fun recents(): List<String> = recents.first()
+    suspend fun pushRecent(id: String) = store.edit { p ->
+        val old = p[Keys.recents]?.split(',')?.filter { it.isNotEmpty() } ?: emptyList()
+        p[Keys.recents] = (listOf(id) + (old - id)).take(RECENTS_MAX).joinToString(",")
+    }
+
+    /** The last few searches that led somewhere (something was played or a reminder set), newest first. */
+    val recentSearches: Flow<List<String>> = store.data.map { p -> p[Keys.recentSearches]?.split('\n')?.filter { it.isNotBlank() } ?: emptyList() }
+    suspend fun pushRecentSearch(query: String) = store.edit { p ->
+        val q = query.trim().replace('\n', ' ')
+        if (q.length < 2) return@edit
+        val old = p[Keys.recentSearches]?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
+        p[Keys.recentSearches] = (listOf(q) + old.filterNot { it.equals(q, ignoreCase = true) }).take(8).joinToString("\n")
+    }
+
+    val reminders: Flow<List<Reminder>> = store.data.map { p ->
+        p[Keys.reminders]?.let { runCatching { json.decodeFromString(reminderList, it) }.getOrNull() } ?: emptyList()
+    }
+    suspend fun updateReminders(transform: (List<Reminder>) -> List<Reminder>) = store.edit { p ->
+        val old = p[Keys.reminders]?.let { runCatching { json.decodeFromString(reminderList, it) }.getOrNull() } ?: emptyList()
+        p[Keys.reminders] = json.encodeToString(reminderList, transform(old))
+    }
+
+    /** "Every episode" and "every My teams match": what [ReminderRules] keeps the reminders above filled in from. */
+    val reminderRules: Flow<List<ReminderRule>> = store.data.map { it.rules() }
+    /** Changes reminders and rules together, so cancelling one showing can't race a rule putting it back. */
+    suspend fun editReminders(transform: (List<Reminder>, List<ReminderRule>) -> Pair<List<Reminder>, List<ReminderRule>>) = store.edit { p ->
+        val old = p[Keys.reminders]?.let { runCatching { json.decodeFromString(reminderList, it) }.getOrNull() } ?: emptyList()
+        val (reminders, rules) = transform(old, p.rules())
+        p[Keys.reminders] = json.encodeToString(reminderList, reminders)
+        p[reminderRulesKey] = json.encodeToString(ruleList, rules)
+    }
+    private fun Preferences.rules(): List<ReminderRule> =
+        this[reminderRulesKey]?.let { runCatching { json.decodeFromString(ruleList, it) }.getOrNull() } ?: emptyList()
+    private val reminderRulesKey = stringPreferencesKey("reminder_rules")
+    private val ruleList = kotlinx.serialization.builtins.ListSerializer(ReminderRule.serializer())
+    /** [resumeLastChannel] as it changes, for the switch in the TV's own Settings. */
+    val resumesLastChannel: Flow<Boolean> = store.data.map { it[Keys.resumeLastChannel] ?: true }
+
+    suspend fun setSkyOverrides(overrides: Map<Int, String>) = store.edit { p ->
+        p[Keys.skyOverrides] = overrides.map { (n, k) -> "$n=$k" }.toSet()
+    }
+
+    suspend fun hiddenGroups(): Set<String> = store.data.first()[Keys.hiddenGroups] ?: emptySet()
+    suspend fun setHiddenGroups(groups: Set<String>) = store.edit { it[Keys.hiddenGroups] = groups }
+
+    /** Fold backup / other-quality copies of a channel into one row (on by default). */
+    suspend fun mergeDuplicates(): Boolean = store.data.first()[Keys.mergeDuplicates] ?: true
+    suspend fun setMergeDuplicates(merge: Boolean) = store.edit { it[Keys.mergeDuplicates] = merge }
+
+    /** Sky layout: channels numbered and grouped like a Sky box, plus any provider groups picked as extras. */
+    val skyLayout: Flow<Boolean> = store.data.map { it[Keys.skyLayout] ?: false }
+    suspend fun skyLayout(): Boolean = skyLayout.first()
+    suspend fun skyRegion(): Int = store.data.first()[Keys.skyRegion] ?: SkyLineup.DEFAULT_REGION
+    val skyExtraGroups: Flow<Set<String>> = store.data.map { it[Keys.skyExtraGroups] ?: emptySet() }
+    suspend fun skyExtraGroups(): Set<String> = skyExtraGroups.first()
+    suspend fun setSky(enabled: Boolean, region: Int, extraGroups: Set<String>) = store.edit {
+        it[Keys.skyLayout] = enabled
+        it[Keys.skyRegion] = region
+        it[Keys.skyExtraGroups] = extraGroups
+    }
+
+    /** Hand-picked Sky matches: Sky number → the channel's [streamKey]. */
+    suspend fun skyOverrides(): Map<Int, String> = (store.data.first()[Keys.skyOverrides] ?: emptySet())
+        .mapNotNull { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { (n, k) -> n.toIntOrNull()?.let { it to k } } }
+        .toMap()
+    suspend fun setSkyOverride(number: Int, streamKey: String?) = store.edit { prefs ->
+        val rest = (prefs[Keys.skyOverrides] ?: emptySet()).filterNot { it.startsWith("$number=") }.toSet()
+        prefs[Keys.skyOverrides] = if (streamKey == null) rest else rest + "$number=$streamKey"
+    }
+
+    /** The stream the viewer picked for a row ("row id=stream id"), played first until unpinned. */
+    suspend fun pinnedStreams(): Map<String, String> = (store.data.first()[Keys.pinnedStreams] ?: emptySet())
+        .mapNotNull { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { (r, s) -> r to s } }
+        .toMap()
+    suspend fun setPinnedStream(rowId: String, streamId: String?) = store.edit { prefs ->
+        val rest = (prefs[Keys.pinnedStreams] ?: emptySet()).filterNot { it.startsWith("$rowId=") }.toSet()
+        prefs[Keys.pinnedStreams] = if (streamId == null) rest else rest + "$rowId=$streamId"
+    }
+
+    /** Recent failure times per stream id, for moving unreliable streams down ("id=t1,t2"). */
+    suspend fun streamFailures(): Map<String, List<Long>> = (store.data.first()[Keys.streamFailures] ?: emptySet())
+        .mapNotNull { e ->
+            e.split('=', limit = 2).takeIf { it.size == 2 }?.let { (id, ts) -> id to ts.split(',').mapNotNull { it.toLongOrNull() } }
+        }
+        .toMap()
+    suspend fun setStreamFailures(id: String, times: List<Long>, keepAfter: Long) = store.edit { prefs ->
+        // Drop this stream's old entry and any stream whose failures have all aged out.
+        val rest = (prefs[Keys.streamFailures] ?: emptySet()).filterNot {
+            it.startsWith("$id=") || (it.substringAfterLast(',').substringAfter('=').toLongOrNull() ?: 0L) < keepAfter
+        }.toSet()
+        prefs[Keys.streamFailures] = if (times.isEmpty()) rest else rest + "$id=${times.joinToString(",")}"
+    }
+
+    /** Extra XMLTV feeds used only for channels the provider's guide doesn't cover. One URL per line. */
+    suspend fun backupEpgUrls(): List<String> = (store.data.first()[Keys.backupEpgUrls] ?: "")
+        .lines().map { it.trim() }.filter { it.startsWith("http") }
+    suspend fun setBackupEpgUrls(urls: List<String>) = store.edit { it[Keys.backupEpgUrls] = urls.joinToString("\n") }
+
+    /** Open straight into the last watched channel when Ferry is launched. */
+    /** Tunnelled playback (decoder straight to display). Switched off for good on a box whose audio path can't do it. */
+    suspend fun tunnelling(): Boolean = store.data.first()[Keys.tunnelling] ?: true
+    suspend fun setTunnelling(on: Boolean) = store.edit { it[Keys.tunnelling] = on }
+    suspend fun resumeLastChannel(): Boolean = store.data.first()[Keys.resumeLastChannel] ?: true
+    suspend fun setResumeLastChannel(on: Boolean) = store.edit { it[Keys.resumeLastChannel] = on }
+    /** Picture zoom mode name (see player Zoom). */
+    suspend fun zoom(): String = store.data.first()[Keys.zoom] ?: "FIT"
+    suspend fun setZoom(name: String) = store.edit { it[Keys.zoom] = name }
+    /** Bigger rows and text in the TV guide, for watching from further away. */
+    val guideComfortable: Flow<Boolean> = store.data.map { it[Keys.guideComfortable] ?: false }
+    suspend fun setGuideComfortable(on: Boolean) = store.edit { it[Keys.guideComfortable] = on }
+
+    /** A note in the corner for a goal in a My teams match, while something else is on. */
+    val goalAlerts: Flow<Boolean> = store.data.map { it[Keys.goalAlerts] ?: false }.distinctUntilChanged()
+    suspend fun setGoalAlerts(on: Boolean) = store.edit { it[Keys.goalAlerts] = on }
+    /** Hours of unattended playback before "Still watching?" (0 = never ask). */
+    val idleStopHours: Flow<Int> = store.data.map { it[Keys.idleStopHours] ?: DEFAULT_IDLE_STOP_HOURS }
+    suspend fun idleStopHours(): Int = idleStopHours.first()
+    suspend fun setIdleStopHours(hours: Int) = store.edit { it[Keys.idleStopHours] = hours.coerceIn(0, 24) }
+    /** Where the guide was last left: nav rail section and group, restored on the next launch. */
+    suspend fun lastPlace(): Pair<String?, String?> = store.data.first().let { it[Keys.lastSection] to it[Keys.lastGroup] }
+    suspend fun setLastPlace(section: String?, group: String?) = store.edit {
+        if (section == null) it.remove(Keys.lastSection) else it[Keys.lastSection] = section
+        if (group == null) it.remove(Keys.lastGroup) else it[Keys.lastGroup] = group
+    }
+
+    suspend fun lastChannelId(): String? = store.data.first()[Keys.lastChannel]
+    suspend fun setLastChannelId(id: String) = store.edit { it[Keys.lastChannel] = id }
+
+    // ---- For the web page, backups and Keep in sync
+    suspend fun setMyTeams(ids: Set<String>) = store.edit { it[Keys.myTeams] = ids }
+    /** Replaces every hand-picked stream (row id → stream id). */
+    suspend fun setPinnedStreams(pins: Map<String, String>) = store.edit { it[Keys.pinnedStreams] = pins.map { (row, stream) -> "$row=$stream" }.toSet() }
+
+    companion object {
+        const val DEFAULT_IDLE_STOP_HOURS = 4
+        private const val RECENTS_MAX = 20
+        private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        private val reminderList = kotlinx.serialization.builtins.ListSerializer(Reminder.serializer())
+        private val picksSerializer = kotlinx.serialization.builtins.MapSerializer(
+            String.serializer(),
+            kotlinx.serialization.builtins.ListSerializer(String.serializer()),
+        )
+    }
+}

@@ -1,0 +1,277 @@
+package dev.sysmoon.harbour.tv
+
+import android.content.Context
+import android.os.Process
+import androidx.room.InvalidationTracker
+import dev.sysmoon.harbour.tv.data.BbcIplayer
+import dev.sysmoon.harbour.tv.data.ChannelEntity
+import dev.sysmoon.harbour.tv.data.ChannelRepository
+import dev.sysmoon.harbour.tv.data.Competition
+import dev.sysmoon.harbour.tv.data.Fixture
+import dev.sysmoon.harbour.tv.data.FootballData
+import dev.sysmoon.harbour.tv.data.FootballPicks
+import dev.sysmoon.harbour.tv.data.MatchFinder
+import dev.sysmoon.harbour.tv.data.MatchState
+import dev.sysmoon.harbour.tv.data.PopularNow
+import dev.sysmoon.harbour.tv.data.ReminderManager
+import dev.sysmoon.harbour.tv.data.ReminderRules
+import dev.sysmoon.harbour.tv.data.Settings
+import dev.sysmoon.harbour.tv.data.SkyLineup
+import dev.sysmoon.harbour.tv.data.SkyMatcher
+import dev.sysmoon.harbour.tv.data.TvDatabase
+import dev.sysmoon.harbour.tv.data.epgKey
+import dev.sysmoon.harbour.tv.data.streamKey
+import dev.sysmoon.harbour.tv.play.NowPlaying
+import dev.sysmoon.harbour.tv.play.Spare
+import dev.sysmoon.harbour.tv.play.StreamChoice
+import dev.sysmoon.harbour.tv.play.suitable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Live TV on this TV: the providers' channels, the guide, reminders, and which stream to play. Made once, off the main thread, and
+ * nothing here ever touches the main thread. [busy] is while someone is watching something or pressing buttons: the guide waits.
+ */
+class Tv(private val context: Context, busy: Flow<Boolean>) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Logs.e("Tv", "Something in the background failed", e) })
+    val settings = Settings(context)
+    val db = TvDatabase.create(context) { settings.hiddenGroups() }
+    private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).followRedirects(true).build()
+    private val bbc = BbcIplayer(http)
+    private val sky = SkyLineup(http, context.filesDir)
+    val repository = ChannelRepository(db, http, settings, bbc, sky, context.cacheDir)
+    /** What is on this TV's screen. The player says. */
+    val playing = MutableStateFlow(NowPlaying())
+    val football = FootballData(http, context.cacheDir)
+    val reminders = ReminderManager(settings, scope)
+    val rules = ReminderRules(settings, db, football, scope)
+    val picks = FootballPicks(settings, playing, scope)
+    val matches = MatchFinder(db, settings, sky, picks)
+
+    val guide = GuideWork(scope, busy) { jobs ->
+        if (jobs.sources.isNotEmpty() || jobs.guides.isNotEmpty()) repository.refreshAll(jobs.sources, jobs.guides)
+        if (jobs.sources.isEmpty()) {
+            if (jobs.sky) repository.applySky()
+            if (jobs.gaps) repository.fillGuideGaps()
+        }
+    }
+
+    /** Keeps the channels and the guide up to date from here on. */
+    fun start() = scope.launch {
+        delay(20_000) // thousands of channels shouldn't compete with starting up
+        while (isActive) {
+            runCatching { guide.later(GuideWork.due(db.sources().all(), System.currentTimeMillis())) }.onFailure { Logs.w("Tv", "Couldn't see what's due", it) }
+            delay(30 * 60_000L)
+        }
+    }
+
+    /** Whether there are channels to watch yet. */
+    suspend fun ready(): Boolean = db.sources().all().any { it.channelCount > 0 }
+
+    // ---- What's on
+
+    suspend fun favourites(): List<ChannelEntity> = db.channels().favourites()
+
+    suspend fun nowOn(channels: List<ChannelEntity>): List<OnNow> {
+        val now = System.currentTimeMillis()
+        return nowOn(channels, listings(channels, now), now)
+    }
+
+    private suspend fun listings(channels: List<ChannelEntity>, now: Long) =
+        channels.map { it.epgKey }.distinct().chunked(500).flatMap { db.programmes().window(it, now, now + 6 * 3_600_000L) }
+
+    /** What is on [id] now, and what follows it. */
+    suspend fun later(id: String): List<Upcoming> {
+        val channel = db.channels().get(id) ?: return emptyList()
+        val now = System.currentTimeMillis()
+        val reminded = reminders.reminders.value.filter { it.epgKey == channel.epgKey }.map { it.start }.toSet()
+        return later(db.programmes().upcoming(channel.epgKey, now, 40), reminded, now, 12)
+    }
+
+    /** Programmes called [text], quickly enough to follow someone typing. */
+    suspend fun find(text: String): List<Found> {
+        val pattern = titlePattern(text.trim())
+        if (pattern.length < 2) return emptyList()
+        val now = System.currentTimeMillis()
+        val listings = db.programmes().search(pattern, now, 300)
+        val channels = listings.map { it.channelKey }.distinct().chunked(400).flatMap { db.channels().visibleByEpgKeys(it) }
+        return found(text.trim(), listings, channels, reminders.reminders.value.map { it.epgKey to it.start }.toSet(), now, 12)
+    }
+
+    /** False when that programme isn't in the guide any more. */
+    suspend fun remind(id: String, start: Long, on: Boolean): Boolean {
+        val channel = db.channels().get(id) ?: return false
+        val programme = db.programmes().upcoming(channel.epgKey, System.currentTimeMillis(), 200).firstOrNull { it.start == start } ?: return false
+        reminders.set(channel, programme, on)
+        return true
+    }
+
+    // Working out which channels are the big ones reads every channel and compares each name, so it's kept until the channels change.
+    private val big = Kept { PopularNow.channels(rows()) }
+    private val sports = Kept { PopularNow.sports(rows()) }
+    private val watching = Mutex()
+    private var watched = false
+
+    private suspend fun rows(): List<ChannelEntity> {
+        val dao = db.channels()
+        return (dao.favourites() + dao.skyAll().ifEmpty { dao.allPrimaries() }).filter { !it.hidden }.distinctBy { it.id }
+    }
+
+    private suspend fun watchChannels() = watching.withLock {
+        if (watched) return@withLock
+        withContext(Dispatchers.IO) {
+            db.invalidationTracker.addObserver(object : InvalidationTracker.Observer("channels") {
+                override fun onInvalidated(tables: Set<String>) { big.forget(); sports.forget() }
+            })
+        }
+        watched = true
+        // Anything kept before the watch began may already be out of date.
+        big.forget(); sports.forget()
+    }
+
+    /** What most people are likely to be watching: see [PopularNow]. */
+    suspend fun popular(): List<Popular> {
+        val now = System.currentTimeMillis()
+        watchChannels()
+        val live = liveMatches(now)
+        val asked = (big.get() + if (live.isEmpty()) emptyList() else sports.get()).distinctBy { it.id }
+        val listings = listings(asked, now)
+        val byKey = listings.groupBy { it.channelKey }
+        val on = asked.mapNotNull { c -> onAir(byKey[c.epgKey].orEmpty(), now)?.let { c.id to it } }.toMap()
+        val picks = PopularNow.pick(PopularNow.matches(if (live.isEmpty()) emptyList() else sports.get(), on, live), big.get(), on, 16)
+        val shown = nowOn(picks.map { it.channel }, listings, now).associateBy { it.id }
+        return picks.mapNotNull { p -> shown[p.channel.id]?.let { Popular(p.channel, it, p.fixture?.title, p.fixture?.competition?.label) } }
+    }
+
+    /** Matches being played. A slow scores site is left behind: the channels matter more. */
+    private suspend fun liveMatches(now: Long): List<Fixture> {
+        val asking = scope.async { Competition.enabled(settings.competitions()).flatMap { runCatching { football.fixtures(it, FootballData.today(), 0) }.getOrDefault(emptyList()) } }
+        return withTimeoutOrNull(4_000) { asking.await() }.orEmpty().filter { it.state == MatchState.LIVE && now - it.kickoff in 0..4 * 3_600_000L }
+    }
+
+    // ---- Which stream
+
+    /** [url] is ready to play. */
+    class Playable(val id: String, val url: String)
+    /** [stream], or none, and then [full] when that's only because the TV account has none to spare. */
+    class Choice(val stream: Playable?, val full: Boolean)
+
+    private val spare = Spare { repository.accountUsage(it) }
+
+    /**
+     * A channel's streams, best first. A regional channel the Sky layout placed (ITV 1 Granada on 103) also falls back to the
+     * playlist's national and other regions' copies of it.
+     */
+    suspend fun streams(channel: ChannelEntity): List<ChannelEntity> {
+        val row = channel.primaryId ?: channel.id
+        val own = db.channels().streamsOf(row).ifEmpty { listOf(channel) }
+        val primary = own.firstOrNull { it.primaryId == null } ?: channel
+        val backups = if (primary.skyNumber == null || SkyMatcher.regionalFamily(primary.name) == null) emptyList()
+            else withContext(Dispatchers.Default) { SkyMatcher.regionalBackups(primary, db.channels().regionalCandidates(), own.map { it.id }.toSet()) }
+        if (own.size + backups.size == 1) return own
+        return StreamChoice.order(own, backups, settings.pinnedStreams()[row], settings.streamFailures(), System.currentTimeMillis())
+    }
+
+    /**
+     * What to play for [id], leaving out what has been [tried]. [max] is the most lines the picture may have. [polite] is for a picture nobody asked for,
+     * which must never cost another TV what it's watching.
+     */
+    suspend fun choose(id: String, tried: Set<String> = emptySet(), max: Int? = null, polite: Boolean = false): Choice {
+        val channel = db.channels().get(id) ?: return Choice(null, full = false)
+        var full = false
+        for (s in suitable(streams(channel), tried, max)) {
+            if (BbcIplayer.isBbc(s.streamUrl)) {
+                val found = withContext(Dispatchers.IO) { bbc.resolve(s.streamUrl) }
+                if (found is BbcIplayer.Resolved.Ok) return Choice(Playable(s.id, found.url), false)
+            } else if (!polite || spare.on(s.sourceId, s.streamUrl)) return Choice(Playable(s.id, s.streamUrl), false)
+            else full = true
+        }
+        return Choice(null, full)
+    }
+
+    /** [stream] wouldn't play, so it moves down [id]'s list for a while. */
+    suspend fun failed(id: String, stream: String) {
+        val streams = streams(db.channels().get(id) ?: return)
+        if (streams.size < 2 || streams.none { it.id == stream }) return
+        val now = System.currentTimeMillis()
+        settings.setStreamFailures(stream, StreamChoice.recordFailure(settings.streamFailures()[stream].orEmpty(), now), keepAfter = now - StreamChoice.FAILURE_WINDOW_MS)
+    }
+
+    // ---- Moving in
+
+    /** Makes everything here as it is in [e], and starts downloading what that needs. Doing it again only changes what has changed. */
+    suspend fun moveIn(e: FerryExport): Int = moving.withLock {
+        require(e.includesPasswords && e.sources.isNotEmpty()) { "Ferry has no playlists to bring across" }
+        val s = settings
+        val existing = db.sources().all()
+        val plan = MovingIn.plan(existing, e, mergeChanged = e.settings.mergeDuplicates != s.mergeDuplicates())
+        val ids = HashMap<Long, Long>()
+        plan.ids.forEach { (ref, new) -> if (new !in existing) db.sources().update(new); ids[ref] = new.id }
+        plan.add.forEach { (ref, new) -> ids[ref] = repository.addSource(new) }
+        plan.remove.forEach { repository.deleteSource(it.id) }
+        val before = listOf(s.hiddenGroups(), s.skyLayout(), s.skyRegion(), s.skyOverrides())
+        with(e.settings) {
+            s.setHiddenGroups(hiddenGroups.toSet())
+            s.setMergeDuplicates(mergeDuplicates)
+            s.setSky(skyLayout, skyRegion, skyExtraGroups.toSet())
+            s.setSkyOverrides(MovingIn.overrides(skyOverrides, ids))
+            s.setBackupEpgUrls(backupEpgUrls)
+            s.setResumeLastChannel(resumeLastChannel)
+            myTeams?.let { s.setMyTeams(it.toSet()) }
+            competitions?.let { s.setCompetitions(it.toSet()) }
+            sportsGuides?.let { s.setSportsGuides(it) }
+            idleStopHours?.let { s.setIdleStopHours(it) }
+            guideComfortable?.let { s.setGuideComfortable(it) }
+            goalAlerts?.let { s.setGoalAlerts(it) }
+        }
+        e.picks?.let { s.setPinnedStreams(MovingIn.pins(it, ids)) }
+        MovingIn.prefs(e, ids).forEach { (id, prefs) -> repository.applyPrefsNow(id, prefs) }
+        val sources = db.sources().all()
+        val load = sources.filter { !it.needsLogin && (it.id in plan.reload || it.lastRefreshed == 0L) }.map { it.id }.toSet()
+        guide.later(GuideJobs(sky = plan.remove.isNotEmpty() || before != listOf(s.hiddenGroups(), s.skyLayout(), s.skyRegion(), s.skyOverrides())))
+        guide.start(GuideJobs(sources = load))
+        Logs.i("Tv", "Moved in from Ferry: ${ids.size} playlists, ${load.size} to download")
+        load.size
+    }
+    private val moving = Mutex()
+}
+
+/** One answer, kept until [forget]. */
+internal class Kept<T : Any>(private val work: suspend () -> T) {
+    private val lock = Mutex()
+    private val age = AtomicInteger()
+    @Volatile private var kept: Pair<Int, T>? = null
+
+    suspend fun get(): T = lock.withLock {
+        kept?.takeIf { it.first == age.get() }?.second ?: run {
+            // Forgotten while it was being worked out: this answer is still given, but not kept.
+            val began = age.get()
+            work().also { kept = began to it }
+        }
+    }
+
+    fun forget() { age.incrementAndGet() }
+}
+
+/** Two threads that give way to everything else, for downloading and sorting through a guide while somebody may be using the TV. */
+internal val Patient: CoroutineDispatcher = Executors.newFixedThreadPool(2) { work ->
+    Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); work.run() }, "guide").apply { isDaemon = true }
+}.asCoroutineDispatcher()
