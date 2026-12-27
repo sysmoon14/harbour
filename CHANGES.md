@@ -1,5 +1,13 @@
 # Changes
 
+## 0.15.1: Known for, without the wait
+
+The first time you opened someone under Cast, Harbour could take so long to work out what they're known for that it gave up and only showed what's in your library.
+
+- Someone who's been in about 100 things took 6 seconds on a Shield. It now takes 0.2.
+- Someone who's been in more than 250 took 45 seconds. It now takes 0.7.
+- What's shown, and the order it's in, hasn't changed.
+
 ## 0.15.0: Channels as you browse
 
 Stop on a channel and it plays behind the menus, silently. Press OK and Ferry opens it with sound, as before.
