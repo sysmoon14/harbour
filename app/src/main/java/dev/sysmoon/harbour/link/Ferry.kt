@@ -13,12 +13,13 @@ import org.json.JSONObject
  * nothing here needs it. None of this is for the main thread.
  */
 object Ferry {
-    private const val PACKAGE = "dev.sysmoon.ferry"
+    const val PACKAGE = "dev.sysmoon.ferry"
     @JvmField var BASE = "http://127.0.0.1:8765"
     private val token get() = Hub.prefs.getString("ferry.token", "").orEmpty()
     private val auth get() = mapOf("Authorization" to "Bearer $token")
 
-    val installed get() = runCatching { Hub.app.packageManager.getPackageInfo(PACKAGE, 0) }.isSuccess
+    /** On this TV and able to run. One that's been switched off in Android's settings is as good as gone. */
+    val installed get() = runCatching { Hub.app.packageManager.getApplicationInfo(PACKAGE, 0).enabled }.getOrDefault(false)
     /** It has let this TV's Harbour in. */
     val paired get() = token.isNotEmpty()
 

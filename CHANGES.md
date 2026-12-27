@@ -1,5 +1,9 @@
 # Changes
 
+## 0.16.4: Without Ferry
+
+- Switching Ferry off in Android's settings now counts the same as uninstalling it: Harbour answers its old links and takes over with Home Assistant straight away.
+
 ## 0.16.3: Clearer logos
 
 - Channel logos with dark lettering, such as Sky Sports, go on a light card so they can be read.

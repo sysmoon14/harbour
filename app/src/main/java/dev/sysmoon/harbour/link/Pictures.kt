@@ -441,10 +441,13 @@ class Apps(private val context: Context) {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
             addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
             addDataScheme("package")
         }
         context.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
+                // Apps change parts of themselves all day. Only Ferry being switched on or off matters.
+                if (i.action == Intent.ACTION_PACKAGE_CHANGED && i.data?.schemeSpecificPart != Ferry.PACKAGE) return
                 loaded = false
                 refresh()
                 // Ferry may have been what came or went.

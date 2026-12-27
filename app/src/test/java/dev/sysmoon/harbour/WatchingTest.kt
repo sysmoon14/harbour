@@ -298,8 +298,12 @@ class WatchingTest {
         val name = android.content.ComponentName(Hub.app, "dev.sysmoon.harbour.link.FerryCaller")
         fun mine() = Hub.app.packageManager.getComponentEnabledSetting(name) == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
         dev.sysmoon.harbour.link.FrontDoor.standIn(Hub.app); assertTrue(mine())
-        packages.installPackage(android.content.pm.PackageInfo().apply { packageName = "dev.sysmoon.ferry" })
+        val ferry = android.content.pm.PackageInfo().apply { packageName = "dev.sysmoon.ferry"; applicationInfo = android.content.pm.ApplicationInfo().also { it.packageName = packageName; it.enabled = true } }
+        packages.installPackage(ferry)
         dev.sysmoon.harbour.link.FrontDoor.standIn(Hub.app); assertFalse(mine())
+        // Switched off is as good as gone.
+        ferry.applicationInfo!!.enabled = false; packages.installPackage(ferry)
+        dev.sysmoon.harbour.link.FrontDoor.standIn(Hub.app); assertTrue(mine())
         packages.removePackage("dev.sysmoon.ferry")
     }
 
