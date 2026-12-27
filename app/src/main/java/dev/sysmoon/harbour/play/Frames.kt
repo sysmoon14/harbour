@@ -142,6 +142,20 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
     /** A picture that isn't from the film. One that can't be had says nothing about those that are. */
     fun at(url: String): Bitmap? = if (hand.isShutdown) null else fetch(url.substringBefore('?'), { e, _ -> Log.w("Harbour", "A picture: ${e.message}") }) { whole(url) }
 
+    /** The file of a picture that isn't from the film, once there's nothing else to fetch. [then] is told on the worker, and not at all if it can't be had. */
+    fun file(url: String, then: (File) -> Unit) {
+        val mine = turn
+        queue.offerLast(Runnable { if (mine == turn) runCatching { save(url) }.onSuccess(then).onFailure { Log.w("Harbour", "A picture: ${it.message}") } })
+    }
+
+    /** The film at each of [places], as JPEGs, or none if there aren't any pictures of it here. [then] is told on the worker. */
+    fun cuts(places: List<Double>, then: (List<ByteArray>) -> Unit) {
+        val p = list()
+        val mine = turn
+        if (p == null || hand.isShutdown) return
+        hand.execute { if (mine == turn) then(places.mapNotNull(p::at).distinct().mapNotNull { s -> runCatching { Lookout.jpeg(cut(p, s)) }.onFailure { trouble(it, mine) }.getOrNull() }) }
+    }
+
     /** It isn't coming. */
     fun missing(url: String) = url.substringBefore('?') in failed
 
@@ -194,18 +208,19 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
         if (e is HttpFailure && e.code in 400..499) main.post { if (mine == turn) { previews = null; failed.clear() } }
     }
 
-    private fun piece(p: Previews, s: Previews.Spot): Bitmap {
+    /** Graphics memory draws fastest, and doesn't count against the film's. */
+    private fun piece(p: Previews, s: Previews.Spot): Bitmap = cut(p, s).let { it.copy(Bitmap.Config.HARDWARE, false) ?: it }
+
+    private fun cut(p: Previews, s: Previews.Spot): Bitmap {
         val file = save(p.sheets[s.sheet])
         val sheet = open?.takeIf { it.file == file } ?: run { shut(); unfold(file).also { open = it } }
-        val b = sheet.cut(Rect(s.x, s.y, s.x + p.w, s.y + p.h))
-        // Graphics memory draws fastest, and doesn't count against the film's.
-        return b.copy(Bitmap.Config.HARDWARE, false) ?: b
+        return sheet.cut(Rect(s.x, s.y, s.x + p.w, s.y + p.h))
     }
 
     private fun shut() { open?.shut?.invoke(); open = null }
 
     private fun save(url: String): File {
-        val file = File(dir, MessageDigest.getInstance("SHA-1").digest(url.substringBefore('?').toByteArray()).joinToString("") { "%02x".format(it) })
+        val file = File(dir, name(url))
         if (!file.exists()) {
             dir.mkdirs()
             if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
@@ -220,6 +235,9 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
     internal class Sheet(val file: File, val shut: () -> Unit = {}, val cut: (Rect) -> Bitmap)
 
     internal companion object {
+        /** What to keep something from [url] as. The rest of an address is only leave to have it, and changes. */
+        fun name(url: String) = MessageDigest.getInstance("SHA-1").digest(url.substringBefore('?').toByteArray()).joinToString("") { "%02x".format(it) }
+
         /** Tests have their own way: what they run on can't read part of a picture. */
         var unfold: (File) -> Sheet = { file ->
             @Suppress("DEPRECATION") val d = BitmapRegionDecoder.newInstance(file.path, false)

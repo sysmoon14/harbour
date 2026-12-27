@@ -119,6 +119,7 @@ class PlayerActivity : Activity() {
     private lateinit var bill: Bill
     private lateinit var panel: Panel
     private lateinit var frames: Frames
+    private lateinit var lookout: Lookout
     private lateinit var toast: Toast
     private lateinit var picker: Picker
     private var player: ExoPlayer? = null
@@ -176,6 +177,7 @@ class PlayerActivity : Activity() {
         frames = Frames(File(cacheDir, "film")) { controls.invalidate(); strip.invalidate(); bill.invalidate() }
         strip = Strip(this, frames::of)
         bill = Bill(this, frames::at, frames::missing)
+        lookout = Lookout(File(cacheDir, "faces"), video, frames, bill::here)
         controls.round = frames::round
         controls.each = { frames.every }
         controls.ahead = { teaser?.let(frames::of) }
@@ -312,6 +314,7 @@ class PlayerActivity : Activity() {
         gone = true
         turn++
         main.removeCallbacksAndMessages(null)
+        lookout.close()
         frames.close()
         session?.release()
         // After whatever is still to be said.
@@ -388,6 +391,7 @@ class PlayerActivity : Activity() {
         passed.clear()
         waved.clear()
         frames.begin(if (n.film.previews) ({ Previews.of(counter.ask("/watch/${Uri.encode(n.film.id)}/trickplay?file_id=${Uri.encode(n.film.file)}", "GET", null, n.person, n.proof), n.base) }) else null)
+        lookout.begin(intent.getStringExtra(FACES).orEmpty())
         main.removeCallbacks(ahead)
         val heard = n.film.sounds.getOrNull(n.plan.sound)?.language.orEmpty()
         chosen = n.film.begin(n.plan.words, heard)
@@ -539,7 +543,7 @@ class PlayerActivity : Activity() {
 
         override fun onPlayWhenReadyChanged(on: Boolean, why: Int) {
             // Another app took the sound, or the headphones came out.
-            if (paused == on) { paused = !on; moved = false; if (paused) controls.show(true) else wake() }
+            if (paused == on) { paused = !on; moved = false; if (paused) controls.show(true) else wake(); watch() }
             controls.playing = !paused
             say()
         }
@@ -600,6 +604,7 @@ class PlayerActivity : Activity() {
             val p = player ?: return
             if (p.bufferedPosition - p.currentPosition < 10_000 && !paused) { main.postDelayed(this, 5_000); return }
             frames.ready(place(), listOfNotNull(teaser) + n.parts.drop(maxOf(0, Parts.at(n.parts, place()) - 1)).take(6))
+            if (lookout.on) meet(n)
         }
     }
 
@@ -642,6 +647,10 @@ class PlayerActivity : Activity() {
         main.removeCallbacks(report)
         main.removeCallbacks(ahead)
         main.removeCallbacks(light)
+        main.removeCallbacks(peek)
+        main.removeCallbacks(who)
+        lookout.end()
+        bill.here(emptyList())
         // Some decoders are slow to let go. That isn't something going wrong with the film.
         player?.removeListener(watcher)
         player?.release()
@@ -759,6 +768,7 @@ class PlayerActivity : Activity() {
         player?.playWhenReady = !on && !dark
         controls.playing = !on
         wake()
+        watch()
         tell(n)
         say()
     }
@@ -858,13 +868,33 @@ class PlayerActivity : Activity() {
     /** For a show it's the same for every episode, so it's only asked once. */
     private var cast: Pair<String, List<Actor>>? = null
     private var meeting = ""
+    /** Whoever is in the scene when it's paused is found out there and then, so it's known by the time anyone asks. Once the controls are up, as copying the screen would make them stutter. */
+    private fun watch() {
+        main.removeCallbacks(who)
+        if (!lookout.on) return
+        if (paused) main.postDelayed(who, 400) else if (!bill.open) lookout.forget()
+    }
+    private val who = Runnable { val n = now; if (n != null && seen && lookout.on) { meet(n); lookout.look(place()) } }
+
+    /** Keeps an eye on the film, but never while something of ours is moving. */
+    private val peek: Runnable = object : Runnable {
+        override fun run() {
+            if (now == null) return
+            val busy = SystemClock.uptimeMillis() - touchedAt < 700
+            if (seen && !paused && !controls.waiting && !curtain.up && !busy) lookout.glimpse(place())
+            main.postDelayed(this, if (busy) 800 else Lookout.EVERY)
+        }
+    }
+    private var touchedAt = 0L
+
     private fun known(n: Now) = cast?.takeIf { it.first == n.film.series.ifEmpty { n.film.id } }?.second
 
     /** Finds out who's in it, the first time they look as if they might want to know. */
     private fun meet(n: Now) {
         strip.above = if (known(n).isNullOrEmpty()) "" else CAST
         val of = n.film.series.ifEmpty { n.film.id }
-        if (known(n) != null || meeting == of) return
+        known(n)?.let { return learn(it) }
+        if (meeting == of) return
         meeting = of
         asks.execute {
             val all = runCatching { counter.faces(n.film.id, n.person, n.proof) }.getOrNull()
@@ -873,13 +903,24 @@ class PlayerActivity : Activity() {
                 if (now?.let { it.film.series.ifEmpty { it.film.id } } != of) return@post
                 if (all != null) cast = of to all
                 strip.above = if (all.isNullOrEmpty()) "" else CAST
+                if (all != null) learn(all)
                 bill.fill(all.orEmpty(), if (all == null) "Silo isn't answering" else "Silo doesn't know who's in this")
             }
         }
     }
 
+    /** Those there may be to recognise, the first time they're known of for this film. */
+    private fun learn(all: List<Actor>) {
+        if (!lookout.on || learnt === now) return
+        learnt = now
+        if (lookout.meet(all)) { main.removeCallbacks(peek); main.post(peek) }
+    }
+    private var learnt: Now? = null
+
     private fun cast() {
         val n = now ?: return
+        // If it was paused here that's known already, and this does nothing.
+        if (lookout.on) { lookout.fresh(place()); main.removeCallbacks(who); main.postDelayed(who, 250) }
         bill.show(known(n), if (n.parts.isEmpty()) "" else n.called)
         panel.close()
         strip.close()
@@ -1034,6 +1075,7 @@ class PlayerActivity : Activity() {
         val once = down && e.repeatCount == 0
         val dir = direction(e.keyCode)
         val back = e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE
+        if (down) touchedAt = SystemClock.uptimeMillis()
         if (once) { untouched = 0; if (!back) { touched = true; now?.let { Tap.ready(it.base) } } }
         when {
             back -> if (!down) when {
@@ -1166,6 +1208,8 @@ class PlayerActivity : Activity() {
         const val LIT = "lit"
         /** And that nobody was watching anything before it. */
         const val ALONE = "alone"
+        /** Where Immich's face matcher is. */
+        private const val FACES = "faces"
         /** How often Silo hears where they've got to. */
         private const val EVERY = 10_000L
         /** After this many episodes with nobody touching the remote, the next one waits to be asked for. */
@@ -1174,9 +1218,9 @@ class PlayerActivity : Activity() {
         private const val CAST = "Cast"
         private const val END = "At the end of this"
 
-        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int, behind: List<File>, server: String): Intent = Intent(context, PlayerActivity::class.java)
+        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int, behind: List<File>, server: String, faces: String = ""): Intent = Intent(context, PlayerActivity::class.java)
             .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(AT, at).putExtra(CHILD, who.child)
-            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(SERVER, server).putExtra(PRESSED, SystemClock.elapsedRealtime())
+            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(SERVER, server).putExtra(FACES, faces).putExtra(PRESSED, SystemClock.elapsedRealtime())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }

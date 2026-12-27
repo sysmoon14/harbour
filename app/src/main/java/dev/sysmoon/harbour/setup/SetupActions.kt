@@ -13,6 +13,7 @@ import dev.sysmoon.harbour.bg.Mode
 import dev.sysmoon.harbour.core.Caller
 import dev.sysmoon.harbour.core.Dawn
 import dev.sysmoon.harbour.core.Face
+import dev.sysmoon.harbour.core.Faces
 import dev.sysmoon.harbour.core.House
 import dev.sysmoon.harbour.core.Idling
 import dev.sysmoon.harbour.core.Rewind
@@ -21,6 +22,7 @@ import dev.sysmoon.harbour.core.SceneKind
 import dev.sysmoon.harbour.core.Tag
 import dev.sysmoon.harbour.link.FrontDoor
 import dev.sysmoon.harbour.link.ImmichLink
+import dev.sysmoon.harbour.link.Net
 import dev.sysmoon.harbour.link.SiloLink
 import org.json.JSONArray
 import org.json.JSONObject
@@ -146,6 +148,12 @@ class SetupActions(private val closed: () -> Boolean) {
                 Hub.immich.choose(o.getJSONArray("picks").let { a -> List(a.length()) { a.getString(it) } })
                 changePhotos()
             }
+            // Nothing for none. Asked something first, so a wrong address is found out here and not during a film.
+            "/api/faces" -> {
+                val url = Faces.address(o.getString("url"))
+                if (url.isNotEmpty()) check(runCatching { Net.text("$url/ping", follow = false).trim() }.getOrElse { throw IllegalStateException("nothing answered at $url") } == "pong") { "that isn't Immich's face matcher" }
+                Hub.silo.player.faces = url
+            }
             "/api/immich/forget" -> { Hub.immich.forget(); changePhotos() }
             "/api/idle" -> { Hub.prefs.edit().putString("bg.idle", Idle.valueOf(o.getString("mode")).name).apply(); Hub.backdrops.askAgain() }
             else -> throw IllegalArgumentException("Unknown request")
@@ -196,7 +204,7 @@ class SetupActions(private val closed: () -> Boolean) {
                 .put("modes", JSONArray().apply { Mode.entries.forEach { put(JSONObject().put("id", it.name).put("label", it.label)) } }))
             .put("immich", JSONObject().put("url", Hub.immich.url).put("key", Hub.immich.connected).put("picks", JSONArray(Hub.immich.picks)).put("most", ImmichLink.MAX_PICKS)
                 .put("photos", scenes.count { it.kind == SceneKind.OWN }).put("note", Hub.prefs.getString("bg.note.OWN", ""))
-                .put("mode", (Hub.prefs.getString("bg.idle", null) ?: Idle.OWN.name)).put("modes", JSONArray().apply { Idle.entries.forEach { put(JSONObject().put("id", it.name).put("label", it.label)) } }))
+                .put("faces", Hub.silo.player.faces).put("mode", (Hub.prefs.getString("bg.idle", null) ?: Idle.OWN.name)).put("modes", JSONArray().apply { Idle.entries.forEach { put(JSONObject().put("id", it.name).put("label", it.label)) } }))
             .put("speed", JSONObject().put("count", Hub.presses.total).put("typical", Hub.presses.percentile(50).toDouble()).put("slow", Hub.presses.percentile(95).toDouble()))
             .put("pictures", JSONObject().put("count", Hub.art.waits.total).put("typical", Hub.art.waits.percentile(50).toDouble()).put("slow", Hub.art.waits.percentile(95).toDouble()))
     }

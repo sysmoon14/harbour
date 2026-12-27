@@ -50,17 +50,22 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** Finding out what the TV can do takes a moment, so it's done before anyone wants a film. */
     fun warm() { if (on || Hub.tags.on) Hub.background("What this TV can play") { Talents.of(context) } }
 
+    /** Where Immich's face matcher is, which can say who's on the screen. Empty for none. */
+    var faces: String
+        get() = Hub.prefs.getString("faces.url", "").orEmpty()
+        set(v) { Hub.prefs.edit().putString("faces.url", v).apply() }
+
     /** Main thread. Silo is asked at once, while the player is still getting itself on screen. [behind] is where there may be a picture for it to open with. */
     fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList()): Intent {
         val id = begin(card.target, who.id, if (fresh) 0.0 else null)
-        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind, behind, silo.base)
+        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind, behind, silo.base, faces)
     }
 
     /** Main thread. What's on a card, which always plays here: Silo's own app would want to know who's watching. */
     fun open(tag: Tag, who: Profile, behind: List<File>): Intent {
         val c = tag.card
         val id = begin(tag.plays, who.id, null, silo.proof(who.id), show = tag.show && tag.next, any = if (tag.show && !tag.next) tag.type else "")
-        return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), 0.0, c?.logo.orEmpty(), rewind, behind, silo.base)
+        return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), 0.0, c?.logo.orEmpty(), rewind, behind, silo.base, faces)
     }
 
     /** What is on, or on its way: the film itself, the show it's from, and what was asked for. */

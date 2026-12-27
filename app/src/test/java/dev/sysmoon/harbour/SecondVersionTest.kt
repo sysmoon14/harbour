@@ -273,14 +273,14 @@ class SecondVersionTest {
         assertNull(Hub.prefs.getString("ha.url", null))
         Socket("127.0.0.1", Courier.PORT).use { s ->
             val line = Sealed(s.getInputStream(), s.getOutputStream(), key, caller = true)
-            line.send("""{"settings":{"ha.url":"http://ha","ha.token":"T","immich.url":"http://im","immich.key":"K","immich.picks":"favourites","ha.room":"Kitchen","silo.refresh":"stolen"},"silo":"${web.url}","profile":"p3"}""")
+            line.send("""{"settings":{"ha.url":"http://ha","ha.token":"T","immich.url":"http://im","immich.key":"K","immich.picks":"favourites","faces.url":"http://im:3003","ha.room":"Kitchen","silo.refresh":"stolen"},"silo":"${web.url}","profile":"p3"}""")
             assertEquals("WXYZ-9876", JSONObject(line.receive()).getString("code"))
             approved = true
             line.send("""{"approved":true}""")
             assertEquals("Home Assistant, Immich, Silo", JSONObject(line.receive()).getString("done"))
         }
         until("signed in as the same person") { Hub.silo.profile?.id == "p3" }
-        assertEquals(listOf("http://ha", "T", "K", "Den", "r2"), listOf("ha.url", "ha.token", "immich.key", "ha.room", "silo.refresh").map { Hub.prefs.getString(it, "") })
+        assertEquals(listOf("http://ha", "T", "K", "http://im:3003", "Den", "r2"), listOf("ha.url", "ha.token", "immich.key", "faces.url", "ha.room", "silo.refresh").map { Hub.prefs.getString(it, "") })
         assertEquals("Copied: Home Assistant, Immich, Silo", Courier.status)
         assertFalse("one use only", runCatching { Socket("127.0.0.1", Courier.PORT).close() }.isSuccess)
     }

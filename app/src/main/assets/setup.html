@@ -117,7 +117,8 @@ a{color:var(--gold)}pre{white-space:pre-wrap;word-break:break-all;background:var
 <details id="d-immich"><summary><h2>Immich photos</h2><span class="tag" id="t-immich"></span></summary><div>
 <form id="immich"><label>Address<input id="im-url" placeholder="http://192.168.1.10:2283" autocapitalize="none" autocomplete="off" required></label><label>API key<input id="im-key" type="password" autocomplete="off"></label><p>Make one in Immich: Account settings, API keys. It only needs these permissions: asset.read, asset.view, album.read, person.read, memory.read.</p><button>Connect</button><p class="err" role="alert"></p></form>
 <form id="photos" hidden><p class="err" id="missing"></p><div id="picks"></div><p id="picked"></p><button>Save photos</button><p class="err" role="alert"></p></form>
-<p id="im"></p><button id="forget" class="plain" type="button" hidden>Remove Immich from this TV</button></div></details>
+<p id="im"></p><button id="forget" class="plain" type="button" hidden>Remove Immich from this TV</button>
+<form id="matcher"><h3>Who's in the scene</h3><label>Face matcher address<input id="mt-url" placeholder="192.168.1.10:3003" autocapitalize="none" autocomplete="off"></label><p>When you pause something in Harbour, whoever is in the scene comes first under Cast. Immich's own machine learning works out who that is, once port 3003 on it is open to this TV. Small pictures of what's on go there and nowhere else. Leave this empty for none of that.</p><button>Save</button><p class="err" role="alert"></p></form></div></details>
 
 <details id="d-home"><summary><h2>Home button</h2><span class="tag" id="t-home"></span></summary><div><p>A tap comes back here from any app, and holding it opens your room's controls over whatever is on. Turn on Harbour in the TV's accessibility settings, or send this from a computer. It keeps any other accessibility apps you use.</p>
 <pre>adb shell 'S=dev.sysmoon.harbour/.RemoteService; C=$(settings get secure enabled_accessibility_services); case "$C" in *$S*) ;; null|"") settings put secure enabled_accessibility_services $S ;; *) settings put secure enabled_accessibility_services "$C:$S" ;; esac; settings put secure accessibility_enabled 1'</pre></div></details>
@@ -204,6 +205,7 @@ function show(s) {
   const im = s.immich;
   tag('t-immich', im.key && im.picks.length > 0, im.photos + ' photos', 'Not connected');
   if (!$('im-url').value) $('im-url').value = im.url;
+  if (!$('mt-url').value) $('mt-url').value = im.faces;
   $('im-key').placeholder = im.key ? 'Saved. Leave empty to keep it.' : '';
   $('forget').hidden = !im.key; $('idle-l').hidden = !im.picks.length; options($('idle'), listed(im.modes), im.mode);
   $('im').textContent = im.note ? 'Last problem: ' + im.note + '.' : im.picks.length ? im.photos + ' photos are on this TV. Each day, ones that have been shown make way for others.' : '';
@@ -348,6 +350,7 @@ form('house', async () => { const f = await call('/api/house', {url: $('ha-url')
 form('silo', async () => show(await call('/api/silo', {url: $('silo-url').value})));
 form('ferry', async () => show(await call('/api/ferry', {pin: $('ferry-pin').value})));
 form('immich', async () => { const f = await call('/api/immich', {url: $('im-url').value, key: $('im-key').value}); $('im-key').value = ''; show(await call('/api/state')); picks(f) });
+form('matcher', async () => { const s = await call('/api/faces', {url: $('mt-url').value}); $('mt-url').value = s.immich.faces; show(s) });
 form('photos', async () => show(await call('/api/photos', {picks: [...$('picks').querySelectorAll(':checked')].map(i => i.value)})));
 
 const on = (id, what, work) => $(id).addEventListener(what, work);

@@ -134,6 +134,16 @@ class ImmichTest {
         setup.stop(); servers.forEach(StandIn::close); Hub.gate.release("setup")
     }
 
+    @Test fun `where the face matcher is`() {
+        val matcher = StandIn { x -> if (x.path == "/ping") Answer(200, "pong") else Answer(404) }.also { servers += it }
+        assertEquals("", page("/api/state").getJSONObject("immich").getString("faces"))
+        assertEquals(matcher.url, page("/api/faces", JSONObject().put("url", matcher.url.removePrefix("http://") + "/ping")).getJSONObject("immich").getString("faces"))
+        // A wrong one is said now, and what there was is kept.
+        assertTrue("face matcher" in page("/api/faces", JSONObject().put("url", StandIn { Answer(200, "<html>Immich</html>") }.also { servers += it }.url)).getString("error"))
+        assertTrue("nothing answered" in page("/api/faces", JSONObject().put("url", "127.0.0.1:9")).getString("error"))
+        assertEquals(matcher.url, Hub.silo.player.faces); assertEquals("", page("/api/faces", JSONObject().put("url", " ")).getJSONObject("immich").getString("faces")); assertEquals("", Hub.silo.player.faces)
+    }
+
     @Test fun `from an address and a key to photos on the TV, and off again`() {
         val url = immich()
         assertTrue("refused" in page("/api/immich", JSONObject().put("url", url).put("key", "wrong")).getString("error"))

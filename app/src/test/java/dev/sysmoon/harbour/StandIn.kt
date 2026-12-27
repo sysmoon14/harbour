@@ -29,7 +29,7 @@ object Later {
 /** How many looks before something is said never to happen: at least half a minute, as GitHub's machines can be slow. */
 const val PATIENCE = 1_500
 
-class Asked(val method: String, val path: String, val query: String, val headers: Map<String, String>, val body: String)
+class Asked(val method: String, val path: String, val query: String, val headers: Map<String, String>, val body: String, val bytes: ByteArray)
 
 /** What a stand-in answers: text, a file, somewhere else to go, or a stream that stays open. */
 class Answer(val code: Int, val text: String = "", val file: ByteArray? = null, val location: String? = null, val stream: ((OutputStream) -> Unit)? = null, val talk: ((Talk) -> Unit)? = null)
@@ -53,7 +53,7 @@ class StandIn(port: Int = 0, private val on: (Asked) -> Answer) : Closeable {
                             val body = ByteArray(headers["content-length"]?.toInt() ?: 0)
                             var at = 0
                             while (at < body.size) at += input.read(body, at, body.size - at)
-                            val a = on(Asked(method, path.substringBefore('?'), path.substringAfter('?', ""), headers, String(body)))
+                            val a = on(Asked(method, path.substringBefore('?'), path.substringAfter('?', ""), headers, String(body), body))
                             val out = c.getOutputStream()
                             if (a.talk != null) {
                                 val accept = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1").digest((headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()))

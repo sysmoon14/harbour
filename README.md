@@ -81,6 +81,7 @@ Choosing a film opens Silo, finds its SiloCast receiver on this TV, and asks it 
 * After a pause it goes back 3 seconds, so a sound system that has gone to sleep doesn't miss anything. **After a pause, go back**, under the gear, changes that for each TV.
 * Up opens the chapters, or even scenes where a film has no good ones.
 * Up again shows who's in it, with their faces. OK on someone shows what else you have with them in it, starting with what you've seen, which has a tick. OK on one of those plays it instead, or puts it on your watchlist. For a series it's the main cast, as Silo doesn't say who is in each episode.
+* With Immich at home, pausing also works out who is in the scene and puts them first. [Setting that up](#whos-in-the-scene) takes a minute.
 * Down has subtitles, sound, the next episode, a sleep timer, other versions, and playing it in Silo's app instead.
 
 It leaves out Silo's picture quality and zoom, sound delay, subtitle styles and timing, finding subtitles online, and being controlled from Silo's phone app.
@@ -237,6 +238,19 @@ To use Harbour as the screensaver in every app, pick it in the TV's screen saver
 ```sh
 adb shell 'settings put secure screensaver_components dev.sysmoon.harbour/.bg.Screensaver; settings put secure screensaver_enabled 1'
 ```
+
+## Who's in the scene
+
+Pause something in Harbour, press Up twice, and whoever is in the scene comes first, with the rest of the cast behind them. Immich's machine learning, which finds the faces in your photos, finds them in the film too, and Harbour compares them with Silo's photos of the cast. Nothing leaves your home, and nothing is added to Immich.
+
+1. Open port 3003 on Immich's machine learning container. In Docker Compose, put `ports: ["3003:3003"]` under `immich-machine-learning`. It has no password, so keep it to your own network.
+2. If the TV is on another network from that machine, let it through to that port as well.
+3. On the phone page, under **Immich photos**, type the address under **Who's in the scene**.
+
+* It goes by faces, so it can't tell when nobody is facing the camera. The few seconds before the pause are looked at as well, which makes up for most of that.
+* It only knows people Silo has a photo of. In a series, that leaves out guests.
+* While something plays, a small picture is kept every few seconds, in memory only. They are sent when you pause, or open the cast, and not otherwise. People who are only heard are never looked for, so cartoons are left alone.
+* Some TVs can't copy some films, most likely in HDR or Dolby Vision. Then Silo's own small preview pictures are used, which know fewer people.
 
 ## Setting up another TV from this one
 

@@ -53,8 +53,14 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
 
     var open = false
         private set
-    /** Null until Silo has said. */
+    /** As they're billed. Null until Silo has said. */
+    private var all: List<Actor>? = null
+    /** As they're shown, which is with anyone in the scene first. */
     private var faces: List<Actor>? = null
+    /** Who's in the scene, if that's known, by what Silo knows them as. */
+    private var near = emptyList<String>()
+    /** They've gone along the row, so nothing in it may change places. */
+    private var moved = false
     private var others: List<Card>? = null
     /** Whose other films are showing. */
     var who: Actor? = null
@@ -105,7 +111,9 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     /** The faces, or somewhere for them to go if they aren't known yet. */
     fun show(faces: List<Actor>?, below: String) {
         this.below = below
-        if (faces !== this.faces || faces == null) { this.faces = faces; people.fill(faces?.size ?: 0) }
+        all = faces
+        moved = false
+        seat()
         who = null
         note = ""
         turn.snap(0f)
@@ -116,11 +124,28 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
 
     /** What Silo said. Nobody at all, and [why]. */
     fun fill(faces: List<Actor>, why: String) {
-        if (!open || this.faces != null) return
-        this.faces = faces
-        people.fill(faces.size)
+        if (!open || all != null) return
+        all = faces
+        seat()
         note = if (faces.isEmpty()) why else ""
         invalidate()
+    }
+
+    /** Who's in the scene, by what Silo knows them as. They come first, unless that would move something under somebody's thumb. */
+    fun here(ids: List<String>) {
+        if (ids == near) return
+        near = ids
+        if (!open || who == null && !moved) seat()
+        invalidate()
+    }
+
+    private fun seat() {
+        val a = all
+        val first = near.mapNotNull { id -> a?.firstOrNull { it.id == id } }
+        val next = if (first.isEmpty()) a else first + (a!! - first.toSet())
+        if (next != null && next == faces) return
+        faces = next
+        people.fill(next?.size ?: 0)
     }
 
     fun ask(face: Actor) { who = face; others = null; note = ""; films.fill(0); turn.to(1f); invalidate() }
@@ -142,7 +167,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
 
     fun close() { if (!open) return; open = false; shown.to(0f); onOpen(false); invalidate() }
 
-    fun move(right: Boolean) { (if (who == null) people else films).move(right); invalidate() }
+    fun move(right: Boolean) { moved = true; (if (who == null) people else films).move(right); invalidate() }
 
     override fun paint(c: Canvas) {
         val a = shown.step()
@@ -151,7 +176,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         c.drawRect(0f, 480f, 1920f, 1080f, foot)
         c.translate(0f, (1f - a) * 50f)
         val t = turn.step()
-        if (t < 1f) seen(c, 1f - t, "Cast", faces?.getOrNull(people.at)?.let(::whole).orEmpty()) { row(c, people, faces?.size ?: BLANKS) { i, lift -> face(c, i, lift) } }
+        if (t < 1f) seen(c, 1f - t, if (faces?.getOrNull(people.at)?.id in near) "In this scene" else "Cast", faces?.getOrNull(people.at)?.let(::whole).orEmpty()) { row(c, people, faces?.size ?: BLANKS) { i, lift -> face(c, i, lift) } }
         val w = who
         if (t > 0f && w != null) seen(c, t, "Also with ${w.name}", film?.takeIf { title.measureText(it.title) > room(year(it)) }?.title.orEmpty()) { row(c, films, others?.size ?: BLANKS) { i, lift -> film(c, i, lift) } }
         c.restoreToCount(all)
@@ -189,12 +214,12 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     }
 
     /** The picture at [url] in its place, coming in gently the first time. */
-    private fun still(c: Canvas, l: Line, i: Int, url: String): Boolean {
+    private fun still(c: Canvas, l: Line, i: Int, url: String, bright: Float = 1f): Boolean {
         val b = if (i < l.count && url.isNotEmpty()) picture(url) else null
         if (i < l.count) { if (b == null) l.since[i] = 0L else if (l.since[i] == 0L) l.since[i] = SystemClock.uptimeMillis() }
         val seen = if (b == null) 0f else ((SystemClock.uptimeMillis() - l.since[i]) / 140f).coerceIn(0f, 1f)
-        if (seen < 1f) c.drawRoundRect(0f, 0f, l.w, l.h, round, round, blank)
-        if (b != null) { l.stills[i].draw(c, b, l.w, l.h, round, seen); if (seen < 1f) postInvalidateOnAnimation() }
+        if (seen * bright < 1f) c.drawRoundRect(0f, 0f, l.w, l.h, round, round, blank)
+        if (b != null) { l.stills[i].draw(c, b, l.w, l.h, round, seen * bright); if (seen < 1f) postInvalidateOnAnimation() }
         return b != null
     }
 
@@ -205,7 +230,9 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
 
     private fun face(c: Canvas, i: Int, lift: Float) {
         val f = faces?.getOrNull(i)
-        if (!still(c, people, i, f?.picture.orEmpty()) && f != null && (f.picture.isEmpty() || missing(f.picture))) c.drawText(f.name.split(' ').filter { it.isNotEmpty() }.let { listOf(it.first(), it.last()).take(it.size) }.joinToString("") { it.take(1) }.uppercase(), people.w / 2f, people.h / 2f + 22f, initials)
+        // Whoever isn't in the scene stands back a little, until they're looked at.
+        val bright = if (near.isEmpty() || f == null || f.id in near) 1f else ASIDE + (1f - ASIDE) * lift
+        if (!still(c, people, i, f?.picture.orEmpty(), bright) && f != null && (f.picture.isEmpty() || missing(f.picture))) c.drawText(f.name.split(' ').filter { it.isNotEmpty() }.let { listOf(it.first(), it.last()).take(it.size) }.joinToString("") { it.take(1) }.uppercase(), people.w / 2f, people.h / 2f + 22f, initials)
         edge(c, people, lift)
         if (f == null) return
         c.drawText(Kit.cut(f.name, name, people.w + 10f), 2f, people.h + 38f, name)
@@ -240,6 +267,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         const val TOP = 712f
         /** Places for pictures that aren't here yet. */
         const val BLANKS = 8
+        private const val ASIDE = .4f
 
         /** What's under a row along the bottom, so it can be read over any film. */
         fun footing() = Paint().apply { shader = LinearGradient(0f, 480f, 0f, 1080f, intArrayOf(0x0004080F, 0xA604080F.toInt(), 0xE604080F.toInt()), floatArrayOf(0f, .36f, 1f), Shader.TileMode.CLAMP) }

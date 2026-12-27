@@ -1,5 +1,14 @@
 # Changes
 
+## 0.13.0: Who's in the scene
+
+Pause something in Harbour and press Up twice: whoever is in the scene now comes first, with the rest of the cast behind them.
+
+- Immich's own machine learning works out who it is, on your network, by comparing the picture with Silo's photos of the cast. Nothing leaves your home, and nothing is added to Immich.
+- It starts as you pause, so it's normally ready before you ask. It never holds up the film or the menus.
+- It has to be set up once: open Immich's machine learning to your network, then type its address on the set-up page, under **Immich photos**. The README says how. Without that, nothing changes.
+- It can only know people who have been facing the camera in the last few seconds, and who Silo has a photo of.
+
 ## 0.12.1: Cards over Harbour
 
 - A card always plays when Harbour's home screen, or something playing in Harbour, is what's on the TV. If you'd chosen to ignore cards while a games console is on, one that had been left on stopped them there too.

@@ -21,6 +21,7 @@ import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.play.Controls
 import dev.sysmoon.harbour.play.Frames
+import dev.sysmoon.harbour.play.Lookout
 import dev.sysmoon.harbour.play.Panel
 import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.play.Strip
@@ -164,6 +165,8 @@ class PlayerTest {
         val path = x.path.removePrefix("/api/v2")
         if (path == "/playback/start") Thread.sleep(slow)
         return when {
+            path == "/ping" -> Answer(200, "pong")
+            path == "/predict" -> match(x)
             path == "/profiles" -> Answer(200, """{"items":[{"id":"p1","name":"Nell","has_pin":false,"avatar":"upload:n","avatar_url":"/api/v2/art/nell.png?sig=1"}]}""")
             path == "/home/sections" -> Answer(200, """{"sections":[]}""")
             path == "/playback/capabilities" -> Answer(200, """{"installation_id":"$installation"}""")
@@ -187,6 +190,34 @@ class PlayerTest {
             path.endsWith(".vtt") -> Answer(200, "WEBVTT\n\n00:00.000 --> 20:00.000\nHello there,\nit's snowing\n")
             path.startsWith("/subtitle-prefs/") || path.startsWith("/audio-prefs/") -> Answer(204, "")
             else -> Answer(404, "")
+        }
+    }
+
+    // Immich's face matcher, which knows people by the colour behind them here.
+    @Volatile private var matcher = 200
+    @Volatile private var thinking = 0L
+    private val studied = CopyOnWriteArrayList<List<Int>>()
+    private fun behind(person: Int) = shade(person * 5 + 2)
+    private fun match(x: Asked): Answer {
+        if (matcher != 200) return Answer(matcher, "")
+        assertTrue(x.headers["content-type"]!!.startsWith("multipart/form-data; boundary=")); assertTrue("buffalo_l" in x.body)
+        val from = String(x.bytes, Charsets.ISO_8859_1).indexOf("\u00ff\u00d8\u00ff"); val b = android.graphics.BitmapFactory.decodeByteArray(x.bytes, from, x.bytes.size - from)
+        fun far(c: Int, d: Int) = listOf(16, 8, 0).sumOf { kotlin.math.abs((c shr it and 255) - (d shr it and 255)) }
+        val who = listOf(1, 3, 5).map { b.getPixel(b.width * it / 6, 4) }.mapNotNull { c -> (0 until 9).minByOrNull { far(c, behind(it)) }!!.takeIf { far(c, behind(it)) < 24 } }.distinct()
+        studied += who
+        Thread.sleep(thinking)
+        return Answer(200, JSONObject().put("facial-recognition", org.json.JSONArray(who.mapIndexed { i, n -> JSONObject().put("boundingBox", JSONObject().put("x1", 0.0).put("y1", 0.0).put("x2", 90.0 - i).put("y2", 90.0)).put("embedding", FloatArray(512) { if (it == n) 1f else 0f }.joinToString(",", "[", "]")).put("score", .9) })).toString())
+    }
+    /** Who the film is showing, and how many times it has been looked at. */
+    @Volatile private var showing = emptyList<Int>()
+    @Volatile private var copies = 0
+    @Volatile private var copying = true
+    private fun recognising() {
+        Hub.prefs.edit().putString("faces.url", silo.url).commit()
+        Lookout.copy = { _, b, on, then ->
+            copies++
+            Canvas(b).apply { drawColor(0xFF606060.toInt()); showing.forEachIndexed { i, n -> save(); clipRect(b.width * i / 3, 0, b.width * (i + 1) / 3, b.height); drawColor(behind(n)); restore() } }
+            on.post { then(copying) }
         }
     }
 
@@ -218,6 +249,7 @@ class PlayerTest {
         Hub.prefs.edit().clear().commit()
         Kit.dress(false)
         File(RuntimeEnvironment.getApplication().cacheDir, "film").deleteRecursively()
+        File(RuntimeEnvironment.getApplication().cacheDir, "faces").deleteRecursively()
         File(RuntimeEnvironment.getApplication().cacheDir, "ready").deleteRecursively()
     }
 
@@ -687,6 +719,50 @@ class PlayerTest {
     @Test fun `a film nobody has written the cast of doesn't offer it`() {
         about = chapters; billed = emptyList(); watching(); key(up); until("asked") { said("/catalog/items/e4").isNotEmpty() }; rest(); assertEquals("", strip.above); key(up); assertTrue(strip.open); assertFalse(bill.open)
         key(down, 2); repeat(9) { assertTrue(panel.picked!!.id != "cast"); key(down) }
+    }
+
+    /** The row as it stands, from wherever they are to the end. */
+    private fun row(n: Int): List<String> = List(n) { bill.face!!.name.also { key(right) } }.also { key(left, 12) }
+    private val scene get() = bill.javaClass.getDeclaredField("near").apply { isAccessible = true }.get(bill) as List<*>
+
+    @Test fun `whoever is in the scene comes first`() {
+        recognising(); about = chapters; billed = billed.mapIndexed { i, (n, c) -> n to if (i == 7) "The Owl (voice)" else c }; showing = listOf(2); watching()
+        rest(3_000); assertEquals("the film first, before any of this", 0, said("/catalog/items/e4").size); p.ahead = 60_000
+        until("everyone studied who can be") { looper.idleFor(Duration.ofSeconds(1)); studied.size >= 6 }; assertEquals("not her with no picture, nor him who's only heard", setOf(0, 1, 2, 3, 4, 5), studied.flatten().toSet())
+        until("a look or two") { looper.idleFor(Duration.ofSeconds(4)); copies >= 2 }; val before = studied.size; rest(); assertEquals("and nothing is said of them", before, studied.size)
+        showing = listOf(4, 0); stopIt(); until("known before anyone asks") { scene == listOf("5", "1", "3") }
+        assertTrue("nothing in the way of the pause", controls.up && !bill.open)
+        val asked = studied.size; key(up, 2); assertTrue(bill.open); assertEquals("those on the screen, then a moment ago, then the rest as they're billed", listOf("Edie Lund", "Ada Vale", "Cleo Hart", "Bo Marsh", "Dan Osei"), row(5))
+        until("their pictures") { drawn(); said("/face/5.jpg").isNotEmpty() }; rest(); shot("player-scene"); key(right, 4); rest(300); shot("player-scene-others"); assertEquals("and not asked all over again", asked, studied.size)
+        // Somewhere else, with nobody in it.
+        key(back); showing = emptyList(); stopIt2(); p.position = 700_000; rest(); key(up, 2); assertEquals("nobody left over from there", "Ada Vale", bill.face!!.name); assertEquals(emptyList<Any>(), scene)
+        // The next time, everyone's known already.
+        val faces = studied.size; key(back); c.pause().stop().destroy(); players.clear(); showing = listOf(3); open(); p.picture(); p.ahead = 60_000; looper.idleFor(Duration.ofSeconds(16)); until("asked who's in it") { said("/catalog/items/e4").size == 2 }; rest()
+        stopIt(); until("him") { scene == listOf("4") }; assertTrue("only the film's own pictures were sent", studied.drop(faces).all { it == listOf(3) })
+    }
+    /** And on again. */
+    private fun stopIt2() { key(ok); assertTrue(p.going) }
+
+    @Test fun `nothing changes places under their thumb`() {
+        recognising(); about = chapters; showing = listOf(4); watching(); key(up); until("somewhere to go") { strip.above == "Cast" }; until("studied") { studied.size >= 7 }; thinking = 700
+        key(up); key(right, 2); assertEquals("Cleo Hart", bill.face!!.name); until("known") { scene == listOf("5") }; assertEquals("Cleo Hart", bill.face!!.name); assertEquals("shown where they are", "Edie Lund", run { key(right, 2); bill.face!!.name }); rest(); shot("player-scene-moved")
+        key(ok); until("what else") { bill.who != null }; key(back); assertEquals("Edie Lund", bill.face!!.name); key(back); key(up, 2); assertEquals("first the next time", "Edie Lund", bill.face!!.name); assertEquals("Edie Lund", row(2)[0]); assertTrue(p.going)
+    }
+
+    @Test fun `a film the TV won't copy, and a matcher that isn't there`() {
+        // Silo's own little pictures: the one at 220 seconds has the same behind it as the fifth of them.
+        recognising(); copying = false; about = chapters; watching(); p.ahead = 60_000; looper.idleFor(Duration.ofSeconds(16)); until("studied") { studied.size >= 7 }; until("the list") { said("/trickplay").isNotEmpty() }; rest()
+        repeat(15) { looper.idleFor(Duration.ofSeconds(4)); Thread.sleep(15) }; rest(); assertTrue("it gives up trying, after $copies", copies in 3..4); p.position = 224_000; stopIt(); until("them, all the same") { scene == listOf("5") }
+        // Then nobody's there. Everything else is as it always was, and they're left alone.
+        stopIt2(); matcher = 503; p.position = 900_000; stopIt(); rest(); val tried = said("/predict").size; key(up, 2); assertEquals("Ada Vale", bill.face!!.name); assertEquals(emptyList<Any>(), scene); key(right); key(left); rest(); assertEquals("once is enough", tried, said("/predict").size)
+        key(ok); until("what they're in") { bill.film != null }
+    }
+
+    @Test fun `nobody is looked for unless it's been set up`() {
+        recognising(); Hub.prefs.edit().remove("faces.url").commit(); about = chapters; watching(); p.ahead = 60_000; looper.idleFor(Duration.ofSeconds(40)); rest(); stopIt(); rest(); key(up, 2); until("the cast") { bill.face != null }; rest()
+        assertEquals(0, copies); assertEquals(0, said("/predict").size); assertEquals(1, said("/catalog/items/e4").size)
+        // Nor in a cartoon, where they're only heard.
+        c.pause().stop().destroy(); recognising(); billed = billed.map { (n, _) -> n to "Somebody (voice)" }; players.clear(); open(); p.picture(); p.ahead = 60_000; looper.idleFor(Duration.ofSeconds(16)); until("asked") { said("/catalog/items/e4").size == 2 }; looper.idleFor(Duration.ofSeconds(30)); stopIt(); rest(); assertEquals(0, copies); assertEquals(0, said("/predict").size)
     }
 
     @Test fun `a child's cast`() {

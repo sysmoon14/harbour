@@ -43,6 +43,20 @@ object Net {
     fun json(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, method: String? = null): JSONObject =
         text(url, headers, body, method = method).let { if (it.isBlank()) JSONObject() else JSONObject(it) }
 
+    /** Sends [body] just as it is, and gives the answer. */
+    fun send(url: String, type: String, body: ByteArray): String {
+        val c = open(url, readTimeout = 20_000, follow = false)
+        try {
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setFixedLengthStreamingMode(body.size)
+            c.setRequestProperty("Content-Type", type)
+            c.outputStream.use { it.write(body) }
+            if (c.responseCode !in 200..299) throw HttpFailure(c.responseCode, "${c.url.host} answered ${c.responseCode}")
+            return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+        } finally { c.disconnect() }
+    }
+
     /** Throws unless [url] would answer, without reading what it says. */
     fun check(url: String, headers: Map<String, String>) {
         val c = open(url, headers, follow = false)
