@@ -1,5 +1,15 @@
 # Changes
 
+## 0.17.0: A page for every film and show
+
+- OK on a film or a show now opens its page before it plays, on every row, in search and on Carry on. OK again plays it, or carries on where you left off. The remote's play button still plays it straight from the row.
+- The page has what it's about, its episodes, the cast and crew, trailers and extras, more like it, and the details. Down goes through them, and Back goes to the top.
+- A show opens at the episode you're on, with a bar on the one you've started and ticks on the ones you've seen. Up from the episodes chooses another series.
+- OK on someone in it shows what else they've been in, without having to start the film first.
+- If you have more than one copy of a film, you can choose which to play, under Details. That needs films to play in Harbour.
+- The page takes the place of the list you got by holding OK. From the start, Watchlist and Mark as watched are buttons on it, and the rest are behind the three dots, including **Put it on a card**. Holding OK opens the same page.
+- A child's screen is as it was: OK plays at once, and holding OK has the short list.
+
 ## 0.16.5: Backup streams, and a tidier corner
 
 - Back clears what's in front of a channel first: what's on, a number half typed, or the picture's details. With nothing there it goes to the corner as before.

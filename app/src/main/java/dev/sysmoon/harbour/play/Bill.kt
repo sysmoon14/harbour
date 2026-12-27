@@ -172,8 +172,20 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         invalidate()
     }
 
+    /** Just this one of them, who was pressed on a page that's still there above. */
+    fun only(face: Actor, known: Boolean) {
+        show(listOf(face), "")
+        lone = true
+        ask(face, known)
+        turn.snap(1f)
+    }
+    private var lone = false
+    private val everyone get() = if (lone) "Cast & crew" else "Cast"
+    private val out get() = if (lone) "up" else "down"
+
     /** The faces, or somewhere for them to go if they aren't known yet. */
     fun show(faces: List<Actor>?, below: String) {
+        lone = false
         this.below = below
         all = faces
         moved = false
@@ -272,7 +284,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     /** From one of them back to all of them. False if that's where it was. */
     fun back(): Boolean {
         if (set != null) { set = null; dive.to(0f); invalidate(); return true }
-        if (who == null) return false
+        if (who == null || lone) return false
         who = null
         note = ""
         turn.to(0f)
@@ -310,8 +322,8 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         if (more.isNotEmpty()) (96f + head.measureText(what) + 24f).let { x -> c.drawText(Kit.cut(more, said, 1560f - x), x, TOP - 41f, said) }
         if (note.isNotEmpty()) c.drawText(note, 96f, TOP + 24f, said) else draw()
         // Back to the chapters, or to everyone.
-        val down = if (who != null) "Cast" else below
-        if (down.isNotEmpty()) way(c, "down", down, small, arrow)
+        val down = if (who != null) everyone else below
+        if (down.isNotEmpty()) way(c, out, down, small, arrow)
         c.restoreToCount(all)
     }
 
@@ -438,8 +450,8 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         val d = dive.step()
         if (d < 1f) shelf(c, 1f - d, posters, roles, "") { more ->
             val k = fame?.known?.size ?: 0
-            if (posters.split > 0) apart(c, posters, KNOWN, "More in your library", more, "Cast")
-            else named(c, if (k == 0 && fame != null) "In your library" else KNOWN, more, "Cast")
+            if (posters.split > 0) apart(c, posters, KNOWN, "More in your library", more, everyone)
+            else named(c, if (k == 0 && fame != null) "In your library" else KNOWN, more, everyone)
         }
         val s = pile
         if (d > 0f && s != null) shelf(c, d, inSet, s.all, s.title) { more -> named(c, s.title, more, KNOWN) }
@@ -460,8 +472,8 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         if (note.isNotEmpty()) c.drawText(note, SIDE, HIGH + 24f, said)
         else row(c, l, if (l.count == 0) BLANKS else l.count) { i, lift -> poster(c, l, i, all.getOrNull(i), of, lift) }
         over(all.getOrNull(l.at)?.let { r -> listOf(r.title, r.years).filter { it.isNotEmpty() }.joinToString(", ") }.orEmpty())
-        val down = if (of.isEmpty()) "Cast" else KNOWN
-        way(c, "down", down, small, arrow, HIGH)
+        val down = if (of.isEmpty()) everyone else KNOWN
+        way(c, out, down, small, arrow, HIGH)
         c.restoreToCount(layer)
     }
 

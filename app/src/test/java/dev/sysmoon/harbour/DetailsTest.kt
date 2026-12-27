@@ -1,0 +1,368 @@
+package dev.sysmoon.harbour
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import dev.sysmoon.harbour.core.Fame
+import dev.sysmoon.harbour.core.Wanted
+import dev.sysmoon.harbour.link.Profile
+import dev.sysmoon.harbour.play.Bill
+import dev.sysmoon.harbour.play.PlayerActivity
+import dev.sysmoon.harbour.ui.Chooser
+import dev.sysmoon.harbour.ui.DetailsPage
+import dev.sysmoon.harbour.ui.DetailsPage.Kind
+import dev.sysmoon.harbour.ui.DetailsPage.Pick
+import dev.sysmoon.harbour.ui.WishPage
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** What a film or a show says about itself before it plays: what's on the page, how to get about on it, and what each thing there does. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [30], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class DetailsTest {
+    private val looper = shadowOf(Looper.getMainLooper())
+    private val app get() = shadowOf(Hub.app as android.app.Application)
+    private val asked = CopyOnWriteArrayList<Asked>()
+    private lateinit var silo: StandIn
+    private lateinit var c: ActivityController<HomeActivity>
+    private val a get() = c.get()
+    private val api = Fame.API
+    private val pictures = Wanted.PICTURES
+
+    // What Silo has to say, and whether it does.
+    @Volatile private var silent = false
+    @Volatile private var refuses = false
+    @Volatile private var slow = 0L
+    /** How far they are through the film, and which episode of the show is next. */
+    @Volatile private var at = 2160
+    @Volatile private var next = 7
+    @Volatile private var listed = false
+    @Volatile private var copies = 2
+    @Volatile private var more = true
+
+    private fun art(n: Int, w: Int = 640, h: Int = 360): ByteArray = ByteArrayOutputStream().also { o ->
+        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b ->
+            Canvas(b).apply {
+                drawColor(android.graphics.Color.HSVToColor(floatArrayOf(n * 47f % 360, .5f, .55f)))
+                drawCircle(w * .68f, h * .4f, h * .24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE8C08A.toInt() })
+            }
+        }.compress(Bitmap.CompressFormat.JPEG, 90, o)
+    }.toByteArray()
+
+    private fun item(id: String, type: String, title: String, year: Int, and: String = "") = """{"content_id":"$id","type":"$type","title":"$title","year":$year,"runtime":104,"content_rating":"PG","genres":["Drama","Family"],"backdrop_url":"/api/v2/art/$id.jpg?sig=1&w=530"$and}"""
+    private val lantern get() = item("lantern", "movie", "The Lantern", 2021, if (at > 0) ""","position_seconds":$at,"duration_seconds":6240,"user_data":{"position_seconds":$at,"duration_seconds":6240}""" else "")
+    private fun part(series: Int, n: Int) = item("s${series}e$n", "episode", "Part $n", 2024, ""","series_id":"harbour","series_title":"Harbour Lights","season_number":$series,"episode_number":$n,"overview":"The boat comes in with nobody aboard, and part $n is about finding out why. The keeper has seen it before, a long time ago.","air_date":"2024-03-0$n","still_url":"/api/v2/art/s${series}e$n.jpg?sig=1","files":[{}]${if (series < 2 || n < next) ""","user_data":{"played":true}""" else if (n == next) ""","position_seconds":700,"duration_seconds":2700,"user_data":{"position_seconds":700,"duration_seconds":2700}""" else ""}""")
+
+    private val people = """"cast":[${(1..9).joinToString(",") { """{"person_id":"$it","name":"${listOf("Ada Vale", "Bo Marsh", "Cleo Hart", "Dan Osei", "Edie Lund", "Finn Adair", "Greta Moss", "Hal Brandt-Williamson", "Ivy Stone")[it - 1]}","character":"The Keeper $it","order":$it${if (it == 7) "" else ""","photo_url":"/api/v2/art/face$it.jpg?sig=1""""}}""" }}],
+        "crew":[{"person_id":"20","name":"Jo Reed","job":"Producer"},{"person_id":"21","name":"Kit Lowe","job":"Director"},{"person_id":"21","name":"Kit Lowe","job":"Writer"}]"""
+    private fun copy(file: String, tall: String, bytes: Long, sound: String, words: String) = """{"file_id":"$file","resolution":"$tall","file_size":$bytes,"audio_tracks":[{"codec":"$sound","channels":6,"language":"en","title":""}],"subtitle_tracks":[$words]}"""
+    private val versions get() = """"versions":[${listOf(copy("9", "2160p", 41_800_000_000, "truehd", """{"language":"en"},{"language":"fr"}"""), copy("10", "1080p", 9_200_000_000, "eac3", """{"language":"en"}""")).take(copies).joinToString(",")}],"playback_variants":[{"default_file_id":"9","part_count":1}]"""
+
+    private fun about(id: String): String? = when (id) {
+        "lantern" -> lantern.dropLast(1) + ""","overview":"A lighthouse keeper's daughter finds a boat with nobody in it, and goes to sea to find out whose it was. What she brings back changes everyone in the village.","rating_imdb":7.4,"rating_rt_critic":91,"release_date":"2021-10-08","studios":["Longshore Films"],"countries":["GB"],"user_state":{"in_watchlist":$listed},$people,$versions,
+            "extras":[{"content_id":"x1","kind":"behind_the_scenes","title":"Building the lighthouse","duration_seconds":900,"still_url":"/api/v2/art/x1.jpg?sig=1"},{"content_id":"x2","kind":"trailer","title":"Trailer","duration_seconds":140}],"videos":[{"site":"YouTube","site_key":"abc-DEF_123","kind":"Featurette","name":"Meet the keeper"}]}"""
+        "snow" -> item("snow", "movie", "Snowbound", 2019, ""","overview":"A train stops in the snow.",$people""")
+        "harbour" -> item("harbour", "series", "Harbour Lights", 2023, ""","season_count":2,"play_content_id":"s2e$next","overview":"Everyone in the village has a reason to watch the sea.","first_air_date":"2023-02-05","networks":["BBC One"],"user_state":{"in_watchlist":$listed},$people""")
+        else -> Regex("s(\\d)e(\\d+)").matchEntire(id)?.let { part(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
+    }
+
+    private fun answer(x: Asked): Answer {
+        asked += x
+        val path = x.path.removePrefix("/api/v2")
+        if (path.startsWith("/catalog") || path.startsWith("/recommend")) { Thread.sleep(slow); if (silent) return Answer(500, "") }
+        return when {
+            path == "/profiles" -> Answer(200, """{"items":[{"id":"dad","name":"Dad","has_pin":false},{"id":"nell","name":"Nell","has_pin":false,"is_child":true}]}""")
+            path == "/home/sections" -> Answer(200, """{"sections":[{"id":"c","section_type":"continue_watching","title":"Continue","items":[${if (at > 0) "$lantern," else ""}${part(2, next)}]},{"id":"n","section_type":"recently_added","title":"New","items":[${item("snow", "movie", "Snowbound", 2019)},${item("harbour", "series", "Harbour Lights", 2023, ""","play_content_id":"s2e$next"""")}]}]}""")
+            path.startsWith("/art/") -> Answer(200, file = art(path.hashCode() and 7, if ("face" in path) 320 else 640, if ("face" in path) 400 else 360))
+            path.startsWith("/catalog/items/") -> about(path.substringAfterLast('/'))?.let { Answer(200, it) } ?: Answer(404, "")
+            path == "/catalog/series/harbour/seasons" -> Answer(200, """{"items":[{"season_number":1,"title":"Season 1"},{"season_number":2,"title":"Season 2"}]}""")
+            path.startsWith("/catalog/series/harbour/seasons/") -> path.split('/')[5].toInt().let { n -> Answer(200, """{"items":[${(1..8).joinToString(",") { part(n, it) }}]}""") }
+            path.startsWith("/recommendations/similar/") -> if (more) Answer(200, """{"items":[$lantern,${item("snow", "movie", "Snowbound", 2019)},${item("harbour", "series", "Harbour Lights", 2023)}]}""") else Answer(200, """{"items":[]}""")
+            path.startsWith("/catalog/people/") -> Answer(200, """{"id":"1","name":"Ada Vale","tmdb_id":"501"}""")
+            path == "/catalog" -> Answer(200, """{"items":[$lantern,${item("snow", "movie", "Snowbound", 2019)}]}""")
+            path.startsWith("/watchlist/") || path.startsWith("/watched/") -> Answer(if (refuses) 500 else 204, "")
+            path.startsWith("/watch/") -> path.substringAfterLast('/').let { id -> Answer(200, """{"content_id":"$id","type":"movie","title":"T",$versions}""") }
+            path == "/playback/capabilities" -> Answer(200, """{"installation_id":"home-1"}""")
+            path == "/playback/start" -> Answer(201, """{"outcome":"playable","session_id":"s1","stream":{"url":"/x","protocol":"http_progressive"}}""")
+            path.startsWith("/3/person/") -> Answer(200, """{"birthday":"1980-01-01","combined_credits":{"cast":[{"media_type":"movie","id":31,"title":"The Quiet Shore","release_date":"2012-05-01","character":"Alice","vote_count":9000,"order":0,"poster_path":"/31.jpg","backdrop_path":"/31.jpg","overview":"A quiet one."}]}}""")
+            path.startsWith("/t/p/") -> Answer(200, file = art(3, 342, 513))
+            else -> Answer(404, "")
+        }
+    }
+
+    @Before fun open() {
+        Later.start(looper)
+        dev.sysmoon.harbour.ui.Glass.behind(null)
+        silo = StandIn(on = ::answer)
+        Hub.askWho = false
+        Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", silo.url).putString("silo.access", "t").putString("silo.refresh", "r").putString("silo.profile", "dad").putBoolean("silo.direct", true).commit()
+        Hub.silo.loadProfiles()
+        until("signed in") { Hub.silo.profiles.size == 2 }
+        c = Robolectric.buildActivity(HomeActivity::class.java).setup()
+        until("rows") { Hub.shelves[Hub.LIBRARY].isNotEmpty() && Hub.shelves[Hub.CARRY_ON].isNotEmpty() }
+        looper.idleFor(Duration.ofSeconds(1))
+        started()
+    }
+
+    @After fun close() {
+        c.pause().stop().destroy()
+        Hub.silo.player.left()
+        Fame.API = api; Wanted.PICTURES = pictures
+        Hub.prefs.edit().clear().commit()
+        looper.idleFor(Duration.ofSeconds(61))
+        silo.close()
+        for ((name, v) in listOf("profiles" to emptyList<Profile>(), "profile" to null, "at" to 0L)) Hub.silo.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(Hub.silo, v)
+        for (d in listOf("page", "people", "fame")) File(Hub.app.cacheDir, d).deleteRecursively()
+        started()
+    }
+
+    private fun until(what: String, ok: () -> Boolean) {
+        repeat(PATIENCE) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(10) }
+        throw AssertionError("Never happened: $what\n${page.now?.run { "${buttons.map { it.label }} told=$told focus=${page.pick}" }}\n" + asked.joinToString("\n") { "${it.method} ${it.path}?${it.query}" } + org.robolectric.shadows.ShadowLog.getLogsForTag("Harbour").joinToString("\n", "\n") { it.msg })
+    }
+    private fun rest(ms: Long = 600) = looper.idleFor(Duration.ofMillis(ms))
+    private fun started() = generateSequence { app.nextStartedActivity }.toList()
+    private fun films() = started().filter { it.component?.className == PlayerActivity::class.java.name }
+    private fun nothing(why: String) = assertEquals(why, emptyList<String?>(), films().map { it.getStringExtra("film") })
+    private fun key(vararg codes: Int, holdMs: Long = 40) = codes.forEach { code ->
+        val t = android.os.SystemClock.uptimeMillis()
+        a.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        if (holdMs >= 500) a.dispatchKeyEvent(KeyEvent(t, t + holdMs, KeyEvent.ACTION_DOWN, code, 1))
+        a.dispatchKeyEvent(KeyEvent(t, t + holdMs, KeyEvent.ACTION_UP, code, 0))
+        rest(60)
+    }
+    private val ok = KeyEvent.KEYCODE_DPAD_CENTER; private val left = KeyEvent.KEYCODE_DPAD_LEFT; private val right = KeyEvent.KEYCODE_DPAD_RIGHT
+    private val up = KeyEvent.KEYCODE_DPAD_UP; private val down = KeyEvent.KEYCODE_DPAD_DOWN; private val back = KeyEvent.KEYCODE_BACK; private val play = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+
+    private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
+    private fun <T : View> find(type: Class<T>): T = seek(a.window.decorView, type)!!
+    private val page get() = find(DetailsPage::class.java)
+    private val bill get() = find(Bill::class.java)
+    private val chooser get() = find(Chooser::class.java)
+    private val names get() = page.now!!.buttons.map { it.label.ifEmpty { it.id } }
+    private val on get() = (page.pick as? Pick.Do)?.id
+
+    private fun shot(name: String) {
+        val view = a.window.decorView
+        view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, 1920, 1080)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        repeat(6) { view.draw(Canvas(b)); Thread.sleep(120); looper.idleFor(Duration.ofMillis(400)) }
+        b.eraseColor(0)
+        view.draw(Canvas(b))
+        File("build/screens").mkdirs()
+        File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Onto the first row, and [steps] along it. */
+    private fun onto(tab: Int, steps: Int = 0) {
+        key(up); repeat(4) { key(left) }; repeat(tab) { key(right) }; key(down); repeat(steps) { key(right) }
+    }
+    private fun told() = until("told all about it") { page.now?.about != null && page.now!!.buttons.size > 3 }
+    private fun filmPage() { onto(Hub.CARRY_ON); key(ok); told(); until("and what's like it") { page.now!!.alike.isNotEmpty() || !more } }
+    private fun showPage() { onto(Hub.CARRY_ON, 1); key(ok); told(); until("episodes") { page.now!!.episodes?.size == 8 && page.now!!.play != null } }
+    private fun row(kind: Kind) { repeat(12) { if (page.now!!.focus == kind) return; key(down) }; assertEquals(kind, page.now!!.focus) }
+
+    @Test fun `a film says what it is before it plays, and OK again carries on`() {
+        slow = 700
+        onto(Hub.CARRY_ON); key(ok)
+        assertTrue(page.open); nothing("OK is only to look")
+        assertEquals("up at once, with what the card knows", listOf("Carry on", "From the start"), names)
+        assertFalse(page.now!!.told)
+        slow = 0; told()
+        assertEquals(listOf("Carry on", "From the start", "Trailer", "Watchlist", "Mark as watched", "more"), names)
+        assertEquals("the highlight is where it was", "play", on)
+        until("what's like it") { page.now!!.alike.size == 2 }
+        assertFalse("not itself", page.now!!.alike.any { it.title == "The Lantern" })
+        shot("details-film")
+        key(ok)
+        val i = films().single()
+        assertEquals("lantern", i.getStringExtra("film")); assertEquals("dad", i.getStringExtra("person"))
+        until("from where they were") { asked.any { it.path.endsWith("/playback/start") } }
+        // Back from it, the page is still there, and has kept up.
+        c.pause().stop(); at = 4000; Hub.askWho = false; Hub.errand = true; c.start().resume()
+        until("less of it left") { page.now!!.about!!.at == 4000.0 }
+        assertTrue(page.open); assertTrue(page.now!!.about!!.facts().contains("37 min left"))
+        key(back); rest(); assertFalse(page.open); assertFalse(a.isFinishing)
+    }
+
+    @Test fun `from the start, the trailer, and the remote's own play button`() {
+        filmPage()
+        key(right); assertEquals("start", on); key(ok); assertEquals("from the beginning", 0.0, films().single().getDoubleExtra("at", -1.0), 0.0)
+        c.pause().resume(); rest()
+        key(right); assertEquals("trailer", on); key(ok)
+        assertEquals("the trailer that's here, not YouTube's", "x2", films().single().getStringExtra("film"))
+        c.pause().resume(); rest()
+        key(right, right); key(play); assertEquals("whatever the highlight is on up here, play means the film", "lantern", films().single().getStringExtra("film"))
+        c.pause().resume(); rest()
+        row(Kind.EXTRAS); key(right); assertEquals("behind the scenes", "Building the lighthouse", (page.pick as Pick.Look).extra.title)
+        key(play); assertEquals("x1", films().single().getStringExtra("film"))
+        c.pause().resume(); rest()
+        key(back, back); rest(); assertFalse(page.open)
+        key(play); assertEquals("from home it still plays at once", "lantern", films().single().getStringExtra("film")); assertFalse(page.open)
+    }
+
+    @Test fun `down the page and back to the top`() {
+        filmPage()
+        key(down); assertEquals(Kind.PEOPLE, page.now!!.focus); assertEquals("Ada Vale", (page.pick as Pick.Person).who.name)
+        shot("details-people")
+        repeat(20) { key(right) }; assertEquals("the crew come after the cast", "Jo Reed", (page.pick as Pick.Person).who.name)
+        key(left); assertEquals("Kit Lowe", (page.pick as Pick.Person).who.name); assertEquals("once, whatever they did", "Director, Writer", (page.pick as Pick.Person).who.part)
+        shot("details-crew")
+        key(down); assertEquals(Kind.EXTRAS, page.now!!.focus); shot("details-extras")
+        key(down); assertEquals(Kind.ALIKE, page.now!!.focus); shot("details-alike")
+        key(down); assertEquals("which copy", Kind.DETAILS, page.now!!.focus); shot("details-details")
+        key(down, down); assertEquals("nothing further", Kind.DETAILS, page.now!!.focus)
+        key(up, up); assertEquals("up through the copies first", Kind.ALIKE, page.now!!.focus)
+        key(up); assertEquals(Kind.EXTRAS, page.now!!.focus)
+        key(up); assertEquals("each row keeps its place", "Kit Lowe", (page.pick as Pick.Person).who.name)
+        key(down); key(back); assertNull("back goes to the top first", page.now!!.focus); assertEquals("play", on); assertTrue(page.open)
+        key(up, left); assertEquals("nowhere to go from here", "play", on)
+        key(back); rest(); assertFalse(page.open)
+    }
+
+    @Test fun `the copy that's chosen is the one that plays`() {
+        filmPage()
+        row(Kind.DETAILS); key(down)
+        assertEquals("10", (page.pick as Pick.Take).file); key(ok); nothing("choosing isn't playing")
+        assertEquals("10", page.now!!.file); shot("details-copy")
+        key(back, ok); films().single()
+        until("that very file") { asked.any { it.path.endsWith("/playback/start") && "\"10\"" in it.body || it.path.endsWith("/playback/start") && ":10" in it.body } }
+    }
+
+    @Test fun `with one copy, and Silo to play it, there's nothing to choose`() {
+        copies = 1; more = false
+        filmPage()
+        row(Kind.EXTRAS); key(down); assertEquals("the details are in sight already", Kind.EXTRAS, page.now!!.focus)
+        shot("details-shared")
+    }
+
+    @Test fun `marks show at once, and go back if Silo won't have it`() {
+        filmPage()
+        key(right, right, right); assertEquals("want", on)
+        key(ok); assertTrue(page.now!!.about!!.listed); assertEquals("want", on); assertEquals("tick", page.now!!.buttons.single { it.id == "want" }.icon)
+        until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/watchlist/lantern" && it.headers["x-profile-id"] == "dad" } }
+        refuses = true
+        key(right, ok); assertEquals("Watched", page.now!!.buttons.single { it.id == "seen" }.label)
+        until("it wouldn't") { page.now!!.buttons.single { it.id == "seen" }.label == "Mark as watched" }
+        assertTrue("the other is as it was", page.now!!.about!!.listed)
+    }
+
+    @Test fun `what's seldom wanted is behind the dots`() {
+        filmPage()
+        repeat(5) { key(right) }; assertEquals("more", on); key(ok)
+        assertTrue(chooser.open); assertEquals("title", chooser.kind); shot("details-more")
+        val all = ArrayList<String>(); repeat(6) { chooser.picked!!.id.let { if (it !in all) all += it }; key(down) }
+        assertEquals("nothing that's on the page already", listOf("silo", "page"), all.filter { it != "drop" })
+        key(back); assertFalse(chooser.open); assertTrue("back to the page", page.open); assertEquals("more", on)
+    }
+
+    @Test fun `a show starts at the episode they're on`() {
+        onto(Hub.CARRY_ON, 1); key(ok); told()
+        until("episodes") { page.now!!.episodes?.size == 8 }
+        assertEquals("Carry on episode 7", names.first()); assertEquals(listOf("From the start", "Watchlist", "more"), names.drop(1))
+        assertEquals("Harbour Lights", page.now!!.about!!.title)
+        shot("details-show")
+        key(down); assertEquals("s2e7", (page.pick as Pick.Watch).episode.id); shot("details-episodes")
+        key(right); key(ok); assertEquals("whichever it's on", "s2e8", films().single().getStringExtra("film"))
+        c.pause().resume(); rest()
+        key(up); assertEquals(Pick.Seasons, page.pick); shot("details-season"); key(ok)
+        assertEquals(Details.SEASONS, chooser.kind); assertEquals("2", chooser.picked!!.id); shot("details-seasons"); key(up, ok)
+        assertFalse(chooser.open)
+        until("the first series") { page.now!!.season!!.number == 1 && page.now!!.episodes?.firstOrNull()?.id == "s1e1" }
+        assertEquals("the button doesn't change its mind", "Carry on episode 7", names.first())
+        key(down); assertTrue((page.pick as Pick.Watch).episode.id.startsWith("s1")); key(up, up); assertNull(page.now!!.focus)
+        key(ok); assertEquals("s2e7", films().single().getStringExtra("film"))
+        // They watched it to the end.
+        c.pause().stop(); next = 8; Hub.askWho = false; Hub.errand = true; c.start().resume()
+        until("on to the next") { names.first() == "Carry on episode 8" }
+    }
+
+    @Test fun `a show from the library, and one from another title's page`() {
+        onto(Hub.LIBRARY, 1); key(ok); told()
+        until("which episode") { names.first() == "Carry on episode 7" }
+        until("its series") { page.now!!.season?.number == 2 && page.now!!.episodes?.size == 8 }
+        key(down); assertEquals("s2e7", (page.pick as Pick.Watch).episode.id)
+        row(Kind.ALIKE); assertEquals("The Lantern", (page.pick as Pick.Title).card.title); key(ok); told()
+        assertEquals("lantern", page.now!!.about!!.id); nothing("another page, not the film")
+        until("its row") { page.now!!.alike.isNotEmpty() }
+        row(Kind.ALIKE); key(ok); told(); assertEquals("snow", page.now!!.about!!.id); assertEquals("Play", names.first())
+        key(back); rest(); assertEquals("back the way they came", "lantern", page.now!!.about!!.id); assertEquals("where they were", Kind.ALIKE, page.now!!.focus)
+        key(back); assertNull(page.now!!.focus); key(back); rest(); assertEquals("harbour", page.now!!.about!!.id)
+        key(back, back); rest(); assertFalse(page.open)
+    }
+
+    @Test fun `someone in it, and what else they've been in`() {
+        filmPage(); key(down, ok)
+        assertTrue(bill.open)
+        until("what's here") { bill.film != null }
+        assertEquals("not the one they came from", "Snowbound", bill.film!!.title); shot("details-person")
+        key(up); assertFalse("back to the faces", bill.open); assertEquals("Ada Vale", (page.pick as Pick.Person).who.name)
+        key(ok); until("again") { bill.film != null }; key(ok); told()
+        assertEquals("its own page", "snow", page.now!!.about!!.id); assertFalse(bill.open); nothing("and it hasn't played")
+        key(back); rest(); assertEquals("lantern", page.now!!.about!!.id); assertEquals(Kind.PEOPLE, page.now!!.focus)
+        silent = true; key(right, ok); until("says so") { bill.film == null && bill.open }; rest(); shot("details-person-none")
+        key(back); assertFalse(bill.open); assertTrue(page.open)
+    }
+
+    @Test fun `something that isn't here can be asked for from there`() {
+        Fame.API = silo.url + "/3"; Wanted.PICTURES = silo.url + "/t/p"
+        Hub.prefs.edit().putString("tmdb.key", "k").commit()
+        filmPage(); key(down, ok)
+        until("what they're known for") { bill.role?.title == "The Quiet Shore" }; shot("details-known")
+        key(ok); val wish = find(WishPage::class.java); assertTrue(wish.open); rest(); shot("details-wish")
+        key(back); rest(); assertFalse(wish.open); assertTrue("one thing at a time", bill.open && page.open)
+        key(back, back, back); rest(); assertFalse(page.open)
+    }
+
+    @Test fun `when Silo doesn't answer, it can still be played`() {
+        silent = true
+        onto(Hub.CARRY_ON); key(ok); until("given up") { page.now!!.told }; rest()
+        assertEquals(listOf("Carry on", "From the start", "more"), names); shot("details-silent")
+        key(down); assertNull("nothing down there", page.now!!.focus)
+        key(ok); assertEquals("lantern", films().single().getStringExtra("film"))
+        c.pause().resume(); rest(); key(back); rest()
+        key(right, ok); until("given up on the show") { page.now!!.told && page.now!!.note.isNotEmpty() || page.now!!.told && page.now!!.episodes != null }; rest(); shot("details-show-silent")
+        assertEquals("Carry on episode 7", names.first()); key(ok); assertEquals("s2e7", films().single().getStringExtra("film"))
+    }
+
+    @Test fun `holding OK is the same page, and a child's screen is as it was`() {
+        onto(Hub.CARRY_ON); key(ok, holdMs = 700); assertTrue(page.open); assertFalse(chooser.open); key(back); rest()
+        Hub.silo.choose("nell"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.CARRY_ON].isNotEmpty() }; rest(); started()
+        onto(Hub.CARRY_ON); key(ok, holdMs = 700); assertFalse(page.open); assertEquals("title", chooser.kind); assertTrue(chooser.open); key(back)
+        key(ok); assertFalse(page.open); assertEquals("plays at once", "lantern", films().single().getStringExtra("film"))
+    }
+
+    @Test fun `Home, someone else and an odd press all leave it tidy`() {
+        filmPage(); key(KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_A); assertTrue(page.open); assertFalse(chooser.open)
+        key(down, ok); assertTrue(bill.open)
+        c.newIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)); rest()
+        assertFalse(page.open); assertFalse(bill.open); rest(2_000)
+        filmPage(); assertNull("a new page, from the top", page.now!!.focus); assertFalse(page.aside)
+        // Gone before the answers come.
+        slow = 500; key(back); rest(); onto(Hub.CARRY_ON, 1); key(ok); key(back); rest(3_000); assertFalse(page.open); slow = 0
+        nothing("none of that played anything")
+    }
+}

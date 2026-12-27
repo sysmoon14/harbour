@@ -9,6 +9,8 @@ data class Sound(val index: Int, val codec: String, val channels: Int, val langu
     val label: String get() = listOf(Tongues.name(language).ifEmpty { title.ifEmpty { "Track ${index + 1}" } }, shape).filter { it.isNotEmpty() }.joinToString("  \u00b7  ") + if (aside) "  \u00b7  $title" else ""
     /** In a word, for when there's only room for one. */
     val brief: String get() = if (aside) title else if (atmos) "Atmos" else shape.ifEmpty { Tongues.name(language) }
+    /** As it would be said to someone who only wants to know what there is. */
+    val plain: String get() = if (aside) title else listOf(Tongues.name(language).ifEmpty { title.ifEmpty { "Track ${index + 1}" } }, if (atmos) "Atmos" else shape.replaceFirstChar(Char::lowercase)).filter { it.isNotEmpty() }.joinToString(", ")
     private val shape get() = when (channels) { 0 -> ""; 1 -> "Mono"; 2 -> "Stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> "$channels channels" }
     /** Someone talking over the film, rather than the film. */
     val aside get() = title.contains("comment", true) || title.contains("descri", true)
@@ -149,9 +151,10 @@ class Film(
         /** Has [file] played instead of the one Silo would choose. */
         fun choose(o: JSONObject, file: String) { if (file.isNotEmpty()) o.put("playback_variants", JSONArray().put(JSONObject().put("default_file_id", file))) }
 
-        private fun file(o: JSONObject) = o.optJSONArray("playback_variants")?.optJSONObject(0)?.said("default_file_id").orEmpty().ifEmpty { o.optJSONArray("versions")?.optJSONObject(0)?.said("file_id").orEmpty() }
+        /** The one Silo would choose. */
+        internal fun file(o: JSONObject) = o.optJSONArray("playback_variants")?.optJSONObject(0)?.said("default_file_id").orEmpty().ifEmpty { o.optJSONArray("versions")?.optJSONObject(0)?.said("file_id").orEmpty() }
 
-        private fun sounds(version: JSONObject) = version.optJSONArray("audio_tracks").let { a ->
+        internal fun sounds(version: JSONObject) = version.optJSONArray("audio_tracks").let { a ->
             List(a?.length() ?: 0) { i -> a!!.getJSONObject(i).let { Sound(i, it.said("codec"), it.optInt("channels"), it.said("language"), it.said("title").ifEmpty { it.said("embedded_title") }, it.optBoolean("default"),
                 // Its name can outlast a conversion to something that has none.
                 it.said("profile").contains("atmos", true) || it.said("codec").lowercase() in listOf("eac3", "truehd") && (it.said("title") + it.said("embedded_title")).contains("atmos", true)) } }
@@ -165,13 +168,18 @@ private fun JSONObject.said(key: String) = optString(key).takeIf { it != "null" 
 data class Version(val file: String, val label: String) {
     companion object {
         fun of(a: JSONArray): List<Version> {
-            // A film in two halves is one version, by its first.
-            val all = List(a.length()) { a.getJSONObject(it) }.filter { it.optInt("presentation_part_index") <= 1 }
-            val named = all.map { v ->
-                val size = v.said("resolution").let { if (it == "2160p") "4K" else it }
-                listOf(v.said("edition_raw").ifEmpty { v.said("edition_key").replace('_', ' ') }.replaceFirstChar { it.uppercase() }, size, if (v.optBoolean("hdr")) "HDR" else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
-            }
+            val all = whole(a)
+            val named = all.map(::named)
             return all.mapIndexed { i, v -> Version(v.said("file_id"), if (named[i].isNotEmpty() && named.count { it == named[i] } == 1) named[i] else listOf(named[i], "%.1f GB".format(v.optLong("file_size") / 1e9)).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")) }
+        }
+
+        /** A film in two halves is one version, by its first. */
+        internal fun whole(a: JSONArray): List<JSONObject> = List(a.length()) { a.getJSONObject(it) }.filter { it.optInt("presentation_part_index") <= 1 }
+
+        /** What sets it apart: which cut it is, how sharp, and whether it's in HDR. */
+        internal fun named(v: JSONObject): String {
+            val size = v.said("resolution").let { if (it == "2160p") "4K" else it }
+            return listOf(v.said("edition_raw").ifEmpty { v.said("edition_key").replace('_', ' ') }.replaceFirstChar { it.uppercase() }, size, if (v.optBoolean("hdr")) "HDR" else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
         }
     }
 }

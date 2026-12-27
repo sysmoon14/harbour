@@ -59,7 +59,17 @@ The phone page can also give a child's profile only Silo: no Live TV, no Apps, a
 
 * **Carry on** is what each person is part way through.
 * **Films & shows** has the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. A collection opens into a grid of everything in it.
-* Hold OK on a title for more: play from the beginning, open its page in Silo, mark it as watched, or take it off Carry on.
+* OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row.
+
+### A title's page
+
+* The top says what it is, with buttons to play it, start again from the beginning, watch the trailer, put it on your watchlist or mark it as watched. The three dots have the rest: play it in Silo, open its page there, put it on a card, or take it off Carry on.
+* Down goes through the episodes of a show, the cast and crew, the extras, more like it, and the details. Back goes to the top, and then to where you were.
+* A show opens at the episode you're on. Up from the episodes chooses another series.
+* OK on someone in it shows what else they've been in, as it does while a film is playing.
+* If you have more than one copy of a film, the details are where to choose which to play. That's for films that play in Harbour itself.
+* A trailer or an extra Silo has plays in Harbour. One it only knows from YouTube opens there, and has the film's own picture until then, so nothing is fetched from YouTube just by looking.
+* On a child's screen OK plays the title at once, and holding OK shows a short list instead.
 
 ## Search
 
@@ -149,7 +159,7 @@ Turning it off on the phone page stops them. To remove the TV from Home Assistan
 
 With an NFC reader by the TV that Home Assistant knows about, such as an ESPHome one, a card can play a film. Hold it to the reader and the film starts, over whatever is on.
 
-* Turn on **Play cards on this TV** on the phone page. Then hold OK on a film or show, choose **Put it on a card**, and tap the card. That also says which reader is this TV's, so one in another room doesn't play here.
+* Turn on **Play cards on this TV** on the phone page. Then open a film or show, choose **Put it on a card** from the three dots, and tap the card. That also says which reader is this TV's, so one in another room doesn't play here.
 * A card for a show plays any episode, or the next one if you choose that instead.
 * A card left on the reader plays once, and so do two left there together. To play one again, take it off for ten seconds first. A card for what's already on does nothing.
 * Cards play as one person, without asking who's watching: a child, if there is one in Silo. It can't be someone with a PIN. The phone page changes who, lists what's on each card, and can have cards ignored while something in Home Assistant is on, such as a games console.

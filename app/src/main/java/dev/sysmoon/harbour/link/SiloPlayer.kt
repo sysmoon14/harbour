@@ -63,11 +63,11 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         get() = Hub.prefs.getString("tmdb.key", "").orEmpty()
         set(v) { Hub.prefs.edit().putString("tmdb.key", v).apply() }
     /** Never for a child: most of what grown-ups are known for isn't for them. */
-    private fun fame(who: Profile) = tmdb.isNotEmpty() && !who.child
+    fun fame(who: Profile) = tmdb.isNotEmpty() && !who.child
 
-    /** Main thread. Silo is asked at once, while the player is still getting itself on screen. [behind] is where there may be a picture for it to open with. */
-    fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList()): Intent {
-        val id = begin(card.target, who.id, if (fresh) 0.0 else null)
+    /** Main thread. Silo is asked at once, while the player is still getting itself on screen. [behind] is where there may be a picture for it to open with, and [file] is the copy to play if they've chosen one. */
+    fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList(), file: String = ""): Intent {
+        val id = begin(card.target, who.id, if (fresh) 0.0 else null, file = file)
         return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind, behind, silo.base, faces, fame(who))
     }
 

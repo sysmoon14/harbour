@@ -358,6 +358,9 @@ class Director(private val view: Backdrop, private val store: Store, private val
         return own + listOfNotNull(still?.takeIf { it.kind == SceneKind.PHOTO }?.let(store::file)) to null
     }
 
+    /** Where its picture is if there's one here, and it isn't up already. It may turn out not to be there. */
+    fun kept(card: Card): File? = scenery.key(card)?.let(scenery::kept)
+
     private fun ownTurn() = resting && Idle.now() != Idle.HOME && store.ready.any { it.kind == SceneKind.OWN }
 
     /** This TV struggled with an aerial: back to stills, for good. */

@@ -21,6 +21,7 @@ import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.setup.SetupActions
 import dev.sysmoon.harbour.ui.Browse
 import dev.sysmoon.harbour.ui.Chooser
+import dev.sysmoon.harbour.ui.DetailsPage
 import dev.sysmoon.harbour.ui.Dock
 import dev.sysmoon.harbour.ui.Doorstep
 import dev.sysmoon.harbour.ui.Shade
@@ -140,6 +141,7 @@ class NightTest {
                     {"id":"none","section_type":"custom_filter","title":"Nothing in this","total_count":0,"items":[]}]}""")
                 }
                 path == "/home/sections/late/items" -> Answer(200, """{"items":[${titles(who).reversed().joinToString(",") { item(it) }}]}""")
+                path == "/catalog/items/paddington" -> Answer(200, item("Paddington"))
                 path == "/catalog" && "collection_id" in q -> Answer(200, """{"items":[${titles(who).take(5).joinToString(",") { item(it) }}]}""")
                 path == "/catalog" -> Answer(200, """{"items":[${titles(who).filter { q["q"]!!.lowercase() in it.lowercase() }.joinToString(",") { item(it) }}]}""")
                 path.startsWith("/admin/items/") -> if (who != main) Answer(403) else others[path.split('/')[3]]?.let { Answer(200, """{"items":[$it],"page":{"has_more":false}}""") } ?: Answer(200, """{"items":[]}""")
@@ -203,6 +205,13 @@ class NightTest {
     private fun home(): ActivityController<HomeActivity> = Robolectric.buildActivity(HomeActivity::class.java).setup().also { looper.idleFor(Duration.ofSeconds(1)) }
     private fun chooser(a: HomeActivity) = find(a.window.decorView, Chooser::class.java)
     private fun browse(a: HomeActivity) = find(a.window.decorView, Browse::class.java)
+    private fun page(a: HomeActivity) = find(a.window.decorView, DetailsPage::class.java)
+    /** Along the top of a title's page to [what], once it's there. */
+    private fun HomeActivity.reach(what: String) {
+        until("its page has $what") { page(this).now?.buttons?.any { it.id == what } == true }
+        repeat(8) { if (page(this).pick != DetailsPage.Pick.Do(what)) key(right) }
+        assertEquals(DetailsPage.Pick.Do(what), page(this).pick)
+    }
     private fun library() = Hub.shelves[Hub.LIBRARY].map { r -> r.title to r.cards.map { it.title } }
 
     @Test fun `Silo's rows, one under another, and what is inside a collection`() {
@@ -402,12 +411,12 @@ class NightTest {
         shot(root, "n3-search")
 
         // What you can do with a title.
-        a.key(ok, holdMs = 700)
-        assertEquals("title", chooser(a).kind)
+        a.key(ok); assertTrue(page(a).open); a.reach("want")
         shot(root, "n3-title")
-        a.key(down, down, ok)
+        a.key(ok)
         until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/watchlist/paddington" && it.headers["x-profile-id"] == "ana" } }
         until("the menu knows") { browse(a).picked!!.silo!!.listed }
+        a.key(back); assertFalse(page(a).open); assertFalse("back to what was found", browse(a).typing)
         a.key(back); assertTrue("back goes to the letters first", browse(a).typing)
         a.key(back); assertFalse(browse(a).open)
 
@@ -811,9 +820,10 @@ class NightTest {
     @Test fun `carry on can be cleared`() {
         val c = home(); val a = c.get()
         assertEquals(listOf("Paddington", "Night Boats"), Hub.cards(Hub.CARRY_ON).map { it.title })
-        a.key(right); a.key(ok, holdMs = 700)
+        a.key(right); a.key(ok); a.reach("more"); a.key(ok)
         shot(a.window.decorView, "n3-episode-menu")
-        a.key(down, down, down, ok)
+        while (chooser(a).picked!!.id != "drop") { val was = chooser(a).picked!!.id; a.key(down); assertTrue("it's on the list", chooser(a).picked!!.id != was) }
+        a.key(ok)
         assertEquals("gone at once", listOf("Paddington"), Hub.cards(Hub.CARRY_ON).map { it.title })
         until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/home/dismissals/next_up/ep9" && JSONObject(it.body).getString("series_id") == "nb" } }
         c.pause().stop().destroy()
@@ -823,7 +833,7 @@ class NightTest {
         Hub.silo.player.on = true
         val c = home(); val a = c.get()
         a.key(right); assertEquals("ep9", Hub.cards(Hub.CARRY_ON)[nav(a).card].target)
-        a.key(ok); assertEquals("nothing moves while it can still be seen", listOf("Paddington", "Night Boats"), Hub.cards(Hub.CARRY_ON).map { it.title })
+        a.key(ok, ok); assertEquals("nothing moves while it can still be seen", listOf("Paddington", "Night Boats"), Hub.cards(Hub.CARRY_ON).map { it.title })
         c.pause().stop(); assertEquals(listOf("Night Boats", "Paddington"), Hub.cards(Hub.CARRY_ON).map { it.title })
         c.start(); assertEquals(dev.sysmoon.harbour.core.Focus(dev.sysmoon.harbour.core.Zone.RAIL, 0), nav(a).focus); c.resume(); shot(a.window.decorView, "n3-back-again")
         c.pause().stop().destroy()
@@ -943,8 +953,8 @@ class NightTest {
         a.key(back); assertEquals("and then goes back", dev.sysmoon.harbour.core.Zone.RAIL, nav(a).focus.zone)
         looper.idleFor(Duration.ofSeconds(12)); assertTrue(dimmed(a))
         a.key(ok, holdMs = 700); looper.idleFor(Duration.ofSeconds(1))
-        assertEquals(lit, dims(a)); assertTrue("it can be seen, so holding OK opens its menu", chooser(a).open)
-        looper.idleFor(Duration.ofSeconds(30)); assertEquals("not under a menu", lit, dims(a))
+        assertEquals(lit, dims(a)); assertTrue("it can be seen, so holding OK opens its page", page(a).open)
+        looper.idleFor(Duration.ofSeconds(30)); assertEquals("not under a page", lit, dims(a))
         a.key(back); looper.idleFor(Duration.ofSeconds(12)); assertTrue(dimmed(a))
         a.key(right); looper.idleFor(Duration.ofSeconds(1))
         assertEquals("an arrow goes straight on", 1, nav(a).card); assertEquals(lit, dims(a))
@@ -954,8 +964,9 @@ class NightTest {
         assertFalse(resting(a)); assertEquals("who", chooser(a).kind); assertTrue(chooser(a).open); assertEquals("as it was, when it clears", lit, dims(a))
         looper.idleFor(Duration.ofSeconds(30)); assertEquals("not while it's asking", lit, dims(a))
         a.key(back); until("the picture is back") { behind(a) != null }; looper.idleFor(Duration.ofSeconds(12)); assertTrue(dimmed(a))
+        a.key(ok); looper.idleFor(Duration.ofSeconds(1)); assertTrue(page(a).open)
         a.key(ok); looper.idleFor(Duration.ofSeconds(1))
-        assertTrue("OK tries what is highlighted, and Silo isn't on this TV", its<Any>(a, "toast").let { t -> t.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(t) as String }.isNotEmpty())
+        assertTrue("OK again tries it, and Silo isn't on this TV", its<Any>(a, "toast").let { t -> t.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(t) as String }.isNotEmpty())
         c.pause().stop().destroy()
     }
 

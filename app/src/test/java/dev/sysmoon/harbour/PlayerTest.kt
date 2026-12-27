@@ -357,15 +357,16 @@ class PlayerTest {
         fun sent(): Intent? { looper.idleFor(Duration.ofMillis(300)); return shadowOf(home.get()).nextStartedActivity }
         Hub.put(Hub.CARRY_ON, listOf(card), save = false)
         looper.idleFor(Duration.ofSeconds(3))
-        press(ok)
+        press(ok); looper.idleFor(Duration.ofMillis(300)); press(ok)
         assertNull("Silo isn't here, and this wasn't asked for", sent()); assertEquals(0, said("/playback/start").size)
+        press(KeyEvent.KEYCODE_BACK); looper.idleFor(Duration.ofMillis(300))
         // From settings on the TV, or the phone.
         press(KeyEvent.KEYCODE_MENU); looper.idleFor(Duration.ofMillis(300))
         val list = find(Chooser::class.java, home.get().window.decorView)!!
         repeat(8) { if (list.picked?.id != "direct") press(down) }
         assertEquals("Off", list.picked!!.note); press(ok); assertEquals("On", list.picked!!.note); assertTrue(Hub.silo.player.on)
         press(down); assertEquals("rewind", list.picked!!.id); assertEquals("3 seconds", list.picked!!.note); press(ok); assertEquals("5 seconds", list.picked!!.note); assertEquals(5, Hub.silo.player.rewind); repeat(4) { press(ok) }; assertEquals("all the way round", 3, Hub.silo.player.rewind)
-        press(back); looper.idleFor(Duration.ofMillis(300)); press(ok)
+        press(back); looper.idleFor(Duration.ofMillis(300)); press(ok); assertNull("its page first", sent()); press(ok)
         val i = sent()!!
         assertEquals(PlayerActivity::class.java.name, i.component!!.className)
         until("already asked for, before the player is even up") { said("/playback/start").size == 1 }

@@ -1,0 +1,172 @@
+package dev.sysmoon.harbour.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Something that goes with a film: a trailer, a scene that was cut. [id] is one of our own files, which plays here. One that's only on YouTube has its name there instead, which is [tube]. */
+data class Extra(val id: String, val kind: String, val name: String, val length: Double = 0.0, val still: String = "", val tube: String = "") {
+    val trailer get() = kind == "trailer" || kind == "teaser"
+    /** What sort of thing it is. */
+    val what: String get() = if (kind.isEmpty()) "Extra" else kind.replace('_', ' ').lowercase().replaceFirstChar(Char::uppercase)
+    val title: String get() = name.ifEmpty { what }
+    val line: String get() = listOf(if (name.isEmpty()) "" else what, if (tube.isNotEmpty()) "On YouTube" else if (length > 0) SiloCards.span(length) else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+
+    /** What plays it, for the film it [of]. */
+    fun card(of: About) = Card("silo:$id", CardKind.TITLE, title, "Silo", listOf(of.title, if (name.isEmpty()) "" else what).filter { it.isNotEmpty() }.joinToString(" \u00b7 "), art = of.backdrop, target = id, silo = SiloFacts(id, "extra", of.id))
+}
+
+/** One of the files a film comes in: which it is, and what can be heard and read in it. */
+data class Copy(val file: String, val name: String, val size: String, val sounds: List<String>, val words: List<String>)
+
+/** One series of a show. */
+data class Series(val number: Int, val specials: Boolean = false) {
+    val name: String get() = if (specials) "Specials" else "Series $number"
+
+    companion object {
+        /** In order, with the specials last, as nobody starts with those. */
+        fun list(o: JSONObject): List<Series> = o.optJSONArray("items").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
+            .map { Series(it.optInt("season_number"), it.optBoolean("is_specials") || it.optInt("season_number") == 0) }.distinct().sortedWith(compareBy({ it.specials }, { it.number }))
+    }
+}
+
+/** One episode of a show, to choose from. */
+data class Episode(
+    val id: String, val series: Int, val number: Int, val title: String, val overview: String = "", val came: String = "", val length: Double = 0.0,
+    val still: String = "", val seen: Boolean = false, val at: Double = 0.0,
+    /** One file can hold two episodes. This is the second of them. */
+    val last: Int = number,
+) {
+    /** Plenty are only called by their number, and that needn't be said twice. */
+    val name: String get() = "$number".let { if (last > number) "$it\u2013$last" else it }.let { n -> if (title.isEmpty() || title.equals("Episode $number", true)) "Episode $n" else "$n. $title" }
+    val line: String get() = if (at > 0) "${SiloCards.span(length - at)} left" else if (length > 0) SiloCards.span(length) else ""
+    val progress: Float get() = if (at > 0) (at / length).toFloat() else -1f
+
+    /** What plays it. It goes by the show's name and wears its lettering, as it does on Carry on. */
+    fun card(show: Card) = Card("silo:$id", CardKind.TITLE, show.title, "Silo", listOf("Series $series, episode $number", if (at > 0) line else title).filter { it.isNotEmpty() }.joinToString(" \u00b7 "),
+        art = show.art, progress = progress, target = id, position = at, logo = show.logo, silo = SiloFacts(id, "episode", show.silo?.id.orEmpty(), seen = seen, season = series, episode = number))
+
+    companion object {
+        /** Those there are to be watched. */
+        fun list(o: JSONObject, base: String): List<Episode> = o.optJSONArray("items").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
+            .filter { (it.optJSONArray("files")?.length() ?: 0) > 0 }.mapNotNull { of(it, base) }.sortedBy { it.number }
+
+        fun of(o: JSONObject, base: String): Episode? {
+            val id = o.said("content_id")
+            val number = o.optInt("episode_number", -1)
+            if (id.isEmpty() || number < 0) return null
+            val (at, length) = About.place(o)
+            return Episode(id, o.optInt("season_number"), number, o.said("title"), o.said("overview"), About.day(o.said("air_date")), length, SiloCards.address(base, o.said("still_url")),
+                o.optJSONObject("user_data")?.optBoolean("played") == true, at, maxOf(number, o.optInt("episode_number_end", number)))
+        }
+    }
+}
+
+/** Everything Silo says about a film or a show, for a page of its own. */
+data class About(
+    val id: String, val type: String, val title: String, val year: Int = 0,
+    /** In seconds, and how far they've got through it. */
+    val length: Double = 0.0, val at: Double = 0.0,
+    /** Who it's suitable for, and what kind of thing it is. */
+    val rating: String = "", val kinds: List<String> = emptyList(),
+    /** How many series there are of it, or 0 if that isn't known. */
+    val series: Int = 0,
+    val overview: String = "", val score: String = "", val quality: List<String> = emptyList(),
+    val backdrop: String = "", val logo: String = "",
+    val cast: List<Actor> = emptyList(), val crew: List<Actor> = emptyList(), val extras: List<Extra> = emptyList(),
+    val copies: List<Copy> = emptyList(),
+    /** The copy that plays unless another is chosen. */
+    val file: String = "",
+    /** What else there is to know, a line for each. */
+    val lines: List<String> = emptyList(),
+    /** For a show, the episode to play next. Empty when there isn't one. */
+    val plays: String = "",
+    val listed: Boolean = false, val seen: Boolean = false,
+) {
+    val show get() = type == "series" || type == "season"
+
+    /** The line under its name. [brief] is for where there's less room. */
+    fun facts(brief: Boolean = false): String = listOf(
+        if (year > 0) "$year" else "",
+        if (show) (if (series > 0) "$series series" else "Series") else if (at > 0) "${SiloCards.span(length - at)} left" else if (length > 0) SiloCards.span(length) else "",
+        rating, if (brief) "" else kinds.take(3).joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+
+    /** The same thing as a card. [had] is one there was already, which may know why it's on Carry on. */
+    fun card(had: Card? = null): Card {
+        val same = had?.silo?.takeIf { it.id == id }
+        return Card("silo:$id", CardKind.TITLE, title, "Silo", facts(), art = had?.art?.ifEmpty { null } ?: backdrop, progress = if (at > 0) (at / length).toFloat() else -1f, target = if (show) plays else id, position = at, logo = logo.ifEmpty { had?.logo.orEmpty() },
+            silo = SiloFacts(id, type, if (show) id else "", same?.from.orEmpty(), same?.stamp.orEmpty(), listed, seen), quality = quality)
+    }
+
+    companion object {
+        /** After this many of the crew nobody is still reading. */
+        private const val CREW = 12
+        /** As many as there's any sense in from YouTube. */
+        private const val TUBE = 6
+        /** Those people look for come first, and the rest as Silo has them. */
+        private val JOBS = listOf("creator", "director", "writer", "screenplay", "story", "novel", "author", "original music composer", "composer", "music", "director of photography", "cinematography", "editor", "producer", "executive producer")
+        private val SAID = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK)
+
+        fun of(o: JSONObject, base: String): About {
+            val type = o.said("type")
+            val show = type == "series" || type == "season"
+            val (at, length) = if (show) 0.0 to 0.0 else place(o)
+            val versions = Version.whole(o.optJSONArray("versions") ?: JSONArray())
+            val scores = listOf("IMDb" to o.optDouble("rating_imdb", 0.0), "TMDB" to o.optDouble("rating_tmdb", 0.0)).filter { it.second > 0 }.map { (who, n) -> who to "%.1f".format(Locale.UK, n) }
+            val critics = o.optInt("rating_rt_critic")
+            val state = o.optJSONObject("user_state")
+            val besides = o.all("subtitles")
+            return About(
+                o.getString("content_id"), type, o.said("title"), o.optInt("year"), length, at, o.said("content_rating"), o.words("genres"), o.optInt("season_count"),
+                o.said("overview").trim(), scores.firstOrNull()?.second.orEmpty(), Quality.of(o.optJSONObject("overlay_summary")),
+                SiloCards.address(base, o.said("backdrop_url")), SiloCards.address(base, o.said("logo_url")),
+                Cast.of(o, base), crew(o, base), extras(o, base),
+                versions.map { v -> Copy(v.said("file_id"), Version.named(v).ifEmpty { "Ordinary" }, size(v.optLong("file_size")), Film.sounds(v).map { it.plain }.distinct(), tongues(v.all("subtitle_tracks") + besides)) },
+                if (versions.isEmpty()) "" else Film.file(o),
+                listOf(
+                    day(o.said(if (show) "first_air_date" else "release_date")).let { if (it.isEmpty()) "" else if (show) "First shown $it" else "Came out $it" },
+                    (if (show) o.words("networks").ifEmpty { o.words("studios") } else o.words("studios")).firstOrNull()?.let { if (show && o.words("networks").isNotEmpty()) "Shown on $it" else "Made by $it" }.orEmpty(),
+                    o.words("countries").take(3).joinToString(", ", transform = ::country)) .filter { it.isNotEmpty() }
+                    + scores.map { (who, n) -> "Scored $n out of 10 on $who" }
+                    + (if (critics > 0) listOf("$critics% on Rotten Tomatoes") else emptyList()),
+                o.said("play_content_id"), state?.optBoolean("in_watchlist") == true, state?.optBoolean("played") == true || o.optJSONObject("user_data")?.optBoolean("played") == true)
+        }
+
+        /** How far they are through it, or 0 at the beginning or the end, and how long it is. */
+        internal fun place(o: JSONObject): Pair<Double, Double> {
+            val had = o.optJSONObject("user_data")
+            val length = had?.optDouble("duration_seconds", 0.0)?.takeIf { it > 0 } ?: (o.optInt("runtime") * 60.0)
+            return (had?.optDouble("position_seconds", 0.0)?.takeIf { it > 0 && it < length } ?: 0.0) to length
+        }
+
+        internal fun day(said: String): String = runCatching { LocalDate.parse(said.take(10)).format(SAID) }.getOrDefault("")
+
+        /** Once each, whatever they did, with a word for all of it. */
+        private fun crew(o: JSONObject, base: String): List<Actor> = o.all("crew").filter { it.said("person_id").isNotEmpty() && it.said("name").isNotEmpty() }
+            .groupBy { it.said("person_id") }.values.sortedBy { all -> all.minOf { p -> JOBS.indexOf(p.said("job").lowercase()).let { if (it < 0) JOBS.size else it } } }.take(CREW)
+            .map { all -> all.first().let { p -> Actor(p.said("person_id"), p.said("name").trim(), all.map { job(it.said("job")) }.filter { it.isNotEmpty() }.distinct().joinToString(", "), SiloCards.address(base, p.said("photo_url"))) } }
+        private fun job(said: String) = if (said.equals("Original Music Composer", true)) "Music" else said.trim()
+
+        /** What's here comes first. A trailer from YouTube is only worth having when there isn't one here. */
+        private fun extras(o: JSONObject, base: String): List<Extra> {
+            val here = o.all("extras").filter { it.said("content_id").isNotEmpty() }.map { Extra(it.said("content_id"), it.said("kind"), it.said("title").trim(), it.optDouble("duration_seconds", 0.0), SiloCards.address(base, it.said("still_url"))) }.sortedBy { !it.trailer }
+            val there = o.all("videos").filter { it.said("site").equals("youtube", true) && it.said("site_key").matches(Regex("[\\w-]+")) }.map { Extra("", it.said("kind"), it.said("name").trim(), tube = it.said("site_key")) }
+            return here + (if (here.any { it.trailer }) there.filterNot { it.trailer } else there).distinctBy { it.tube }.take(TUBE)
+        }
+
+        /** What there is to read, once for each language. Ours comes first. */
+        private fun tongues(all: List<JSONObject>): List<String> = all.filterNot { it.optBoolean("forced") }.map { Tongues.name(it.said("language")) }.filter { it.isNotEmpty() }.distinct().sortedWith(compareBy({ !it.startsWith("English") }, { it }))
+
+        private fun size(bytes: Long) = if (bytes <= 0) "" else if (bytes < 100_000_000) "${maxOf(1, bytes / 1_000_000)} MB" else "%.1f GB".format(Locale.UK, bytes / 1e9)
+        private fun country(said: String) = if (said.length == 2) Locale("", said).getDisplayCountry(Locale.UK) else said
+
+        /** As many as there's room for, and how many more there are. */
+        fun few(all: List<String>, most: Int): List<String> = if (all.size <= most) all else all.take(most - 1) + "and ${all.size - most + 1} more"
+    }
+}
+
+private fun JSONObject.said(key: String) = optString(key).takeIf { it != "null" }.orEmpty()
+private fun JSONObject.all(key: String): List<JSONObject> = optJSONArray(key).let { a -> List(a?.length() ?: 0) { a!!.optJSONObject(it) }.filterNotNull() }
+private fun JSONObject.words(key: String): List<String> = optJSONArray(key).let { a -> List(a?.length() ?: 0) { a!!.optString(it).trim() } }.filter { it.isNotEmpty() && it != "null" }

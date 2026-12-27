@@ -30,6 +30,7 @@ import dev.sysmoon.harbour.link.LiveLink
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.ui.Browse
 import dev.sysmoon.harbour.ui.Chooser
+import dev.sysmoon.harbour.ui.DetailsPage
 import dev.sysmoon.harbour.ui.Doorstep
 import dev.sysmoon.harbour.ui.WishPage
 import org.json.JSONArray
@@ -204,6 +205,7 @@ class AskingTest {
     private val browse get() = find(Browse::class.java)
     private val page get() = find(WishPage::class.java)
     private val list get() = find(Chooser::class.java)
+    private val details get() = find(DetailsPage::class.java)
     private fun cards() = browse.cards
     private fun home() { c = Robolectric.buildActivity(HomeActivity::class.java).setup(); looper.idleFor(Duration.ofSeconds(1)) }
     private fun posts(path: String) = asked.filter { it.method == "POST" && it.path.endsWith(path) }
@@ -437,7 +439,7 @@ class AskingTest {
         on().let { key(up, ok); assertNull("typing instead", lit); assertTrue(it.isDestroyed); it.triggerOnResults(said("Too late")); looper.idle(); assertFalse("late" in browse.text) }
         on().let { it.triggerOnPartialResults(said("far")); looper.idle(); until("found") { cards().size >= 2 }; while (browse.typing) key(right); assertFalse("still on while they look", it.isDestroyed)
             assertTrue("found one", browse.picked != null); key(ok); looper.idle(); assertTrue("chosen", it.isDestroyed); assertNull(lit) }
-        if (page.open) key(back); browse.letters(); browse.type("")
+        if (page.open || details.open) key(back); browse.letters(); browse.type("")
         on().let { c.pause(); assertNull("another app", lit); assertTrue(it.isDestroyed); c.resume() }
     }
 
@@ -475,11 +477,11 @@ class AskingTest {
         val n = said.single().notice
         assertEquals("Faraway Hill is ready", n.title); assertEquals("silo:faraway-hill:Faraway Hill", n.opens); assertTrue(n.image.endsWith("/w780/1.png"))
         looper.idleFor(Duration.ofMinutes(30)); Thread.sleep(200); looper.idle(); assertEquals("once", 1, said.size)
-        // Holding Home on it comes back here, with what can be done with it.
+        // Holding Home on it comes back here, to its page.
         Hub.askWho = true
         c.newIntent(Intent().putExtra(HomeActivity.ABOUT, n.opens.removePrefix("silo:")))
-        until("its menu") { list.open && list.kind == "title" }
-        assertFalse(Hub.askWho); assertEquals("play", list.picked?.id)
+        until("its page") { details.open }
+        assertFalse(Hub.askWho); assertEquals("silo:faraway-hill", details.now?.card?.id); assertEquals("ready to play", DetailsPage.Pick.Do("play"), details.pick)
         shot("a9-ready")
     }
 
