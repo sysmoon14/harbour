@@ -1214,7 +1214,7 @@ class PlayerActivity : Activity() {
         val dir = direction(e.keyCode)
         val back = e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE
         if (down) touchedAt = SystemClock.uptimeMillis()
-        if (once) { untouched = 0; if (!back) { touched = true; now?.let { Tap.ready(it.base) } } }
+        if (once) { holding = false; flipped = false; untouched = 0; if (!back) { touched = true; now?.let { Tap.ready(it.base) } } }
         when {
             back -> if (!down) when {
                 panel.open -> out()
@@ -1249,13 +1249,13 @@ class PlayerActivity : Activity() {
             dir == Dir.LEFT || dir == Dir.RIGHT -> if (down) skip(dir == Dir.RIGHT, e.repeatCount)
             dir == Dir.UP -> if (once) parts()
             dir == Dir.DOWN -> if (once) menu()
-            e.keyCode in OK -> if (once) when {
+            e.keyCode in OK -> if (!once) { if (down && holding && (e.isLongPress || e.eventTime - e.downTime >= HOLD_MS)) held() } else when {
                 controls.target != null -> land.run()
                 controls.next != null && !paused -> playNext()
                 controls.leap.isNotEmpty() && !paused -> inside?.let { controls.leap = ""; go(it.end, CLOSE) }
                 // The first press shows what's on and how far along it is. The next, while that's up, pauses.
-                controls.up || paused -> pause(!paused)
-                else -> wake()
+                controls.up || paused -> { holding = true; flipped = true; pause(!paused) }
+                else -> { holding = true; wake() }
             }
             e.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || e.keyCode == KeyEvent.KEYCODE_SPACE -> if (once) pause(!paused)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY -> if (once) pause(false)
@@ -1268,6 +1268,19 @@ class PlayerActivity : Activity() {
             else -> return super.dispatchKeyEvent(e)
         }
         return true
+    }
+
+    /** OK is down, and hasn't done anything that holding it would be odd after. */
+    private var holding = false
+    /** That same press paused it, or set it going again. */
+    private var flipped = false
+
+    /** OK held: everything else there is, as it is for a channel. What the press did as it went down is taken back. */
+    private fun held() {
+        holding = false
+        // It has only been a moment, so there's nothing to go back over. If it was paused, it has already gone back, and once is enough.
+        if (flipped) { moved = true; pause(!paused); moved = true }
+        menu()
     }
 
     /** Chooses tracks by which they are in the file. Its own choices go by language, which can't tell a film from its commentary. */
@@ -1337,6 +1350,8 @@ class PlayerActivity : Activity() {
                 .build()
         }
 
+        /** As long as it takes everywhere else. */
+        private const val HOLD_MS = 500L
         /** Whole pictures are up to ten seconds apart, and going to one is far quicker than going between them. */
         private val NEAR = SeekParameters(5_000_000, 5_000_000)
         /** For somewhere in particular. */

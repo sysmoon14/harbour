@@ -422,6 +422,27 @@ class PlayerTest {
         until("told as it happened") { said("/progress").any { JSONObject(it.body).getBoolean("is_paused") } }
     }
 
+    @Test fun `holding OK has the menu, and doesn't leave it paused`() {
+        watching()
+        fun hold() {
+            val t = android.os.SystemClock.uptimeMillis()
+            for (i in 0..14) { a.dispatchKeyEvent(KeyEvent(t, t + i * 60, KeyEvent.ACTION_DOWN, ok, i)); looper.idleFor(Duration.ofMillis(60)) }
+            a.dispatchKeyEvent(KeyEvent(t, t + 900, KeyEvent.ACTION_UP, ok, 0))
+        }
+        val sought = p.sought.size
+        hold(); assertTrue(panel.open); assertEquals("menu", panel.kind); assertTrue(p.going)
+        key(back); assertFalse(panel.open)
+        // With the controls up, the press has paused it by the time it turns out to be a long one.
+        looper.idleFor(Duration.ofSeconds(5)); key(ok); assertTrue(controls.up); assertTrue(p.going)
+        hold(); assertTrue(panel.open); assertTrue("as it was", p.going); assertEquals("and where it was", sought, p.sought.size)
+        // Still down from choosing something, it isn't asked for again.
+        key(back); key(down); assertTrue(panel.open); choose("more"); assertTrue(panel.kind != "menu")
+        key(back, 3)
+        // Paused already, it stays paused.
+        open(); p.picture(); looper.idleFor(Duration.ofMillis(400)); key(ok, 2); assertFalse(p.going); hold(); assertTrue(panel.open); assertFalse(p.going)
+        val back = p.sought.size; key(this.back); key(ok); assertTrue(p.going); assertEquals("it goes back once, not twice", back, p.sought.size)
+    }
+
     @Test fun `OK shows what's on, and OK again pauses and says so`() {
         watching(); looper.idleFor(Duration.ofSeconds(5)); assertFalse(controls.up)
         key(ok); assertTrue(controls.up); assertTrue("nothing has stopped", p.going); looper.idleFor(Duration.ofSeconds(5)); assertFalse("and it goes by itself", controls.up)
