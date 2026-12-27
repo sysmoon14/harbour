@@ -228,6 +228,16 @@ object FerryCards {
         card.copy(meta = "${if (match) card.big else title} \u00b7 until ${clock(stop)}", progress = ((now - start).toFloat() / (stop - start).coerceAtLeast(1)).coerceIn(0f, 1f), now = if (match) card.title else title)
     }
 
+    /**
+     * What to say over a channel's own picture: what's on comes first, and which channel it is above. A match says that already,
+     * and with nothing known about what's on there's only the channel to name.
+     */
+    fun onAir(card: Card): Card {
+        if (card.kind != CardKind.CHANNEL || card.now.isEmpty() || card.title != card.big) return card
+        val rest = card.meta.removePrefix(card.now).removePrefix(" \u00b7 ")
+        return card.copy(title = card.now, source = card.big, meta = rest.replaceFirstChar { it.uppercase() })
+    }
+
     /** A programme on a channel, on now or coming up. [bell] when there is a reminder for it. */
     data class Later(val title: String, val start: Long, val stop: Long, val bell: Boolean = false)
 

@@ -23,8 +23,8 @@ object Net {
             headers.forEach(::setRequestProperty)
         }
 
-    fun text(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, follow: Boolean = true, method: String? = null): String {
-        val c = open(url, headers, follow = follow)
+    fun text(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, follow: Boolean = true, method: String? = null, readTimeout: Int = 12_000): String {
+        val c = open(url, headers, readTimeout, follow)
         try {
             if (method != null) c.requestMethod = method
             if (body != null) {

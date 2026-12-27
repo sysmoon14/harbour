@@ -233,6 +233,12 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     private val shade = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(0xFF061454.toInt(), PorterDuff.Mode.SRC_IN); alpha = 120 }
     private val sun = Kit.fill(Kit.SUN)
     private val badges = Badges()
+    private val quiet = Kit.text(Kit.body, 24f, 0xCCFFFFFF.toInt())
+    private val muted = Kit.stroke(0xCCFFFFFF.toInt(), 1.9f)
+    /** The channel this is about is playing behind it, without its sound. */
+    var silent = false
+        set(v) { if (field != v) { field = v; hush.to(if (v) 1f else 0f) } }
+    private val hush = Glide(this, 0f, 300)
 
     override fun dress() {
         title.letterSpacing = if (Kit.young) 0f else -2.5f / 92f
@@ -308,12 +314,20 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             else lines.asReversed().forEachIndexed { up, line -> Kit.words(c, line, if (young) 94f else 92f, y - up * title.textSize * 1.02f, title, 7f) }
             y -= lines.size * title.textSize * 1.02f - title.textSize * .2f + 14f
         }
+        val note = hush.step()
+        if (note > 0f) {
+            val x = if (it.tag.isEmpty()) 96f else 122f + source.measureText(it.tag) + 30f
+            quiet.alpha = (0xCC * note).toInt()
+            muted.alpha = quiet.alpha
+            Icons.draw(c, "mute", x, y - 25f, 32f, muted)
+            Kit.words(c, SILENT, x + 44f, y, quiet)
+        }
         if (it.tag.isEmpty()) return
         if (young) Icons.draw(c, "star", 92f, y - 28f, 36f, sun) else c.drawCircle(102f, y - 9f, 6f, dot)
         Kit.words(c, it.tag, if (young) 134f else 122f, y, source)
     }
 
-    private companion object { const val WIDTH = 1080f }
+    private companion object { const val WIDTH = 1080f; const val SILENT = "Sound comes on with OK" }
 }
 
 /** How good something looks and sounds, each in a small outline of its own. */

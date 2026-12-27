@@ -26,6 +26,7 @@ import android.widget.FrameLayout
 import dev.sysmoon.harbour.bg.Backdrop
 import dev.sysmoon.harbour.bg.Director
 import dev.sysmoon.harbour.bg.Habits
+import dev.sysmoon.harbour.bg.Live
 import dev.sysmoon.harbour.bg.Mode
 import dev.sysmoon.harbour.bg.NightJob
 import dev.sysmoon.harbour.core.AerialGuard
@@ -169,6 +170,8 @@ class HomeActivity : Activity() {
         root.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         backdrop.onShade = scrim::to
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
+        director.onLive = { headline.silent = it }
+        director.clear = { !browse.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up }
         window.addOnFrameMetricsAvailableListener(Frames(), Handler(frames.looper))
         takeData()
         Hub.main.post { NightJob.plan(this); arrived(intent) }
@@ -295,6 +298,7 @@ class HomeActivity : Activity() {
         underPage = paging
         menu.visibility = if (browsing || choosing) View.INVISIBLE else View.VISIBLE
         browse.alpha = if (choosing || paging) 0f else 1f
+        if (browsing) director.hush() else if (!choosing) director.again()
     }
 
     override fun onTrimMemory(level: Int) {
@@ -308,6 +312,7 @@ class HomeActivity : Activity() {
         val down = e.action == KeyEvent.ACTION_DOWN
         if (down) {
             Hub.gate.onInput()
+            overLive = backdrop.live
             director.press()
             if (e.repeatCount == 0) swallowed = 0
             // Still holding the button that started the screensaver, or the one that ended it.
@@ -461,6 +466,7 @@ class HomeActivity : Activity() {
             Choice("phone", "Set up from your phone", "Rooms, Silo, photos"),
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
             if (Hub.silo.ready) Choice("direct", "Play films in Harbour (trial)", if (Hub.silo.player.on) "On" else "Off") else null,
+            if (Hub.ferry.paired) Choice("live", "Play channels as you browse (trial)", if (!Live.on) "Off" else if (Live.old) "Ferry needs updating" else "On") else null,
             if (Hub.silo.ready && Hub.silo.player.on) Choice("rewind", "After a pause, go back", Rewind.said(Hub.silo.player.rewind)) else null,
             if (FrontDoor.ours(this)) Choice("other", "Use a different home screen") else Choice("ours", "Make Harbour the home screen"))
         return if (newFirst) listOf(version) + rest else rest + version
@@ -488,6 +494,13 @@ class HomeActivity : Activity() {
     private fun set(what: String) {
         if (what == "idle") return chooser.show("idle", "Backgrounds and screensaver", "OK changes one", Chooser.Shape.LIST, idling())
         if (what == "direct") { Hub.silo.player.on = !Hub.silo.player.on; return chooser.update(settingsNow()) }
+        if (what == "live") {
+            Live.on = !Live.on
+            director.again()
+            // Said here and now, rather than nothing ever happening.
+            if (Live.on) Hub.ferry.playable { if (chooser.open && chooser.kind == "settings") chooser.update(settingsNow()) }
+            return chooser.update(settingsNow())
+        }
         if (what == "rewind") { Hub.silo.player.run { rewind = Idling.after(Rewind.ALL, rewind) }; return chooser.update(settingsNow()) }
         if (what == "look") return Hub.updates.look(now = true) { ok ->
             toast.say(if (!ok) "GitHub isn't answering" else if (Hub.updates.ready == null) "This is the latest version" else "Harbour ${Hub.updates.ready!!.version} is ready")
@@ -1097,7 +1110,7 @@ class HomeActivity : Activity() {
         val lift = if (row?.title.isNullOrEmpty()) 0f else -52f * resources.displayMetrics.widthPixels / 1920f
         if (lift != raised) { raised = lift; for (v in arrayOf(headline, tabs)) v.animate().translationY(lift).setStartDelay(0).setDuration(170).setInterpolator(EASE) }
         val card = cards.getOrNull(nav.card) ?: empty(nav.tab)
-        headline.show(if (moving) card.copy(hint = "Left and right move it. OK when it's in place.") else card)
+        headline.show(if (moving) card.copy(hint = "Left and right move it. OK when it's in place.") else if (Live.on && !Kit.young) FerryCards.onAir(card) else card)
         director.about(card, cards.drop((nav.card - 1).coerceAtLeast(0)))
         // The neighbours' lettering and the next row's pictures, so they are there before you are.
         for (i in nav.card - 2..nav.card + 3) cards.getOrNull(i)?.let(Hub.art::lettering)
@@ -1202,11 +1215,14 @@ class HomeActivity : Activity() {
 
     @Volatile private var pressedAt = 0L
     @Volatile private var drawnAt = 0L
+    /** The last press came while a channel was playing. */
+    @Volatile private var overLive = false
 
     private fun timed(e: KeyEvent) { pressedAt = e.eventTime; drawnAt = SystemClock.uptimeMillis() }
 
     private inner class Frames : Window.OnFrameMetricsAvailableListener {
         private val guard = AerialGuard(1000f / 60f)
+        private val liveGuard = AerialGuard(1000f / 60f)
         private var counted = 0L
 
         override fun onFrameMetricsAvailable(w: Window, m: FrameMetrics, dropped: Int) {
@@ -1216,9 +1232,16 @@ class HomeActivity : Activity() {
             if (at != counted && vsync >= drawnAt) {
                 counted = at
                 Hub.presses.add(vsync - at + took)
+                if (overLive) Live.presses.add(vsync - at + took)
             }
             val busy = SystemClock.uptimeMillis() - at < 1_000
-            if (guard.frame(took, backdrop.playing, busy)) {
+            // Leaving a channel counts as much as staying on it.
+            if (liveGuard.frame(took, overLive, busy)) Hub.main.post {
+                Live.on = false
+                director.again()
+                toast.say("Channels slowed the menus here, so they no longer play behind them")
+            }
+            if (guard.frame(took, backdrop.playing && !backdrop.live, busy)) {
                 Hub.prefs.edit().putBoolean("bg.slow", true).apply()
                 Hub.main.post { director.settleForStills() }
             }

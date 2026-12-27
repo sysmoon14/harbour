@@ -8,34 +8,33 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.media.MediaPlayer
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.Looper
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
 import dev.sysmoon.harbour.core.Drift
+import dev.sysmoon.harbour.core.Snag
+import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.ui.Glass
 import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Shade
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /**
- * The background: a still picture, with an aerial underneath it.
+ * The background: a still picture, with an aerial or a channel underneath it.
  *
- * The aerial has its own hardware layer, so its frames never pass through the
+ * What moves has its own hardware layer, so its frames never pass through the
  * app's drawing. The picture covers it while a clip starts or ends, then fades
  * to let it through. A still picture costs nothing once it is drawn.
  */
 class Backdrop(context: Context) : FrameLayout(context) {
     private val still = Still(context)
     private var surface: SurfaceView? = null
-    private var player: AerialPlayer? = null
+    private var player: Clip? = null
 
     init {
         setBackgroundColor(Kit.INK)
@@ -45,8 +44,11 @@ class Backdrop(context: Context) : FrameLayout(context) {
     /** The picture that is up, or is on its way up. */
     val picture: Bitmap? get() = still.now
     val playing: Boolean get() = player?.showing == true
-    /** An aerial is playing, or about to. */
+    /** An aerial or a channel is playing, or about to. */
     val busy: Boolean get() = player != null
+    /** What's playing is a channel. */
+    @Volatile var live = false
+        private set
 
     /**
      * [frosted] is the same picture as seen through glass, [shade] what it needs to be written on, and [drift] how it moves, if it does.
@@ -68,21 +70,70 @@ class Backdrop(context: Context) : FrameLayout(context) {
     /** Starts [file] behind the picture. [ended] runs once, whether it finished or failed. */
     fun play(file: File, ended: (failed: Boolean) -> Unit) {
         stopAerial()
-        val view = surface ?: SurfaceView(context).also {
-            surface = it
-            addView(it, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        }
+        player = AerialPlayer(layer(), file, onFirstFrame = { still.reveal(true); Glass.moving(true) }, onEnd = { failed -> still.reveal(false); Glass.moving(false); ended(failed) }).open()
+    }
+
+    /** Starts a channel behind the picture, which lets it through once there's something to see. [ended] runs at most once, and only if it went by itself. */
+    fun tune(stream: Stream, began: () -> Unit, ended: (Snag) -> Unit) {
+        stopAerial(LEAVING)
+        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(true); began() }, ended).open()
+    }
+
+    private fun layer(): SurfaceHolder {
+        val view = surface ?: SurfaceView(context).also { surface = it; addView(it, 0, whole()) }
+        if (view.layoutParams.width != LayoutParams.MATCH_PARENT || view.layoutParams.height != LayoutParams.MATCH_PARENT) view.layoutParams = whole()
         view.visibility = View.VISIBLE
-        player = AerialPlayer(view.holder, file, onFirstFrame = { still.reveal(true); Glass.moving(true) }, onEnd = { failed -> still.reveal(false); Glass.moving(false); ended(failed) })
+        return view.holder
+    }
+
+    private fun whole() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER)
+
+    /** A squarer picture fills the screen from side to side and loses a little top and bottom: black bars would show behind the menus. */
+    private fun fit(ratio: Float) {
+        val view = surface ?: return
+        if (width == 0 || height == 0) return
+        val screen = width / height.toFloat()
+        view.layoutParams = if (abs(ratio / screen - 1f) < .02f) whole()
+            else if (ratio < screen) LayoutParams(width, (width / ratio).toInt(), Gravity.CENTER)
+            else LayoutParams((height * ratio).toInt(), height, Gravity.CENTER)
     }
 
     /** Gives the video decoder back. Quick to call; the slow part happens on another thread. */
-    fun stopAerial() {
-        still.reveal(false)
+    fun stopAerial(ms: Int = SLOW) {
+        letGo()
+        removeCallbacks(shut)
+        leftAt = 0
+        still.reveal(false, ms)
         Glass.moving(false)
+    }
+
+    private fun letGo() {
+        live = false
         player?.release()
         player = null
     }
+
+    /**
+     * The same for a channel someone is moving on from. Its last picture stays where it is until they've stopped: fading it
+     * redraws the whole screen, and until then the cards that are moving should have the graphics chip to themselves.
+     */
+    fun leave() {
+        val shown = player?.showing == true
+        letGo()
+        if (!shown) { if (leftAt == 0L) stopAerial(LEAVING); return }
+        leftAt = SystemClock.uptimeMillis()
+        postDelayed(shut, REST_MS)
+    }
+
+    /** Another press, so a picture that's been left waits a little longer, though not for ever. */
+    fun press() {
+        if (leftAt == 0L || SystemClock.uptimeMillis() - leftAt > LONGEST_MS) return
+        removeCallbacks(shut)
+        postDelayed(shut, REST_MS)
+    }
+
+    private var leftAt = 0L
+    private val shut = Runnable { stopAerial(LEAVING) }
 
     /** After the picture has covered it, the surface can go too. */
     fun hideSurface() { if (player == null) surface?.visibility = View.GONE }
@@ -90,6 +141,15 @@ class Backdrop(context: Context) : FrameLayout(context) {
     companion object {
         /** A change nobody asked for takes its time. */
         const val SLOW = 900
+        /** A channel's picture comes as soon as it can. */
+        private const val COMING = 450
+        /** Quicker than it came: it's about something you've left. */
+        private const val LEAVING = 300
+        /** The cards have arrived by then. */
+        private const val REST_MS = 200L
+        private const val LONGEST_MS = 1_000L
+        /** Tests have one that only pretends. */
+        internal var make: (Context, SurfaceHolder, Stream, (Float) -> Unit, () -> Unit, (Snag) -> Unit) -> Clip = ::LivePlayer
         private const val DRIFT_MS = 25L
     }
 
@@ -140,7 +200,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
             began(slide)
         }
 
-        fun reveal(aerial: Boolean) = open.to(if (aerial) 1f else 0f)
+        fun reveal(moving: Boolean, ms: Int = SLOW) = open.to(if (moving) 1f else 0f, ms)
 
         override fun hasOverlappingRendering() = false
 
@@ -180,71 +240,40 @@ class Backdrop(context: Context) : FrameLayout(context) {
     }
 }
 
-/** One muted clip on one surface. Every MediaPlayer call happens on its own thread, because release can take a while. */
+/** One muted clip from a file. */
 private class AerialPlayer(
-    private val holder: SurfaceHolder,
+    holder: SurfaceHolder,
     private val file: File,
     private val onFirstFrame: () -> Unit,
     private val onEnd: (failed: Boolean) -> Unit,
-) : SurfaceHolder.Callback {
-    @Volatile var showing = false
-        private set
-    @Volatile private var over = false
+) : Clip(holder) {
     private var media: MediaPlayer? = null
 
-    init {
-        holder.addCallback(this)
-        if (holder.surface?.isValid == true) start()
-    }
-
-    override fun surfaceCreated(holder: SurfaceHolder) = start()
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-
-    /** The surface is about to vanish: wait briefly so the decoder never draws into nothing. */
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
-        val done = CountDownLatch(1)
-        release { done.countDown() }
-        done.await(150, TimeUnit.MILLISECONDS)
-    }
-
-    private fun start() {
-        worker.post {
-            if (over || media != null) return@post
-            val m = MediaPlayer()
-            media = m
-            try {
-                m.setSurface(holder.surface)
-                m.setDataSource(file.path)
-                m.setVolume(0f, 0f)
-                m.setOnInfoListener { _, what, _ ->
-                    if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) main.post { if (!over) { showing = true; onFirstFrame() } }
-                    false
-                }
-                m.setOnCompletionListener { finish(false) }
-                m.setOnErrorListener { _, _, _ -> finish(true); true }
-                m.setOnPreparedListener { it.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING); it.start() }
-                m.prepareAsync()
-            } catch (e: Exception) {
-                finish(true)
+    override fun begin() {
+        if (media != null) return
+        val m = MediaPlayer()
+        media = m
+        try {
+            m.setSurface(holder.surface)
+            m.setDataSource(file.path)
+            m.setVolume(0f, 0f)
+            m.setOnInfoListener { _, what, _ ->
+                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) main.post { if (!over) { showing = true; onFirstFrame() } }
+                false
             }
+            m.setOnCompletionListener { finish(false) }
+            m.setOnErrorListener { _, _, _ -> finish(true); true }
+            m.setOnPreparedListener { it.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING); it.start() }
+            m.prepareAsync()
+        } catch (e: Exception) {
+            finish(true)
         }
+    }
+
+    override fun end() {
+        media?.release()
+        media = null
     }
 
     private fun finish(failed: Boolean) { main.post { if (!over) { showing = false; onEnd(failed) } } }
-
-    fun release(then: () -> Unit = {}) {
-        over = true
-        showing = false
-        holder.removeCallback(this)
-        worker.post {
-            runCatching { media?.release() }
-            media = null
-            then()
-        }
-    }
-
-    private companion object {
-        val main = Handler(Looper.getMainLooper())
-        val worker = Handler(HandlerThread("aerial").apply { start() }.looper)
-    }
 }

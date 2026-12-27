@@ -1,5 +1,18 @@
 # Changes
 
+## 0.14.0: Channels as you browse
+
+Stop on a channel and it plays behind the menus, silently. Press OK and Ferry opens it with sound, as before.
+
+- It's a trial, so it's off until you turn on **Play channels as you browse (trial)** from the gear at the top.
+- It needs Ferry 0.10.0 on the same TV. Settings say so if yours is older.
+- What's on is now the headline, with the channel above it.
+- Only one channel plays at a time. It stops as soon as you move on, before anything else opens, when the screensaver starts, and after three minutes without a press.
+- If your TV account's streams are all in use, the background stays as it was. While a channel plays here it does count as one of them.
+- 4K and HDR streams are left alone, so the TV doesn't switch modes as you browse. It isn't on a child's screen.
+- Button presses come first. Moving on never waits for the channel, for Ferry or for your provider, and nothing behind the cards changes until you've stopped.
+- If it slows the menus on a TV, Harbour turns it off there and says so. The set-up page on your phone says how quickly channels appear, and how quickly presses are answered with one playing.
+
 ## 0.13.0: Who's in the scene
 
 Pause something in Harbour and press Up twice: whoever is in the scene now comes first, with the rest of the cast behind them.

@@ -189,6 +189,14 @@ Ferry's favourites show their badges, what's on now and how far through it is. T
 
 Under them, **Popular now** has what plenty of people are probably watching: big football matches being played, then the UK's most watched channels. It needs a Ferry with `/api/popular/now`. It goes by which channels the country watches most, not by live viewing figures, and isn't shown on a child's profile.
 
+**Channels as you browse (trial).** Turn on **Play channels as you browse (trial)** from the gear at the top. Stop on a channel and it plays behind the menus, silently, with what's on as the headline. OK still opens it in Ferry, with sound. It needs a Ferry with `/api/channels/<id>/stream`; settings say so if yours is older.
+
+* It uses one of your TV account's streams while it plays, and only ever one. It's let go the moment you move on, before Ferry or anything else opens, when the screensaver starts, and after three minutes without a press.
+* Before taking one, Ferry checks with your provider that there's a stream to spare, and trusts a yes for a minute. If they're all in use, or a channel won't play, the background just stays as it was. While a channel does play here it counts as one of your streams: on an account with two, with somebody watching on another TV, a third TV would be turned away until this one lets go.
+* 4K and HDR streams are left alone, as they would switch the TV to HDR and back. If a channel has another stream, that one plays.
+* It isn't on a child's screen, and it doesn't play behind search.
+* The phone page says how long channels take to appear, how quickly presses are answered with one playing, and what last went wrong.
+
 ## Your apps
 
 * Hold OK on an app to move it, take it off the row, change its picture, or see its Android settings.
@@ -283,7 +291,8 @@ Only the TV's own command line may use these. Other apps can't, and saved keys a
 * A skip hangs up on what was being fetched instead of waiting for it, and the next piece comes down a line that was opened when you pressed the button.
 * Each update tells Android which parts of Harbour to get ready as it goes on, as the Play Store does. Otherwise a new version would be slower to open until Android got round to it, some night soon.
 * Aerials play on their own video layer behind the menus, wait until the menus have dimmed, and are let go before another app opens.
-* If aerials slow the menus on a TV, Harbour goes back to photos there by itself.
+* A channel behind the menus has that same layer. Ferry is asked what to play a quarter of a second after you stop, and it starts at half a second, so going along a row opens nothing. Leaving one drops its stream at once but leaves its last picture where it is until you've stopped, so the cards have the graphics chip to themselves while they move. Asking Ferry has threads of its own, so if it's slow nothing you press waits for it. Only a few seconds of it are ever held in memory, and its sound isn't even decoded.
+* If aerials slow the menus on a TV, Harbour goes back to photos there by itself. If channels do, it turns them off and says so.
 * The phone page shows the measured time from press to picture.
 
 Backgrounds use at most 700 MB, or a tenth of the free space if that is less.

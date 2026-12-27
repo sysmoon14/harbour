@@ -123,7 +123,7 @@ a{color:var(--gold)}pre{white-space:pre-wrap;word-break:break-all;background:var
 <details id="d-home"><summary><h2>Home button</h2><span class="tag" id="t-home"></span></summary><div><p>A tap comes back here from any app, and holding it opens your room's controls over whatever is on. Turn on Harbour in the TV's accessibility settings, or send this from a computer. It keeps any other accessibility apps you use.</p>
 <pre>adb shell 'S=dev.sysmoon.harbour/.RemoteService; C=$(settings get secure enabled_accessibility_services); case "$C" in *$S*) ;; null|"") settings put secure enabled_accessibility_services $S ;; *) settings put secure enabled_accessibility_services "$C:$S" ;; esac; settings put secure accessibility_enabled 1'</pre></div></details>
 
-<details id="d-new"><summary><h2>Updates and speed</h2><span class="tag" id="t-new"></span></summary><div><p id="version"></p><label class="pick first"><input type="checkbox" id="early"><span>Get new versions here first, to try them out before the other TVs</span></label><p id="speed"></p></div></details>
+<details id="d-new"><summary><h2>Updates and speed</h2><span class="tag" id="t-new"></span></summary><div><p id="version"></p><label class="pick first"><input type="checkbox" id="early"><span>Get new versions here first, to try them out before the other TVs</span></label><p id="speed"></p><p id="live"></p></div></details>
 </div>
 <div id="toast" role="status"></div></main>
 <script>
@@ -213,6 +213,9 @@ function show(s) {
   $('version').textContent = 'This TV has Harbour ' + s.version + '.' + (s.newer ? ' ' + s.newer + ' is ready: on the TV, open settings and choose Update.' : '');
   tag('t-new', !!s.newer, s.newer + ' is ready', ''); $('early').checked = s.early;
   $('speed').textContent = s.speed.count < 20 ? 'Move around the home screen for a bit, then look here to see how quick it is.' : 'Half of presses are drawn within ' + Math.round(s.speed.typical) + ' ms and 95% within ' + Math.round(s.speed.slow) + ' ms.';
+  const l = s.live, secs = ms => (ms / 1000).toFixed(1) + ' s';
+  $('live').hidden = !l.on;
+  $('live').textContent = l.old ? 'Channels can\u2019t play as you browse until Ferry on this TV is updated.' : (l.count ? 'Channels as you browse: ' + l.count + ' played since Harbour started. Half had a picture within ' + secs(l.typical) + ' of stopping on them, and 95% within ' + secs(l.slow) + '.' : 'Channels as you browse: none have played since Harbour started.') + (l.count && l.presses.count > 19 ? ' With one playing, half of presses are drawn within ' + Math.round(l.presses.typical) + ' ms and 95% within ' + Math.round(l.presses.slow) + ' ms.' : '') + (l.note ? ' Last problem: ' + l.note + '.' : '');
 }
 
 // Room controls.

@@ -8,7 +8,10 @@ import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.LiveTv
 import dev.sysmoon.harbour.core.Row
+import dev.sysmoon.harbour.core.Snag
+import dev.sysmoon.harbour.core.Stream
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -65,6 +68,32 @@ class FerryLink {
 
     private fun at(t: Long): String = clock.format(Date(t))
     private fun ringed(cards: List<Card>, now: Long) = bells?.takeIf { !Hub.silo.young }?.let { FerryCards.ring(cards, it, now, ::at) } ?: cards
+
+    // Channels playing in Harbour itself.
+
+    val paired get() = token.isNotEmpty()
+
+    /** What to play for a channel, leaving out what has been [tried], or why there is nothing. Ferry only ever says so to apps on this TV. */
+    fun stream(card: Card, tried: List<String>, still: () -> Boolean, found: (Stream?, Snag?) -> Unit) = Hub.tuner.execute {
+        if (!still()) return@execute
+        val (stream, snag) = if (!paired) null to Snag.SILENT else try {
+            LiveTv.of(Net.text("$BASE/api/channels/${id(card)}/stream?max=1080" + tried.joinToString("") { "&skip=" + android.net.Uri.encode(it) }, auth, readTimeout = LONGEST_MS))
+        } catch (e: Exception) {
+            null to if ((e as? HttpFailure)?.code == 404) Snag.OLD else Snag.SILENT
+        }
+        Hub.main.post { if (still()) found(stream, snag) }
+    }
+
+    /** Finds out whether the Ferry here is new enough to ask. */
+    fun playable(known: () -> Unit) = Hub.tuner.execute {
+        val old = try { Net.text("$BASE/api/channels/-/stream", auth, readTimeout = LONGEST_MS); false } catch (e: Exception) { (e as? HttpFailure)?.code == 404 }
+        Hub.main.post { dev.sysmoon.harbour.bg.Live.old = old; known() }
+    }
+
+    /** The provider hasn't got one Ferry named, so it can stop putting it first. */
+    fun failed(card: Card, stream: Stream) = Hub.background("A channel's stream") {
+        Net.text("$BASE/api/channels/${id(card)}/stream/failed", auth, JSONObject().put("stream", stream.id))
+    }
 
     // Reminders. Ferry keeps them, so they are the same whether they were set here or in its guide.
 
@@ -141,6 +170,8 @@ class FerryLink {
 
     companion object {
         const val POPULAR = "popular"
+        /** Longer than this to say what to play, and it isn't going to. */
+        private const val LONGEST_MS = 6_000
         @JvmField var BASE = "http://127.0.0.1:8765"
     }
 }
