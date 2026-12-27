@@ -125,7 +125,7 @@ class Art(context: Context) : Pictures {
         val name = name("$MAKE $key")
         for (named in listOf(true, false)) {
             val file = File(ready, name + if (named) ".named" else ".plain")
-            if (file.exists()) runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) }.onSuccess { return Drawn(it, named) }.onFailure { file.delete() }
+            if (file.exists()) runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) }.onSuccess { wanted(file); return Drawn(it, named) }.onFailure { file.delete() }
         }
         val made = make() ?: return null
         if (keep(made)) Hub.io.execute { runCatching { store(File(ready, name + if (made.named) ".named" else ".plain"), made.bitmap, clear) } }
@@ -145,10 +145,13 @@ class Art(context: Context) : Pictures {
     /** The same for a face. */
     fun faceFile(p: Profile): File? = if (p.picture.isEmpty()) null else kept("face:" + p.avatar) { round(save(p.avatar, p.picture)) }
 
-    private fun kept(key: String, make: () -> Bitmap): File? = runCatching { File(ready, name("$MAKE $key") + ".named").also { if (!it.exists()) store(it, make(), clear = true) } }.getOrNull()
+    private fun kept(key: String, make: () -> Bitmap): File? = runCatching { File(ready, name("$MAKE $key") + ".named").also { if (it.exists()) wanted(it) else store(it, make(), clear = true) } }.getOrNull()
 
     private fun name(key: String) = MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
-    private fun prune(where: File, most: Int) { where.listFiles()?.let { l -> if (l.size > most) l.sortedBy { it.lastModified() }.take(most / 3).forEach { it.delete() } } }
+    /** Too many, and those nobody has wanted for longest go. Without this it was the oldest, which are what is on the home screen every day. */
+    private fun wanted(file: File) { file.setLastModified(System.currentTimeMillis()) }
+    /** Each time is read once: another worker may be changing them, and a sort that sees one change gives up. */
+    private fun prune(where: File, most: Int) { where.listFiles()?.let { l -> if (l.size > most) l.map { it to it.lastModified() }.sortedBy { it.second }.take(most / 3).forEach { it.first.delete() } } }
 
     /** A card and its lettering often want the same file at the same moment. One fetches it and the other waits. */
     private val doors = Array(16) { Any() }
@@ -156,7 +159,8 @@ class Art(context: Context) : Pictures {
     private fun save(key: String, url: String): File {
         val file = File(dir, name(key))
         synchronized(doors[key.hashCode().mod(doors.size)]) {
-            if (!file.exists()) {
+            if (file.exists()) wanted(file)
+            else {
                 dir.mkdirs()
                 if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
                 prune(dir, 500)

@@ -8,9 +8,21 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import dev.sysmoon.harbour.bg.Backdrop
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Sign
+import dev.sysmoon.harbour.core.Weather
+import dev.sysmoon.harbour.link.Profile
+import dev.sysmoon.harbour.ui.Drawn
+import dev.sysmoon.harbour.ui.Headline
 import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Layer
+import dev.sysmoon.harbour.ui.Pictures
+import dev.sysmoon.harbour.ui.Rail
 import dev.sysmoon.harbour.ui.Scrim
 import dev.sysmoon.harbour.ui.Shade
+import dev.sysmoon.harbour.ui.Tabs
+import dev.sysmoon.harbour.ui.TopBar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,5 +82,53 @@ class FadesTest {
         pass(300); val half = look(scrim); looper.idle(); assertEquals(View.LAYER_TYPE_NONE, scrim.layerType); assertFalse(half.sameAs(dark))
         pass(900); look(scrim); looper.idle(); assertEquals(View.LAYER_TYPE_HARDWARE, scrim.layerType)
         scrim.to(Shade.DARK, 300); pass(400); look(scrim); looper.idle(); assertEquals(View.LAYER_TYPE_HARDWARE, scrim.layerType); assertTrue("just as it was", look(scrim).sameAs(dark))
+    }
+
+    private class Shown(var words: Bitmap? = null, var face: Bitmap? = null) : Pictures {
+        override fun card(card: Card): Drawn? = null
+        override fun lettering(card: Card) = words
+        override fun coming(card: Card) = false
+        override fun face(profile: Profile) = face
+    }
+
+    /** Android draws again whatever is under a layer that changes, so those on the home screen keep to their own part of it, and are cut off at its edge. */
+    @Test fun `a layer that keeps to its own part of the screen has room for everything it draws`() {
+        val long = Card("a", CardKind.TITLE, "The Extraordinarily Long and Winding Journey of the Lighthouse Keeper's Youngest Daughter", "Silo", "2021 \u00b7 1 h 36 min \u00b7 PG", "OK plays it. Hold OK for more.", progress = .4f, quality = listOf("4K", "Dolby Vision", "Atmos"))
+        val short = long.copy(id = "b", title = "Bluey", now = "Bluey gets by", mark = Sign.ASKED)
+        val rows = listOf(long, short, long.copy(id = "c", kind = CardKind.CHANNEL, big = "BBC One"), long.copy(id = "d", kind = CardKind.WISH, mark = Sign.WANT), long.copy(id = "e", kind = CardKind.INPUT))
+        fun part(what: String, layer: Layer, part: IntRange) {
+            layer.dress()
+            a.setContentView(layer, FrameLayout.LayoutParams(1920, 1080)); looper.idle()
+            val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+            // The first look sets things moving, and the last is of where they end up. Nothing is cut off here, so it all shows.
+            repeat(3) { b.eraseColor(0); layer.draw(Canvas(b).apply { translate(0f, layer.top.toFloat()) }); pass(500) }
+            assertEquals("$what takes up no more of the screen than it needs", part, layer.top..layer.bottom)
+            val line = IntArray(1920)
+            val inked = (0 until 1080).filter { y -> b.getPixels(line, 0, 1920, 0, y, 1920, 1); line.any { it != 0 } }
+            assertTrue("$what draws something", inked.isNotEmpty())
+            assertTrue("$what draws from ${inked.first()} to ${inked.last()}, and has $part", inked.first() > layer.top && (inked.last() < layer.bottom - 1 || layer.bottom == 1080))
+        }
+        try {
+            for (young in listOf(false, true)) {
+                Kit.dress(young)
+                val who = if (young) "a child's " else "the "
+                for (at in 0 until TopBar.COUNT) part("${who}top bar", TopBar(a, Shown()).apply { profile = Profile("p", "Ana Lee", false); day = "Wednesday 30 September"; time = "20:08"; weather = Weather("sun", "17\u00b0 Sunny"); news = true; focused = at }, 0..240)
+                for (words in listOf(null, Bitmap.createBitmap(640, 180, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) })) for (card in listOf(long, short, long.copy(id = "m", kind = CardKind.MATCH, source = "Premier League")))
+                    part("${who}headline", Headline(a, Shown(words)).apply { show(card); silent = true }, 200..700)
+                for (hot in listOf(true, false)) for (tab in 0..2) part("${who}tabs", Tabs(a, listOf("Carry on", "Live TV", "Library")).apply { show(tab, hot) }, 660..770)
+                for (at in rows.indices) part("${who}row", Rail(a, Shown()).apply { show(rows, "Recently added", at, hot = true, jump = true) }, 690..1080)
+            }
+        } finally { Kit.dress(false) }
+    }
+
+    @Test fun `the top of the screen is drawn again for a face that has come, and not otherwise`() {
+        val shown = Shown()
+        val top = TopBar(a, shown).apply { profile = Profile("p", "Ana Lee", false, "upload:a", "http://x/a.png") }
+        a.setContentView(top, FrameLayout.LayoutParams(1920, 1080)); looper.idle()
+        fun again(): Boolean { look(top); shadowOf(top).clearWasInvalidated(); top.look(); return shadowOf(top).wasInvalidated() }
+        assertTrue("it hasn't come yet, so it's worth another look", again())
+        shown.face = picture(Color.RED)
+        assertFalse("it has", again())
+        top.profile = Profile("q", "Nell", false); assertFalse("someone who hasn't got one", again())
     }
 }

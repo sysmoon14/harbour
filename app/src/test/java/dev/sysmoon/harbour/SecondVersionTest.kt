@@ -305,6 +305,27 @@ class SecondVersionTest {
         assertThrows(IllegalArgumentException::class.java) { Courier.send("8.8.8.8", key) }
     }
 
+    @Test fun `with too many pictures kept, those nobody has wanted for longest go first`() {
+        val ready = File(Hub.app.cacheDir, "ready")
+        val art = Art(Hub.app)
+        val card = Card("t", CardKind.TITLE, "The Grinch", "Silo", art = "${web.url}/still.png", logo = "${web.url}/grinch.png")
+        until("a card made") { art.card(card) != null }
+        until("and kept") { ready.list().orEmpty().any { it.endsWith(".named") } }
+        val everyday = ready.listFiles()!!.single { it.name.endsWith(".named") }
+        val lettering = art.lettering(card.logo)!!
+        // Both are months old, and everything since is newer.
+        val then = everyday.lastModified() / 1000 * 1000 - 90L * 24 * 3600_000
+        everyday.setLastModified(then); lettering.setLastModified(then)
+        repeat(600) { n -> File(ready, "$n.plain").apply { writeBytes(byteArrayOf(1)); setLastModified(then + 1000L * (n + 1)) } }
+        // The TV has been off, and they are the first things anyone sees.
+        art.trim(); until("the card again") { art.card(card) != null }
+        assertEquals(lettering, art.lettering(card.logo))
+        // One more than there's room for.
+        assertNotNull(art.lettering("${web.url}/four.png"))
+        assertFalse("the oldest has gone", File(ready, "0.plain").exists()); assertTrue("but not the newest", File(ready, "599.plain").exists())
+        assertTrue("nor what is used every day", everyday.exists() && lettering.exists())
+    }
+
     @Test fun `set-up over adb is for the shell only, and never gives a token back`() {
         Hub.prefs.edit().putString("ha.url", "http://ha").putString("ha.token", "SECRET").commit()
         val p = Robolectric.setupContentProvider(ShellProvider::class.java)

@@ -1268,7 +1268,7 @@ class HomeActivity : Activity() {
         top.profile = Hub.silo.profile
         top.weather = Hub.house.weather
         top.news = Hub.updates.ready != null
-        top.invalidate()
+        top.look()
         corner.lit = f.zone == Zone.CORNER
         top.focused = if (f.zone == Zone.TOP) f.index else -1
         tabs.show(nav.tab, f.zone == Zone.TABS, gone)

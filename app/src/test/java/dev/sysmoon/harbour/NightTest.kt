@@ -673,6 +673,22 @@ class NightTest {
     }
     private fun a11y() = org.robolectric.RuntimeEnvironment.getApplication()
 
+    @Test fun `moving along a row leaves the top of the screen as it is`() {
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        a.key(up, right, right, down); shot(root, "n1-still")
+        // By name, as the other channels have a row of their own.
+        fun layer(name: String) = shadowOf(HomeActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(a) as View)
+        val top = layer("top"); val rail = layer("rail"); val tabs = layer("tabs")
+        val was = find(root, dev.sysmoon.harbour.ui.TopBar::class.java).time
+        for (v in listOf(top, rail, tabs)) v.clearWasInvalidated()
+        a.key(right)
+        assertTrue("the row moves", rail.wasInvalidated()); assertFalse("the tabs don't", tabs.wasInvalidated())
+        assertTrue("nor does the top", !top.wasInvalidated() || find(root, dev.sysmoon.harbour.ui.TopBar::class.java).time != was)
+        a.key(up); assertTrue("the tabs light up", tabs.wasInvalidated())
+        a.key(up); assertTrue("and then the top", top.wasInvalidated())
+        c.pause().stop().destroy()
+    }
+
     @Test fun `asked and not answered, it is asked again wherever home opens next`() {
         letMumIn()
         Hub.askWho = true
