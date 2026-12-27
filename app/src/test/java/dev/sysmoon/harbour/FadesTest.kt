@@ -30,6 +30,7 @@ import dev.sysmoon.harbour.ui.Tabs
 import dev.sysmoon.harbour.ui.TopBar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -156,10 +157,11 @@ class FadesTest {
             fun kept() = (DetailsPage::class.java.getDeclaredField("kept").apply { isAccessible = true }.get(page) as RenderNode).hasDisplayList()
             fun apart(x: Bitmap, y: Bitmap) = (0 until 1080 step 9).maxOf { v -> (0 until 1920 step 7).maxOf { u -> val p = x.getPixel(u, v); val q = y.getPixel(u, v); maxOf(abs(Color.red(p) - Color.red(q)), abs(Color.green(p) - Color.green(q)), abs(Color.blue(p) - Color.blue(q))) } }
             assertTrue(apart(drawn(), shown()) <= 2); assertTrue(kept())
-            // Another picture of it has come, and then they've gone.
+            // Another picture of it has come, and nothing was drawn while it did. Then they've gone.
             page.picture(page.now!!, art.copy(Bitmap.Config.ARGB_8888, true).apply { eraseColor(Color.BLUE) })
-            shown(); pass(400); assertTrue(apart(drawn(), shown()) <= 2); assertTrue("it's the new one", Color.blue(shown().getPixel(1800, 300)) > 200)
+            pass(2_000); assertTrue(apart(drawn(), shown()) <= 2); assertTrue("it's the new one", Color.blue(shown().getPixel(1800, 300)) > 200)
             page.close(); shown(); pass(400); shown(); assertFalse("nothing is kept for a page that's closed", kept())
+            assertNull("nor is its picture", DetailsPage::class.java.getDeclaredField("holds").apply { isAccessible = true }.get(page))
             chip.destroy()
         }
     }
