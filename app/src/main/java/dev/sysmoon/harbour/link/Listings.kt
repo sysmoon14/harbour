@@ -29,6 +29,9 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     /** A category of the provider's own, while it's the one being looked at. It isn't among the lists otherwise. */
     private var extra: Group? = null
     private var asked = 0L
+    /** Opened before there were any channels, so there was nowhere to put the highlight, and what it was to be on. */
+    private var early = false
+    private var sought: String? = null
 
     /** Everything again, with what's here staying up until it comes. */
     fun refresh() {
@@ -53,11 +56,13 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     /** On its way in: at what's on now, on [channel] if there is one, or at the top of [list]. */
     fun open(channel: String?, list: String? = null) {
         nav.toNow()
+        early = nav.rows.isEmpty()
+        sought = null
         if (list != null) {
             if (nav.choose(list)) load(afresh = true, on = null)
             nav.choose(false)
         } else if (channel == null || !nav.find(channel)) {
-            if (channel != null) seek(channel)
+            if (channel != null) { if (kept.isEmpty()) sought = channel else seek(channel) }
             nav.choose(false)
         }
         refresh()
@@ -66,6 +71,8 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
 
     fun move(dir: Dir): Boolean {
         val was = nav.group?.id
+        early = false
+        sought = null
         if (!nav.move(dir)) return false
         if (nav.group?.id != was) load(afresh = true)
         want()
@@ -85,6 +92,16 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     fun seek(channel: String) {
         val list = kept.entries.firstOrNull { (id, all) -> id != RECENT && all.any { it.id == channel } }?.key ?: ALL
         if (nav.choose(list)) load(afresh = true, on = channel)
+    }
+
+    /** The first channels are here. */
+    private fun settle() {
+        if (!early || nav.rows.isEmpty()) return
+        val c = sought
+        sought = null
+        if (c != null && !nav.find(c)) { val list = nav.group?.id; seek(c); if (nav.group?.id != list && nav.dial?.id != c) return }
+        early = false
+        nav.choose(false)
     }
 
     fun tick(was: Long) { nav.tick(was); want() }
@@ -108,7 +125,7 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
             val all = it.stations(list);
             {
                 kept[list] = all
-                if (nav.group?.id == list) { nav.setRows(all, if (afresh && had == null) on else nav.dial?.id, afresh = afresh && had == null); want() }
+                if (nav.group?.id == list) { nav.setRows(all, if (afresh && had == null) on else nav.dial?.id, afresh = afresh && had == null); settle(); want() }
             }
         }
         changed()

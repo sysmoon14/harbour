@@ -162,7 +162,7 @@ class LiveBehindTest {
 
     @Test fun `it is let go when something else opens, and joined again on the way back`() {
         watching()
-        c.pause()
+        c.pause(); looper.idle()
         assertTrue(played[0].gone)
         pass(5_000)
         assertEquals("nothing plays behind another app", 1, played.size)

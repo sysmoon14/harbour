@@ -56,7 +56,10 @@ http://tv/live/a/b/3.ts
     private val guide get() = """<tv><channel id="bbc1.uk"><display-name>BBC One</display-name></channel><channel id="itv1.uk"><display-name>ITV1</display-name></channel>
 <programme start="${xml(began)}" stop="${xml(began + hour)}" channel="bbc1.uk"><title>The Repair Shop</title></programme>
 <programme start="${xml(began + hour)}" stop="${xml(began + 2 * hour)}" channel="bbc1.uk"><title>The News</title></programme>
-<programme start="${xml(began)}" stop="${xml(began + 2 * hour)}" channel="itv1.uk"><title>$title</title></programme></tv>"""
+<programme start="${xml(began)}" stop="${xml(began + 2 * hour)}" channel="itv1.uk"><title>$title</title></programme>
+${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop="${xml(began + (it + 1) * hour)}" channel="bbc1.uk"><title>The Archers</title></programme>""" }}</tv>"""
+    /** How many hours on from the start this is on again. */
+    private var daily = emptyList<Int>()
     /** Leeds are playing Everton on ITV1, and Arsenal play Chelsea on Channel 4 tomorrow. */
     @Volatile private var goals = 1
     private fun club(home: Boolean, id: String, name: String, score: Int) = """{"homeAway":"${if (home) "home" else "away"}","score":"$score","team":{"id":"$id","displayName":"$name","shortDisplayName":"${name.substringBefore(' ')}","logo":"http://x/$id.png"}}"""
@@ -140,6 +143,24 @@ http://tv/live/a/b/3.ts
             Hub.live.own.ask { setHome(dev.sysmoon.harbour.tv.data.MqttConfig()) }
             until("and says so when it goes") { broker.kept["ferry/aaaa1111/availability"] == "offline" }
         } finally { broker.close(); org.robolectric.Shadows.shadowOf(Hub.app.packageManager).removePackage("dev.sysmoon.ferry") }
+    }
+
+    @Test fun `every episode, or just the one, and none that have been`() {
+        daily = listOf(3, 5, 27)
+        val tv = Hub.live.own
+        tv.start()
+        until("the guide") { Hub.live.here && tv.listings(listOf("bbc1.uk"), began, began + 48 * hour)["bbc1.uk"].orEmpty().size == 5 }
+        val bbc = tv.stations("all").first { it.name == "BBC One" }
+        until("what came from Ferry") { tv.bells().size == 1 }; tv.remind(bbc.id, began + hour, false); until("nothing set") { tv.bells().isEmpty() }
+        fun set() = tv.bells().filter { it.title == "The Archers" }.map { ((it.start - began) / hour).toInt() to it.every }.sortedBy { it.first }
+        val first = began + 3 * hour
+        tv.remind(bbc.id, first, true); until("one") { set() == listOf(3 to false) }
+        tv.every(bbc.id, first, true); until("all of them") { set() == listOf(3 to true, 5 to true, 27 to true) }
+        assertTrue("and the guide says so", tv.later(bbc.id).filter { it.title == "The Archers" }.all { it.bell })
+        assertEquals("which is one thing to take off", 1, tv.ask { rules.rules.value }.size)
+        tv.remind(bbc.id, began + 5 * hour, false); until("not that one") { set() == listOf(3 to true, 27 to true) }
+        tv.every(bbc.id, first, false); until("none") { set().isEmpty() && tv.ask { rules.rules.value }.isEmpty() }
+        assertEquals("what's on after it", "The News", tv.follows(bbc.id, began + hour)?.title)
     }
 
     /** Where Ferry was told Home Assistant is. */

@@ -1,6 +1,6 @@
 # Harbour
 
-A small home screen for Android TV. It brings together what's next in Silo and its collections, live TV in Ferry, your apps, and this room's lights, heating and cameras from Home Assistant. Silo and Ferry stay as their own apps; Harbour opens the right thing in them. It can also play Silo's films itself, as a trial.
+A small home screen for Android TV. It brings together what's next in Silo and its collections, live TV, your apps, and this room's lights, heating and cameras from Home Assistant. Live TV is all in Harbour. Silo stays as its own app, and Harbour opens the right thing in it, or plays its films itself, as a trial.
 
 This is a test version. It works on Android 9 and later.
 
@@ -16,7 +16,7 @@ adb shell am start -n dev.sysmoon.harbour/.HomeActivity
 
 The first install can also be the `harbour.apk` from this page's releases. After that Harbour updates itself.
 
-Press OK on "Connect Silo". The TV shows a code: point your phone's camera at it and you're in, ready to connect Home Assistant, Silo, Ferry and Immich. There is an address and a PIN to type instead if you'd rather.
+Press OK on "Connect Silo". The TV shows a code: point your phone's camera at it and you're in, ready to connect Home Assistant, Silo, live TV and Immich. There is an address and a PIN to type instead if you'd rather.
 
 The page saves each change as you make it. It closes when the TV leaves the set-up screen, unless you turn on **Keep the page on**, there or on the phone. Then you can go back to the home screen and watch your changes appear. It stays on, even through a restart, until you turn it off, and anyone who has scanned the code can use it until then.
 
@@ -63,11 +63,11 @@ The phone page can also give a child's profile only Silo: no Live TV, no Apps, a
 
 ## Search
 
-The magnifying glass at the top, or the remote's search button. Results come as you type or speak: Silo's films and shows for whoever is watching, Ferry's channels, and apps on the TV.
+The magnifying glass at the top, or the remote's search button. Results come as you type or speak: Silo's films and shows for whoever is watching, channels, and apps on the TV.
 
 To speak, press the microphone under the letters and wait for **Listening**. The words appear as you say them. Android asks the first time whether Harbour may use the microphone. Harbour only listens while the microphone is lit, keeps nothing, and leaves turning speech into words to the TV's own voice service, which is usually Google's.
 
-Under those, **On TV** is what Ferry's guide has by that name, on now or coming up, on the channels you show in Ferry. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. This needs Ferry 0.9.0 or later, and it's never on a child's screen.
+Under those, **On TV** is what the guide has by that name, on now, coming up, or already shown on a channel that keeps recordings. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. It's never on a child's screen.
 
 ## Playing on the right profile
 
@@ -186,27 +186,82 @@ Harbour looks at Home Assistant's history to tell a card that turned the TV on f
 
 ## Live TV
 
-Ferry's favourites show their badges, what's on now and how far through it is. The programme needs a Ferry with `/api/favourites/now`; an older one shows just the channels.
+Harbour plays your channels itself, from an M3U playlist or an Xtream login, and BBC iPlayer's live channels if you add them. Press OK on **Set up live TV** and point your phone at the code. Everything about it is on that page, and changes show on the TV straight away.
 
-**TV guide** is just before your first channel: the highlight starts on the channel, and one press to the left is the guide. A Guide button on the remote opens it from anywhere in Harbour.
+If Ferry is already on the TV and paired, Harbour brings everything across from it once, and Ferry can then be uninstalled.
 
-Under them, **Popular now** has what plenty of people are probably watching: big football matches being played, then the UK's most watched channels. It needs a Ferry with `/api/popular/now`. It goes by which channels the country watches most, not by live viewing figures, and isn't shown on a child's profile.
+### On the home screen
 
-**Channels as you browse (trial).** Turn on **Play channels as you browse (trial)** from the gear at the top. Stop on a channel and it plays behind the menus, silently, with what's on as the headline. OK still opens it in Ferry, with sound. It needs a Ferry with `/api/channels/<id>/stream`; settings say so if yours is older.
+* Your channels come first, with their badges, what's on, how far through it is and what's next. Hold OK on one for what's on later, and OK on a programme there sets a reminder.
+* **TV guide** is just before your first channel: the highlight starts on the channel, and one press to the left is the guide. A Guide button on the remote opens it from anywhere in Harbour.
+* Under them, **Popular now** has what plenty of people are probably watching: big football matches being played, then the UK's most watched channels. It goes by which channels the country watches most, not by live viewing figures, and isn't shown on a child's profile.
+* Every group you use has a row of its own below that.
 
-* It uses one of your TV account's streams while it plays, and only ever one. It's let go the moment you move on, before Ferry or anything else opens, when the screensaver starts, and after three minutes without a press.
-* Before taking one, Ferry checks with your provider that there's a stream to spare, and trusts a yes for a minute. If they're all in use, or a channel won't play, the background just stays as it was. While a channel does play here it counts as one of your streams: on an account with two, with somebody watching on another TV, a third TV would be turned away until this one lets go.
+Stop on a channel and it plays behind the menus, silently, with what's on as the headline. **Play channels as you browse**, under **Live TV** in settings, turns that off.
+
+* It uses one of your TV account's streams while it plays, and only ever one. It's let go the moment you move on, before anything else opens, when the screensaver starts, and after three minutes without a press.
+* Before taking one, Harbour checks with your provider that there's a stream to spare, and trusts a yes for a minute. If they're all in use, or a channel won't play, the background just stays as it was. While a channel does play here it counts as one of your streams: on an account with two, with somebody watching on another TV, a third TV would be turned away until this one lets go.
 * 4K and HDR streams are left alone, as they would switch the TV to HDR and back. If a channel has another stream, that one plays.
 * It isn't on a child's screen, and it doesn't play behind search.
 * The phone page says how long channels take to appear, how quickly presses are answered with one playing, and what last went wrong.
 
-**Live TV without Ferry (trial).** Turn on **Live TV without Ferry (trial)** from the gear at the top, and channels play in Harbour itself. Your playlists, logins, favourites, their order, picked streams and reminders are copied from the Ferry on the same TV, and copied again when they change there. Harbour then has its own channels and guide, and goes on working if Ferry is closed or removed. Keep Ferry for now, though: the full TV guide, football and Home Assistant's controls for live TV are still in it.
+### Watching
 
-* OK on a channel that's playing behind the menus moves them away and turns its sound on. It's the same stream, so nothing starts again, unless the channel has a sharper one than was needed behind the menus.
-* Up and down change channel, through the row it was in. OK, left or right show what's on. Back or Home brings the menus back over it, silently.
+OK on a channel moves the menus away and turns its sound on. If it was already playing behind them it's the same stream, so nothing starts again, unless the channel has a sharper one than was needed there.
+
+| Press | |
+| --- | --- |
+| Up and down | The next channel. Going past several opens only the one you stop on |
+| Left | The last channel you were on |
+| Right | What's on the other channels, along the bottom |
+| OK | What's on. Hold it for subtitles, sound, picture shape, sleep timer, streams, and starting from the beginning |
+| Numbers | That channel |
+| Home | The menus, with the channel still going in a corner. Home again fills the screen with it |
+| Back | The menus, with it playing silently behind them |
+
+* On a channel that keeps recordings you can pause, wind back, and start what's on from the beginning. While you're behind, left and right skip half a minute and down returns to what's on now.
+* The corner picture can be reached from the top of the menus. OK opens it and Back stops it. Opening a film or another app stops it too.
 * A channel that stops is started again, then its other streams are tried. If your TV account's streams are all in use it goes on trying for ten seconds.
-* After four hours without a press, or as long as you chose in Ferry, it asks whether you're still watching.
+* After four hours without a press it asks whether you're still watching. **Ask if you're still watching** changes that.
+
+### Guide, reminders and football
+
+* The guide shows one group at a time, with what you're watching in its corner. Hold OK on a programme to be reminded, of that one or of every episode. A note comes up two minutes before, whatever is on, and holding Home tunes in.
+* Channels that are there more than once share a row, which plays the best stream that works. Hold OK on the channel to choose one yourself. **Exactly as they come from your provider** has your provider's own lists, with nothing joined or renamed.
+* With **Sky numbers** the guide has Sky's channels, numbers and sections for your region.
+* **Football** has matches by competition, with scores and who's showing them. Choose **My teams** and Harbour can remind you of all their matches five minutes before kick-off, and say when there's a goal.
 * The guide is downloaded and sorted by two low-priority threads, and only while nothing is playing on the TV and nobody is pressing buttons.
+
+### Two TVs
+
+Set one to follow the other, under **Another TV** on the live TV page. It then takes the other's playlists, channels, order and groups, and any change to them, every quarter of an hour. **Backup** saves all of it to a file. Files saved from Ferry work too.
+
+### In Home Assistant
+
+Turn on **Show live TV in Home Assistant** on the live TV page, with the address of your MQTT broker. The TV then appears there by itself, with what's on, what's next, your channels as a list, the sleep timer, the next match and reminder, how good the picture is, and buttons for changing channel, pausing and stopping. If Ferry was connected before, everything keeps its name and its history, and Ferry's own connection is turned off.
+
+The topics begin with whatever is under **Topics**, `harbour` unless you brought them from Ferry, and then the TV's own ID. Send a channel's name, number, `tvg:<guide ID>` or `id:<channel ID>` to `<base>/<id>/cmd/play` to put it on.
+
+### Links
+
+Anything that can open an address on the TV can open these:
+
+```
+harbour://tvg/BBCOne.uk     a channel by its guide ID, which lasts longest
+harbour://name/BBC One      by its name
+harbour://number/101        by its number
+harbour://channel/<id>      by Harbour's own ID for it
+harbour://stream/<id>       one exact stream
+harbour://last              whatever was on last
+harbour://guide             the TV guide
+harbour://football          the football, or with /<id> one match
+```
+
+```sh
+adb shell am start -a android.intent.action.VIEW -d "harbour://tvg/BBCOne.uk"
+```
+
+Ferry's `ferry://` links do the same once Ferry isn't installed.
 
 ## Your apps
 
@@ -227,7 +282,7 @@ The TV's HDMI inputs are a row under your apps, in the TV's own order, with the 
 
 ## Pictures
 
-Film and series lettering comes from Silo and channel badges from Ferry. Black lettering is turned white so it shows, and a black badge gets a light plate. Where there is no picture the name is shown.
+Film and series lettering comes from Silo and channel badges from your playlists. Black lettering is turned white so it shows, and a black badge gets a light plate. Where there is no picture the name is shown.
 
 ## Left alone
 
@@ -296,7 +351,7 @@ adb -s <new tv> shell content call --uri content://dev.sysmoon.harbour.setup --m
 adb -s <old tv> shell content call --uri content://dev.sysmoon.harbour.setup --method send --arg <new tv address> --extra key:s:$KEY
 ```
 
-The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Ferry is paired on each TV, and each room keeps its own controls.
+The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Live TV isn't sent this way: set the new TV to follow this one, under **Another TV** on its live TV page. Each room keeps its own controls.
 
 Everything on the phone page can be done the same way, for example:
 
@@ -317,7 +372,7 @@ Only the TV's own command line may use these. Other apps can't, and saved keys a
 * A skip hangs up on what was being fetched instead of waiting for it, and the next piece comes down a line that was opened when you pressed the button.
 * Each update tells Android which parts of Harbour to get ready as it goes on, as the Play Store does. Otherwise a new version would be slower to open until Android got round to it, some night soon.
 * Aerials play on their own video layer behind the menus, wait until the menus have dimmed, and are let go before another app opens.
-* A channel behind the menus has that same layer. Ferry is asked what to play a quarter of a second after you stop, and it starts at half a second, so going along a row opens nothing. Leaving one drops its stream at once but leaves its last picture where it is until you've stopped, so the cards have the graphics chip to themselves while they move. Asking Ferry has threads of its own, so if it's slow nothing you press waits for it. Only a few seconds of it are ever held in memory, and its sound isn't even decoded.
+* A channel behind the menus has that same layer. What to play is looked up a quarter of a second after you stop, and it starts at half a second, so going along a row opens nothing. Leaving one drops its stream at once but leaves its last picture where it is until you've stopped, so the cards have the graphics chip to themselves while they move. Looking it up has a thread of its own, so nothing you press waits for it. Only a few seconds of it are ever held in memory, and its sound isn't even decoded.
 * If aerials slow the menus on a TV, Harbour goes back to photos there by itself. If channels do, it turns them off and says so.
 * The phone page shows the measured time from press to picture.
 

@@ -109,7 +109,7 @@ class WatchingTest {
         // Its guide: an hour for each programme, on the hour.
         override fun lists() = if (guided) listOf(Group("mine", "Your channels", 3), Group("recent", "Recently watched", 1), Group("all", "All channels", many.size), Group("film", "Films", 12), Group("sport", "Sport", 20), Group("news", "News", 9)) else emptyList()
         override fun sources() = (1..40).map { Group("source:$it", "Category $it", it) }
-        override fun stations(list: String) = when { list == "all" -> many; list == "mine" -> many.take(3).map { it.copy(star = true) }; list == "recent" -> many.take(1); list.startsWith("source:") -> many.takeLast(4).map { it.copy(id = "=" + it.id) }; else -> many.drop(5).take(12) }
+        override fun stations(list: String) = held?.let { it.await(20, java.util.concurrent.TimeUnit.SECONDS); null } ?: when { list == "all" -> many; list == "mine" -> many.take(3).map { it.copy(star = true) }; list == "recent" -> many.take(1); list.startsWith("source:") -> many.takeLast(4).map { it.copy(id = "=" + it.id) }; else -> many.drop(5).take(12) }
         override fun listings(keys: List<String>, from: Long, until: Long) = keys.associateWith { k -> if (k == "ch9") emptyList() else (from / HOUR until until / HOUR).map { h -> Show("$k at ${Math.floorMod(h, 24L)}", h * HOUR, (h + 1) * HOUR, "What happens in this one, said in enough words that they go on to a second line and are then cut short, as they would be from a real guide with a lot to say for itself.") } }
         override fun until() = System.currentTimeMillis() + 5 * 24 * HOUR
         override fun numbered(number: Int) = many.firstOrNull { it.number == number }
@@ -259,6 +259,9 @@ class WatchingTest {
         assertTrue(played[0].gone && !Hub.watching)
         c.resume()
     }
+
+    /** The channels take their time while this is here. */
+    @Volatile private var held: java.util.concurrent.CountDownLatch? = null
 
     @Test fun `an address from outside opens what it points to`() {
         home()
@@ -513,6 +516,22 @@ class WatchingTest {
         assertEquals(View.VISIBLE, menus.visibility)
         assertEquals(1f, video.scaleX)
         until("the card they were on plays again", 100) { playing.singleOrNull()?.stream?.id == "bbc1-1" }
+    }
+
+    @Test fun `a guide opened before the channels are there is at the one they were on, in the first list that has it`() {
+        guided = true
+        for ((channel, list) in listOf("bbc1" to "mine", "ch30" to "all")) {
+            // The last one may still be asking, and there's one thread for it.
+            repeat(4) { Hub.listings.submit {}.get(); looper.idle() }
+            held = java.util.concurrent.CountDownLatch(1)
+            val guide = dev.sysmoon.harbour.link.Listings({ telly })
+            guide.warm(); until("the lists") { guide.nav.lists.isNotEmpty() }
+            guide.open(channel)
+            assertTrue(guide.nav.rows.isEmpty())
+            held!!.countDown(); held = null
+            until(channel) { guide.nav.dial?.id == channel }
+            assertEquals(list, guide.nav.group?.id); assertFalse(guide.nav.choosing)
+        }
     }
 
     @Test fun `the guide's lists, the provider's own, and what there is to do with a channel`() {

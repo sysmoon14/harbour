@@ -2,18 +2,35 @@
 
 ## 0.16.0: Live TV in Harbour
 
-Watch channels in Harbour itself, without opening Ferry. This is the first part of moving everything Ferry does into Harbour.
+Everything Ferry did, Harbour now does itself. Channels, the TV guide, football, reminders and Home Assistant's controls are all part of the home screen, so there's no other app to open and wait for.
 
-- It's a trial, so it's off until you turn on **Live TV without Ferry (trial)** from the gear at the top. Until then nothing changes.
-- Turning it on copies your playlists, logins, favourites, their order, picked streams and reminders from the Ferry on the same TV. There's nothing to set up again, and Ferry itself isn't changed.
-- OK on a channel that's already playing behind the menus moves the menus away and turns the sound on. It's the same stream, so it doesn't start again.
-- Up and down change channel, with its name and what's on. Going past several opens only the one you stop on.
-- Back or Home brings the menus back over the channel, silently.
-- **TV guide** is now just before your first channel, one press to the left, instead of at the far end of the row. If your remote has a Guide button, that opens it from anywhere in Harbour. This part is for everyone, trial or not.
+**Moving over**
+
+- If Ferry is on this TV and paired, Harbour brings your playlists, logins, favourites and their order, picked streams, teams and reminders across by itself, once. After that you change them in Harbour. Ferry's own copy isn't touched.
+- Without Ferry, **Live TV** has a card for setting it up from your phone.
+- Ferry doesn't say which reminders were for every episode, or for every match your teams play. Harbour works it out from the ones it has, so look through **Reminders** once.
+- If Ferry was connected to Home Assistant, Harbour takes its place there as the same TV, and turns that connection off in Ferry so there's only ever one.
+
+**Watching**
+
+- OK on a channel that's playing behind the menus moves them away and turns the sound on. It's the same stream, so nothing starts again.
+- Up and down change channel. Left goes back to the last one. Right shows what's on the others. OK says what's on, and holding it has everything else: subtitles, sound, picture shape, sleep timer and streams.
+- Home keeps the channel going in a corner while you browse, and Home again fills the screen with it. Back takes you to the menus with it playing silently behind them.
+- Channels that keep recordings can be paused, wound back and started from the beginning.
 - If a channel stops, Harbour starts it again, then tries its other streams, and says what it's doing.
+
+**Finding something**
+
+- **TV guide** is just before your first channel, one press to the left. A Guide button opens it from anywhere in Harbour. What you were watching carries on in its corner.
+- Each group of channels has a row of its own under yours, with what's on, how long is left and what's next.
+- **Football** has today's matches by competition, with scores, and who's showing each one. It can remind you, and say when one of your teams scores.
+- Search finds any channel by its name, what's on now or later, and what can be watched again.
+
+**The rest**
+
+- Everything about live TV is set up from the phone page: playlists, channels and their order, groups, Sky numbers, football, reminders, Home Assistant and backups. One TV can also follow another, so you only do it once.
 - The guide is only refreshed while nothing is playing, here or in another app, and nobody is pressing buttons.
-- After four hours without a press (or whatever you chose in Ferry) it asks whether you're still watching.
-- **Keep Ferry installed for now.** The full TV guide, football and Home Assistant's controls for live TV are still in Ferry.
+- Links that used to open Ferry open Harbour once Ferry has gone. Harbour has its own too: `harbour://tvg/BBCOne.uk`, `harbour://guide` and more, in the README.
 
 Also in this version: posters and photos in the player's cast lists are fetched three at a time, and no longer wait for the film's own pictures.
 
