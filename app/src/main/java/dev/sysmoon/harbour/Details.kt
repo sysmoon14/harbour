@@ -38,6 +38,8 @@ class Details(private val context: Context, private val home: Home) {
         fun elsewhere(ways: List<Intent>): Boolean
         fun choose(kind: String, title: String, choices: List<Choice>, start: Int)
         fun silo(card: Card)
+        /** Keeps it, or lets it go again, if it's about to be deleted. */
+        fun keep(card: Card)
         fun say(what: String)
         /** The same title, with something changed about it. */
         fun changed(card: Card)
@@ -184,8 +186,13 @@ class Details(private val context: Context, private val home: Home) {
     /** Something has been watched, or marked, so what's here may have changed. */
     fun again() { page.now?.takeIf { open }?.let { load(it, again = true) } }
 
+    /** It has been kept, or let go. */
+    fun marked() { page.now?.takeIf { open }?.let(::buttons) }
+
     private fun buttons(s: Sheet) {
         val p = s.play
+        val going = Hub.leaving.of(whole(s))
+        s.going = going?.takeIf { !it.kept }?.let { Hub.leaving.leaves(it).note }.orEmpty()
         val a = s.about
         val started = p != null && p.position > 0
         // Which series it's in goes without saying while that's the one along the bottom.
@@ -193,6 +200,7 @@ class Details(private val context: Context, private val home: Home) {
         page.buttons(s, listOfNotNull(
             if (p != null || !s.told || s.show && s.episodes == null) Button("play", (if (started) "Carry on" else "Play") + which, DetailsPage.PLAY) else Button("silo", "Open in Silo", "film"),
             if (started) Button("start", "From the start", "again") else null,
+            if (s.told && going != null) Button("keep", if (going.kept) "Kept" else "Keep it", if (going.kept) "tick" else "clock") else null,
             if (a?.extras?.any { it.trailer } == true) Button("trailer", "Trailer", "film") else null,
             if (a != null) Button("want", "Watchlist", if (a.listed) "tick" else "plus") else null,
             if (a != null && !a.show) Button("seen", if (a.seen) "Watched" else "Mark as watched", "tick") else null,
@@ -272,6 +280,7 @@ class Details(private val context: Context, private val home: Home) {
             "play" -> if (p != null) home.play(p, file = file)
             "start" -> if (p != null) home.play(p.copy(position = 0.0), fresh = true, file = file)
             "silo" -> home.silo(whole(s))
+            "keep" -> home.keep(whole(s))
             "trailer" -> s.about?.extras?.firstOrNull { it.trailer }?.let { look(s, it) }
             "want" -> mark(s, silo::want, { it.listed }, { a, on -> a.copy(listed = on) }, "On your watchlist", "Off your watchlist")
             "seen" -> mark(s, silo::seen, { it.seen }, { a, on -> a.copy(seen = on) }, "Marked as watched", "Marked as not watched")

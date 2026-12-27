@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.Settings
 import dev.sysmoon.harbour.HomeActivity
 import dev.sysmoon.harbour.core.Called
+import dev.sysmoon.harbour.core.Leaving
 import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.live.Viewer
 
@@ -28,11 +29,12 @@ object FrontDoor {
         context.startActivity(home.apply(with).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
 
-    /** What a note was about: a channel, a football match, or a title in Silo, which opens here with its menu up. */
+    /** What a note was about: a channel, a football match, a title in Silo, which opens here with its menu up, or what's leaving. */
     fun follow(context: Context, address: String) = open(context) {
         val what = Uri.decode(address.substringAfterLast('/'))
         when {
             address.startsWith("silo:") -> putExtra(HomeActivity.ABOUT, address.removePrefix("silo:"))
+            address.startsWith(Leaving.OPENS) -> putExtra(HomeActivity.LEAVING, true)
             address.startsWith(LiveCards.CHANNEL) -> putExtra(HomeActivity.CHANNEL, what)
             address.startsWith(LiveCards.MATCH) -> putExtra(HomeActivity.MATCH, what)
         }

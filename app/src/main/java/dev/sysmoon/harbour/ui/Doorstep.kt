@@ -70,7 +70,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
         notice = next
         val now = SystemClock.elapsedRealtime()
         if (!same || next.bell) since = now
-        hint = if (!lone || next.full.isEmpty() && next.opens.isEmpty()) "" else if (next.bell) "Hold Home to watch" else "Hold Home to open it"
+        hint = if (!lone || next.full.isEmpty() && next.opens.isEmpty()) "" else if (next.does.isNotEmpty()) "Hold Home to ${next.does}" else if (next.bell) "Hold Home to watch" else "Hold Home to open it"
         val wide = (W - 2 * SIDE - if (next.bell) 124f else 34f).toInt()
         head = text(next.title, title, wide, 2)
         // A reminder's button has a line of its own, in gold.
@@ -148,7 +148,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
         body?.draw(c)
     }
 
-    /** A bell in a ring that runs down as it stays, so it can be left to go by itself. */
+    /** A bell, or whatever it has in its place, in a ring that runs down as it stays, so it can be left to go by itself. */
     private fun reminder(c: Canvas, n: Notice, head: StaticLayout) {
         val words = head.height + 8f + (body?.height ?: 0) + if (hint.isEmpty()) 0f else 44f
         val tall = maxOf(150f, words + 60f)
@@ -161,7 +161,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
         val left = 1f - ((SystemClock.elapsedRealtime() - since) / n.stays.toFloat()).coerceIn(0f, 1f)
         c.drawCircle(x, y, 43f, track)
         c.drawArc(x - 43f, y - 43f, x + 43f, y + 43f, -90f, 360f * left, false, ring)
-        Icons.draw(c, "bell", x - 20f, y - 20f, 40f, bell)
+        Icons.draw(c, n.icon, x - 20f, y - 20f, 40f, bell)
         c.translate(142f, (tall - words) / 2f)
         head.draw(c)
         c.translate(0f, head.height + 8f)

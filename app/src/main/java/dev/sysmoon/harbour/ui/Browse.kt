@@ -122,6 +122,13 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         show(next[0].second, note, keep = true, next.drop(1))
     }
 
+    /** The same titles, with something else to say about some of them. */
+    fun mark(how: (List<Card>) -> List<Card>) {
+        if (!open || groups.isEmpty()) return
+        val next = groups.map { (name, list) -> name to how(list) }
+        if (next != groups) show(next[0].second, note, keep = true, next.drop(1))
+    }
+
     fun letters() { finder.letters(); aim(false) }
 
     fun move(dir: Dir): Boolean = finder.move(dir).also { if (it) aim(false) }
@@ -162,7 +169,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
             c.drawText(said, left, line, meta)
             badges.draw(c, good, if (said.isEmpty()) left else left + meta.measureText(said) + 20f, line)
             hint.textAlign = Paint.Align.RIGHT
-            c.drawText(if (Kit.young && Small.presses(card)) "OK  \u00b7  ${Small.does(card)}" else card.hint, 1824f, if (search) top else 118f, hint)
+            c.drawText(if (Kit.young && Small.presses(card)) "OK  \u00b7  ${Small.does(card)}" else card.does, 1824f, if (search) top else 118f, hint)
         }
         results(c, x0)
         c.restoreToCount(all)

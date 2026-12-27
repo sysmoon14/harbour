@@ -29,6 +29,7 @@ import dev.sysmoon.harbour.link.LiveLink
 import dev.sysmoon.harbour.link.HouseLink
 import dev.sysmoon.harbour.link.IconPacks
 import dev.sysmoon.harbour.link.ImmichLink
+import dev.sysmoon.harbour.link.ScryerLink
 import dev.sysmoon.harbour.link.SiloLink
 import dev.sysmoon.harbour.link.Updates
 import dev.sysmoon.harbour.link.TagLink
@@ -67,6 +68,7 @@ object Hub {
     lateinit var silo: SiloLink private set
     lateinit var live: LiveLink private set
     lateinit var wishes: WishLink private set
+    lateinit var leaving: ScryerLink private set
     lateinit var tags: TagLink private set
     lateinit var house: HouseLink private set
     lateinit var immich: ImmichLink private set
@@ -83,6 +85,8 @@ object Hub {
 
     /** Each tab's rows of cards, top to bottom. */
     val shelves = Array(TABS.size) { emptyList<Row>() }
+    /** Silo's own, before it's said what is leaving. */
+    private val plain = Array(TABS.size) { emptyList<Row>() }
     private val others = setOf(LIVE, APPS)
     /** Tabs the person watching doesn't have: everything but Silo, on a child's profile, if you've chosen that. Until a PIN is entered it could be anyone. */
     val gone: Set<Int> get() = if (prefs.getBoolean("child.only", false) && silo.young) others else emptySet()
@@ -147,6 +151,7 @@ object Hub {
         silo = SiloLink(context)
         live = LiveLink()
         wishes = WishLink(silo)
+        leaving = ScryerLink(silo)
         tags = TagLink()
         house = HouseLink()
         immich = ImmichLink()
@@ -165,6 +170,7 @@ object Hub {
         restore(LIVE, "row$LIVE.json") { shelves[LIVE].singleOrNull()?.cards === LiveCards.links }
         apps.restore()
         silo.restore()
+        leaving.restore()
         // Left on from last time.
         SetupPage.settle()
         // Rows from before each person had their own.
@@ -185,11 +191,26 @@ object Hub {
     fun put(tab: Int, cards: List<Card>, save: Boolean = true) = lay(tab, if (cards.isEmpty()) emptyList() else listOf(Row("only", "", cards)), if (save) "row$tab.json" else null)
 
     fun lay(tab: Int, rows: List<Row>, save: String?) {
+        if (tab in SILOS) {
+            val same = plain[tab] == rows
+            plain[tab] = rows
+            dress()
+            if (!same && save != null) keep(save, rows)
+            return
+        }
         if (shelves[tab] == rows) return
         shelves[tab] = rows
         changed()
         if (save != null) keep(save, rows)
     }
+
+    /** Says on Silo's rows what is leaving. They're the same rows as before unless something has changed. */
+    fun dress() {
+        var any = false
+        for (tab in SILOS) leaving.onto(tab, plain[tab], plain[CARRY_ON]).let { if (shelves[tab] != it) { shelves[tab] = it; any = true } }
+        if (any) changed()
+    }
+    private val SILOS = intArrayOf(CARRY_ON, LIBRARY)
 
     /** For next time, to show straight away. */
     fun keep(tab: Int, rows: List<Row>) = keep("row$tab.json", rows)
@@ -209,6 +230,7 @@ object Hub {
         live.take()
         wishes.refresh()
         wishes.watch(soon = true)
+        leaving.refresh()
         tags.fill()
         updates.look()
     }

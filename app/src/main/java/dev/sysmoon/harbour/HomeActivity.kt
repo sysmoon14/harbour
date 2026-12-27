@@ -35,6 +35,8 @@ import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Face
+import dev.sysmoon.harbour.core.Leaver
+import dev.sysmoon.harbour.core.Leaving
 import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.MatchCards
 import dev.sysmoon.harbour.core.Finding
@@ -145,6 +147,9 @@ class HomeActivity : Activity() {
             Hub.live.refresh()
             // Left on the home screen all evening, the rows still keep up.
             if (++minutes % 10 == 0) Hub.silo.refresh()
+            // It might be another day by now, too.
+            Hub.leaving.refresh()
+            Hub.dress()
             Hub.main.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000)
         }
     }
@@ -352,8 +357,17 @@ class HomeActivity : Activity() {
         return true
     }
 
-    /** Home was held on a note saying something has come: here it is, with everything that can be done with it. */
+    /** Home was held on a note about something of Silo's. If something has come, here it is, with everything that can be done with it. If some are leaving, here they all are. */
     private fun arrived(intent: Intent): Boolean {
+        if (intent.getBooleanExtra(LEAVING, false)) {
+            intent.removeExtra(LEAVING)
+            if (resting) setResting(false)
+            if (Hub.silo.locked) return false
+            Hub.askWho = false
+            closeAll()
+            goThrough()
+            return true
+        }
         val (id, title) = intent.getStringExtra(ABOUT)?.split(':', limit = 2)?.takeIf { it.size == 2 } ?: return false
         intent.removeExtra(ABOUT)
         if (resting) setResting(false)
@@ -768,7 +782,7 @@ class HomeActivity : Activity() {
         val tv = stations.filter { it.id !in have } + aired.filter { it.stop > now }.map { it.card(now, zone) }
         val past = earlier.map { it.card(now, zone) }
         val n = library.size + tv.size + past.size
-        browse.show(library, if (n == 0) none else if (n == 1) "1 result" else "$n results", keep, listOf("On TV" to tv, "Watch again" to past, "Not in your library" to Hub.wishes.cards(missing)))
+        browse.show(Hub.leaving.mark(library), if (n == 0) none else if (n == 1) "1 result" else "$n results", keep, listOf("On TV" to tv, "Watch again" to past, "Not in your library" to Hub.wishes.cards(missing)))
     }
 
     /** OK on something that's to come on TV, or has been: sets a reminder for it, or plays it. False when it's some other card. */
@@ -888,7 +902,7 @@ class HomeActivity : Activity() {
         val mine = ++asked
         browse.collection(card.title, "Opening")
         Hub.silo.inside(card) { found ->
-            if (mine == asked && browse.open) browse.show(found.orEmpty(), if (found == null) "Silo isn't answering" else "Nothing in here to watch")
+            if (mine == asked && browse.open) browse.show(Hub.leaving.mark(found.orEmpty()), if (found == null) "Silo isn't answering" else "Nothing in here to watch")
         }
     }
 
@@ -971,6 +985,7 @@ class HomeActivity : Activity() {
             Details.SEASONS -> { chooser.close(); details.turn(choice.id) }
             "later" -> if (choice.id == "more") tuned?.let(viewer::about) else tune(choice.id)
             "tag" -> if (choice.id == "way") { ways = ways.drop(1) + ways.first(); chooser.update(cardChoices()) } else { chooser.close(); takeData(now = true) }
+            "leaving" -> { keep(choice.id, choice.label, choice.on == false, quietly = true); ticked() }
             "apps" -> {
                 Hub.apps.show(everyApp.first { it.id == choice.id }, choice.on == false)
                 chooser.update(ticks())
@@ -1048,7 +1063,8 @@ class HomeActivity : Activity() {
         override fun choose(kind: String, title: String, choices: List<Choice>, start: Int) = chooser.show(kind, title, "", Chooser.Shape.LIST, choices, start)
         override fun silo(card: Card) { whole = card; act("page", card) }
         override fun say(what: String) = toast.say(what)
-        override fun changed(card: Card) = browse.swap(card)
+        override fun changed(card: Card) { browse.swap(Hub.leaving.mark(listOf(card)).first()); Hub.leaving.marked(card) }
+        override fun keep(card: Card) = this@HomeActivity.keep(card)
 
         /** The ones on the page itself aren't said again. */
         override fun more(card: Card?, whole: Card) {
@@ -1080,8 +1096,10 @@ class HomeActivity : Activity() {
         whole = card
         leaving = f
         val show = f.type == "series" || f.type == "season"
-        chooser.show("title", card.title, card.meta, Chooser.Shape.LIST, listOfNotNull(
+        val going = card.leaves
+        val all = listOfNotNull(
             if (card.target.isEmpty()) null else Choice("play", if (card.position > 0) "Carry on" else if (show) "Play the next episode" else "Play"),
+            if (going == null) null else Choice("keep", if (going.kept) "Don't keep it" else if (f.type == "movie") "Keep it" else "Keep this show", going.note),
             if (card.position > 0) Choice("start", "Play from the beginning") else null,
             if (Hub.silo.player.on && card.target.isNotEmpty()) Choice("silo", "Play it in Silo") else null,
             Choice("page", "Open its page in Silo"),
@@ -1089,14 +1107,56 @@ class HomeActivity : Activity() {
             if (f.type == "movie" || f.type == "series") Choice("want", if (f.listed) "Take off your watchlist" else "Add to your watchlist") else null,
             if (show) null else Choice("seen", if (f.seen) "Mark as not watched" else "Mark as watched"),
             // Silo hides the whole show until you watch some of it again.
-            if (f.from == "next_up" && f.series.isNotEmpty() || f.from == "in_progress" && f.stamp.isNotEmpty()) Choice("drop", if (f.type == "episode") "Take this show off Carry on" else "Take off Carry on") else null))
+            if (f.from == "next_up" && f.series.isNotEmpty() || f.from == "in_progress" && f.stamp.isNotEmpty()) Choice("drop", if (f.type == "episode") "Take this show off Carry on" else "Take off Carry on") else null)
+        // Something that's leaving is held to keep it, so that's where it starts.
+        chooser.show("title", card.title, card.meta, Chooser.Shape.LIST, all, all.indexOfFirst { it.id == "keep" }.coerceAtLeast(0))
+    }
+
+    // What's leaving: see [Leaving].
+
+    private fun keep(card: Card) { Hub.leaving.of(card)?.let { l -> keep(l.id, l.title, !l.kept, quietly = false) } }
+
+    /** Shown as done at once, and put back if Scryer didn't agree. [quietly] where the tick says it all. */
+    private fun keep(id: String, title: String, on: Boolean, quietly: Boolean) {
+        val leaves = Hub.leaving.of(id)?.let(Hub.leaving::leaves)
+        Hub.leaving.keep(id, on) { ok ->
+            if (!ok) toast.say("Scryer didn't answer. $title ${if (on) "isn't kept yet" else "is still kept"}.")
+            else if (!quietly) toast.say(if (on) "Kept. $title won't be deleted." else if (leaves == null || Hub.leaving.undated(id)) "$title isn't kept any more." else "$title ${leaves.copy(kept = false).fate}.")
+            details.marked()
+            ticked()
+        }
+        details.marked()
+        takeData(now = true)
+    }
+
+    /** Kept in one order while they're gone through, and none of them goes from under the highlight. */
+    private var leavers = emptyList<Leaver>()
+
+    /** All that's leaving, to tick the ones to keep. */
+    private fun goThrough() {
+        leavers = Hub.leaving.going()
+        if (leavers.isEmpty()) return toast.say("Nothing is leaving")
+        chooser.show("leaving", "Leaving soon", Leaving.tally(leavers.map(Hub.leaving::leaves)), Chooser.Shape.TILES, choosing())
+    }
+
+    private fun choosing() = leavers.map { l ->
+        val card = Hub.leaving.card(l)
+        val leaves = Hub.leaving.leaves(l)
+        Choice(l.id, l.title, on = l.kept, picture = { Hub.art.card(card)?.bitmap }, pill = leaves.pill, says = leaves.fate, named = { Hub.art.card(card)?.named != false })
+    }
+
+    /** They've changed: something was pressed, or Scryer has said something new. */
+    private fun ticked() {
+        if (!chooser.open || chooser.kind != "leaving") return
+        leavers = leavers.map { Hub.leaving.of(it.id) ?: it }
+        chooser.update(choosing(), Leaving.tally(leavers.map(Hub.leaving::leaves)))
     }
 
     private fun act(what: String, card: Card) {
         val f = card.silo ?: return
         fun said(yes: String, next: SiloFacts?): (Boolean) -> Unit = { ok ->
             toast.say(if (ok) yes else "Silo didn't answer")
-            if (ok && next != null) browse.swap(card.copy(silo = next))
+            if (ok && next != null) { browse.swap(card.copy(silo = next)); Hub.leaving.marked(card.copy(silo = next)) }
             if (ok) details.again()
         }
         when (what) {
@@ -1104,6 +1164,7 @@ class HomeActivity : Activity() {
             "start" -> open(card.copy(position = 0.0), fresh = true)
             "silo" -> { director.stop(); if (Hub.silo.play(card, checkNotNull(Hub.silo.profile))) playing = card else toast.say("Silo isn't on this TV") }
             "tag" -> putOnCard(card)
+            "keep" -> keep(card)
             "page" -> runCatching { startActivity(Hub.silo.page(whole ?: card)) }.onFailure { toast.say("Silo wouldn't open") }
             "want" -> Hub.silo.want(card, !f.listed, said(if (f.listed) "Off your watchlist" else "On your watchlist", f.copy(listed = !f.listed)))
             "seen" -> Hub.silo.seen(card, !f.seen, said(if (f.seen) "Marked as not watched" else "Marked as watched", f.copy(seen = !f.seen)))
@@ -1165,6 +1226,7 @@ class HomeActivity : Activity() {
     /** Opens it now, whatever it is. A film plays: [fresh] from the beginning, and from [file] if they've chosen a copy. */
     private fun open(card: Card, fresh: Boolean = false, file: String = "") {
         if (card.id == Apps.CHOOSE.id) return chooseApps()
+        if (card.id == Leaving.ALL) return goThrough()
         if (card.kind == CardKind.COLLECTION) return lookInside(card)
         if (card.kind == CardKind.WISH) return wish(card)
         if (Hub.live.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) (if (card.id == LAST) lastWatched() else card)?.let { return watch(it) }
@@ -1269,7 +1331,8 @@ class HomeActivity : Activity() {
     private var playing: Card? = null
 
     private fun more(card: Card) = when {
-        card.kind == CardKind.TITLE -> if (Hub.silo.young) aboutTitle(card) else look(card)
+        // One that's leaving is quicker to keep from the short list than from its page.
+        card.kind == CardKind.TITLE -> if (Hub.silo.young || card.leaves != null) aboutTitle(card) else look(card)
         card.kind == CardKind.APP && !browse.open -> aboutApp(card)
         card.kind == CardKind.CHANNEL && !Hub.silo.young -> later(card)
         else -> open(card)
@@ -1295,8 +1358,10 @@ class HomeActivity : Activity() {
             shown[tab] = next
             nav.setRows(tab, next)
         }
+        browse.mark(Hub.leaving::mark)
+        ticked()
         draw()
-        if (!resting && !chooser.open && !Hub.askWho) Hub.updates.news()?.let(toast::say)
+        if (!resting && !chooser.open && !Hub.askWho) { Hub.updates.news()?.let(toast::say); if (!away) Hub.leaving.tell() }
         // Behind "Who's watching?" nothing is drawn, but whoever it is wants their cards when it clears. Last asked, first made.
         if (chooser.open && chooser.kind in WHO) row()?.let { Hub.art.ahead(it.cards) }
     }
@@ -1508,6 +1573,8 @@ class HomeActivity : Activity() {
         /** A channel asked for by its name, its number or the like, and the TV guide. */
         const val SAID = "said"
         const val GUIDE = "guide"
+        /** Everything that's leaving, to choose what to keep. */
+        const val LEAVING = "leaving"
         /** As many as fit without the list touching the top of the screen. */
         const val MOST_LATER = 7
         /** Whatever was on last. */

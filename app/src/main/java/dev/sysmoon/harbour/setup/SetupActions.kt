@@ -172,6 +172,9 @@ class SetupActions(private val closed: () -> Boolean) {
                 } catch (e: IOException) { throw IllegalStateException("TMDB isn't answering") }
                 Hub.silo.player.tmdb = key
             }
+            // Tried first, as above.
+            "/api/scryer" -> Hub.leaving.connect(o.getString("url"), o.optString("key").trim())
+            "/api/scryer/forget" -> onMain { Hub.leaving.forget() }
             "/api/immich/forget" -> { Hub.immich.forget(); changePhotos() }
             "/api/idle" -> { Hub.prefs.edit().putString("bg.idle", Idle.valueOf(o.getString("mode")).name).apply(); Hub.backdrops.askAgain() }
             else -> throw IllegalArgumentException("Unknown request")
@@ -222,6 +225,7 @@ class SetupActions(private val closed: () -> Boolean) {
             .put("immich", JSONObject().put("url", Hub.immich.url).put("key", Hub.immich.connected).put("picks", JSONArray(Hub.immich.picks)).put("most", ImmichLink.MAX_PICKS)
                 .put("photos", scenes.count { it.kind == SceneKind.OWN }).put("note", Hub.prefs.getString("bg.note.OWN", ""))
                 .put("faces", Hub.silo.player.faces).put("mode", (Hub.prefs.getString("bg.idle", null) ?: Idle.OWN.name)).put("modes", JSONArray().apply { Idle.entries.forEach { put(JSONObject().put("id", it.name).put("label", it.label)) } }))
+            .put("scryer", Hub.leaving.run { JSONObject().put("url", url).put("key", connected).put("heard", heard).put("count", count).put("found", inSilo).put("note", note) })
             .put("speed", JSONObject().put("count", Hub.presses.total).put("typical", Hub.presses.percentile(50).toDouble()).put("slow", Hub.presses.percentile(95).toDouble()))
             .put("live", JSONObject().put("on", Live.on).put("count", Live.starts.total).put("typical", Live.starts.percentile(50).toDouble()).put("slow", Live.starts.percentile(95).toDouble()).put("presses", JSONObject().put("count", Live.presses.total).put("typical", Live.presses.percentile(50).toDouble()).put("slow", Live.presses.percentile(95).toDouble())).put("note", Live.note)
                 .put("stage", Hub.live.own.stage.name).put("said", if (Hub.live.here) "" else Hub.live.why).put("channels", Hub.live.mine.size).put("watching", Hub.watching))

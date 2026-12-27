@@ -94,6 +94,7 @@ class SiloLink(private val context: Context) {
         refresh()
         Hub.wishes.refresh()
         Hub.wishes.watch(soon = true)
+        Hub.leaving.refresh()
     }
 
     /** Checks a PIN with Silo, then chooses them if that is [still] wanted. [answer] gets what went wrong, or null. */
@@ -215,6 +216,12 @@ class SiloLink(private val context: Context) {
     fun alike(id: String, got: (List<Card>?) -> Unit) = tell("/recommendations/similar/${Uri.encode(id)}?limit=20&backdrop_width=${Frames.WIDE}&poster_width=${Frames.WIDE}&logo_width=${Art.LOGO_W}", got) { o ->
         SiloCards.titles(o.optJSONArray("items") ?: JSONArray(), base).filter { it.silo?.id != id }.distinctBy { it.id }
     }
+
+    /** On a worker. The card for one title, or null if it isn't there for [who] to see. */
+    fun title(id: String, who: String): Card? = try {
+        val o = call("/catalog/items/${Uri.encode(id)}?$SIZES", who, null)
+        About.of(o, base).card().let { if (it.art.isEmpty()) it.copy(art = SiloCards.address(base, o.optString("poster_url"))) else it }
+    } catch (e: HttpFailure) { if (e.code in setOf(400, 403, 404)) null else throw e }
 
     private fun <T> tell(path: String, got: (T?) -> Unit, read: (JSONObject) -> T?) {
         val who = profile?.takeIf { ready && open(it) } ?: return got(null)

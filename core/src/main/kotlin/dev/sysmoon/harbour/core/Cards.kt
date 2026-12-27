@@ -47,9 +47,14 @@ data class Card(
     val mark: Sign = Sign.NONE,
     /** A channel's, if it has one worth knowing. */
     val number: Int = 0,
+    /** When it goes, if Scryer is about to delete it. Not kept either: see [Leaving.mark]. */
+    val leaves: Leaves? = null,
 ) {
     /** The same for as long as the picture is the same. Signed addresses change their query every time they are read. */
     val picture: String get() = if (kind == CardKind.APP) "app:$target" + (if (art.isEmpty()) "" else " $art") else if (kind == CardKind.MATCH) "match:$logo" else art.substringBefore('?') + "|" + logo.substringBefore('?')
+
+    /** What pressing OK does. That it's about to go matters more. */
+    val does: String get() = leaves?.hint ?: hint
 
     /** Worth saying above the title: which competition a match is in. Where a card comes from isn't. */
     val tag: String get() = if (kind == CardKind.MATCH || kind == CardKind.CHANNEL && source != LiveCards.SOURCE) source else ""

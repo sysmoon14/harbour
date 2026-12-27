@@ -25,6 +25,10 @@ data class Notice(
     val opens: String = "",
     /** A TV reminder: a bell, with a ring round it that runs down while it stays. */
     val bell: Boolean = false,
+    /** What's inside that ring. */
+    val icon: String = "bell",
+    /** What holding Home does about it, when that isn't watching something. */
+    val does: String = "",
 ) {
     val pictured get() = image.isNotEmpty() || camera.isNotEmpty()
 

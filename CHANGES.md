@@ -19,6 +19,14 @@
 - **Give the sound a head start**, under the gear or on the phone page, says how long. It's 2 seconds on a box connected by HDMI, or a TV that sends its sound out that way, and off on a TV using its own speakers. If words are still missed, go up; if the wait feels long, come down.
 - DTS and Dolby TrueHD sound can't have a head start yet. Those films start straight away, and go back after a pause as they did before.
 
+**Leaving soon**
+
+- If Scryer clears old films and shows out of your library, Harbour now says what's about to go, and lets you keep it. Connect it on the phone page, under **Leaving soon**. Nothing changes until you do.
+- Films & shows gets a row of what's leaving, with the days left on each. Hold OK on one and choose **Keep it**, or use the button on its page.
+- **Go through them all**, at the start of that row, shows everything at once, to tick what stays.
+- Three days before anything goes, a note in the corner says so, once.
+- None of it is on a child's profile.
+
 ## 0.16.5: Backup streams, and a tidier corner
 
 - Back clears what's in front of a channel first: what's on, a number half typed, or the picture's details. With nothing there it goes to the corner as before.
