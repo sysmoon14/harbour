@@ -11,6 +11,8 @@ Pause something in Harbour and press Up twice: whoever is in the scene now comes
 - It has to be set up once: open Immich's machine learning to your network, then type its address on the set-up page, under **Immich photos**. The README says how. Without that, nothing changes.
 - It can only know people who have been facing the camera in the last few seconds, and who Silo has a photo of.
 - Cartoons are left alone.
+- Fixed: a film could start without its sound on a box connected by HDMI, if the TV had to change to the film's own rate. It now waits for the sound to come back.
+- The film's name stays up until the film can really play, so it no longer sits on its first picture as if it were paused.
 - Fixed: leaving a film with Home and then choosing another opened the Silo app, or did nothing if it was more than five minutes later.
 
 ## 0.12.1: Cards over Harbour

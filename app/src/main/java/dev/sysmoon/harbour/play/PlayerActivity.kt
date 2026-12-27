@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.ImageDecoder
 import android.hardware.display.DisplayManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -140,6 +143,8 @@ class PlayerActivity : Activity() {
     private var rewind = 0
     private var moved = false
     private var seen = false
+    /** And whether it has been shown to them: there's a first picture before there's enough of the film to go on with. */
+    private var shown = false
     private var misses = 0
     /** Episodes in a row without anyone touching the remote. */
     private var untouched = 0
@@ -150,8 +155,11 @@ class PlayerActivity : Activity() {
     private var began = 0L
     /** When the screen will be lit, if the TV has only just come on: Android is up seconds before there's anything to see. The film is made ready meanwhile, and waits. */
     private var lit = 0L
-    private val dark get() = SystemClock.elapsedRealtime() < lit
-    private val light = Runnable { player?.playWhenReady = !paused; if (seen) raise() }
+    /** And when there will be sound, if [cable] is waiting for it. */
+    private var quiet = 0L
+    private val dark get() = SystemClock.elapsedRealtime() < maxOf(lit, quiet)
+    private val light: Runnable = Runnable { lit = 0; cable.rest(); player?.playWhenReady = !paused; raise() }
+    private val cable = Cable()
     /** This is what the TV was turned on for, so there's nothing behind it that anyone was watching. */
     private var alone = false
     // Something to skip: which, since where in the film, and what has been skipped by itself or waved away.
@@ -380,6 +388,7 @@ class PlayerActivity : Activity() {
     private fun begun(n: Now) {
         now = n
         seen = false
+        shown = false
         declined = false
         next = null
         teaser = null
@@ -465,14 +474,68 @@ class PlayerActivity : Activity() {
         suit(plan.rate) {
             if (mine != turn || player !== p) return@suit
             p.setMediaItem(MediaItem.Builder().setUri(plan.url).apply { if (plan.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build(), (from * 1000).toLong())
-            main.removeCallbacks(light)
-            if (dark) main.postDelayed(light, lit - SystemClock.elapsedRealtime())
+            hold()
+            picker.hush(SystemClock.elapsedRealtime() < quiet)
             p.playWhenReady = !paused && !dark
             p.prepare()
         }
         main.removeCallbacks(tick)
         main.post(tick)
         main.post(controls::rehearse)
+    }
+
+    /** While it's [dark], has [light] come on as soon as it isn't. */
+    private fun hold() {
+        main.removeCallbacks(light)
+        if (dark) main.postDelayed(light, maxOf(lit, quiet) - SystemClock.elapsedRealtime())
+    }
+
+    /**
+     * On a box, a change of rate starts HDMI over, and its sound goes and comes back a second or two after the picture has. A film
+     * that began in between would have nowhere to send its sound. So it's made ready without any meanwhile, and waits, as it does for a screen to light.
+     */
+    private inner class Cable : AudioDeviceCallback() {
+        private val sound get() = getSystemService(AudioManager::class.java)
+        private var watching = false
+        private var out = false
+
+        /** Before the change. A TV's own speakers don't come and go, so there's nothing to wait for there. */
+        fun watch() {
+            if (watching || sound.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none(::hdmi)) return
+            watching = true
+            out = false
+            sound.registerAudioDeviceCallback(this, main)
+        }
+
+        /** The picture has changed, and the sound is next. */
+        fun await() { if (watching) quiet = SystemClock.elapsedRealtime() + if (out) RETURNS else GOES }
+
+        /** It's back, or there's no sense in waiting any longer. */
+        fun rest() {
+            quiet = 0
+            if (::picker.isInitialized) picker.hush(false)
+            if (!watching) return
+            watching = false
+            sound.unregisterAudioDeviceCallback(this)
+        }
+
+        override fun onAudioDevicesRemoved(gone: Array<AudioDeviceInfo>) {
+            if (!watching || gone.none(::hdmi)) return
+            out = true
+            if (quiet > 0) { await(); hold() }
+        }
+
+        // This is also told of everything there already is, to begin with.
+        override fun onAudioDevicesAdded(come: Array<AudioDeviceInfo>) {
+            if (!watching || !out || come.none(::hdmi)) return
+            val held = quiet > 0
+            rest()
+            if (!held) return
+            hold()
+            if (!dark) light.run()
+        }
+
+        private fun hdmi(d: AudioDeviceInfo) = d.type == AudioDeviceInfo.TYPE_HDMI
     }
 
     /** Sets the TV to the film's own rate if it has one that suits, and then goes on. */
@@ -490,15 +553,36 @@ class PlayerActivity : Activity() {
             override fun onDisplayChanged(id: Int) { if (d?.mode?.modeId == to.modeId) go() }
             override fun onDisplayAdded(id: Int) = Unit
             override fun onDisplayRemoved(id: Int) = Unit
-            fun go() { if (done) return; done = true; displays.unregisterDisplayListener(this); then() }
+            fun go() {
+                if (done) return
+                done = true
+                displays.unregisterDisplayListener(this)
+                if (d?.mode?.modeId == to.modeId) cable.await() else cable.rest()
+                then()
+            }
         }
         displays.registerDisplayListener(hear, main)
+        cable.watch()
         window.attributes = window.attributes.apply { preferredDisplayModeId = to.modeId }
         main.postDelayed({ hear.go() }, 2_500)
     }
 
-    /** The film is there, and so is a screen to see it on. */
+    /**
+     * The film is there, a screen to see it on, and enough of it to go on from its first picture. One that only sits there looks
+     * paused, so until then there's its name, and the line that says it's coming.
+     */
     private fun raise() {
+        if (!seen || shown || dark || player?.playbackState != Player.STATE_READY) return
+        shown = true
+        now?.let { n ->
+            if (pressed > 0) {
+                val took = SystemClock.elapsedRealtime() - pressed
+                note = "Played in Harbour, on screen after ${"%.1f".format(took / 1000.0)} s"
+                steps += ", going $took ms"
+            }
+            Log.i("Harbour", "Film: $note ($steps). ${n.plan.way}, ${n.plan.why}: ${n.plan.picture}")
+            pressed = 0
+        }
         began = SystemClock.uptimeMillis()
         // The film speaks for itself, unless this is coming back to one.
         val opened = curtain.up
@@ -513,15 +597,8 @@ class PlayerActivity : Activity() {
         override fun onRenderedFirstFrame() {
             if (seen) return
             seen = true
-            val n = now ?: return
-            if (pressed > 0) {
-                val took = SystemClock.elapsedRealtime() - pressed
-                note = "Played in Harbour, on screen after ${"%.1f".format(took / 1000.0)} s"
-                steps += ", picture $took ms"
-            }
-            Log.i("Harbour", "Film: $note ($steps). ${n.plan.way}, ${n.plan.why}: ${n.plan.picture}")
-            pressed = 0
-            if (!dark) raise()
+            if (pressed > 0) steps += ", picture ${SystemClock.elapsedRealtime() - pressed} ms"
+            raise()
         }
 
         override fun onTimelineChanged(all: Timeline, why: Int) {
@@ -538,7 +615,7 @@ class PlayerActivity : Activity() {
 
         override fun onPlaybackStateChanged(state: Int) {
             controls.waiting = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE && now != null
-            if (state == Player.STATE_READY) misses = 0
+            if (state == Player.STATE_READY) { misses = 0; raise() }
             if (state == Player.STATE_ENDED) ended()
             say()
         }
@@ -662,6 +739,7 @@ class PlayerActivity : Activity() {
         main.removeCallbacks(who)
         lookout.end()
         bill.here(emptyList())
+        cable.rest()
         // Some decoders are slow to let go. That isn't something going wrong with the film.
         player?.removeListener(watcher)
         player?.release()
@@ -1144,6 +1222,18 @@ class PlayerActivity : Activity() {
         @Volatile private var sound = -1
         @Volatile private var sounds = 0
         @Volatile private var words = ""
+        @Volatile internal var hushed = false
+            private set
+
+        // Sound that can't be played is left out, and stays out unless this looks again. HDMI can be gone for a moment, and take what the TV can play with it.
+        init { setParameters(buildUponParameters().setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)) }
+
+        /** Leaves the sound out for now. It's still fetched with the rest, so it's there at once when it's wanted. */
+        fun hush(on: Boolean) {
+            if (on == hushed) return
+            hushed = on
+            invalidate()
+        }
 
         fun choose(sound: Int, of: Int, words: String) {
             if (sound == this.sound && of == sounds && words == this.words) return
@@ -1160,7 +1250,7 @@ class PlayerActivity : Activity() {
                 val groups = info.getTrackGroups(r)
                 when (info.getRendererType(r)) {
                     // Only if every one Silo knows of is here: with some left out, their order means nothing.
-                    C.TRACK_TYPE_AUDIO -> if (groups.length == sounds && sound in 0 until groups.length && info.getTrackSupport(r, sound, 0) == C.FORMAT_HANDLED) picks[r] = ExoTrackSelection.Definition(groups[sound], 0)
+                    C.TRACK_TYPE_AUDIO -> if (hushed) picks[r] = null else if (groups.length == sounds && sound in 0 until groups.length && info.getTrackSupport(r, sound, 0) == C.FORMAT_HANDLED) picks[r] = ExoTrackSelection.Definition(groups[sound], 0)
                     C.TRACK_TYPE_TEXT -> picks[r] = (0 until groups.length).map(groups::get).firstOrNull { words.isNotEmpty() && it.getFormat(0).id == words }?.let { ExoTrackSelection.Definition(it, 0) }
                 }
             }
@@ -1221,6 +1311,9 @@ class PlayerActivity : Activity() {
         const val ALONE = "alone"
         /** Where Immich's face matcher is. */
         private const val FACES = "faces"
+        /** How long HDMI's sound may take to go, once the picture has changed, and then to come back. */
+        private const val GOES = 2_000L
+        private const val RETURNS = 4_000L
         /** How often Silo hears where they've got to. */
         private const val EVERY = 10_000L
         /** After this many episodes with nobody touching the remote, the next one waits to be asked for. */

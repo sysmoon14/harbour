@@ -54,7 +54,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** Does as it's told, and lets a test say what happens next. */
 @UnstableApi
-private class PretendPlayer {
+private class PretendPlayer(private val picker: PlayerActivity.Picker) {
+    /** Without its sound, for now. */
+    val hushed get() = picker.hushed
+
     val listeners = ArrayList<Player.Listener>()
     val played = ArrayList<Pair<String, Long>>()
     val sought = ArrayList<Long>()
@@ -108,6 +111,7 @@ class PlayerTest {
     private val looper = shadowOf(Looper.getMainLooper())
     private val calls = CopyOnWriteArrayList<Asked>()
     private val players = ArrayList<PretendPlayer>()
+    private val real = PlayerActivity.make
     private val p get() = players.last()
     private lateinit var silo: StandIn
     /** OK while watching: once for the controls and once to pause. */
@@ -240,12 +244,13 @@ class PlayerTest {
         Hub.silo.loadProfiles()
         until("signed in") { Hub.silo.profile?.id == "p1" }
         Frames.unfold = { f -> android.graphics.BitmapFactory.decodeFile(f.path).let { b -> Frames.Sheet(f) { Bitmap.createBitmap(b, it.left, it.top, it.width(), it.height()) } } }
-        PlayerActivity.make = { _, _ -> PretendPlayer().also { players += it }.player }
+        PlayerActivity.make = { _, picker -> PretendPlayer(picker as PlayerActivity.Picker).also { players += it }.player }
     }
 
     @After fun stop() {
         if (::c.isInitialized && !a.isDestroyed) c.pause().stop().destroy()
         rest(300)
+        PlayerActivity.make = real
         silo.close()
         Hub.prefs.edit().clear().commit()
         Kit.dress(false)
@@ -300,11 +305,10 @@ class PlayerTest {
     @Test fun `a ring for a long wait, but not over something that already says so`() {
         open(); assertTrue(controls.waiting); looper.idleFor(Duration.ofSeconds(2))
         assertFalse("the opening screen has its own", controls.turning)
-        // The first of the film is often there a moment before the rest of it.
-        p.listeners.toList().forEach { it.onRenderedFirstFrame() }
-        assertTrue(controls.waiting); assertFalse("no flash of it over the first picture", controls.turning)
-        looper.idleFor(Duration.ofMillis(600)); assertTrue(controls.turning)
-        p.become(Player.STATE_READY); assertFalse(controls.turning)
+        // The first of the film is often there before the rest of it.
+        p.listeners.toList().forEach { it.onRenderedFirstFrame() }; looper.idleFor(Duration.ofSeconds(1))
+        assertTrue(controls.waiting); assertTrue(curtain.up); assertFalse("and still has", controls.turning)
+        p.become(Player.STATE_READY); assertFalse(curtain.up); assertFalse(controls.turning)
         p.become(Player.STATE_BUFFERING); looper.idleFor(Duration.ofMillis(300)); assertFalse(controls.turning); looper.idleFor(Duration.ofMillis(300)); assertTrue(controls.turning)
         key(right); assertFalse("still choosing where", controls.turning)
         key(back); assertFalse("counted from when they stopped", controls.turning)
@@ -601,6 +605,69 @@ class PlayerTest {
         key(ok); assertTrue(p.going)
         c.pause().stop().destroy()
         waking(-5_000); assertTrue("the screen is lit already", p.going)
+    }
+
+    private val hdmi = org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder().setType(android.media.AudioDeviceInfo.TYPE_HDMI).build()
+    private val outputs get() = shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java))
+    /** Has the TV at one of its two rates: 60, or a film's own. */
+    private fun rate(film: Boolean) {
+        val modes = listOf(60f, 23.976f).mapIndexed { i, hz -> org.robolectric.util.ReflectionHelpers.callConstructor(android.view.Display.Mode::class.java, from(Int::class.java, i + 1), from(Int::class.java, 1920), from(Int::class.java, 1080), from(Float::class.java, hz)) }
+        val change = org.robolectric.util.Consumer<org.robolectric.android.internal.DisplayConfig> { it.supportedModes = modes.toTypedArray(); it.modeId = if (film) 2 else 1 }
+        org.robolectric.util.ReflectionHelpers.callStaticMethod<Any?>(org.robolectric.shadows.ShadowDisplayManager::class.java, "changeDisplay", from(Int::class.java, 0), from(org.robolectric.util.Consumer::class.java, change))
+    }
+    private fun <T> from(type: Class<T>, value: Any) = org.robolectric.util.ReflectionHelpers.ClassParameter.from(type, value)
+    /** Opens a film that has the TV change its rate, as far as the moment the picture has changed. */
+    private fun changing(before: () -> Unit = {}) {
+        if (::c.isInitialized) c.pause().stop().destroy()
+        rate(film = false)
+        val had = players.size
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Hub.silo.profile!!, false)).setup()
+        until("the TV asked for a film's own rate") { a.window.attributes.preferredDisplayModeId == 2 }
+        assertEquals(had + 1, players.size); assertEquals("not yet", 0, p.prepared)
+        before()
+        rate(film = true)
+        looper.idleFor(Duration.ofMillis(20))
+        assertEquals("made ready at once", 1, p.prepared)
+    }
+
+    @Test fun `a film waits for HDMI's sound, which goes and comes back after the screen has changed`() {
+        outputs.addOutputDevice(hdmi, true)
+        changing()
+        p.picture(); looper.idleFor(Duration.ofMillis(1_200))
+        assertFalse("it's about to go", p.going); assertTrue(curtain.up); assertTrue("so it isn't sent any", p.hushed)
+        outputs.removeOutputDevice(hdmi, true); looper.idleFor(Duration.ofMillis(3_000))
+        assertFalse("and this one is slow about it", p.going); assertTrue(curtain.up)
+        outputs.addOutputDevice(hdmi, true); looper.idleFor(Duration.ofMillis(400))
+        assertTrue("there it is", p.going); assertFalse(curtain.up); assertFalse(p.hushed)
+        outputs.removeOutputDevice(hdmi, true); looper.idleFor(Duration.ofMillis(400)); assertTrue("only to begin with", p.going)
+        outputs.addOutputDevice(hdmi, true)
+        // Paused while it waited, it stays paused.
+        changing(); p.picture(); key(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        outputs.removeOutputDevice(hdmi, true); outputs.addOutputDevice(hdmi, true); looper.idleFor(Duration.ofSeconds(5))
+        assertFalse(p.going); key(KeyEvent.KEYCODE_MEDIA_PLAY); assertTrue(p.going)
+    }
+
+    @Test fun `it isn't shown until it can go on from its first picture`() {
+        open()
+        p.listeners.toList().forEach { it.onRenderedFirstFrame() }; looper.idleFor(Duration.ofSeconds(3))
+        assertTrue("still coming", curtain.up); assertFalse(controls.up)
+        p.become(Player.STATE_READY); looper.idleFor(Duration.ofMillis(400))
+        assertFalse(curtain.up); assertFalse(controls.up)
+        // Falling behind later on is another matter: they were watching it.
+        p.become(Player.STATE_BUFFERING); looper.idleFor(Duration.ofSeconds(1)); assertFalse(curtain.up)
+        p.become(Player.STATE_READY); looper.idleFor(Duration.ofMillis(400)); assertFalse(curtain.up); assertFalse(controls.up)
+    }
+
+    @Test fun `it doesn't wait for sound for ever, or for nothing`() {
+        changing(); assertTrue("a TV's own speakers stay put", p.going && !p.hushed)
+        outputs.addOutputDevice(hdmi, true)
+        changing(); looper.idleFor(Duration.ofMillis(1_900)); assertFalse(p.going)
+        looper.idleFor(Duration.ofMillis(200)); assertTrue("some never lose it", p.going && !p.hushed)
+        changing(); outputs.removeOutputDevice(hdmi, true); looper.idleFor(Duration.ofMillis(3_900)); assertFalse(p.going)
+        looper.idleFor(Duration.ofMillis(200)); assertTrue("and some never get it back", p.going && !p.hushed)
+        outputs.addOutputDevice(hdmi, true)
+        changing { outputs.removeOutputDevice(hdmi, true); outputs.addOutputDevice(hdmi, true); looper.idleFor(Duration.ofMillis(20)) }
+        assertTrue("it's been and gone already", p.going && !p.hushed)
     }
 
     @Test fun `there is always a home to go back to`() {
