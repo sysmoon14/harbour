@@ -948,8 +948,9 @@ class NightTest {
         assertFalse(resting(a)); assertEquals("who", chooser(a).kind); assertTrue(chooser(a).open); assertEquals("as it was, when it clears", lit, dims(a))
         looper.idleFor(Duration.ofSeconds(30)); assertEquals("not while it's asking", lit, dims(a))
         a.key(back); until("the picture is back") { behind(a) != null }; looper.idleFor(Duration.ofSeconds(12)); assertTrue(dimmed(a))
+        a.key(ok); looper.idleFor(Duration.ofSeconds(1)); assertTrue(page(a).open)
         a.key(ok); looper.idleFor(Duration.ofSeconds(1))
-        assertTrue("OK tries what is highlighted, and Silo isn't on this TV", its<Any>(a, "toast").let { t -> t.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(t) as String }.isNotEmpty())
+        assertTrue("OK again tries it, and Silo isn't on this TV", its<Any>(a, "toast").let { t -> t.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(t) as String }.isNotEmpty())
         c.pause().stop().destroy()
     }
 
