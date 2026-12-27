@@ -62,7 +62,7 @@ class RemoteService : AccessibilityService() {
 
     private fun goHome() {
         close()
-        FrontDoor.open(this)
+        if (Hub.homePressed?.invoke() != true) FrontDoor.open(this)
     }
 
     private fun toggle() { if (sheet != null) close() else sheet = Sheet(this, ::close).also { it.open() } }

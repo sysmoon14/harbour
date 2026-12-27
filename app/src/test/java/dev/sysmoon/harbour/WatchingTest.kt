@@ -176,7 +176,8 @@ class WatchingTest {
         a.dispatchKeyEvent(KeyEvent(t, t + 600, KeyEvent.ACTION_DOWN, code, 12))
         a.dispatchKeyEvent(KeyEvent(t, t + 700, KeyEvent.ACTION_UP, code, 0))
     }
-    private fun goHome() { c.newIntent(android.content.Intent(android.content.Intent.ACTION_MAIN)); pass(500) }
+    /** As Android has it, when this is what's on the screen already: all three at once. */
+    private fun goHome() { c.pause().newIntent(android.content.Intent(android.content.Intent.ACTION_MAIN)).resume(); pass(500) }
     private fun number(n: Int) = "$n".forEach { key(KeyEvent.KEYCODE_0 + (it - '0')) }
 
     private fun <T : View> find(type: Class<T>): T = seek(a.window.decorView, type)!!
@@ -243,6 +244,19 @@ class WatchingTest {
         assertEquals("it's never been touched", 1, played.size)
         key(back); pass(500)
         assertFalse(Hub.watching || played[0].loud || played[0].gone)
+    }
+
+    @Test fun `Home is answered at once when this has the screen, and leaving for another app lets the channel go`() {
+        watching()
+        a.onWindowFocusChanged(true)
+        org.robolectric.Shadows.shadowOf(a.window.decorView).run { }
+        val pressed = Hub.homePressed!!
+        if (a.hasWindowFocus()) { assertTrue(pressed()); pass(500); assertTrue(corner.up && Hub.watching); assertTrue(pressed()); pass(500); assertFalse(corner.up) } else assertFalse(pressed())
+        c.pause()
+        assertNull("not while something else is in front", Hub.homePressed)
+        looper.idle()
+        assertTrue(played[0].gone && !Hub.watching)
+        c.resume()
     }
 
     @Test fun `the corner is reached from the top, where OK opens it and Back stops it`() {
@@ -502,7 +516,7 @@ class WatchingTest {
     @Test fun `a child doesn't get what somebody else had on`() {
         watching(); goHome()
         assertTrue(Hub.watching)
-        c.pause(); c.resume(); pass(300)
+        c.pause(); looper.idle(); c.resume(); pass(300)
         assertFalse(Hub.watching || corner.up)
         assertEquals(1f, video.scaleX)
     }
@@ -653,7 +667,7 @@ class WatchingTest {
 
     @Test fun `another app has the decoder and the sound to itself`() {
         watching()
-        c.pause()
+        c.pause(); looper.idle()
         assertTrue(played[0].gone)
         assertFalse(Hub.watching || awake)
         c.stop()
@@ -690,7 +704,7 @@ class WatchingTest {
 
     @Test fun `a reminder puts its channel on, whatever is there already`() {
         watching()
-        c.newIntent(android.content.Intent(android.content.Intent.ACTION_MAIN).putExtra(HomeActivity.CHANNEL, "film4"))
+        c.pause().newIntent(android.content.Intent(android.content.Intent.ACTION_MAIN).putExtra(HomeActivity.CHANNEL, "film4")).resume()
         until("it's on") { banner.about == "live:film4" && played.size == 2 }
         assertEquals("film4-1", played[1].stream.id)
         assertTrue(played[1].loud && played[0].gone && Hub.watching)

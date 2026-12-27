@@ -227,6 +227,8 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Hub.main.removeCallbacks(gone)
+        Hub.homePressed = { hasWindowFocus().also { if (it) pressedHome() } }
         Hub.errand = false
         speaking = false
         // Back before it had even covered this, so it never began.
@@ -246,10 +248,16 @@ class HomeActivity : Activity() {
     }
 
     /** Runs before the next app appears, so it gets the video decoder and the network to itself. */
+    private val gone = Runnable { viewer.end(); director.stop() }
+
+    /**
+     * Something else is about to have the screen, or Home was pressed while this has it: Android says that with a pause, the press and
+     * a resume, all in one go. What's on goes on through that, so it's let go of a moment later, unless this is back by then.
+     */
     override fun onPause() {
+        Hub.homePressed = null
         deafen()
-        viewer.end()
-        director.stop()
+        Hub.main.postAtFrontOfQueue(gone)
         Hub.gate.release("home")
         // Asked but not answered: whatever comes next, even another copy of this screen, has to ask again.
         if (chooser.open && chooser.kind in WHO) Hub.askWho = true
@@ -277,6 +285,8 @@ class HomeActivity : Activity() {
     }
 
     override fun onDestroy() {
+        Hub.main.removeCallbacks(gone)
+        gone.run()
         viewer.forget()
         super.onDestroy()
     }
@@ -284,11 +294,14 @@ class HomeActivity : Activity() {
     /** Home pressed while already here: back to the first card. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (summoned(intent)) return
+        // It was here all along after all, so it stays where they left it.
+        if (summoned(intent) || intent.getBooleanExtra(AS_IT_WAS, false) || arrived(intent)) return
+        pressedHome()
+    }
+
+    private fun pressedHome() {
         // Home from a channel is the menus, where it carries on in a corner. Home again is the channel.
         if (viewer.full || viewer.guide && viewer.on != null) return viewer.shrink()
-        // It was here all along after all, so it stays where they left it.
-        if (intent.getBooleanExtra(AS_IT_WAS, false) || arrived(intent)) return
         // On the way in from an app this can come first or second. Either way the question stands.
         if (resting) { setResting(false); return askWho() }
         if (aside) setAside(false)

@@ -32,6 +32,10 @@ class LiveLink {
     private var popular = LiveCards.Popular(emptyList(), emptyMap())
     private var shelves = LiveCards.Shelves(emptyList(), emptyMap())
     private var shelvesAt = 0L
+    /** Counts the asking, so that an answer from before something changed never takes the place of one from after it. */
+    private var turn = 0
+    private var told = 0
+    private var toldAll = 0
     private val clock = SimpleDateFormat("HH:mm", Locale.UK)
     /** The reminders there are. Null until they've been read. */
     private var bells: List<LiveCards.Bell>? = null
@@ -44,6 +48,9 @@ class LiveLink {
         val over = System.currentTimeMillis().let { t -> (showing.values + popular.showing.values).any { t >= it.stop } }
         if (!here || (at > 0 && now - at < if (home) 20_000 else if (over) 55_000 else 10 * 60_000)) return tick()
         at = now
+        val mine = ++turn
+        // These are many more, and each says what's on after this too, so they needn't be asked for as often.
+        val all = shelvesAt == 0L || now - shelvesAt >= 10 * 60_000
         // What follows is known already, so nothing waits for the answer.
         tick()
         Hub.background("Your channels") {
@@ -56,11 +63,11 @@ class LiveLink {
             val on = runCatching { from.showing() }.getOrDefault(emptyMap())
             val most = runCatching { from.popular() }.getOrDefault(LiveCards.Popular(emptyList(), emptyMap()))
             val set = runCatching { from.bells() }.getOrNull()
-            Hub.main.post { if (from !== telly) return@post; cards = next; showing = on; popular = most; bells = set; heard = true; tick(); guide.warm(); matches.round() }
-            // These are many more, and each says what's on after this too, so they needn't be asked for as often. Your own never wait for them.
-            if (shelvesAt > 0 && now - shelvesAt < 10 * 60_000) return@background
+            Hub.main.post { if (from !== telly || mine < told) return@post; told = mine; cards = next; showing = on; popular = most; bells = set; heard = true; tick(); guide.warm(); matches.round() }
+            // Your own never wait for them.
+            if (!all) return@background
             val rest = runCatching { from.shelves() }.onFailure { Log.w("Harbour", "Your groups: ${it.message}") }.getOrNull() ?: return@background
-            Hub.main.post { if (from !== telly) return@post; shelves = rest; shelvesAt = now; tick() }
+            Hub.main.post { if (from !== telly || mine < toldAll) return@post; toldAll = mine; shelves = rest; shelvesAt = now; tick() }
         }
     }
 

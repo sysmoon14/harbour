@@ -182,7 +182,8 @@ class FootballPageTest {
     }
     private val ok = KeyEvent.KEYCODE_DPAD_CENTER; private val left = KeyEvent.KEYCODE_DPAD_LEFT; private val right = KeyEvent.KEYCODE_DPAD_RIGHT
     private val above = KeyEvent.KEYCODE_DPAD_UP; private val down = KeyEvent.KEYCODE_DPAD_DOWN; private val back = KeyEvent.KEYCODE_BACK
-    private fun goHome() { c.newIntent(Intent(Intent.ACTION_MAIN)); pass(500) }
+    /** As Android has it, when this is what's on the screen already: all three at once. */
+    private fun goHome() { c.pause().newIntent(Intent(Intent.ACTION_MAIN)).resume(); pass(500) }
 
     private fun <T : View> find(type: Class<T>): T = seek(a.window.decorView, type)!!
     private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }

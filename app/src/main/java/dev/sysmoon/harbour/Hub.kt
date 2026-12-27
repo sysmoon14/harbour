@@ -96,6 +96,8 @@ object Hub {
     /** Who puts a notice on the screen: the service that can draw over any app, or else the home screen while it's showing. */
     var overlay: ((Post) -> Unit)? = null
     var onHome: ((Post) -> Unit)? = null
+    /** Home, while the home screen is what they're looking at. It's quicker to say so than to have Android open what's open. False if it isn't after all. */
+    var homePressed: (() -> Boolean)? = null
     /** Shows the screensaver now, while the home screen is up. */
     var onRest: (() -> Unit)? = null
     fun post(post: Post) { (overlay ?: onHome)?.invoke(post) }

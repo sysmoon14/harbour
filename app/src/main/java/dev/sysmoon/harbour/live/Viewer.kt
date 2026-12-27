@@ -295,7 +295,7 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     // Changing channel.
 
-    private val landing = Runnable { on?.let(director::watch) }
+    private val landing = Runnable { on?.let { director.watch(it); if (small) director.small = true } }
 
     /** Each press shows its channel at once. Only the one they stop on is tuned, so going past five doesn't open five streams. */
     fun hop(by: Int) {
