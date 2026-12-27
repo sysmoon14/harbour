@@ -100,6 +100,9 @@ class Backdrop(context: Context) : FrameLayout(context) {
             if (shape > 0f) fit(shape)
         }
     private var shape = 0f
+    /** What's on is more than belongs behind the menus. */
+    val grand get() = player?.grand == true
+    fun nudge() { player?.nudge() }
 
     private fun layer(): SurfaceHolder {
         val view = surface ?: SurfaceView(context).also { surface = it; addView(it, 0, whole()) }

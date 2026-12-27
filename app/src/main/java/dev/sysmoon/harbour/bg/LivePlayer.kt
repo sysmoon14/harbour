@@ -51,6 +51,12 @@ abstract class Clip(protected val holder: SurfaceHolder) : SurfaceHolder.Callbac
     fun loud(on: Boolean) { if (loud != on) { loud = on; worker.post { if (!over) louder() } } }
     /** On the clip's own thread, after [loud] has changed. */
     protected open fun louder() = Unit
+    /** More than belongs behind the menus: 4K, or HDR. */
+    @Volatile var grand = false
+        protected set
+    /** Somebody is there. If something else took the sound away, this has it back. */
+    fun nudge() { if (loud) worker.post { if (!over) carryOn() } }
+    protected open fun carryOn() = Unit
 
     fun open(): Clip = apply {
         holder.addCallback(this)
@@ -120,7 +126,7 @@ class LivePlayer(
             p.setMediaItem(MediaItem.fromUri(stream.url))
             p.playWhenReady = true
             p.prepare()
-            worker.postDelayed(late, LATE_MS.toLong())
+            worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
         } catch (e: Exception) {
             Log.w("Harbour", "Channel: $e")
             finish(Snag.BROKEN)
@@ -140,6 +146,8 @@ class LivePlayer(
         if (!on) p.playWhenReady = true
     }
 
+    override fun carryOn() { player?.playWhenReady = true }
+
     override fun end() {
         worker.removeCallbacks(late)
         player?.release()
@@ -152,11 +160,12 @@ class LivePlayer(
         // Radio, or something this TV has no decoder for.
         if (video.isEmpty()) return finish(Snag.NONE)
         if (video.none { it.isSelected }) return finish(Snag.BROKEN)
-        if (!loud) for (g in video) for (i in 0 until g.length) if (g.isTrackSelected(i) && ColorInfo.isTransferHdr(g.getTrackFormat(i).colorInfo)) return finish(Snag.HDR)
+        for (g in video) for (i in 0 until g.length) if (g.isTrackSelected(i) && ColorInfo.isTransferHdr(g.getTrackFormat(i).colorInfo)) { if (loud) grand = true else return finish(Snag.HDR) }
     }
 
     override fun onVideoSizeChanged(size: VideoSize) {
         if (size.width == 0 || size.height == 0) return
+        if (size.height > 1080) grand = true
         val ratio = size.width * size.pixelWidthHeightRatio / size.height
         main.post { if (!over) onShape(ratio) }
     }
@@ -169,7 +178,7 @@ class LivePlayer(
     override fun onPlaybackStateChanged(state: Int) {
         if (!showing) { if (state == Player.STATE_ENDED) finish(Snag.LATE); return }
         worker.removeCallbacks(late)
-        if (state == Player.STATE_BUFFERING) worker.postDelayed(late, LATE_MS.toLong())
+        if (state == Player.STATE_BUFFERING) worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
         if (state == Player.STATE_ENDED) finish(Snag.DROPPED)
     }
 
@@ -188,6 +197,8 @@ class LivePlayer(
 
         /** No picture for this long means there won't be one. */
         const val LATE_MS = 8_000
+        /** Somebody has asked for it, so it's given longer than one they were only passing. */
+        private const val LONGER_MS = 12_000L
 
         fun snag(e: PlaybackException): Snag {
             val causes = generateSequence<Throwable>(e) { it.cause }

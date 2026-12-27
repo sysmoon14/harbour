@@ -188,6 +188,8 @@ Harbour looks at Home Assistant's history to tell a card that turned the TV on f
 
 Ferry's favourites show their badges, what's on now and how far through it is. The programme needs a Ferry with `/api/favourites/now`; an older one shows just the channels.
 
+**TV guide** is just before your first channel: the highlight starts on the channel, and one press to the left is the guide. A Guide button on the remote opens it from anywhere in Harbour.
+
 Under them, **Popular now** has what plenty of people are probably watching: big football matches being played, then the UK's most watched channels. It needs a Ferry with `/api/popular/now`. It goes by which channels the country watches most, not by live viewing figures, and isn't shown on a child's profile.
 
 **Channels as you browse (trial).** Turn on **Play channels as you browse (trial)** from the gear at the top. Stop on a channel and it plays behind the menus, silently, with what's on as the headline. OK still opens it in Ferry, with sound. It needs a Ferry with `/api/channels/<id>/stream`; settings say so if yours is older.
@@ -197,6 +199,14 @@ Under them, **Popular now** has what plenty of people are probably watching: big
 * 4K and HDR streams are left alone, as they would switch the TV to HDR and back. If a channel has another stream, that one plays.
 * It isn't on a child's screen, and it doesn't play behind search.
 * The phone page says how long channels take to appear, how quickly presses are answered with one playing, and what last went wrong.
+
+**Live TV without Ferry (trial).** Turn on **Live TV without Ferry (trial)** from the gear at the top, and channels play in Harbour itself. Your playlists, logins, favourites, their order, picked streams and reminders are copied from the Ferry on the same TV, and copied again when they change there. Harbour then has its own channels and guide, and goes on working if Ferry is closed or removed. Keep Ferry for now, though: the full TV guide, football and Home Assistant's controls for live TV are still in it.
+
+* OK on a channel that's playing behind the menus moves them away and turns its sound on. It's the same stream, so nothing starts again, unless the channel has a sharper one than was needed behind the menus.
+* Up and down change channel, through the row it was in. OK, left or right show what's on. Back or Home brings the menus back over it, silently.
+* A channel that stops is started again, then its other streams are tried. If your TV account's streams are all in use it goes on trying for ten seconds.
+* After four hours without a press, or as long as you chose in Ferry, it asks whether you're still watching.
+* The guide is downloaded and sorted by two low-priority threads, and only while nothing is playing on the TV and nobody is pressing buttons.
 
 ## Your apps
 

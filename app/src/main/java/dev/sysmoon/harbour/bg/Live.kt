@@ -87,7 +87,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         watched = false
         view.loud = false
         Hub.main.removeCallbacks(steady)
-        if (!on) stop()
+        // Behind the menus the TV isn't switched into HDR, or given 4K to play. If the channel has another stream that one takes over.
+        if (!on || view.grand) stop()
     }
 
     /** Quick, whatever it was doing. */

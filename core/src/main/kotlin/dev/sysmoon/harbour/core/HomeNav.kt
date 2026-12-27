@@ -17,7 +17,10 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         private set
 
     /** [cards] and [shows] are only known of rows that came whole. */
-    private class Line(val id: String, val count: Int, val cards: List<String> = emptyList(), val shows: List<String> = emptyList())
+    private class Line(val id: String, val count: Int, val cards: List<String> = emptyList(), val shows: List<String> = emptyList()) {
+        /** Where the highlight starts. The TV guide is there to be stepped back to, not what a row is for. */
+        val start = if (count > 1 && cards.firstOrNull() == FerryCards.GUIDE) 1 else 0
+    }
     private val rows = Array(tabCount) { emptyList<Line>() }
     private val onRow = IntArray(tabCount)
     /** By shelf, so rows that come back in another order still know their card. */
@@ -32,7 +35,7 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     val shelf: Int get() = onRow[tab]
     private val row: Line? get() = rows[tab].getOrNull(onRow[tab])
     /** The card the headline describes, even while the highlight is elsewhere. */
-    val card: Int get() = row?.let { lastCard[tab][it.id] } ?: 0
+    val card: Int get() = row?.let { lastCard[tab][it.id] ?: it.start } ?: 0
 
     fun setCards(tab: Int, count: Int) = setShelves(tab, listOf("" to count))
 
@@ -52,10 +55,10 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         val before = rows[tab]
         rows[tab] = next.filter { it.count > 0 }
         if (follow) for (r in rows[tab]) {
-            val at = lastCard[tab][r.id] ?: 0
             val old = before.firstOrNull { it.id == r.id } ?: continue
+            val at = lastCard[tab][r.id] ?: old.start
             val card = old.cards.getOrNull(at) ?: continue
-            if (at == 0 && card != held) continue
+            if (at == old.start && card != held) { if (r.start != at) lastCard[tab][r.id] = r.start; continue }
             val show = old.shows[at]
             val to = r.cards.indexOf(card).let { if (it < 0 && show.isNotEmpty()) r.shows.indexOf(show) else it }
             if (to >= 0) lastCard[tab][r.id] = to

@@ -49,7 +49,9 @@ class WatchingTest {
         val gone get() = over
         override fun begin() = Unit
         override fun end() = Unit
-        fun picture() { showing = true; first() }
+        fun picture(fourK: Boolean = false) { showing = true; grand = fourK; first() }
+        var nudged = 0
+        override fun carryOn() { nudged++ }
         fun trouble(why: Snag) { showing = false; end(why) }
     }
 
@@ -201,6 +203,55 @@ class WatchingTest {
         assertTrue(played[1].loud && played[0].gone)
     }
 
+    @Test fun `the guide is one press from the first channel, and has the remote's button`() {
+        home()
+        Hub.lay(Hub.LIVE, listOf(Row("mine", "", FerryCards.row(channels.dropLast(2)))), save = null)
+        pass(1_500)
+        assertEquals("ferry:guide", Hub.cards(Hub.LIVE).first().id)
+        key(ok); assertEquals("the highlight is still on a channel", "ferry:bbc1", banner.about)
+        key(back); pass(500)
+        key(left, ok)
+        assertEquals("ferry://guide", shadowOf(a).nextStartedActivity.dataString)
+        c.pause(); c.resume(); pass(500)
+        key(right, ok); assertTrue(Hub.watching)
+        key(KeyEvent.KEYCODE_GUIDE)
+        assertEquals("ferry://guide", shadowOf(a).nextStartedActivity.dataString)
+        assertFalse(Hub.watching)
+    }
+
+    @Test fun `4K doesn't stay on behind the menus`() {
+        sharp = setOf("bbc1-1")
+        behind()
+        key(ok)
+        until("the sharper one starts") { played.size == 2 }
+        played[1].picture(fourK = true)
+        key(back)
+        assertTrue(played[1].gone)
+        until("the other takes over behind the menus", 100) { played.size == 3 }
+        assertEquals("bbc1-2", played[2].stream.id)
+        assertFalse(played[2].loud)
+    }
+
+    @Test fun `a press brings the sound back if something else took it`() {
+        watching()
+        key(right)
+        until("it's told") { played[0].nudged > 0 }
+    }
+
+    @Test fun `from search, the menus aren't seen on the way`() {
+        behind()
+        key(KeyEvent.KEYCODE_SEARCH); drawn(null); pass(1_500); drawn(null)
+        assertEquals(View.INVISIBLE, menus.visibility)
+        a.javaClass.getDeclaredMethod("watch", Card::class.java).apply { isAccessible = true }.invoke(a, channels[1])
+        assertTrue(menus.visibility == View.INVISIBLE || menus.alpha == 0f)
+        pass(500)
+        assertTrue(menus.visibility == View.INVISIBLE || menus.alpha == 0f)
+        assertTrue(Hub.watching)
+        key(back); pass(500)
+        assertEquals(View.VISIBLE, menus.visibility)
+        assertEquals(1f, menus.alpha)
+    }
+
     @Test fun `up and down change channel, and only the one they stop on is opened`() {
         watching()
         key(above); assertEquals("ferry:itv1", banner.about)
@@ -310,16 +361,56 @@ class WatchingTest {
         assertTrue(Hub.watching)
     }
 
-    @Test fun `what's drawn over it`() {
-        watching()
+    /** The screen as it is, over [behind] where the channel would be. */
+    private fun drawn(behind: String?): Bitmap {
         val view = a.window.decorView
         view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
         view.layout(0, 0, 1920, 1080)
         val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
         repeat(3) { view.draw(Canvas(b)); pass(300) }
         b.eraseColor(0)
-        view.draw(Canvas(b))
+        val c = Canvas(b)
+        val still = behind?.let { android.graphics.BitmapFactory.decodeFile(it) }
+        if (still != null) {
+            c.drawBitmap(still, null, android.graphics.Rect(0, 0, 1920, 1080), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            a.window.setBackgroundDrawable(null)
+            find(Backdrop::class.java).visibility = View.INVISIBLE
+        }
+        view.draw(c)
+        if (still != null) find(Backdrop::class.java).visibility = View.VISIBLE
+        return b
+    }
+    private fun shot(name: String, behind: String? = null) {
+        val b = drawn(behind)
         File("build/screens").mkdirs()
-        File("build/screens/watching-${android.os.Build.VERSION.SDK_INT}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File("build/screens/$name-${android.os.Build.VERSION.SDK_INT}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun `what's drawn over it`() { watching(); shot("watching") }
+
+    /** Screens to show someone, over pictures from the folder in HARBOUR_STILLS. */
+    @Test fun `screens to show`() {
+        val stills = System.getenv("HARBOUR_STILLS")
+        org.junit.Assume.assumeNotNull(stills)
+        val row = listOf(channel("bbc1", "BBC One", "The Repair Shop"), channel("itv1", "ITV1", "Coronation Street"), channel("c4", "Channel 4", "Grand Designs"), channel("bbc2", "BBC Two", "University Challenge"), channel("film4", "Film4", "Local Hero"))
+        Hub.prefs.edit().putString("ferry.token", "t").commit()
+        home()
+        Hub.lay(Hub.LIVE, listOf(Row("mine", "Your channels", FerryCards.row(row)), Row("popular", "Popular now", row.reversed())), save = null)
+        pass(1_500)
+        until("it starts", 100) { playing.isNotEmpty() }
+        playing.single().picture()
+        shot("show-1", "$stills/p_drama.webp")
+        key(ok); pass(400)
+        shot("show-3", "$stills/p_drama.webp")
+        key(above); pass(400)
+        until("the next starts", 50) { playing.singleOrNull()?.stream?.id == "itv1-1" }
+        playing.single().picture()
+        shot("show-4", "$stills/p_dragon.webp")
+        key(back); pass(500); key(left); pass(300); key(left); pass(600)
+        shot("show-2", "$stills/p_drama.webp")
+        key(KeyEvent.KEYCODE_MENU); pass(500)
+        val list = find(dev.sysmoon.harbour.ui.Chooser::class.java)
+        repeat(12) { if (list.picked?.id != "own") key(down) }
+        shot("show-5")
     }
 }

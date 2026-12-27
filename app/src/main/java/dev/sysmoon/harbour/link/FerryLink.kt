@@ -59,7 +59,7 @@ class FerryLink {
     fun tick() {
         if (cards.isEmpty() && popular.cards.isEmpty()) return
         val now = System.currentTimeMillis()
-        val mine = ringed(FerryCards.on(cards, showing, now, ::at), now) + FerryCards.links
+        val mine = FerryCards.row(ringed(FerryCards.on(cards, showing, now, ::at), now))
         // Only what is still on, and never for a child: what everyone's watching at ten at night isn't for them.
         val most = if (Hub.silo.young) emptyList() else ringed(FerryCards.on(popular.cards, popular.showing, now, ::at).filter { it.now.isNotEmpty() }, now)
         Hub.lay(Hub.LIVE, if (most.isEmpty()) listOf(Row("only", "", mine)) else listOf(Row("only", "Your channels", mine), Row(POPULAR, "Popular now", most)), save = null)
@@ -179,7 +179,7 @@ class FerryLink {
             if (all.isEmpty()) return@execute
             Hub.main.post {
                 // The two don't come due at quite the same moment.
-                val due = all.filter { rung.add(it.key) }
+                val due = if (from === away) all else all.filter { rung.add(it.key) }
                 if (due.isEmpty()) return@post
                 val now = System.currentTimeMillis()
                 // A child can be told it's nearly time, but not taken there.

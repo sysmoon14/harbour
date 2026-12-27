@@ -303,9 +303,14 @@ object FerryCards {
     private fun <T> objects(json: String, of: (JSONObject) -> T): List<T> = JSONArray(json).let { a -> List(a.length()) { of(a.getJSONObject(it)) } }
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
+    const val GUIDE = "ferry:guide"
+
+    /** Your channels, with the guide just before the first of them, where one press reaches it. The highlight starts on the channel: see [HomeNav]. */
+    fun row(channels: List<Card>) = if (channels.isEmpty()) links else listOf(links[1]) + channels + links[0]
+
     /** Always there, so Live TV works before Ferry is paired. */
     val links = listOf(
         Card("ferry:last", CardKind.LINK, "Last channel", "Ferry", "Back to what was on", "OK tunes in", big = "Last channel", colour = 0xFF1B2F4A.toInt(), target = "ferry://last"),
-        Card("ferry:guide", CardKind.LINK, "TV guide", "Ferry", "Every channel, now and later", "OK opens it", big = "TV guide", colour = 0xFF1B2F4A.toInt(), target = "ferry://guide"),
+        Card(GUIDE, CardKind.LINK, "TV guide", "Ferry", "Every channel, now and later", "OK opens it", big = "TV guide", colour = 0xFF1B2F4A.toInt(), target = "ferry://guide"),
     )
 }

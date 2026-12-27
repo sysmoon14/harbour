@@ -317,7 +317,8 @@ class HomeActivity : Activity() {
         underBrowse = browsing
         underChooser = choosing
         underPage = paging
-        menu.visibility = if (browsing || choosing) View.INVISIBLE else View.VISIBLE
+        // While a channel is on they stay away, whatever closes behind it.
+        menu.visibility = if (browsing || choosing || watching != null && menu.alpha == 0f) View.INVISIBLE else View.VISIBLE
         browse.alpha = if (choosing || paging) 0f else 1f
         if (browsing) director.hush() else if (!choosing) director.again()
     }
@@ -353,6 +354,7 @@ class HomeActivity : Activity() {
                 // It can all still be seen, so a button does what it always does. Back has nothing to go back from but this.
                 if (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE) { held = true; swallowed = e.keyCode; dozeLater(); return true }
             }
+            if (e.keyCode == KeyEvent.KEYCODE_GUIDE) { swallowed = e.keyCode; if (e.repeatCount == 0) guide(); return true }
             if (watching != null) return viewing(e) || super.dispatchKeyEvent(e)
             dozeLater()
         } else if (e.keyCode == swallowed) { swallowed = 0; pressing = false; held = false; return true }
@@ -1043,6 +1045,13 @@ class HomeActivity : Activity() {
         if (!ok) { toast.say("${card.title} wouldn't open"); director.start() } else if (card.kind == CardKind.TITLE && card.target.isNotEmpty()) playing = card
     }
 
+    /** The remote's own button for it, wherever you are. Not past somebody's PIN. */
+    private fun guide() {
+        if (Hub.askWho || Hub.silo.locked || chooser.open && chooser.kind in WHO) return
+        leave(quietly = true)
+        open(FerryCards.links.first { it.id == FerryCards.GUIDE })
+    }
+
     // Watching a channel. It plays in the same place as it did behind the menus, so all that happens is that they get out of its way.
 
     private var watching: Card? = null
@@ -1064,8 +1073,9 @@ class HomeActivity : Activity() {
             if (aside) standUp()
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             // Whatever was open over the menus goes with them.
-            chooser.close(); page.close(); deafen(); browse.close()
             menu.animate().cancel()
+            if (menu.visibility != View.VISIBLE) menu.alpha = 0f
+            chooser.close(); page.close(); deafen(); browse.close()
             menu.animate().alpha(0f).setStartDelay(0).setDuration(140).withEndAction { if (watching != null) menu.visibility = View.INVISIBLE }
         }
         banner.show(channel, stays = !director.onAir)
@@ -1104,7 +1114,7 @@ class HomeActivity : Activity() {
     private fun viewing(e: KeyEvent): Boolean {
         val on = watching ?: return false
         val first = e.repeatCount == 0
-        if (first) lasting()
+        if (first) { lasting(); director.nudge() }
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> hop(1)
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> hop(-1)

@@ -96,6 +96,9 @@ class Director(private val view: Backdrop, private val store: Store, private val
         live.watch(card)
     }
 
+    /** Somebody pressed something while watching. */
+    fun nudge() = view.nudge()
+
     /** The menus are coming back, over the same channel if that's wanted. */
     fun unwatch() {
         if (!live.watched) return

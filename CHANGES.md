@@ -1,5 +1,20 @@
 # Changes
 
+## 0.16.0: Live TV in Harbour
+
+Watch channels in Harbour itself, without opening Ferry. This is the first part of moving everything Ferry does into Harbour.
+
+- It's a trial, so it's off until you turn on **Live TV without Ferry (trial)** from the gear at the top. Until then nothing changes.
+- Turning it on copies your playlists, logins, favourites, their order, picked streams and reminders from the Ferry on the same TV. There's nothing to set up again, and Ferry itself isn't changed.
+- OK on a channel that's already playing behind the menus moves the menus away and turns the sound on. It's the same stream, so it doesn't start again.
+- Up and down change channel, with its name and what's on. Going past several opens only the one you stop on.
+- Back or Home brings the menus back over the channel, silently.
+- **TV guide** is now just before your first channel, one press to the left, instead of at the far end of the row. If your remote has a Guide button, that opens it from anywhere in Harbour. This part is for everyone, trial or not.
+- If a channel stops, Harbour starts it again, then tries its other streams, and says what it's doing.
+- The guide is only refreshed while nothing is playing, here or in another app, and nobody is pressing buttons.
+- After four hours without a press (or whatever you chose in Ferry) it asks whether you're still watching.
+- **Keep Ferry installed for now.** The full TV guide, football and Home Assistant's controls for live TV are still in Ferry.
+
 ## 0.15.2: Smoother fades
 
 When the picture behind the menus changes, it now takes much less work, so it stays smooth on TVs with modest graphics chips.
