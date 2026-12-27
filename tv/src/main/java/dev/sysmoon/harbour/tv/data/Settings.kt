@@ -41,6 +41,8 @@ class Settings(private val context: Context) {
         val sportsGuides = booleanPreferencesKey("sports_guides")
         val reminders = stringPreferencesKey("reminders")
         val mqtt = stringPreferencesKey("mqtt")
+        val homeId = stringPreferencesKey("home_id")
+        val homeName = stringPreferencesKey("home_name")
         val goalAlerts = booleanPreferencesKey("goal_alerts")
         val recentSearches = stringPreferencesKey("recent_searches")
         val lastChannel = stringPreferencesKey("last_channel")
@@ -215,8 +217,13 @@ class Settings(private val context: Context) {
     suspend fun lastChannelId(): String? = store.data.first()[Keys.lastChannel]
     suspend fun setLastChannelId(id: String) = store.edit { it[Keys.lastChannel] = id }
 
-    suspend fun mqtt(): MqttConfig = store.data.first()[Keys.mqtt]?.let { runCatching { json.decodeFromString(MqttConfig.serializer(), it) }.getOrNull() } ?: MqttConfig()
+    val mqtt: Flow<MqttConfig> = store.data.map { it[Keys.mqtt] }.distinctUntilChanged().map { kept -> kept?.let { runCatching { json.decodeFromString(MqttConfig.serializer(), it) }.getOrNull() } ?: MqttConfig() }
+    suspend fun mqtt(): MqttConfig = mqtt.first()
     suspend fun setMqtt(m: MqttConfig) = store.edit { it[Keys.mqtt] = json.encodeToString(MqttConfig.serializer(), m) }
+
+    /** Who this TV is to Home Assistant. It's this TV's own, so it's in no backup. */
+    suspend fun homeAs(): Pair<String, String>? = store.data.first().let { p -> p[Keys.homeId]?.let { it to p[Keys.homeName].orEmpty() } }
+    suspend fun setHomeAs(id: String, name: String) = store.edit { it[Keys.homeId] = id; it[Keys.homeName] = name }
 
     // ---- For the phone page and backups
     suspend fun setMyTeams(ids: Set<String>) = store.edit { it[Keys.myTeams] = ids }
