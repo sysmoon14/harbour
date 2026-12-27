@@ -15,6 +15,7 @@ import dev.sysmoon.harbour.core.Caller
 import dev.sysmoon.harbour.core.Dawn
 import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.Faces
+import dev.sysmoon.harbour.core.Fame
 import dev.sysmoon.harbour.core.House
 import dev.sysmoon.harbour.core.Idling
 import dev.sysmoon.harbour.core.Rewind
@@ -22,12 +23,14 @@ import dev.sysmoon.harbour.core.Notice
 import dev.sysmoon.harbour.core.SceneKind
 import dev.sysmoon.harbour.core.Tag
 import dev.sysmoon.harbour.link.FrontDoor
+import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.ImmichLink
 import dev.sysmoon.harbour.link.Net
 import dev.sysmoon.harbour.link.SiloLink
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
@@ -155,6 +158,15 @@ class SetupActions(private val closed: () -> Boolean) {
                 if (url.isNotEmpty()) check(runCatching { Net.text("$url/ping", follow = false).trim() }.getOrElse { throw IllegalStateException("nothing answered at $url") } == "pong") { "that isn't Immich's face matcher" }
                 Hub.silo.player.faces = url
             }
+            // Tried first, as above. Nothing for none.
+            "/api/tmdb" -> {
+                val typed = o.getString("key").trim()
+                val key = if (typed.isEmpty()) "" else checkNotNull(Fame.key(typed)) { "that doesn't look like TMDB's API Key or its API Read Access Token" }
+                if (key.isNotEmpty()) try { Net.json(Fame.address("/configuration", key), Fame.headers(key)) } catch (e: HttpFailure) {
+                    throw IllegalStateException(if (e.code == 401) "TMDB doesn't know that one. Copy it again from Settings, API" else "TMDB answered ${e.code}")
+                } catch (e: IOException) { throw IllegalStateException("TMDB isn't answering") }
+                Hub.silo.player.tmdb = key
+            }
             "/api/immich/forget" -> { Hub.immich.forget(); changePhotos() }
             "/api/idle" -> { Hub.prefs.edit().putString("bg.idle", Idle.valueOf(o.getString("mode")).name).apply(); Hub.backdrops.askAgain() }
             else -> throw IllegalArgumentException("Unknown request")
@@ -192,7 +204,7 @@ class SetupActions(private val closed: () -> Boolean) {
             .put("house", JSONObject().put("url", Hub.prefs.getString("ha.url", "")).put("token", !Hub.prefs.getString("ha.token", "").isNullOrEmpty()).put("room", Hub.house.room).put("chips", JSONArray(Hub.house.ids)).put("most", House.MAX_CHIPS)
                 .put("cameras", JSONArray(Hub.house.cameras)).put("mostCameras", House.MAX_CAMERAS).put("callers", JSONArray(Hub.house.callers.map { it.json() }))
                 .put("plain", JSONArray(Hub.house.plain)).put("weather", Hub.prefs.getString("ha.weather", "")).put("told", Hub.house.told).put("action", Hub.house.action).put("line", Hub.house.note))
-            .put("silo", JSONObject().put("url", Hub.prefs.getString("silo.url", "")).put("ready", Hub.silo.ready).put("code", c?.shown).put("link", c?.link).put("last", Hub.prefs.getString("silo.last", "")).put("direct", Hub.silo.player.on)
+            .put("silo", JSONObject().put("url", Hub.prefs.getString("silo.url", "")).put("ready", Hub.silo.ready).put("code", c?.shown).put("link", c?.link).put("last", Hub.prefs.getString("silo.last", "")).put("direct", Hub.silo.player.on).put("tmdb", Hub.silo.player.tmdb.isNotEmpty())
                 .put("rewind", Hub.silo.player.rewind).put("rewinds", choices(Rewind.ALL.map { it to Rewind.said(it) }))
                 .put("ask", Hub.prefs.getBoolean("who.ask", true)).put("only", Hub.prefs.getBoolean("child.only", false)).put("rows", JSONArray(Hub.shelves[Hub.LIBRARY].map { "${it.title} (${it.cards.size})" })).put("carry", Hub.cards(Hub.CARRY_ON).size)
                 .put("profile", Hub.silo.profile?.id).put("profiles", JSONArray().apply { Hub.silo.profiles.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("pin", it.pin).put("child", it.child)) } }))

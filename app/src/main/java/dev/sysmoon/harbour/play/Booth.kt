@@ -14,6 +14,7 @@ import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.Cast
 import dev.sysmoon.harbour.core.Actor
+import dev.sysmoon.harbour.core.Fame
 import dev.sysmoon.harbour.link.HttpFailure
 import org.json.JSONObject
 import java.util.concurrent.CountDownLatch
@@ -37,6 +38,8 @@ class Booth : ContentProvider() {
             } catch (e: HttpFailure) { out.putInt("code", e.code) } catch (e: Exception) { out.putInt("code", -1) }
             "faces" -> out.putString("body", runCatching { Cast.json(player.faces(arg.orEmpty(), said("person"), x.getString("proof"))) }.onFailure { Log.w("Harbour", "Who's in it: ${it.message}") }.getOrNull())
             "others" -> out.putString("body", runCatching { Card.json(player.others(arg.orEmpty(), said("person"), x.getString("proof"))) }.onFailure { Log.w("Harbour", "What else they're in: ${it.message}") }.getOrNull())
+            "known" -> out.putString("body", runCatching { player.known(arg.orEmpty(), said("name"), said("film"), said("show"), said("person"), x.getString("proof")).toJson().toString() }.onFailure { Log.w("Harbour", "What they're known for: ${it.message}") }.getOrNull())
+            "wish" -> out.putString("why", player.wish(body()!!, said("person"), x.getString("proof")))
             "over" -> player.over(arg.orEmpty(), body(), said("person"), x.getString("proof"), said("note"))
             "left" -> player.left()
             // Opening another app is for the main thread, and this waits to hear whether it could.
@@ -103,6 +106,16 @@ class Counter(private val context: Context) {
 
     /** Everything there is with [face] in it, that [person] may see. Null if Silo didn't say. */
     fun others(face: String, person: String, proof: String?): List<Card>? = call("others", face, who(person, proof))?.getString("body")?.let(Card::list)
+
+    /** What [face] is known for, and what else there is here with them in it, but for what's on. Null if Silo didn't say. */
+    fun known(face: Actor, film: String, show: String, person: String, proof: String?): Fame.Shown? =
+        call("known", face.id, who(person, proof).apply { putString("name", face.name); putString("film", film); putString("show", show) })?.getString("body")?.let { Fame.Shown.of(JSONObject(it)) }
+
+    /** Asks for something that isn't here. Null if that went well, or why it didn't. */
+    fun wish(body: JSONObject, person: String, proof: String?): String? {
+        val said = call("wish", null, who(person, proof).apply { putString("body", body.toString()) }) ?: return "Harbour isn't answering"
+        return said.getString("why")
+    }
 
     fun over(session: String, body: JSONObject?, person: String, proof: String?, note: String) {
         call("over", session, Bundle().apply { putString("body", body?.toString()); putString("person", person); putString("proof", proof); putString("note", note) })

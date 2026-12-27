@@ -1,6 +1,6 @@
 # Changes
 
-## 0.14.0: Channels as you browse
+## 0.15.0: Channels as you browse
 
 Stop on a channel and it plays behind the menus, silently. Press OK and Ferry opens it with sound, as before.
 
@@ -13,6 +13,18 @@ Stop on a channel and it plays behind the menus, silently. Press OK and Ferry op
 - Button presses come first. Moving on never waits for the channel, for Ferry or for your provider, and nothing behind the cards changes until you've stopped.
 - If Ferry is slow or has frozen, it no longer holds up your lights or a search of your library.
 - If it slows the menus on a TV, Harbour turns it off there and says so. The set-up page on your phone says how quickly channels appear, and how quickly presses are answered with one playing.
+
+## 0.14.0: What you know them from
+
+Press OK on someone under Cast, and Harbour now shows what they're best known for first, whether or not you have it.
+
+- They slide to the left and stay there, with their age, and the posters fill the rest.
+- A white play badge means it's in your library, and a gold tick that you've seen it. No badge means you don't have it.
+- A series of films takes one place. OK opens it to show them all.
+- After their best 20 comes a thin line, and then whatever else you have with them in it.
+- OK on something you don't have says what it's about, and you can ask for it there and then, if Silo lets you.
+- It needs an API key or token from TMDB, the online film database, once on each TV: on the set-up page, under **Silo**. They're free. Without one, nothing changes. A child's profile never uses it.
+- TMDB is only asked when you press OK on someone, and only told who.
 
 ## 0.13.0: Who's in the scene
 
