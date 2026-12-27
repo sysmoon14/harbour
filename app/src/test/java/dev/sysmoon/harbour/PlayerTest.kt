@@ -565,7 +565,7 @@ class PlayerTest {
         // Watching, when it came: the sound went with it.
         p.position = 400_000; c.pause().stop(); looper.idleFor(Duration.ofSeconds(30)); c.start().resume(); until("on again") { players.size == 3 && p.played.isNotEmpty() }
         assertEquals(397.0, JSONObject(said("/playback/start").last().body).getDouble("start_position"), 1.0); assertTrue(p.going)
-        p.picture(); c.pause().stop(); looper.idleFor(Duration.ofMinutes(6)); c.start(); assertTrue("not a film nobody remembers", a.isFinishing)
+        p.picture(); c.pause().stop(); looper.idleFor(Duration.ofMinutes(6)); c.start().resume(); assertTrue("not a film nobody remembers", a.isFinishing)
     }
 
     /** As a card opens it that has just turned the TV on, whose screen lights in [ms]. */
@@ -778,6 +778,18 @@ class PlayerTest {
         // Then nobody's there. Everything else is as it always was, and they're left alone.
         stopIt2(); matcher = 503; p.position = 900_000; stopIt(); rest(); val tried = said("/predict").size; key(up, 2); assertEquals("Ada Vale", bill.face!!.name); assertEquals(emptyList<Any>(), scene); key(right); key(left); rest(); assertEquals("once is enough", tried, said("/predict").size)
         key(ok); until("what they're in") { bill.film != null }
+    }
+
+    @Test fun `another film, chosen soon after leaving one, or long after`() {
+        val other = card.copy(id = "n", title = "Another", target = "e5")
+        for (minutes in listOf(0L, 7L)) {
+            open(); p.picture(); p.position = 300_000; rest(); c.pause().stop(); assertFalse(a.isFinishing); looper.idleFor(Duration.ofMinutes(minutes)); rest()
+            val were = players.size; val asked = said("/playback/start").size; val i = Hub.silo.player.open(other, Hub.silo.profile!!, false)
+            // In the order Android does it.
+            c.start().newIntent(i).resume(); until("the one they chose") { players.size > were && p.played.isNotEmpty() }; rest()
+            assertFalse("after $minutes minutes", a.isFinishing); assertTrue(controls.line, "episode 5" in controls.line); assertEquals("only that one was asked for", asked + 1, said("/playback/start").size)
+            assertTrue(said("/watch/e5").isNotEmpty()); c.pause().stop().destroy(); players.clear(); calls.clear()
+        }
     }
 
     @Test fun `nobody is looked for unless it's been set up`() {

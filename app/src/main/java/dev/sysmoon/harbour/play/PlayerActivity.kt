@@ -278,8 +278,9 @@ class PlayerActivity : Activity() {
         main.postDelayed({ if (of === intent) { controls.hold = false; curtain.hold = false } }, 1_200)
     }
 
-    override fun onStart() {
-        super.onStart()
+    /** Coming back to a film. Not before this, as if another was chosen in the meantime it's only just been said, and this one would get in its way. */
+    override fun onResume() {
+        super.onResume()
         val l = left ?: return
         left = null
         // The TV has been off, or this has been forgotten about: coming back to a film nobody asked for would be odd.
