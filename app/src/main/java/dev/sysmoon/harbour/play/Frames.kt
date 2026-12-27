@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.util.LruCache
 import dev.sysmoon.harbour.core.Part
@@ -16,7 +17,9 @@ import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.Net
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -24,12 +27,30 @@ import kotlin.math.abs
 /**
  * Little pictures out of the film, for its parts and for seeing where a skip would land. Asked for on the main
  * thread, which never waits: null means it's coming, and [landed] says when it has. One quiet thread fetches
- * them, newest wanted first, and nothing at all is fetched until the film itself is well under way.
+ * them, newest wanted first, and nothing at all is fetched until the film itself is well under way. Faces and
+ * posters aren't from the film, and come [at] once, a few at a time.
  */
 class Frames(private val dir: File, private val landed: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val queue = object : LinkedBlockingDeque<Runnable>() { override fun offer(e: Runnable) = offerFirst(e) }
     private val hand = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, queue) { r -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 6); r.run() }, "film pictures") }.apply { prestartAllCoreThreads() }
+
+    // Faces and posters. Someone is looking at where they go, so they wait neither for the film's pictures nor for each other.
+    private val line = LinkedBlockingQueue<Runnable>()
+    private val hands = ThreadPoolExecutor(HANDS, HANDS, 20, TimeUnit.SECONDS, line) { r -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 6); r.run() }, "posters") }.apply { allowCoreThreadTimeOut(true) }
+    private val next = ArrayList<Runnable>()
+    /** Everything one drawing of the screen asked for, which has the most wanted last, and before whatever is left of the one before. */
+    private val send = Runnable {
+        val old = ArrayList<Runnable>().also { line.drainTo(it) }
+        next.asReversed().forEach(hands::execute)
+        next.clear()
+        old.forEach(hands::execute)
+    }
+    private var coming = 0
+    private var came = 0
+    private var began = 0L
+    private var first = 0L
+    private var knocked = 0L
 
     private val kept = LruCache<String, Bitmap>(64)
     private val asked = HashSet<String>()
@@ -69,6 +90,9 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
         last = null
         cutting = false
         queue.clear()
+        line.clear()
+        next.clear()
+        coming = 0
         asked.clear()
         failed.clear()
         kept.evictAll()
@@ -78,6 +102,7 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
         end()
         hand.execute { shut(); prune() }
         hand.shutdown()
+        hands.shutdown()
     }
 
     /** Has the pictures for [parts], and for skipping about near [place], here before anyone asks. */
@@ -133,14 +158,37 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
     /** The picture for [part]: its own, or one cut from the film. */
     fun of(part: Part): Bitmap? {
         if (hand.isShutdown) return null
-        if (part.picture.isNotEmpty()) return fetch(part.picture.substringBefore('?'), ::trouble) { whole(part.picture) }
+        if (part.picture.isNotEmpty()) return fetch(part.picture.substringBefore('?'), hand::execute, ::trouble) { whole(part.picture) }
         val p = list() ?: return null
         val spot = p.at(part.glimpse) ?: return null
-        return fetch("p${spot.n}", ::trouble) { piece(p, spot) }
+        return fetch("p${spot.n}", hand::execute, ::trouble) { piece(p, spot) }
     }
 
     /** A picture that isn't from the film. One that can't be had says nothing about those that are. */
-    fun at(url: String): Bitmap? = if (hand.isShutdown) null else fetch(url.substringBefore('?'), { e, _ -> Log.w("Harbour", "A picture: ${e.message}") }) { whole(url) }
+    fun at(url: String): Bitmap? = if (hands.isShutdown) null else fetch(url.substringBefore('?'), ::soon, { e, _ -> Log.w("Harbour", "A picture: ${e.message}") }, ::here) { whole(url) }
+
+    private fun soon(r: Runnable) {
+        if (coming++ == 0) { began = SystemClock.elapsedRealtime(); came = 0 }
+        if (next.isEmpty()) main.post(send)
+        next += r
+    }
+
+    private fun here() {
+        val now = SystemClock.elapsedRealtime() - began
+        if (came++ == 0) first = now
+        if (--coming == 0) Log.i("Harbour", "Pictures: $came, the first after $first ms and the last after $now ms")
+    }
+
+    /**
+     * Something from [url] will be wanted in a moment, so there's a way there by then. The first time that can
+     * take longer than the picture does.
+     */
+    fun near(url: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (hands.isShutdown || knocked > 0 && now - knocked < 60_000) return
+        knocked = now
+        hands.execute { runCatching { Net.knock(url) }.onFailure { Log.w("Harbour", "Nobody at ${url.substringAfter("//").substringBefore('/')}: ${it.message}") } }
+    }
 
     /** The file of a picture that isn't from the film, once there's nothing else to fetch. [then] is told on the worker, and not at all if it can't be had. */
     fun file(url: String, then: (File) -> Unit) {
@@ -161,20 +209,21 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
 
     private fun whole(url: String) = ImageDecoder.decodeBitmap(ImageDecoder.createSource(save(url))) { d, i, _ -> if (i.size.width > WIDE) d.setTargetSize(WIDE, maxOf(1, i.size.height * WIDE / i.size.width)) }
 
-    private fun fetch(key: String, wrong: (Throwable, Int) -> Unit, make: () -> Bitmap): Bitmap? {
+    private fun fetch(key: String, by: (Runnable) -> Unit, wrong: (Throwable, Int) -> Unit, done: () -> Unit = {}, make: () -> Bitmap): Bitmap? {
         kept.get(key)?.let { return it }
         if (key in failed || !asked.add(key)) return null
         val mine = turn
-        hand.execute {
-            if (mine != turn) return@execute
+        by(Runnable {
+            if (mine != turn) return@Runnable
             val b = runCatching(make).onFailure { wrong(it, mine) }.getOrNull()
             main.post {
                 if (mine != turn) return@post
                 asked -= key
                 if (b != null) kept.put(key, b) else failed += key
+                done()
                 landed()
             }
-        }
+        })
         return null
     }
 
@@ -220,13 +269,17 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
     private fun shut() { open?.shut?.invoke(); open = null }
 
     private fun save(url: String): File {
-        val file = File(dir, name(url))
-        if (!file.exists()) {
+        val name = name(url)
+        val file = File(dir, name)
+        // A face can be wanted to look at and to learn at the same time.
+        if (!file.exists()) synchronized(saving.getOrPut(name) { Any() }) {
             dir.mkdirs()
-            if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
+            if (!file.exists() && !Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
         }
         return file
     }
+
+    private val saving = ConcurrentHashMap<String, Any>()
 
     /** Enough for the last few films, so going back to one has its pictures at once. */
     private fun prune() { dir.listFiles()?.let { l -> if (l.size > MOST) l.sortedBy { it.lastModified() }.take(l.size - MOST * 2 / 3).forEach { it.delete() } } }
@@ -244,6 +297,8 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
             Sheet(file, d::recycle) { d.decodeRegion(it, BitmapFactory.Options()) }
         }
         const val MOST = 240
+        /** How many posters at a time. */
+        const val HANDS = 3
         /** As large as they're ever drawn. */
         const val WIDE = 530
         /** And posters. */
