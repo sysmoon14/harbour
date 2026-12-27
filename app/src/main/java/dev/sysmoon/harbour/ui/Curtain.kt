@@ -48,8 +48,8 @@ class Curtain(context: Context) : Layer(context) {
     private var picture: Bitmap? = null
     private var turn = 0
     private val main = Handler(Looper.getMainLooper())
-    private val shown = Glide(this, 0f, 140)
-    private val there = Glide(this, 0f, 180)
+    private val shown = Glide(this, 0f, 140, fades = true)
+    private val there = Glide(this, 0f, 180, fades = true)
 
     private val name = Kit.text(Kit.display, 96f, Kit.TEXT, -1.5f).apply { textAlign = Paint.Align.CENTER }
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)

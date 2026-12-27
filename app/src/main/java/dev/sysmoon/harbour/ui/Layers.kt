@@ -88,8 +88,8 @@ class Scrim(context: Context) : Layer(context) {
         wash.to(if (shade == Shade.SOFT) 1f else 0f, ms)
         if (!still) setLayerType(LAYER_TYPE_NONE, null)
     }
-    private val black = Glide(this, 1f, 900)
-    private val wash = Glide(this, 0f, 900)
+    private val black = Glide(this, 1f, 900, fades = true)
+    private val wash = Glide(this, 0f, 900, fades = true)
     private val still get() = black.value == black.target && wash.value == wash.target
     /** A channel is carrying on here, and isn't to be shaded. */
     var gap: Nook? = null
@@ -264,7 +264,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     /** The channel this is about is playing behind it, without its sound. */
     var silent = false
         set(v) { if (field != v) { field = v; hush.to(if (v) 1f else 0f) } }
-    private val hush = Glide(this, 0f, 300)
+    private val hush = Glide(this, 0f, 300, fades = true)
 
     override fun dress() {
         title.letterSpacing = if (Kit.young) 0f else -2.5f / 92f
@@ -358,7 +358,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
 
 /** How good something looks and sounds, each in a small outline of its own. */
 class Badges {
-    private val words = Kit.text(Kit.strong, 22f, Kit.TEXT)
+    private val words = Kit.text(Kit.strong, 24f, Kit.TEXT)
     private val edge = Kit.stroke(0xA0F3F6FA.toInt(), 2f)
     private val under = Kit.fill(0x4D060B14)
 
@@ -372,7 +372,7 @@ class Badges {
             val right = left + PAD * 2 + words.measureText(it)
             c.drawRoundRect(left, y - 29f, right, y + 8f, 9f, 9f, under)
             c.drawRoundRect(left + 1f, y - 28f, right - 1f, y + 7f, 8f, 8f, edge)
-            c.drawText(it, left + PAD, y - 2.5f, words)
+            c.drawText(it, left + PAD, y - 2f, words)
             left = right + GAP
         }
     }
@@ -491,7 +491,7 @@ class Look(val picture: String, val label: String, val big: List<String>, val be
 
 /** Draws cards, the same way wherever they are. */
 class CardArt(private val view: View, private val pictures: Pictures) {
-    private val label = Kit.text(Kit.strong, 23f, Kit.TEXT)
+    private val label = Kit.text(Kit.strong, 24f, Kit.TEXT)
     private val big = Kit.text(Kit.display, 34f, Kit.TEXT)
     private val faint = Kit.stroke(Kit.MUTED, 1.6f)
     private val plate = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -521,12 +521,12 @@ class CardArt(private val view: View, private val pictures: Pictures) {
     private val hush = Kit.fill(0xFF04080F.toInt())
     private val disc = Kit.fill(0)
     private val sign = Kit.stroke(Kit.TEXT, 2.8f)
-    private val state = Kit.text(Kit.body, 20f, 0xFFD5DDE6.toInt())
+    private val state = Kit.text(Kit.body, 24f, 0xFFD5DDE6.toInt())
 
     /** The names need measuring again afterwards: ask for new [looks]. */
     fun dress() {
         label.typeface = if (Kit.young) Kit.display else Kit.strong
-        label.textSize = if (Kit.young) 25f else 23f
+        label.textSize = if (Kit.young) 25f else 24f
     }
 
     /** Looks for [next], keeping those of [old] cards that are the same. */
@@ -590,7 +590,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
             }
             c.restore()
         }
-        if (said) { if (!look.named) c.drawText(look.label, 20f, H - 50f, label); c.drawText(card.now, 20f, H - 20f, state) }
+        if (said) { if (!look.named) c.drawText(look.label, 20f, H - 52f, label); c.drawText(Kit.cut(card.now, state, W - 36f), 20f, H - 20f, state) }
         else if (card.now.isNotEmpty()) c.drawText(look.label, 20f, H - 21f, label)
         else if (look.label.isNotEmpty() && !look.named && card.kind != CardKind.APP) c.drawText(look.label, 20f, if (card.progress >= 0f) H - 28f else H - 22f, label)
         if (card.mark != Sign.NONE) {
@@ -768,28 +768,30 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
     }
 }
 
-/** A short message, top right. */
+/** A short message, top right. A longer one has a second line, and stays for as long as it takes to read. */
 class Toast(context: Context) : Layer(context) {
     private var text = ""
+    private var lines = emptyList<String>()
     private val words = Kit.text(Kit.strong, 28f, Kit.TEXT)
     private val hide = Runnable { animate().alpha(0f).setDuration(160).withEndAction { text = ""; invalidate() } }
 
     init { alpha = 0f }
 
     fun say(message: String) {
-        text = Kit.cut(message, words, 1100f)
+        text = message
+        lines = Kit.wrap(message, words, 900f, 2)
         animate().cancel()
         animate().alpha(1f).setDuration(160)
         invalidate()
         removeCallbacks(hide)
-        postDelayed(hide, 3_400)
+        postDelayed(hide, (1_000L + 60L * message.length).coerceIn(3_400, 8_000))
     }
 
     override fun paint(c: Canvas) {
         if (text.isEmpty()) return
-        val w = words.measureText(text) + 72f
-        Glass.pane(c, 1824f - w, 146f, 1824f, 224f, 39f)
-        c.drawText(text, 1824f - w + 36f, 195f, words)
+        val left = 1824f - 72f - lines.maxOf(words::measureText)
+        Glass.pane(c, left, 146f, 1824f, 186f + 38f * lines.size, 39f)
+        lines.forEachIndexed { i, s -> c.drawText(s, left + 36f, 195f + 38f * i, words) }
     }
 }
 
@@ -814,9 +816,9 @@ class Rest(context: Context) : Layer(context) {
 
     private val x = Glide(this, EDGE, 0)
     private val y = Glide(this, 0f, 0)
-    private val dark = Glide(this, 1f, 0)
+    private val dark = Glide(this, 1f, 0, fades = true)
     /** From one picture's words to the next: the old go first, and the new come as their photo arrives. */
-    private val turn = Glide(this, 1f, 0)
+    private val turn = Glide(this, 1f, 0, fades = true)
 
     /** The time, and the date with the weather by it. */
     fun at(now: Date) {
@@ -860,7 +862,7 @@ class Rest(context: Context) : Layer(context) {
     private val clock = Kit.text(Kit.display, 200f, Kit.TEXT, -6f).apply { fontFeatureSettings = "tnum" }
     private val date = Kit.text(Kit.body, 40f, Kit.TEXT)
     private val where = Kit.text(Kit.strong, 26f, Kit.TEXT)
-    private val who = Kit.text(Kit.body, 22f, Kit.MUTED)
+    private val who = Kit.text(Kit.body, 24f, Kit.MUTED)
     private val whoAlpha = who.alpha
     private val foot = Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, 0x0004080F, 0xB804080F.toInt(), Shader.TileMode.CLAMP) }
 

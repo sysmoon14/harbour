@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.ui
 
 import android.animation.TimeInterpolator
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -205,9 +206,11 @@ object Icons {
  * A number that slides to its target inside a view's own drawing.
  *
  * A new target starts from wherever the value is now, so fast presses never
- * queue up behind an animation. Nothing is redrawn once it arrives.
+ * queue up behind an animation. Nothing is redrawn once it arrives. With animations
+ * turned off in the TV's settings it is there at once, unless it only [fades]: one
+ * picture turning into another isn't movement, and a sudden cut is worse.
  */
-class Glide(private val view: View, start: Float, private var ms: Int) {
+class Glide(private val view: View, start: Float, private var ms: Int, private val fades: Boolean = false) {
     private var from = start
     private var started = 0L
     private var gentle = false
@@ -220,6 +223,7 @@ class Glide(private val view: View, start: Float, private var ms: Int) {
     /** [gentle] sets off slowly as well as arriving slowly: for something leaving, rather than answering a press. Or it goes by an [ease] of its own. */
     fun to(next: Float, ms: Int = this.ms, gentle: Boolean = false, ease: TimeInterpolator? = null) {
         if (next == target) return
+        if (!fades && !ValueAnimator.areAnimatorsEnabled()) return snap(next)
         this.gentle = gentle
         this.ease = ease
         this.ms = ms

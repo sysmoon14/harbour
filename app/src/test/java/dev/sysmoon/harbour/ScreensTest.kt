@@ -195,6 +195,19 @@ class ScreensTest {
         c.pause().stop().destroy()
     }
 
+    @Test fun `with animations turned off things are where they're going, and fades still fade`() {
+        val view = View(Robolectric.buildActivity(SetupActivity::class.java).get())
+        val moves = dev.sysmoon.harbour.ui.Glide(view, 0f, 200); val fades = dev.sysmoon.harbour.ui.Glide(view, 0f, 200, fades = true)
+        fun speed(scale: Float) = org.robolectric.util.ReflectionHelpers.callStaticMethod<Unit>(android.animation.ValueAnimator::class.java, "setDurationScale", org.robolectric.util.ReflectionHelpers.ClassParameter.from(Float::class.javaPrimitiveType, scale))
+        moves.to(1f); looper.idleFor(Duration.ofMillis(60)); assertTrue(moves.step() < 1f); looper.idleFor(Duration.ofMillis(400)); assertEquals(1f, moves.step())
+        speed(0f)
+        try {
+            moves.to(0f); fades.to(1f); looper.idleFor(Duration.ofMillis(60))
+            assertEquals(0f, moves.step()); assertTrue(fades.step() < 1f)
+            looper.idleFor(Duration.ofMillis(400)); assertEquals(1f, fades.step())
+        } finally { speed(1f) }
+    }
+
     @Test fun homeButton() {
         val s = Robolectric.setupService(RemoteService::class.java)
         val key = RemoteService::class.java.getDeclaredMethod("onKeyEvent", KeyEvent::class.java).apply { isAccessible = true }

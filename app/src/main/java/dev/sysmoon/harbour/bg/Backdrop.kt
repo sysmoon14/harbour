@@ -277,8 +277,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
             private set
         private var before: Bitmap? = null
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        private val mix = Glide(this, 1f, 900)
-        private val open = Glide(this, 0f, 900)
+        private val mix = Glide(this, 1f, 900, fades = true)
+        private val open = Glide(this, 0f, 900, fades = true)
         private var drift: Drift? = null
         private var driftBefore: Drift? = null
         /** Framed photos in front, the latest last. The others are on their way out. */

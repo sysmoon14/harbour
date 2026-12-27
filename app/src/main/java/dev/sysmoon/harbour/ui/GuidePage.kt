@@ -40,7 +40,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
     private val plate = Kit.fill(0xDB14253B.toInt())
     private val on = Kit.fill(0xF0263E5E.toInt())
     private val gone = Kit.fill(0x8014253B.toInt())
-    private val lit = Kit.fill(Kit.LIT)
+    private val lit = Kit.fill(Kit.GOLD)
     private val ring = Kit.stroke(Kit.GOLD, 5f)
     private val now = Kit.fill(Kit.LIVE)
     private val bell = Kit.stroke(Kit.GOLD, 2.4f)
@@ -53,7 +53,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
     private var lines = HashMap<Int, Line>()
 
     override fun dress() {
-        ring.color = Kit.gold; bell.color = Kit.gold; star.color = Kit.gold
+        ring.color = Kit.gold; lit.color = Kit.gold; bell.color = Kit.gold; star.color = Kit.gold
         pills.dress()
         lines.clear()
         super.dress()
