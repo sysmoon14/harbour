@@ -1015,6 +1015,7 @@ class PlayerActivity : Activity() {
         val n = now ?: return
         // If it was paused here that's known already, and this does nothing.
         if (lookout.on) { lookout.fresh(place()); main.removeCallbacks(who); main.postDelayed(who, 250) }
+        if (intent.getBooleanExtra(KNOWN, false)) frames.near(Wanted.PICTURES)
         bill.show(known(n), if (n.parts.isEmpty()) "" else n.called)
         panel.close()
         strip.close()
@@ -1026,6 +1027,7 @@ class PlayerActivity : Activity() {
     private fun others(n: Now, of: Actor) {
         val known = intent.getBooleanExtra(KNOWN, false)
         bill.ask(of, known)
+        if (known) frames.near(Wanted.PICTURES)
         // Not behind anything else, as it goes further than Silo and may take a moment.
         if (known) Thread({
             val shown = runCatching { counter.known(of, n.film.id, n.film.series, n.person, n.proof) }.getOrNull()

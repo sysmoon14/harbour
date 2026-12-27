@@ -345,11 +345,11 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     }
     private fun others(lit: Boolean) = if (lit) head else quiet
 
-    /** The highlighted one last: it's larger, and its picture is the one to fetch first. */
+    /** The highlighted one last: it's larger, and its picture is the one to fetch first. The others are fetched from the left. */
     private inline fun row(c: Canvas, l: Line, count: Int, draw: (Int, Float) -> Unit) {
         val x0 = l.x - l.scroll.step()
         val s = l.spot.step()
-        for (i in 0 until count) if (i != l.at) one(c, l, i, x0, lift(l, i, s), draw)
+        for (i in count - 1 downTo 0) if (i != l.at) one(c, l, i, x0, lift(l, i, s), draw)
         if (l.at < count) one(c, l, l.at, x0, lift(l, l.at, s), draw)
     }
 

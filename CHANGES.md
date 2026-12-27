@@ -15,6 +15,8 @@ Watch channels in Harbour itself, without opening Ferry. This is the first part 
 - After four hours without a press (or whatever you chose in Ferry) it asks whether you're still watching.
 - **Keep Ferry installed for now.** The full TV guide, football and Home Assistant's controls for live TV are still in Ferry.
 
+Also in this version: posters and photos in the player's cast lists are fetched three at a time, and no longer wait for the film's own pictures.
+
 ## 0.15.2: Smoother fades
 
 When the picture behind the menus changes, it now takes much less work, so it stays smooth on TVs with modest graphics chips.

@@ -57,6 +57,14 @@ object Net {
         } finally { c.disconnect() }
     }
 
+    /** Finds the way to whoever has [url] and leaves it open, whatever they say. Whatever is wanted from there next doesn't have to. */
+    fun knock(url: String) {
+        val c = open(url, follow = false)
+        c.requestMethod = "HEAD"
+        c.responseCode
+        (c.errorStream ?: runCatching { c.inputStream }.getOrNull())?.close()
+    }
+
     /** Throws unless [url] would answer, without reading what it says. */
     fun check(url: String, headers: Map<String, String>) {
         val c = open(url, headers, follow = false)
