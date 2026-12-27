@@ -445,6 +445,8 @@ interface Pictures {
     fun coming(card: Card): Boolean
     /** Already round. */
     fun face(profile: Profile): Bitmap?
+    /** A football club's badge. */
+    fun crest(address: String): Bitmap? = null
 }
 
 /** A person's picture, or their emoji, or their initials. */

@@ -88,6 +88,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
             if (k != null && some) Choice("bells", "Reminders", if (k.bells.isEmpty()) "None" else "${k.bells.size}") else null,
             if (k != null && k.hidden.isNotEmpty()) Choice("hidden", "Hidden channels", "${k.hidden.size}") else null,
             if (k != null && some) Choice("idle", "Ask if you\u2019re still watching", if (k.idle == 0) "Never" else if (k.idle == 1) "After an hour" else "After ${k.idle} hours") else null,
+            if (k != null && some) Choice("matches", "Football on the home screen", if (Hub.live.matchRow) "On" else "Off") else null,
             Choice("behind", "Play channels as you browse", if (Live.on) "On" else "Off"),
             Choice("phone", if (some || k == null) "Change channels from your phone" else "Set up live TV from your phone"))
     }
@@ -98,6 +99,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
         when (kind) {
             TOP -> when (choice.id) {
                 "phone" -> { chooser.close(); phone() }
+                "matches" -> { Hub.live.matchRow = !Hub.live.matchRow; chooser.update(rows()) }
                 "behind" -> { Live.on = !Live.on; previews(); chooser.update(rows()) }
                 "bells" -> chooser.show(BELLS, "Reminders", "OK takes one off", Chooser.Shape.LIST, known?.bells.orEmpty().ifEmpty { NO_BELLS })
                 "hidden" -> chooser.show(HIDDEN, "Hidden channels", "OK brings one back", Chooser.Shape.LIST, known?.hidden.orEmpty())

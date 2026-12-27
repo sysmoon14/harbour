@@ -2,9 +2,19 @@ package dev.sysmoon.harbour.link
 
 import android.content.Context
 import android.media.AudioManager
+import android.os.PowerManager
 import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.Club
+import dev.sysmoon.harbour.core.Cup
+import dev.sysmoon.harbour.core.Fans
+import dev.sysmoon.harbour.core.Lead
+import dev.sysmoon.harbour.core.Match
+import dev.sysmoon.harbour.core.Post
+import dev.sysmoon.harbour.core.Scores
+import dev.sysmoon.harbour.core.goal
+import dev.sysmoon.harbour.core.goalTag
 import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Group
 import dev.sysmoon.harbour.core.Show
@@ -14,6 +24,24 @@ import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.tv.Feed
 import dev.sysmoon.harbour.tv.Adopted
 import dev.sysmoon.harbour.tv.OnNow
+import dev.sysmoon.harbour.tv.OnScreen
+import dev.sysmoon.harbour.tv.clubs
+import dev.sysmoon.harbour.tv.followed
+import dev.sysmoon.harbour.tv.keptMatches
+import dev.sysmoon.harbour.tv.lookingForMatches
+import dev.sysmoon.harbour.tv.matches
+import dev.sysmoon.harbour.tv.mayHave
+import dev.sysmoon.harbour.tv.remindOf
+import dev.sysmoon.harbour.tv.support
+import dev.sysmoon.harbour.tv.data.Competition
+import dev.sysmoon.harbour.tv.data.Fixture
+import dev.sysmoon.harbour.tv.data.Goal
+import dev.sysmoon.harbour.tv.data.MatchState
+import dev.sysmoon.harbour.tv.data.ProgrammeEntity
+import dev.sysmoon.harbour.tv.data.StreamCandidate
+import dev.sysmoon.harbour.tv.data.Team
+import dev.sysmoon.harbour.tv.data.nextScoresIn
+import dev.sysmoon.harbour.tv.play.PlaybackState
 import dev.sysmoon.harbour.tv.Tv
 import dev.sysmoon.harbour.tv.playlistsAsTheyChange
 import dev.sysmoon.harbour.tv.playlists
@@ -38,6 +66,7 @@ import dev.sysmoon.harbour.tv.data.archiveDays
 import dev.sysmoon.harbour.tv.data.displayName
 import dev.sysmoon.harbour.tv.data.epgKey
 import dev.sysmoon.harbour.tv.data.shownNumber
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +82,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.ConcurrentHashMap
 
 /** Where channels come from. Each of these can take a moment, so none is for the main thread. */
 interface Telly {
@@ -98,6 +128,29 @@ interface Telly {
     /** Null for whichever is best. */
     fun pick(id: String, stream: String?) = Unit
     fun watched(id: String) = Unit
+
+    // Football.
+    /** What's followed. Nothing at all means there's no football here. */
+    fun fans() = Fans()
+    /** The matches from last time, by competition. */
+    fun kept(cups: List<Cup>): Map<String, List<Match>> = emptyMap()
+    /** Every club there is to follow. */
+    fun clubs(): List<Club> = emptyList()
+    fun support(club: String, on: Boolean) = Unit
+    /** A reminder just before it starts. [every]: and before each match your clubs have. */
+    fun remind(match: Match, on: Boolean, every: Boolean) = Unit
+
+    // These return at once, and from any thread.
+    /** Asks for the matches as they stand, and hands over each competition's as it comes. */
+    fun scores(cups: List<Cup>, got: (Cup, Scores) -> Unit) = Unit
+    /** Somebody is, or is no longer, looking at matches, and may want to know where one is on. */
+    fun looking(on: Boolean) = Unit
+    /** Looks for channels with [match], and hands over those found so far each time there are more, and then that that's all. What it returns stops it. */
+    fun leads(match: Match, together: Int, found: (List<Lead>, Boolean) -> Unit): () -> Unit = { }
+    /** They're watching [match] on one of [channels]. */
+    fun chose(match: Match, channels: List<String>) = Unit
+    /** What has been put on, for whoever else wants to know. */
+    fun onScreen(id: String?, stream: String?, state: PlaybackState, tape: Show?) = Unit
 }
 
 /** How far along live TV is. */
@@ -133,9 +186,10 @@ class OwnTv(private val context: Context) : Telly {
     fun start() {
         if (asleep || starting != null) return
         starting = scope.launch {
-            val t = Tv(context, busy)
+            val t = Tv(context, busy, there)
             made.complete(t)
             t.start()
+            launch { t.goals.said.collect { w -> val m = match(w.fixture); Hub.main.post { goal(m, w.goal) } } }
             launch { t.reminders.fired.collect { Hub.main.post { Hub.live.take() } } }
             launch { t.settings.idleStopHours.collect { patience = it } }
             // Something about the channels or the guide is different, whoever asked for it.
@@ -202,6 +256,19 @@ class OwnTv(private val context: Context) : Telly {
         while (true) { emit(Hub.watching || Hub.gate.quietFor() < QUIET_MS || sound.isMusicActive); delay(5_000) }
     }.distinctUntilChanged()
 
+    /** They're looking at something of Harbour's, or at a film. Any other app could be showing the very match there's a goal in, and the picture is a while behind the score. */
+    private val there: Flow<Boolean> = flow {
+        val power = context.getSystemService(PowerManager::class.java)
+        while (true) { emit(ours && power.isInteractive); delay(5_000) }
+    }.distinctUntilChanged()
+    private val ours get() = Hub.onHome != null || Hub.errand
+
+    private fun goal(m: Match, g: Goal?) {
+        if (g == null) return Hub.post(Post.Clear(goalTag(m.id)))
+        if (!ours || !Hub.canSay || Hub.silo.young) return
+        Hub.say(goal(m, g.team.id, g.scorer.orEmpty(), g.minute.orEmpty(), g.ruledOut))
+    }
+
     /** This many hours without a press, and it asks whether anyone is still watching. Never, if it's none. */
     @Volatile var patience = 0
         private set
@@ -254,6 +321,50 @@ class OwnTv(private val context: Context) : Telly {
     override fun feeds(id: String) = ask { feeds(id) }
     override fun pick(id: String, stream: String?) = ask { pick(id, stream) }
     override fun watched(id: String) = ask { watched(id) }
+
+    // Football.
+
+    /** The matches that have been handed over, as the engine has them. */
+    private val fixtures = ConcurrentHashMap<String, Fixture>()
+    private fun cup(c: Competition) = Cup(c.name, c.label, c.short)
+    private fun club(t: Team) = Club(t.id, t.name, t.short, t.logo.orEmpty())
+    private fun competitions(cups: List<Cup>) = cups.mapNotNull { c -> Competition.entries.firstOrNull { it.name == c.id } }
+    private fun match(f: Fixture): Match {
+        fixtures[f.id] = f
+        return Match(f.id, cup(f.competition), f.kickoff, club(f.home), club(f.away),
+            when (f.state) { MatchState.UPCOMING -> Match.State.COMING; MatchState.LIVE -> Match.State.ON; MatchState.FINISHED -> Match.State.OVER; MatchState.OFF -> Match.State.OFF },
+            f.detail, f.homeScore.orEmpty(), f.awayScore.orEmpty(), f.outcome, f.badge,
+            f.goals.map { g -> Match.Goal(g.teamId == f.home.id, listOfNotNull(g.scorer, g.minute, if (g.own) "(own goal)" else if (g.penalty) "(pen)" else null).joinToString(" ")) })
+    }
+
+    override fun fans() = ask { followed() }.let { f -> Fans(f.competitions.map(::cup), f.teams, f.every) }
+    override fun kept(cups: List<Cup>) = ask { keptMatches(competitions(cups)) }.entries.associate { (c, all) -> c.name to all.map(::match) }
+    override fun clubs() = ask { clubs() }.map(::club)
+    override fun support(club: String, on: Boolean) = ask { support(club, on) }
+    override fun remind(match: Match, on: Boolean, every: Boolean) { fixtures[match.id]?.let { f -> ask { remindOf(f, on, every) } } }
+    override fun scores(cups: List<Cup>, got: (Cup, Scores) -> Unit) {
+        scope.launch { made.await().matches(competitions(cups)) { c, a -> got(cup(c), Scores(a.fixtures.map(::match), a.known, a.error != null, nextScoresIn(a.fixtures, System.currentTimeMillis()).let { if (a.error != null) minOf(it, 120_000L) else it })) } }
+    }
+    override fun looking(on: Boolean) { scope.launch { made.await().lookingForMatches(on) } }
+    override fun leads(match: Match, together: Int, found: (List<Lead>, Boolean) -> Unit): () -> Unit {
+        val f = fixtures[match.id] ?: return { }.also { found(emptyList(), true) }
+        val job = scope.launch {
+            var last = emptyList<Lead>()
+            try {
+                made.await().mayHave(f, together).collect { some -> last = some.map(::lead); found(last, false) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Harbour", "Where ${f.title} is on: ${e.message}") }
+            found(last, true)
+        }
+        return { job.cancel() }
+    }
+    private fun lead(c: StreamCandidate) = Lead(c.channel.id, c.name, c.channel.shownNumber, c.channel.logo.orEmpty(), c.reason, c.score, c.quality.orEmpty(), c.country.orEmpty(),
+        when (c.group) { StreamCandidate.Group.UK -> Lead.Sort.UK; StreamCandidate.Group.OTHER -> Lead.Sort.OTHER; StreamCandidate.Group.EVENT -> Lead.Sort.EVENT })
+    override fun chose(match: Match, channels: List<String>) { fixtures[match.id]?.let { f -> scope.launch { made.await().picks.started(f, channels.toSet()) } } }
+
+    override fun onScreen(id: String?, stream: String?, state: PlaybackState, tape: Show?) {
+        val on = id?.let { OnScreen(it.removePrefix(Tv.EXACTLY), stream, state, tape?.let { s -> ProgrammeEntity(channelKey = "", start = s.start, stop = s.stop, title = s.title, description = s.about, sourceId = 0) }) }
+        if (made.isCompleted) runBlocking { made.await() }.screen.value = on else scope.launch { made.await().screen.value = on }
+    }
 
     companion object {
         /** Tests that have no use for it leave it that way. */

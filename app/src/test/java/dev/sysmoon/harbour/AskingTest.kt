@@ -479,7 +479,7 @@ class AskingTest {
 
     @Test fun `holding OK on a channel is what's on later, and OK there sets a reminder`() {
         live()
-        assertTrue(channel().hint, "Hold OK" in channel().hint); assertEquals(Sign.NONE, channel().mark)
+        assertTrue(channel().hint, channel().hint.endsWith(": City v Rovers")); assertEquals(Sign.NONE, channel().mark)
         key(ok, holdMs = 700)
         assertTrue("up at once", list.open); assertEquals("later", list.kind)
         assertEquals("on the first that can be reminded of", listing[1].second.toString(), list.picked?.id)
@@ -532,7 +532,7 @@ class AskingTest {
 
     @Test fun `what's known already stays if the rest never comes`() {
         old = true
-        live(); assertEquals("nothing is promised", "OK tunes in", channel().hint)
+        live()
         key(ok, holdMs = 700); looper.idleFor(Duration.ofSeconds(1)); Thread.sleep(200); looper.idle()
         assertTrue(list.open); assertEquals("what's known is still there", 3, list.count); shot("b3-no-more")
     }

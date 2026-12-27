@@ -9,12 +9,15 @@ import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.LiveCards
+import dev.sysmoon.harbour.core.Match
+import dev.sysmoon.harbour.core.MatchCards
 import dev.sysmoon.harbour.core.GuideWords
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Sign
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
+import dev.sysmoon.harbour.tv.play.PlaybackState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,6 +39,7 @@ class LiveLink {
     /** [home] is when you have just come back, perhaps from changing your favourites. */
     fun refresh(home: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
+        if (heard) matches.round()
         // Only this programme and the next are known, and a child's are over in ten minutes. So once one ends, it's time to ask again.
         val over = System.currentTimeMillis().let { t -> (showing.values + popular.showing.values).any { t >= it.stop } }
         if (!here || (at > 0 && now - at < if (home) 20_000 else if (over) 55_000 else 10 * 60_000)) return tick()
@@ -52,7 +56,7 @@ class LiveLink {
             val on = runCatching { from.showing() }.getOrDefault(emptyMap())
             val most = runCatching { from.popular() }.getOrDefault(LiveCards.Popular(emptyList(), emptyMap()))
             val set = runCatching { from.bells() }.getOrNull()
-            Hub.main.post { if (from !== telly) return@post; cards = next; showing = on; popular = most; bells = set; heard = true; tick(); guide.warm() }
+            Hub.main.post { if (from !== telly) return@post; cards = next; showing = on; popular = most; bells = set; heard = true; tick(); guide.warm(); matches.round() }
             // These are many more, and each says what's on after this too, so they needn't be asked for as often. Your own never wait for them.
             if (shelvesAt > 0 && now - shelvesAt < 10 * 60_000) return@background
             val rest = runCatching { from.shelves() }.onFailure { Log.w("Harbour", "Your groups: ${it.message}") }.getOrNull() ?: return@background
@@ -69,8 +73,10 @@ class LiveLink {
         // Only what is still on, and never for a child: what everyone's watching at ten at night isn't for them.
         val most = if (Hub.silo.young) emptyList() else ringed(LiveCards.on(popular.cards, popular.showing, now, ::at).filter { it.now.isNotEmpty() }, now)
         val groups = shelves.all.filter { !Hub.silo.young || LiveCards.forChildren(it.name) }.map { LiveCards.shelf(it, ringed(LiveCards.on(it.cards, shelves.showing, now, ::at), now)) }
-        val under = listOfNotNull(if (most.isEmpty()) null else Row(POPULAR, "Popular now", most)) + groups
-        Hub.lay(Hub.LIVE, listOf(Row("only", if (under.isEmpty()) "" else "Your channels", mine)) + under, save = null)
+        val football = if (matchRow && !Hub.silo.young) matches.row(bells.orEmpty().mapTo(HashSet()) { it.match }) else null
+        val first = if (here && !matchRow && !Hub.silo.young) mine + MatchCards.link else mine
+        val under = listOfNotNull(football, if (most.isEmpty()) null else Row(POPULAR, "Popular now", most)) + groups
+        Hub.lay(Hub.LIVE, listOf(Row("only", if (under.isEmpty()) "" else "Your channels", first)) + under, save = null)
         keep(mine)
     }
 
@@ -101,11 +107,20 @@ class LiveLink {
     }
     /** What's in the TV guide. */
     val guide = Listings({ telly })
+    /** The football. */
+    val matches = Fixtures({ telly })
+    /** Whether the home screen has a row of matches. */
+    var matchRow: Boolean
+        get() = Hub.prefs.getBoolean(MATCHES, true)
+        set(v) { Hub.prefs.edit().putBoolean(MATCHES, v).apply(); tick(); matches.round() }
     /** Hours without a press before asking whether anyone is still watching. */
     val patience get() = if (pretend != null) 1 else own.patience
 
     /** The channels, the guide or what's set up is different, so everything about them is asked again. */
-    fun changed() { at = 0; shelvesAt = 0; refresh(); if (here) guide.refresh() }
+    fun changed() { at = 0; shelvesAt = 0; refresh(); if (here) { guide.refresh(); matches.changed() } }
+
+    /** What has been put on, for whoever else wants to know. */
+    fun onScreen(channel: String?, stream: String?, state: PlaybackState, tape: Show?) = telly.onScreen(channel, stream, state, tape)
 
     /** Asks something that isn't in a hurry, or does something, and gives back the answer, or null if that went wrong. */
     fun <T> ask(what: String, ask: (Telly) -> T, then: (T?) -> Unit = {}) = with(Hub.quick) { from ->
@@ -144,6 +159,10 @@ class LiveLink {
 
     // Reminders.
 
+    /** Whether there's a reminder for the match called [id]. */
+    fun bell(id: String): GuideWords.Bell = bells?.firstOrNull { it.match == id }?.let { if (it.every) GuideWords.Bell.ALWAYS else GuideWords.Bell.ONCE } ?: GuideWords.Bell.NONE
+    fun remind(match: Match, on: Boolean, every: Boolean, done: (Boolean) -> Unit) = set("Reminder", { it.remind(match, on, every) }, done)
+
     /** What is known already about a channel. */
     fun known(card: Card): List<LiveCards.Later> = ("live:" + LiveCards.channel(card)).let { id -> LiveCards.known(popular.showing[id] ?: showing[id], System.currentTimeMillis()) }
         .map { p -> p.copy(bell = belled(card, p.start)) }
@@ -176,8 +195,11 @@ class LiveLink {
     fun bell(id: String, start: Long): GuideWords.Bell = bells?.firstOrNull { it.start == start && it.id == id }?.let { if (it.every) GuideWords.Bell.ALWAYS else GuideWords.Bell.ONCE } ?: GuideWords.Bell.NONE
 
     /** Sets a reminder or takes it off, for that showing or for [every] one. */
-    fun remind(card: Card, start: Long, on: Boolean, every: Boolean = false, done: (Boolean) -> Unit) = with(Hub.quick) { telly ->
-        val ok = runCatching { LiveCards.channel(card).let { id -> if (every) telly.every(id, start, on) else telly.remind(id, start, on) } }.onFailure { Log.w("Harbour", "Reminder: ${it.message}") }.isSuccess
+    fun remind(card: Card, start: Long, on: Boolean, every: Boolean = false, done: (Boolean) -> Unit) =
+        set("Reminder", { LiveCards.channel(card).let { id -> if (every) it.every(id, start, on) else it.remind(id, start, on) } }, done)
+
+    private fun set(what: String, how: (Telly) -> Unit, done: (Boolean) -> Unit) = with(Hub.quick) { telly ->
+        val ok = runCatching { how(telly) }.onFailure { Log.w("Harbour", "$what: ${it.message}") }.isSuccess
         val set = if (ok) runCatching { telly.bells() }.getOrNull() else null
         Hub.main.post { if (set != null) { bells = set; tick() }; done(ok) }
     }
@@ -215,5 +237,6 @@ class LiveLink {
 
     companion object {
         const val POPULAR = "popular"
+        private const val MATCHES = "live.matches"
     }
 }

@@ -312,16 +312,18 @@ class ReminderRules(
         list.filterNot { it.rule == rule.key } to rules.filterNot { it.key == rule.key }
     }
 
-    /** "Remind me" for every My teams match, on or off. */
-    suspend fun setTeams(on: Boolean) {
+    /** "Remind me" for every My teams match, on or off. Asked for [from] one of them, that one is the rule's from now on. */
+    suspend fun setTeams(on: Boolean, from: Fixture? = null) {
         val rule = ReminderRule(title = "Every My teams match")
         if (!on) { remove(rule); return }
-        settings.editReminders { list, rules -> list to (rules.filterNot { it.teams } + rule) } // the matches follow in a moment, from init
+        settings.editReminders { list, rules ->
+            (if (from == null) list else (list.filterNot { it.fixtureId == from.id } + Reminder.of(from, ReminderRule.TEAMS)).sortedBy { it.start }) to (rules.filterNot { it.teams } + rule)
+        } // the matches follow in a moment, from init
     }
 
     /** Fixtures have just been loaded for the Sports screen: use them while they're here. */
     suspend fun follow(fixtures: List<Fixture>) {
-        val teams = rules.value.firstOrNull { it.teams }
+        val teams = settings.reminderRules.first().firstOrNull { it.teams }
         val now = System.currentTimeMillis()
         val mine = if (teams == null) emptySet() else settings.myTeams.first()
         val old = settings.reminders.first()

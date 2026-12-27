@@ -35,6 +35,7 @@ import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.LiveCards
+import dev.sysmoon.harbour.core.MatchCards
 import dev.sysmoon.harbour.core.Finding
 import dev.sysmoon.harbour.core.Heard
 import dev.sysmoon.harbour.core.HomeNav
@@ -64,6 +65,7 @@ import dev.sysmoon.harbour.ui.Dock
 import dev.sysmoon.harbour.ui.Doorstep
 import dev.sysmoon.harbour.ui.Banner
 import dev.sysmoon.harbour.ui.Corner
+import dev.sysmoon.harbour.ui.FootballPage
 import dev.sysmoon.harbour.ui.GuidePage
 import dev.sysmoon.harbour.ui.Headline
 import dev.sysmoon.harbour.ui.Kit
@@ -178,8 +180,8 @@ class HomeActivity : Activity() {
         val root = FrameLayout(this)
         curtain = Curtain(this)
         corner = Corner(this)
-        val on = Viewer.Views(Banner(this, Hub.art) { time.format(Date(it)) }, Others(this, Hub.art), Panel(this), Lines(this), Typed(this), GuidePage(this, Hub.live.guide), corner)
-        listOf(backdrop, on.lines, on.banner, on.others, on.panel, menu, corner, on.guide, on.typed, browse, page, chooser, curtain, rest, toast).forEach(root::addView)
+        val on = Viewer.Views(Banner(this, Hub.art) { time.format(Date(it)) }, Others(this, Hub.art), Panel(this), Lines(this), Typed(this), GuidePage(this, Hub.live.guide), FootballPage(this, Hub.live.matches, Hub.art), corner)
+        listOf(backdrop, on.lines, on.banner, on.others, on.panel, menu, corner, on.football, on.guide, on.typed, browse, page, chooser, curtain, rest, toast).forEach(root::addView)
         val k = resources.displayMetrics.widthPixels / 1920f
         root.addView(doorstep, FrameLayout.LayoutParams((Doorstep.W * k).toInt(), (Doorstep.H * k).toInt(), Gravity.TOP or Gravity.END).apply { topMargin = (Doorstep.TOP * k).toInt(); rightMargin = (Doorstep.RIGHT * k).toInt() })
         root.isFocusable = true
@@ -194,7 +196,7 @@ class HomeActivity : Activity() {
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
         viewer = Viewer(screen, director, backdrop, on)
         viewer.covering = { cover(guiding = it) }
-        director.clear = { !browse.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up }
+        director.clear = { !browse.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up && !viewer.football }
         window.addOnFrameMetricsAvailableListener(Frames(), Handler(frames.looper))
         takeData()
         Hub.main.post { NightJob.plan(this); summoned(intent) || arrived(intent) }
@@ -300,13 +302,16 @@ class HomeActivity : Activity() {
     /** Whatever is open over the menus. */
     private fun closeAll() { chooser.close(); page.close(); deafen(); browse.close() }
 
-    /** Home was held on a reminder: here is its channel. */
+    /** Home was held on a reminder, or on a goal: here is its channel, or its match. */
     private fun summoned(intent: Intent): Boolean {
-        val id = intent.getStringExtra(CHANNEL) ?: return false
+        val match = intent.getStringExtra(MATCH)
+        val id = intent.getStringExtra(CHANNEL) ?: match ?: return false
         intent.removeExtra(CHANNEL)
+        intent.removeExtra(MATCH)
         if (Hub.silo.locked) return false
         if (resting) setResting(false)
         Hub.askWho = false
+        if (match != null) { if (moving) settle(); football(match); return true }
         Hub.live.channel(id) { card -> if (card == null) toast.say("That channel isn't here any more") else if (!isFinishing) watch(card, emptyList()) }
         return true
     }
@@ -1061,8 +1066,9 @@ class HomeActivity : Activity() {
         if (card.kind == CardKind.WISH) return wish(card)
         if (Hub.live.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) (if (card.id == LAST) lastWatched() else card)?.let { return watch(it) }
         if (Hub.live.here) (LiveCards.list(card) ?: "".takeIf { card.id == LiveCards.GUIDE })?.let { return guide(it.ifEmpty { null }) }
+        if (Hub.live.here && (card.kind == CardKind.MATCH || card.id == MatchCards.ALL)) return football(MatchCards.match(card))
         if (card.id == LiveCards.SETUP) return setUp(SetupActivity.LIVE)
-        if (card.kind == CardKind.CHANNEL || card.kind == CardKind.LINK) return toast.say(Hub.live.why)
+        if (card.kind == CardKind.CHANNEL || card.kind == CardKind.MATCH || card.kind == CardKind.LINK) return toast.say(Hub.live.why)
         // Free the decoder first: the app about to open wants it.
         viewer.end()
         director.stop()
@@ -1075,7 +1081,7 @@ class HomeActivity : Activity() {
                     else check(Hub.silo.play(card, who))
                 }
                 CardKind.INPUT -> startActivity(Inputs.open(card))
-                CardKind.COLLECTION, CardKind.WISH, CardKind.CHANNEL, CardKind.LINK -> Unit
+                CardKind.COLLECTION, CardKind.WISH, CardKind.CHANNEL, CardKind.MATCH, CardKind.LINK -> Unit
                 CardKind.APP -> {
                     Hub.apps.used(card)
                     startActivity(Intent(Intent.ACTION_MAIN).setComponent(ComponentName.unflattenFromString(card.target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
@@ -1090,11 +1096,13 @@ class HomeActivity : Activity() {
         if (Hub.askWho || Hub.silo.locked || chooser.open && chooser.kind in WHO) return
         if (moving) settle()
         if (!Hub.live.here) return if (Hub.live.own.stage == Stage.EMPTY) tuning.open() else toast.say(Hub.live.why)
-        closeAll()
-        if (dock.up) lower()
-        if (aside) setAside(false)
+        clearWay()
         viewer.open(list)
     }
+
+    /** The football, at the match called [id] if there is one. */
+    private fun football(id: String? = null) { clearWay(); viewer.football(id) }
+    private fun clearWay() { closeAll(); if (dock.up) lower(); if (aside) setAside(false) }
 
     // Watching a channel. It plays in the same place as it did behind the menus, so all that happens is that they get out of its way.
 
@@ -1116,9 +1124,9 @@ class HomeActivity : Activity() {
             closeAll()
             menu.animate().alpha(0f).setStartDelay(0).setDuration(140).withEndAction { if (away) menu.visibility = View.INVISIBLE }
         }
-        override fun back(card: Card, quietly: Boolean) {
+        override fun back(card: Card?, quietly: Boolean) {
             away = false
-            nav.point(card.id)
+            card?.let { nav.point(it.id) }
             menu.visibility = View.VISIBLE
             menu.animate().cancel()
             if (quietly) menu.alpha = 1f else menu.animate().alpha(1f).setStartDelay(0).setDuration(140).withEndAction(null)
@@ -1212,7 +1220,7 @@ class HomeActivity : Activity() {
 
     private fun draw() {
         // Nobody can see it. It's all done as the menus come back.
-        if (away || viewer.guide) return
+        if (away || viewer.guide) return viewer.arrived()
         habits()
         dress()
         nav.setRoom(Hub.chips.isNotEmpty() || Hub.cameras.isNotEmpty())

@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.view.View
 import dev.sysmoon.harbour.core.Block
 import dev.sysmoon.harbour.core.GuideNav
 import dev.sysmoon.harbour.core.GuideWords
@@ -14,54 +13,24 @@ import dev.sysmoon.harbour.core.blocks
 import dev.sysmoon.harbour.core.titles
 import dev.sysmoon.harbour.link.Listings
 
-/**
- * The TV guide: every channel against the clock, over the whole screen but for a corner where a channel goes on playing.
- *
- * All of it is one drawing. What takes measuring is worked out when something new comes, not as it is drawn, so a press only
- * changes numbers.
- */
-class GuidePage(context: Context, private val desk: Listings, private val clock: () -> Long = System::currentTimeMillis) : Layer(context) {
+/** The TV guide: every channel against the clock. */
+class GuidePage(context: Context, private val desk: Listings, private val clock: () -> Long = System::currentTimeMillis) : Spread(context) {
     private val nav get() = desk.nav
     private val words get() = nav.words
 
-    var open = false
-        private set
-    /** Runs when it has covered the screen, and again as it starts to clear. */
-    var covering: (Boolean) -> Unit = {}
-    var covered = false
-        private set
     /** Whether there's a reminder for this. */
     var belled: (Station, Show) -> GuideWords.Bell = { _, _ -> GuideWords.Bell.NONE }
 
-    /** The channel in the corner, and how far through its programme it is. Null leaves the corner to the words. */
-    var corner: String? = null
-        set(v) { if (field != v) { field = v; lay() } }
-    var through = -1f
-        set(v) { if (field != v) { field = v; invalidate() } }
-    /** Its picture is up, so there's a hole to be left for it. */
-    var picture = false
-        set(v) { if (field != v) { field = v; invalidate() } }
-    /** Something to say in place of what OK does. */
-    var note = ""
-        set(v) { if (field != v) { field = v; invalidate() } }
-
-    private val shade = Glide(this, 0f, 140)
     /** The left edge in minutes, the first row, and the highlight: its two ends in minutes, its row, and how much of it there is. */
     private val left = Glide(this, 0f, 180)
     private val down = Glide(this, 0f, 170)
     private val start = Glide(this, 0f, 110)
     private val stop = Glide(this, 0f, 110)
     private val line = Glide(this, 0f, 110)
-    private val along = Glide(this, 0f, 170)
+    private val pills = Pills()
     /** Minutes are counted from here, or they'd be too big to draw with. */
     private var base = 0L
 
-    private val top = Kit.text(Kit.strong, 26f, Kit.TEXT)
-    private val head = Kit.text(Kit.display, 72f, Kit.TEXT, -1.5f)
-    private val times = Kit.text(Kit.body, 28f, 0xFFD5DDE6.toInt())
-    private val about = Kit.text(Kit.body, 25f, Kit.MUTED)
-    private val does = Kit.text(Kit.strong, 26f, Kit.GOLD)
-    private val pill = Kit.text(Kit.strong, 25f, Kit.TEXT)
     private val hours = Kit.text(Kit.strong, 26f, Kit.MUTED)
     private val number = Kit.text(Kit.strong, 24f, Kit.MUTED)
     private val name = Kit.text(Kit.strong, 24f, Kit.TEXT)
@@ -73,7 +42,6 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
     private val gone = Kit.fill(0x8014253B.toInt())
     private val lit = Kit.fill(Kit.LIT)
     private val ring = Kit.stroke(Kit.GOLD, 5f)
-    private val white = Kit.fill(0xFFF3F6FA.toInt())
     private val now = Kit.fill(Kit.LIVE)
     private val bell = Kit.stroke(Kit.GOLD, 2.4f)
     private val star = Kit.fill(Kit.GOLD)
@@ -83,49 +51,26 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
     private class Cell(val from: Float, val to: Float, val block: Block, val text: String, val bell: Boolean)
     private class Line(val station: Station, val shows: List<Show>, val at: Long, val name: String, val cells: List<Cell>)
     private var lines = HashMap<Int, Line>()
-    private var pills = emptyList<String>()
-    private var widths = FloatArray(0)
-    private var said = Said()
-    private class Said(val top: String = "", val live: Boolean = false, val head: String = "", val times: String = "", val about: List<String> = emptyList(), val does: String = "")
-
-    init { visibility = INVISIBLE; Glass.watch(this) }
 
     override fun dress() {
-        does.color = Kit.gold; ring.color = Kit.gold; bell.color = Kit.gold; star.color = Kit.gold
+        ring.color = Kit.gold; bell.color = Kit.gold; star.color = Kit.gold
+        pills.dress()
         lines.clear()
-        lay(jump = true)
+        super.dress()
     }
 
-    fun show() {
-        open = true
-        note = ""
-        base = nav.from
-        lines.clear()
-        lay(jump = true)
-        visibility = VISIBLE
-        shade.to(1f)
-        invalidate()
-    }
-
-    fun close() {
-        open = false
-        if (covered) { covered = false; covering(false) }
-        shade.to(0f)
-        invalidate()
-    }
+    override fun opening() { base = nav.from; lines.clear() }
 
     /** What there are reminders for has changed. */
     fun fresh() { lines.clear(); lay() }
 
     private fun minutes(t: Long) = (t - base) / 60_000f
 
-    /** Something has changed: works out what there is to say, and sends the highlight to where it should be. */
-    fun lay(jump: Boolean = false) {
+    override fun lay(jump: Boolean) {
         if (!open) return
         // A day or two away, a float no longer tells one minute from the next.
         if (kotlin.math.abs(nav.from - base) > 14 * 86_400_000L) base = nav.from
-        val names = nav.lists.map { it.name }
-        if (names != pills) { pills = names; widths = FloatArray(names.size) { pill.measureText(names[it]) + 56f } }
+        pills.lay(nav.lists.map { it.name }, nav.list, jump)
         val next = HashMap<Int, Line>()
         for (i in nav.top - 1..nav.top + GuideNav.PAGE) {
             val s = nav.rows.getOrNull(i) ?: continue
@@ -141,8 +86,8 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         val from = (block?.from ?: l).coerceIn(l, r)
         val to = (block?.to ?: r).coerceIn(l, r)
         // Between rows it goes straight there: it has a different shape at each.
-        if (jump) { left.snap(l); down.snap(nav.top.toFloat()); start.snap(from); stop.snap(to); line.snap(nav.row.toFloat()); along.snap(scrolled()) }
-        else { left.to(l); down.to(nav.top.toFloat()); start.to(from); stop.to(to); line.to(nav.row.toFloat()); along.to(scrolled()) }
+        if (jump) { left.snap(l); down.snap(nav.top.toFloat()); start.snap(from); stop.snap(to); line.snap(nav.row.toFloat()) }
+        else { left.to(l); down.to(nav.top.toFloat()); start.to(from); stop.to(to); line.to(nav.row.toFloat()) }
         invalidate()
     }
 
@@ -161,9 +106,8 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
     /** What the highlight is on. */
     private fun say() {
         val t = clock()
-        val room = if (corner != null) 1180f else 1728f
         val g = nav.group
-        said = if (nav.choosing || nav.dial == null) {
+        say(if (nav.choosing || nav.dial == null) {
             val n = g?.count ?: 0
             Said(top = "TV guide", head = g?.name.orEmpty(), times = if (g == Listings.SOURCES) "Every category just as it comes from your provider" else if (n == 1) "1 channel" else if (n > 0) "$n channels" else "",
                 does = if (g == null) "" else if (g == Listings.SOURCES) "OK to choose one" else if (nav.rows.isEmpty()) "" else "Down to go in. Left and right for other lists.")
@@ -178,66 +122,12 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
                 times = p?.let { words.times(it, t) }.orEmpty(),
                 about = p?.about?.let { Kit.wrap(it.replace(SPACES, " ").trim(), about, room, 2) }.orEmpty(),
                 does = what.hint)
-        }.let { Said(Kit.cut(it.top, top, room - 30f), it.live, Kit.cut(it.head, head, room), it.times, it.about, it.does) }
+        })
     }
 
-    /** How far the lists have slid, to have the chosen one on screen with some of the next. */
-    private fun scrolled(): Float {
-        if (widths.isEmpty()) return 0f
-        var x = 0f
-        for (i in 0 until nav.list.coerceAtMost(widths.size)) x += widths[i] + PILL_GAP
-        val all = widths.sum() + PILL_GAP * (widths.size - 1)
-        return (x - 480f).coerceIn(0f, maxOf(0f, all - 1728f))
-    }
-
-    override fun paint(c: Canvas) {
-        val a = shade.step()
-        if (a <= 0f) { if (!open) visibility = View.INVISIBLE; return }
-        if (a >= 1f && open && !covered) { covered = true; post { if (covered) covering(true) } }
-        val all = if (a < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * a).toInt()) else c.save()
-        val name = corner
-        if (name != null && picture) {
-            // Left clear for what's playing underneath. Its corners are rounded off by what's painted over them.
-            c.save()
-            c.clipOutRect(Nook.GUIDE.at)
-            Glass.screen(c)
-            c.drawColor(DIM)
-            c.restore()
-            Nook.GUIDE.round(c)
-        } else { Glass.screen(c); c.drawColor(DIM) }
-        words(c)
-        if (name != null) Nook.GUIDE.draw(c, name, through, picture)
-        pills(c)
+    override fun body(c: Canvas) {
+        pills.draw(c, nav.list, nav.choosing)
         grid(c)
-        c.restoreToCount(all)
-    }
-
-    private fun words(c: Canvas) {
-        val w = said
-        val x = if (w.live) { c.drawCircle(103f, 80f, 7f, now); 124f } else 96f
-        c.drawText(w.top, x, 89f, top)
-        c.drawText(w.head, 93f, 168f, head)
-        c.drawText(w.times, 96f, 220f, times)
-        w.about.forEachIndexed { i, s -> c.drawText(s, 96f, 264f + 34f * i, about) }
-        c.drawText(note.ifEmpty { w.does }, 96f, 350f, does)
-    }
-
-    private fun pills(c: Canvas) {
-        val off = along.step()
-        var x = 96f - off
-        for (i in pills.indices) {
-            val w = widths[i]
-            if (x < 1920f && x + w > 0f) {
-                val chosen = i == nav.list
-                val hot = chosen && nav.choosing
-                box.set(x, 398f, x + w, 452f)
-                c.drawRoundRect(box, 27f, 27f, if (hot) lit else if (chosen) white else plate)
-                if (hot) { box.inset(-4f, -4f); c.drawRoundRect(box, 31f, 31f, ring) }
-                pill.color = if (chosen) Kit.LIT_TEXT else Kit.TEXT
-                c.drawText(pills[i], x + 28f, 434f, pill)
-            }
-            x += w + PILL_GAP
-        }
     }
 
     private fun grid(c: Canvas) {
@@ -339,12 +229,10 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         private const val TALL = 78f
         private const val LEFT = 416f
         private const val GAP = 6f
-        private const val PILL_GAP = 12f
         /** A minute, across. */
         private const val WIDE = 348f / 30f
         private const val WINDOW = GuideNav.WINDOW / 60_000f
         private const val RIGHT = LEFT + WINDOW * WIDE + 4f
-        private const val DIM = 0x59050A12
         private val SPACES = Regex("\\s+")
     }
 }

@@ -977,7 +977,7 @@ class NightTest {
         assertTrue(resting(a))
         a.key(back); a.key(back)
         // From the settings, and from a phone.
-        a.key(KeyEvent.KEYCODE_MENU, down, down, ok); shot(root, "p4-idle"); assertEquals("idle", chooser(a).kind)
+        a.key(KeyEvent.KEYCODE_MENU, down, down, down, ok); shot(root, "p4-idle"); assertEquals("idle", chooser(a).kind)
         a.key(down, ok); assertEquals(20, dev.sysmoon.harbour.bg.Habits.aside); a.key(down, ok); assertEquals(5, dev.sysmoon.harbour.bg.Habits.away)
         a.key(back); assertEquals("back to the list it came from", "settings", chooser(a).kind); a.key(ok, down, down, down, ok); looper.idleFor(Duration.ofSeconds(2))
         assertTrue(resting(a)); a.key(back); a.key(back); looper.idleFor(Duration.ofSeconds(1)); assertFalse(resting(a))

@@ -5,12 +5,14 @@ import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.Keeping
+import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.LiveRules
 import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.core.Timings
 import dev.sysmoon.harbour.tv.play.AfterRecording
+import dev.sysmoon.harbour.tv.play.PlaybackState
 import dev.sysmoon.harbour.tv.play.Skip
 import dev.sysmoon.harbour.tv.play.afterRecording
 import dev.sysmoon.harbour.tv.play.carryOnFromArchive
@@ -26,14 +28,16 @@ import dev.sysmoon.harbour.tv.play.skipTo
 class Live(private val view: Backdrop, private val changed: () -> Unit) {
     /** Someone chose it, so it is on with its sound, and stays until they leave it. */
     var watched = false
-        private set
+        private set(v) { field = v; tell() }
     private var keeping = Keeping()
     private val steady = Runnable { keeping.steady() }
     /** Something to say about a channel being watched. True when it has been given up on. */
     var said: (String, Boolean) -> Unit = { _, _ -> }
 
     private var card: Card? = null
+        set(v) { field = v; tell() }
     private var stream: Stream? = null
+        set(v) { field = v; tell() }
     /** Someone has stopped here for long enough. */
     private var wanted = false
     /** The video layer is ours. */
@@ -48,7 +52,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     /** When the highlight got here, for timing how long the picture takes. */
     var since = 0L
     var showing = false
-        private set
+        private set(v) { field = v; tell() }
 
     /** There's a channel here, whether or not it has a picture yet. */
     val taken get() = card != null
@@ -59,10 +63,10 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     /** Something shown earlier, from the provider's recording. What's playing began [base] milliseconds into it. [carried] is live TV, picked up again after a pause. */
     class Tape(val show: Show, val base: Long, val carried: Boolean) { val since = SystemClock.elapsedRealtime() }
     var tape: Tape? = null
-        private set
+        private set(v) { field = v; tell() }
     /** Stopped where it is until they're back, and when that was if it's live. */
     var paused = false
-        private set
+        private set(v) { field = v; tell() }
     private var heldAt = 0L
     private var heldSince = 0L
     /** It was let go of, or gave up, while nobody was there. */
@@ -78,6 +82,16 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     val place: Long get() = tape?.let { t -> (if (lost) kept else t.base + (view.clip?.at ?: 0)).coerceIn(0, t.show.stop - t.show.start) } ?: 0
     /** The moment on the screen. */
     val moment: Long get() = tape?.let { it.show.start + place } ?: if (paused) heldAt else System.currentTimeMillis()
+
+    // Goals, the picks for a match and Home Assistant all go by what's on. Several of these change at a time, so they're told once it has settled.
+    private data class Told(val channel: String, val stream: String?, val state: PlaybackState, val tape: Show?)
+    private var told: Told? = null
+    private val telling = Runnable {
+        val c = card
+        val next = if (c == null || !watched) null else Told(LiveCards.channel(c), stream?.id, if (paused) PlaybackState.PAUSED else if (showing) PlaybackState.PLAYING else PlaybackState.BUFFERING, tape?.show)
+        if (next != told) { told = next; Hub.live.onScreen(next?.channel, next?.stream, next?.state ?: PlaybackState.IDLE, next?.tape) }
+    }
+    private fun tell() { Hub.main.removeCallbacks(telling); Hub.main.post(telling) }
 
     fun with(other: Card?) = card != null && card?.id == other?.id
 

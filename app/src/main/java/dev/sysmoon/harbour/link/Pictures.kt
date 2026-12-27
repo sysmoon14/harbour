@@ -29,6 +29,7 @@ import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.bg.Framed
 import dev.sysmoon.harbour.core.Fit
 import dev.sysmoon.harbour.core.Marks
+import dev.sysmoon.harbour.core.MatchCards
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Timings
 import dev.sysmoon.harbour.ui.Drawn
@@ -63,6 +64,7 @@ class Art(context: Context) : Pictures {
             // One being looked at in an icon pack isn't kept: there are thousands, and they are quick to draw.
             CardKind.APP -> if (card.id == card.art) runCatching { Drawn(fast(worn(card.art)), named = true) }.getOrNull() else (if (card.art.isEmpty()) null else runCatching { once(card.picture) { Drawn(fast(worn(card.art)), named = true) } }.getOrNull()) ?: banner(card.target)?.let { Drawn(it, named = true) }
             CardKind.CHANNEL -> once(card.picture) { Drawn(badge(card.logo), named = true) }
+            CardKind.MATCH -> once(card.picture) { Drawn(versus(card), named = true) }
             // Lettering that wouldn't come this time may come the next, so without it a card isn't finished.
             else -> once(card.picture, keep = { it.named || card.logo.isEmpty() }) { title(card) }
         }
@@ -75,6 +77,8 @@ class Art(context: Context) : Pictures {
     override fun coming(card: Card) = card.logo.isNotEmpty() && ("logo:" + card.logo.substringBefore('?')) !in failed
 
     override fun face(profile: Profile): Bitmap? = if (profile.picture.isEmpty()) null else ("face:" + profile.avatar).let { key -> load(key) { once(key, clear = true) { Drawn(round(save(profile.avatar, profile.picture)), named = true) } } }?.bitmap
+
+    override fun crest(address: String): Bitmap? = "crest:$address".let { key -> load(key) { once(key, clear = true) { Drawn(logo(address, CREST, CREST), named = true) } } }?.bitmap
 
     /** Main thread. Null means it is on its way, and listeners hear when it lands. */
     private fun load(key: String, make: () -> Drawn?): Drawn? {
@@ -216,6 +220,22 @@ class Art(context: Context) : Pictures {
         return fast(out)
     }
 
+    /** Two clubs' badges, either side of a match's card. */
+    private fun versus(card: Card): Bitmap {
+        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, H.toFloat(), 0xFF1D5A43.toInt(), 0xFF0C2A20.toInt(), Shader.TileMode.CLAMP) })
+        val mid = H / 2f
+        MatchCards.badges(card).forEachIndexed { i, url ->
+            val b = logo(url, CREST, CREST, hardware = false)
+            val s = H * .46f / maxOf(b.width, b.height)
+            val x = W * if (i == 0) .28f else .72f
+            c.drawBitmap(b, null, RectF(x - b.width * s / 2, mid - b.height * s / 2, x + b.width * s / 2, mid + b.height * s / 2), SMOOTH)
+        }
+        c.drawText("v", W / 2f, mid + 10f, Kit.print(30f, 0xFFB9D6C9.toInt()).apply { textAlign = Paint.Align.CENTER })
+        return fast(out)
+    }
+
     /** Lettering trimmed to its ink and sized to fit. Black lettering turns white, or it would vanish here. */
     private fun logo(url: String, mostWide: Int, mostHigh: Int, hardware: Boolean = true): Bitmap {
         val art = software(save(url), mostWide * 2)
@@ -298,6 +318,7 @@ class Art(context: Context) : Pictures {
         val W = (CardArt.W * 1.06f).toInt()
         val H = (CardArt.H * 1.06f).toInt()
         const val LOGO_W = 640
+        const val CREST = 112
         const val LOGO_H = 180
         private const val CARD_LOGO_W = 200
         private const val CARD_LOGO_H = 72

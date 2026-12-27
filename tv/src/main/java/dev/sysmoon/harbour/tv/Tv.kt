@@ -10,6 +10,7 @@ import dev.sysmoon.harbour.tv.data.Competition
 import dev.sysmoon.harbour.tv.data.Fixture
 import dev.sysmoon.harbour.tv.data.FootballData
 import dev.sysmoon.harbour.tv.data.FootballPicks
+import dev.sysmoon.harbour.tv.data.GoalAlerts
 import dev.sysmoon.harbour.tv.data.MatchFinder
 import dev.sysmoon.harbour.tv.data.MatchState
 import dev.sysmoon.harbour.tv.data.PopularNow
@@ -28,6 +29,7 @@ import dev.sysmoon.harbour.tv.play.Spare
 import dev.sysmoon.harbour.tv.play.StreamChoice
 import dev.sysmoon.harbour.tv.play.suitable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +43,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -56,8 +60,9 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Live TV on this TV: the providers' channels, the guide, reminders, and which stream to play. Made once, off the main thread, and
  * nothing here ever touches the main thread. [busy] is while someone is watching something or pressing buttons: the guide waits.
+ * [there] is while they could be told about a goal without it being over the match itself.
  */
-class Tv(private val context: Context, busy: Flow<Boolean>) {
+class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean> = flowOf(false)) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Logs.e("Tv", "Something in the background failed", e) })
     val settings = Settings(context)
     val db = TvDatabase.create(context) { settings.hiddenGroups() }
@@ -65,13 +70,17 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
     private val bbc = BbcIplayer(http)
     private val sky = SkyLineup(http, context.filesDir)
     val repository = ChannelRepository(db, http, settings, bbc, sky, context.cacheDir)
-    /** What is on this TV's screen. The player says. */
+    /** What has been put on. The player says, and may from any thread. */
+    val screen = MutableStateFlow<OnScreen?>(null)
+    /** The same, with everything there is to say about it. */
     val playing = MutableStateFlow(NowPlaying())
+    init { scope.launch { screen.collectLatest { on -> try { follow(on) } catch (e: CancellationException) { throw e } catch (e: Exception) { Logs.w("Tv", "What's on the screen", e) } } } }
     val football = FootballData(http, context.cacheDir)
     val reminders = ReminderManager(settings, scope)
     val rules = ReminderRules(settings, db, football, scope)
     val picks = FootballPicks(settings, playing, scope)
     val matches = MatchFinder(db, settings, sky, picks)
+    val goals = GoalAlerts(settings, football, playing, picks, there, scope)
 
     val guide = GuideWork(scope, busy) { jobs ->
         try {
