@@ -299,6 +299,9 @@ class WatchingTest {
         assertTrue(ask("previous_channel")); until("and back", 50) { banner.about == "live:bbc1" && played.last().stream.id == "bbc1-1" && played.last().loud }
         assertTrue(ask("pause")); pass(200); assertTrue(played.last().held)
         assertTrue(ask("pause")); pass(200); assertFalse(played.last().held)
+        assertTrue(ask("play")); assertFalse("it's on already", played.last().held)
+        assertTrue(ask("hold")); assertTrue(played.last().held); assertTrue(ask("hold")); assertTrue(played.last().held)
+        assertTrue(ask("play")); assertFalse(played.last().held)
         assertTrue(ask("sleep", "30")); assertTrue(Hub.live.bedtime.value > System.currentTimeMillis() + 29 * 60_000)
         assertTrue(ask("sleep", "0")); assertEquals(0L, Hub.live.bedtime.value)
         goHome(); assertTrue(corner.up)

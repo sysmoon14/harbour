@@ -204,13 +204,15 @@ class OwnTv(private val context: Context) : Telly {
             launch { t.playlistsAsTheyChange().collect(::look) }
             launch { moveIn(t) }
             controls = HomeControls(context, t, this).also { it.start() }
+            launch { onNow.follow(t.playing) }
             runCatching { FrontDoor.standIn(context) }.onFailure { Log.w("Harbour", "Ferry's addresses", it) }
             Follow.keep(this, t, busy)
         }
     }
 
     /** Tests close it, and nothing else does. */
-    fun stop() { controls?.stop(); scope.cancel(); if (made.isCompleted) tv.close() }
+    fun stop() { controls?.stop(); scope.cancel(); onNow.close(); if (made.isCompleted) tv.close() }
+    val onNow = OnNow(context)
     /** This TV in Home Assistant, once the engine is there. */
     @Volatile var controls: HomeControls? = null
         private set

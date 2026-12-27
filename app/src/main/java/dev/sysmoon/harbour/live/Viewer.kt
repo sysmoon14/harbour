@@ -542,7 +542,7 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     // From somewhere other than the remote.
 
-    /** Does what a button in Home Assistant says. False when there's nothing on for it to be about. */
+    /** Does what a button in Home Assistant says, or a remote on a phone. False when there's nothing on for it to be about. */
     private fun asked(what: String, how: String): Boolean {
         val c = on ?: return false
         lasting()
@@ -555,6 +555,10 @@ class Viewer(private val home: Home, private val director: Director, private val
             "live" -> if (live.tape != null || live.paused) live.back()
             "stop" -> off()
             "pause" -> if (live.paused) resume() else pause()
+            "play" -> if (live.paused) resume()
+            "hold" -> if (!live.paused) pause()
+            "on" -> skip(STEP_MS)
+            "back" -> skip(-STEP_MS)
             "stream" -> if (LiveCards.channel(c) == how) { live.stop(); director.watch(c); banner.show(airing(), stays = true) }
             "sleep" -> { bed(how.toIntOrNull() ?: 0); if (full) banner.show(airing(), if (bedtime == 0L) "The sleep timer is off" else "It goes off in $how minutes") }
         }

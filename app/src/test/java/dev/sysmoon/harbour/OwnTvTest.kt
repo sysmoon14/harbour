@@ -12,6 +12,7 @@ import dev.sysmoon.harbour.link.Stage
 import dev.sysmoon.harbour.tv.data.FootballData
 import dev.sysmoon.harbour.tv.follow
 import dev.sysmoon.harbour.tv.play.PlaybackState
+import dev.sysmoon.harbour.link.OnNow
 import dev.sysmoon.harbour.tv.home.setHome
 import org.json.JSONObject
 import org.junit.After
@@ -143,6 +144,19 @@ ${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop=
             Hub.live.own.ask { setHome(dev.sysmoon.harbour.tv.data.MqttConfig()) }
             until("and says so when it goes") { broker.kept["ferry/aaaa1111/availability"] == "offline" }
         } finally { broker.close(); org.robolectric.Shadows.shadowOf(Hub.app.packageManager).removePackage("dev.sysmoon.ferry") }
+    }
+
+    @Test fun `Android knows what's on`() {
+        val tv = Hub.live.own
+        tv.start()
+        until("the guide") { Hub.live.here && tv.listings(listOf("bbc1.uk"), began, began + hour)["bbc1.uk"].orEmpty().isNotEmpty() }
+        val bbc = tv.stations("all").first { it.name == "BBC One" }.id
+        Hub.live.onScreen(bbc, null, dev.sysmoon.harbour.tv.play.PlaybackState.PLAYING, null)
+        until("it's said") { tv.onNow.said == OnNow.Shown("BBC One", "The Repair Shop", dev.sysmoon.harbour.tv.play.PlaybackState.PLAYING) }
+        Hub.live.onScreen(bbc, null, dev.sysmoon.harbour.tv.play.PlaybackState.PAUSED, null)
+        until("that it's paused") { tv.onNow.said?.state == dev.sysmoon.harbour.tv.play.PlaybackState.PAUSED }
+        Hub.live.onScreen(null, null, dev.sysmoon.harbour.tv.play.PlaybackState.IDLE, null)
+        until("and that it's over") { tv.onNow.said == null }
     }
 
     @Test fun `every episode, or just the one, and none that have been`() {
