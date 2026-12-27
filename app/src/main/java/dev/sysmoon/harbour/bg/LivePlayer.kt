@@ -273,10 +273,14 @@ class LivePlayer(
         main.post { if (!over && !showing) { showing = true; onFirstFrame() } }
     }
 
+    /** When it ran out of anything to show. */
+    private var ran = 0L
+
     override fun onPlaybackStateChanged(state: Int) {
         if (!showing) { if (state == Player.STATE_ENDED) finish(Snag.LATE); return }
         worker.removeCallbacks(late)
-        if (state == Player.STATE_BUFFERING && !held) worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
+        if (state == Player.STATE_BUFFERING && !held) { ran = SystemClock.elapsedRealtime(); worker.postDelayed(late, if (loud) STUCK_MS else LATE_MS.toLong()) }
+        if (state == Player.STATE_READY && ran > 0) { if (loud) Log.i("Harbour", "Channel: ran dry for ${SystemClock.elapsedRealtime() - ran} ms"); ran = 0 }
         if (state == Player.STATE_ENDED) finish(Snag.DROPPED)
     }
 
@@ -328,6 +332,8 @@ class LivePlayer(
         const val LATE_MS = 8_000
         /** Somebody has asked for it, so it's given longer than one they were only passing. */
         private const val LONGER_MS = 12_000L
+        /** One that has run dry needs five seconds in hand before it goes on, and live TV only arrives as fast as it happens. */
+        private const val STUCK_MS = 15_000L
 
         fun snag(e: PlaybackException): Snag {
             val causes = generateSequence<Throwable>(e) { it.cause }

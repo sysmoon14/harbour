@@ -63,7 +63,7 @@ class Art(context: Context) : Pictures {
         when (card.kind) {
             // One being looked at in an icon pack isn't kept: there are thousands, and they are quick to draw.
             CardKind.APP -> if (card.id == card.art) runCatching { Drawn(fast(worn(card.art)), named = true) }.getOrNull() else (if (card.art.isEmpty()) null else runCatching { once(card.picture) { Drawn(fast(worn(card.art)), named = true) } }.getOrNull()) ?: banner(card.target)?.let { Drawn(it, named = true) }
-            CardKind.CHANNEL -> try { once(card.picture) { Drawn(badge(card.logo), named = true) } } catch (e: Exception) {
+            CardKind.CHANNEL -> try { once(card.picture + " on its card") { Drawn(badge(card.logo), named = true) } } catch (e: Exception) {
                 if (card.logo.isNotEmpty()) android.util.Log.w("Harbour", "No logo for ${card.big.ifEmpty { card.title }}: ${e.message}")
                 null
             }
@@ -214,7 +214,7 @@ class Art(context: Context) : Pictures {
         val marks = checkNotNull(marks(art)) { "an empty badge" }
         val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        val light = marks.dark && !marks.solid
+        val light = !marks.solid && (marks.dark || lost(art))
         c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply {
             shader = LinearGradient(0f, 0f, 0f, H.toFloat(), if (light) 0xFFF1F4F8.toInt() else 0xFF22384F.toInt(), if (light) 0xFFD3DBE6.toInt() else 0xFF101E30.toInt(), Shader.TileMode.CLAMP)
         })
@@ -255,6 +255,13 @@ class Art(context: Context) : Pictures {
         val pixels = IntArray(b.width * b.height)
         b.getPixels(pixels, 0, b.width, 0, 0, b.width, b.height)
         return Marks.of(pixels, b.width, b.height)
+    }
+
+    /** Whether a channel's badge would be lost on a dark card, and not on a light one. */
+    private fun lost(b: Bitmap): Boolean {
+        val pixels = IntArray(b.width * b.height)
+        b.getPixels(pixels, 0, b.width, 0, 0, b.width, b.height)
+        return Marks.lost(pixels, b.width, b.height, 0xFF192B40.toInt(), 0xFFE2E8EF.toInt())
     }
 
     private fun round(file: File): Bitmap {

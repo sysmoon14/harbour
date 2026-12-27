@@ -45,6 +45,24 @@ class PicturesTest {
         assertEquals(600f to 100f, Marks.fit(1200, 200, 600f, 190f))
     }
 
+    @Test fun `a logo goes on the card its outline can be seen against`() {
+        val navy = 0xFF0A1E64.toInt(); val white = -1; val red = 0xFFE01020.toInt(); val gold = 0xFFF5C04C.toInt()
+        val card = 0xFF192B40.toInt(); val paper = 0xFFE2E8EF.toInt()
+        /** Upright strokes, four across with four between them, and a box to their right if there's one. */
+        fun art(strokes: Int, box: Int = 0, inside: Int = 0) = IntArray(80 * 20) { i ->
+            val x = i % 80; val y = i / 80
+            if (x < 40) (if (x % 8 < 4) strokes else 0) else if (box == 0 || x < 44 || y < 4 || y >= 16) 0 else if (x % 8 in 2..5 && y in 7..12) inside else box
+        }
+        fun lost(p: IntArray) = Marks.lost(p, 80, 20, card, paper)
+        assertTrue("dark lettering", lost(art(navy)))
+        assertTrue("beside a red box with white in it", lost(art(navy, red, white)))
+        assertTrue("which on the whole isn't dark", !Marks.of(art(navy, red, white), 80, 20)!!.dark)
+        assertTrue("or a white one", lost(art(navy, white, navy)))
+        assertFalse(lost(art(white))); assertFalse(lost(art(gold))); assertFalse(lost(art(red)))
+        assertFalse("white lettering beside a box", lost(art(white, red, white))); assertFalse("dark only where it has its own background", lost(art(white, white, navy)))
+        assertFalse("nothing to see", lost(IntArray(80 * 20)))
+    }
+
     // Apps.
 
     private val apps = listOf("Netflix", "Silo", "YouTube", "Plex").map { Card("app:$it", CardKind.APP, it, "App", target = it) }

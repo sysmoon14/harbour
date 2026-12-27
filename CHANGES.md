@@ -1,5 +1,10 @@
 # Changes
 
+## 0.16.3: Clearer logos
+
+- Channel logos with dark lettering, such as Sky Sports, go on a light card so they can be read.
+- A channel that runs dry for a moment gets a little longer to come back by itself before it's fetched again, as it did in Ferry.
+
 ## 0.16.2: Recordings that keep going
 
 - Skipping several times in a row through a recording no longer freezes the picture and drops you back to live. A short skip forward is there at once, and a longer one takes about two seconds.
