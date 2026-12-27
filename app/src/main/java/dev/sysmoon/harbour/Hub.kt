@@ -119,7 +119,7 @@ object Hub {
     })
     /** Light switches and the like, so a press never waits behind a row of films. */
     val hands: ExecutorService = pool(3, "house", Process.THREAD_PRIORITY_DEFAULT)
-    /** Finding out what to play for a channel you've stopped on. Ferry may have to ask your provider, and no light switch should wait for that. */
+    /** Asking Ferry what someone is waiting to know: what to play for a channel they've stopped on, or what's on later. It can take a while, and no light switch should wait for that. */
     val tuner: ExecutorService = pool(2, "tuner", Process.THREAD_PRIORITY_DEFAULT)
     /** Answers while you type, so it never waits behind a queue of pictures. */
     val quick: ExecutorService = pool(1, "search")

@@ -109,7 +109,7 @@ class FerryLink {
     /** What is on TV by that name, now and to come. Not for a child, and nothing at all if Ferry isn't here, or is too old to say. */
     fun find(text: String, still: () -> Boolean, found: (List<FerryCards.Found>) -> Unit) {
         if (token.isEmpty() || Hub.silo.young) return
-        Hub.hands.execute {
+        Hub.tuner.execute {
             if (!still()) return@execute
             val list = try { FerryCards.found(Net.text("$BASE/api/programmes?q=${android.net.Uri.encode(text)}", auth)) } catch (e: Exception) {
                 Log.w("Harbour", "What's on TV: ${e.message}")
@@ -120,7 +120,7 @@ class FerryLink {
     }
 
     /** What is on a channel now and next. Null when Ferry can't say, and then whether that's because it is an old one. */
-    fun later(card: Card, found: (List<FerryCards.Later>?, Boolean) -> Unit) = Hub.quick.execute {
+    fun later(card: Card, found: (List<FerryCards.Later>?, Boolean) -> Unit) = Hub.tuner.execute {
         var old = false
         val list = try { FerryCards.later(Net.text("$BASE/api/channels/${id(card)}/later", auth)) } catch (e: Exception) {
             old = (e as? HttpFailure)?.code == 404
@@ -142,7 +142,7 @@ class FerryLink {
     /** Shows whatever has come due. Ferry forgets one once it has been handed over, so not unless somebody would see it. */
     fun take() {
         if (token.isEmpty() || !Hub.canSay) return
-        Hub.hands.execute {
+        Hub.tuner.execute {
             val due = runCatching { FerryCards.bells(Net.text("$BASE/api/reminders/take", auth, JSONObject())) }.getOrDefault(emptyList())
             if (due.isEmpty()) return@execute
             Hub.main.post {

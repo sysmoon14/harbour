@@ -58,6 +58,8 @@ class LiveBehindTest {
     private val played = ArrayList<Pretend>()
     private val asked = CopyOnWriteArrayList<String>()
     private lateinit var ferry: StandIn
+    /** Not just what to play, but everything. */
+    @Volatile private var frozen: java.util.concurrent.CountDownLatch? = null
     @Volatile private var answer: (Asked) -> Answer = { r -> Answer(200, """{"id":"${r.path.split('/')[3]}-1","url":"http://tv/${r.path.split('/')[3]}.ts","agent":"Ferry/0.1"}""") }
     private lateinit var c: ActivityController<HomeActivity>
     private val a get() = c.get()
@@ -68,7 +70,7 @@ class LiveBehindTest {
     @Before fun start() {
         Later.start(looper)
         dev.sysmoon.harbour.ui.Glass.behind(null)
-        ferry = StandIn { r -> asked += "${r.method} ${r.path.removePrefix("/api")}${if (r.query.isEmpty()) "" else "?${r.query}"}${r.body}"; if (r.path.endsWith("/stream")) answer(r) else Answer(200, "{}") }
+        ferry = StandIn { r -> frozen?.await(); asked += "${r.method} ${r.path.removePrefix("/api")}${if (r.query.isEmpty()) "" else "?${r.query}"}${r.body}"; if (r.path.endsWith("/stream")) answer(r) else Answer(200, "{}") }
         FerryLink.BASE = ferry.url
         Updates.BASE = "http://127.0.0.1:9"
         Backdrop.make = { _, holder, stream, _, first, end -> Pretend(holder, stream, first, end).also { played += it } }
@@ -296,17 +298,22 @@ class LiveBehindTest {
 
     @Test fun `lights don't wait for a Ferry that has frozen`() {
         val stuck = java.util.concurrent.CountDownLatch(1)
-        answer = { stuck.await(); Answer(503) }
+        answer = { frozen = stuck; stuck.await(); Answer(503) }
         try {
             home()
             until("the first is asked about", 100) { streams.size == 1 }
             key(right)
-            until("and the next", 100) { streams.size == 2 }
             for (i in 0..5) { key(if (i % 2 == 0) right else left); pass(1_000); Thread.sleep(20) }
+            // Nor for a search of what's on, or what's on later.
+            repeat(3) { Hub.ferry.find("news", { true }) {}; Hub.ferry.later(channels[0]) { _, _ -> } }
+            Thread.sleep(50)
             // What a light switch is sent on.
             val sent = java.util.concurrent.CountDownLatch(3)
             repeat(3) { Hub.hands.execute { sent.countDown(); sent.await() } }
             assertTrue("all three are free", sent.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            val typed = java.util.concurrent.CountDownLatch(1)
+            Hub.quick.execute { typed.countDown() }
+            assertTrue("and so is searching the library", typed.await(2, java.util.concurrent.TimeUnit.SECONDS))
         } finally { stuck.countDown() }
     }
 

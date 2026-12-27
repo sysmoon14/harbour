@@ -11,6 +11,7 @@ Stop on a channel and it plays behind the menus, silently. Press OK and Ferry op
 - If your TV account's streams are all in use, the background stays as it was. While a channel plays here it does count as one of them.
 - 4K and HDR streams are left alone, so the TV doesn't switch modes as you browse. It isn't on a child's screen.
 - Button presses come first. Moving on never waits for the channel, for Ferry or for your provider, and nothing behind the cards changes until you've stopped.
+- If Ferry is slow or has frozen, it no longer holds up your lights or a search of your library.
 - If it slows the menus on a TV, Harbour turns it off there and says so. The set-up page on your phone says how quickly channels appear, and how quickly presses are answered with one playing.
 
 ## 0.13.0: Who's in the scene
