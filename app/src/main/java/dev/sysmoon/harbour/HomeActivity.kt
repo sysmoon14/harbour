@@ -37,6 +37,7 @@ import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.MatchCards
 import dev.sysmoon.harbour.core.Finding
+import dev.sysmoon.harbour.core.HeadStart
 import dev.sysmoon.harbour.core.Heard
 import dev.sysmoon.harbour.core.HomeNav
 import dev.sysmoon.harbour.core.Idling
@@ -564,6 +565,7 @@ class HomeActivity : Activity() {
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
             if (Hub.silo.ready) Choice("direct", "Play films in Harbour (trial)", if (Hub.silo.player.on) "On" else "Off") else null,
             if (Hub.silo.ready && Hub.silo.player.on) Choice("rewind", "After a pause, go back", Rewind.said(Hub.silo.player.rewind)) else null,
+            if (Hub.silo.ready && Hub.silo.player.on) Choice("lead", "Give the sound a head start", HeadStart.said(Hub.silo.player.lead)) else null,
             if (FrontDoor.ours(this)) Choice("other", "Use a different home screen") else Choice("ours", "Make Harbour the home screen"))
         return if (newFirst) listOf(version) + rest else rest + version
     }
@@ -592,6 +594,7 @@ class HomeActivity : Activity() {
         if (what == "direct") { Hub.silo.player.on = !Hub.silo.player.on; return chooser.update(settingsNow()) }
         if (what == LiveSettings.TOP) return tuning.open()
         if (what == "rewind") { Hub.silo.player.run { rewind = Idling.after(Rewind.ALL, rewind) }; return chooser.update(settingsNow()) }
+        if (what == "lead") { Hub.silo.player.run { lead = Idling.after(HeadStart.ALL, lead) }; return chooser.update(settingsNow()) }
         if (what == "look") return Hub.updates.look(now = true) { ok ->
             toast.say(if (!ok) "GitHub isn't answering" else if (Hub.updates.ready == null) "This is the latest version" else "Harbour ${Hub.updates.ready!!.version} is ready")
             if (chooser.open && chooser.kind == "settings") chooser.update(settingsNow(), Hub.updates.line)

@@ -7,10 +7,15 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
@@ -24,6 +29,7 @@ import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.play.Controls
 import dev.sysmoon.harbour.play.Frames
 import dev.sysmoon.harbour.play.Lookout
+import dev.sysmoon.harbour.play.Overture
 import dev.sysmoon.harbour.play.Panel
 import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.play.Strip
@@ -51,12 +57,14 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.lang.reflect.Proxy
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Does as it's told, and lets a test say what happens next. */
 @UnstableApi
-private class PretendPlayer(private val picker: PlayerActivity.Picker) {
+private class PretendPlayer(private val picker: PlayerActivity.Picker, val overture: Overture) {
     /** Without its sound, for now. */
     val hushed get() = picker.hushed
 
@@ -96,6 +104,25 @@ private class PretendPlayer(private val picker: PlayerActivity.Picker) {
     fun become(next: Int) { state = next; listeners.toList().forEach { it.onPlaybackStateChanged(next) } }
     /** It has read the film's index. */
     fun index() { knows = true; listeners.toList().forEach { it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE) } }
+    /** It knows what's in it, and that there's something to hear. */
+    fun sound() = Tracks(listOf(Tracks.Group(TrackGroup(DOLBY), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true)))).let { t -> listeners.toList().forEach { it.onTracksChanged(t) } }
+    // What the sound system is sent, and by its own clock.
+    private var clock = 0L
+    private var sent = 0
+    private val sink by lazy { overture.before(Bar(RuntimeEnvironment.getApplication(), 500) { clock }) }
+    /** The film's sound is of this [kind], and starts. */
+    fun play(kind: Format = DOLBY) { sink.configure(kind, 0, null); more(); sink.play() }
+    private fun more() = repeat(20) { sink.handleBuffer(ByteBuffer.wrap(PIECE).order(ByteOrder.LITTLE_ENDIAN), 1_000_000_000L + sent++ * 32_000, 1) }
+    fun on(ms: Long) { clock += ms * 1_000; sink.getCurrentPositionUs(false) }
+    fun pause() = sink.pause()
+    fun resume() { sink.play(); more() }
+
+    companion object {
+        private val PIECE by lazy { RuntimeEnvironment.getApplication().assets.open("hush/6.eac3").use { it.readBytes() } }
+        val DOLBY: Format = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_E_AC3).setSampleRate(48_000).setChannelCount(6).build()
+        val DTS: Format = DOLBY.buildUpon().setSampleMimeType(MimeTypes.AUDIO_DTS).build()
+    }
+
     fun picture() { become(Player.STATE_READY); listeners.toList().forEach { it.onRenderedFirstFrame() } }
     fun fail(code: Int, cause: Throwable = RuntimeException("codec")) {
         state = Player.STATE_IDLE
@@ -274,11 +301,11 @@ class PlayerTest {
         Later.start(looper)
         silo = StandIn(on = ::answer)
         Hub.askWho = false
-        Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", silo.url).putString("silo.access", "t").putString("silo.refresh", "r").putString("silo.home", "home-1").commit()
+        Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", silo.url).putString("silo.access", "t").putString("silo.refresh", "r").putString("silo.home", "home-1").putInt("silo.lead", 0).commit()
         Hub.silo.loadProfiles()
         until("signed in") { Hub.silo.profile?.id == "p1" }
         Frames.unfold = { f -> android.graphics.BitmapFactory.decodeFile(f.path).let { b -> Frames.Sheet(f) { Bitmap.createBitmap(b, it.left, it.top, it.width(), it.height()) } } }
-        PlayerActivity.make = { _, picker -> PretendPlayer(picker as PlayerActivity.Picker).also { players += it }.player }
+        PlayerActivity.make = { _, picker, overture -> PretendPlayer(picker as PlayerActivity.Picker, overture).also { players += it }.player }
     }
 
     @After fun stop() {
@@ -365,6 +392,7 @@ class PlayerTest {
         repeat(8) { if (list.picked?.id != "direct") press(down) }
         assertEquals("Off", list.picked!!.note); press(ok); assertEquals("On", list.picked!!.note); assertTrue(Hub.silo.player.on)
         press(down); assertEquals("rewind", list.picked!!.id); assertEquals("3 seconds", list.picked!!.note); press(ok); assertEquals("5 seconds", list.picked!!.note); assertEquals(5, Hub.silo.player.rewind); repeat(4) { press(ok) }; assertEquals("all the way round", 3, Hub.silo.player.rewind)
+        press(down); assertEquals("lead", list.picked!!.id); assertEquals("Off", list.picked!!.note); press(ok); assertEquals("1 second", list.picked!!.note); press(ok); assertEquals("1.5 seconds", list.picked!!.note); assertEquals(1_500, Hub.silo.player.lead)
         press(back); looper.idleFor(Duration.ofMillis(300)); press(ok)
         val i = sent()!!
         assertEquals(PlayerActivity::class.java.name, i.component!!.className)
@@ -496,6 +524,47 @@ class PlayerTest {
         // Off, and only here.
         SetupActions { true }.route("/api/direct", JSONObject("""{"rewind":0}""")); assertEquals(0, Hub.silo.player.rewind); assertFalse("that wasn't about the trial", Hub.silo.player.on)
         watching(); p.position = 300_000; stopIt(); key(ok); assertTrue(p.sought.isEmpty()); assertTrue(p.going)
+    }
+
+    private fun lead(ms: Int) = Hub.prefs.edit().putInt("silo.lead", ms).commit()
+    private fun close() = c.pause().stop().destroy()
+
+    @Test fun `the title stays up while the sound system has its head start`() {
+        lead(2_000); open(); p.sound(); p.picture(); p.play(); looper.idleFor(Duration.ofMillis(1_500)); p.on(1_500); looper.idleFor(Duration.ofMillis(100))
+        assertTrue("the sound has to start for it to", p.going); assertTrue(curtain.up); assertFalse(controls.up); assertFalse("the opening screen has its own", controls.turning)
+        p.on(400); looper.idleFor(Duration.ofMillis(300)); assertFalse("in time for the first of it", curtain.up); assertFalse(controls.waiting); assertFalse(controls.up)
+        close()
+        // Whatever becomes of the sound, there's still a film.
+        open(); p.sound(); p.picture(); looper.idleFor(Duration.ofMillis(3_900)); assertTrue(curtain.up); looper.idleFor(Duration.ofMillis(400)); assertFalse(curtain.up)
+        close()
+        open(); p.picture(); looper.idleFor(Duration.ofMillis(400)); assertFalse("a silent film", curtain.up); close()
+        open(); p.sound(); p.picture(); p.play(PretendPlayer.DTS); looper.idleFor(Duration.ofMillis(400)); assertFalse("sound that can't have one", curtain.up); close()
+        // Paused before it began, it's there to be seen, and has its head start when they carry on.
+        open(); p.sound(); key(KeyEvent.KEYCODE_MEDIA_PAUSE); p.picture(); looper.idleFor(Duration.ofMillis(400)); assertFalse(curtain.up); assertFalse(controls.waiting)
+        key(KeyEvent.KEYCODE_MEDIA_PLAY); assertTrue(p.going); assertTrue(p.overture.owing); assertTrue(controls.waiting)
+    }
+
+    @Test fun `with a head start, a pause ends exactly where it began`() {
+        lead(1_000); open(); p.sound(); p.picture(); p.play(); p.on(1_100); looper.idleFor(Duration.ofMillis(400)); assertFalse(curtain.up)
+        p.position = 300_000; stopIt(); p.pause(); assertFalse(controls.waiting); key(ok); p.resume()
+        assertTrue(p.going); assertTrue("nowhere else", p.sought.isEmpty()); assertTrue("and it says it's coming", controls.waiting)
+        // Changed their mind part way through.
+        p.on(500); key(KeyEvent.KEYCODE_MEDIA_PAUSE); p.pause(); assertFalse(p.going); assertFalse(controls.waiting); looper.idleFor(Duration.ofSeconds(5)); assertFalse(controls.waiting)
+        key(KeyEvent.KEYCODE_MEDIA_PLAY); p.resume(); assertTrue(controls.waiting); p.on(700); looper.idleFor(Duration.ofMillis(50)); assertTrue("all of it again", controls.waiting)
+        p.on(400); looper.idleFor(Duration.ofMillis(50)); assertFalse(controls.waiting); assertTrue(p.sought.isEmpty())
+        // They chose where to be, and the sound system is asleep all the same.
+        stopIt(); key(right); looper.idleFor(Duration.ofSeconds(1)); val n = p.sought.size; key(ok); assertEquals(n, p.sought.size); assertTrue(p.overture.owing)
+        close()
+        // Where the sound can't have one, it goes back as it did before.
+        open(); p.sound(); p.picture(); p.play(PretendPlayer.DTS); looper.idleFor(Duration.ofMillis(400)); p.position = 300_000; stopIt(); key(ok); assertEquals(listOf(297_000L), p.sought); assertFalse(p.overture.owing)
+    }
+
+    @Test fun `a head start is for sound that leaves by HDMI, unless this TV has been told`() {
+        val player = Hub.silo.player; Hub.prefs.edit().remove("silo.lead").commit()
+        assertEquals("a TV's own speakers are awake", 0, player.lead); outputs.addOutputDevice(hdmi, true); assertEquals(2_000, player.lead)
+        SetupActions { true }.route("/api/direct", JSONObject("""{"lead":1500}""")); assertEquals(1_500, player.lead); assertFalse("that wasn't about the trial", player.on)
+        SetupActions { true }.route("/api/direct", JSONObject("""{"lead":77}""")); assertEquals(1_500, player.lead)
+        SetupActions { true }.route("/api/direct", JSONObject("""{"lead":0}""")); assertEquals("off is off", 0, player.lead); assertEquals(3, player.rewind)
     }
 
     @Test fun `how good it is`() {

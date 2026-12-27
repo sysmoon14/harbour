@@ -45,6 +45,7 @@ import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.text.TextRenderer
@@ -163,8 +164,15 @@ class PlayerActivity : Activity() {
     /** And when there will be sound, if [cable] is waiting for it. */
     private var quiet = 0L
     private val dark get() = SystemClock.elapsedRealtime() < maxOf(lit, quiet)
-    private val light: Runnable = Runnable { lit = 0; cable.rest(); player?.playWhenReady = !paused; raise() }
+    private val light: Runnable = Runnable { lit = 0; cable.rest(); player?.playWhenReady = !paused; if (leading()) controls.waiting = true; raise() }
     private val cable = Cable()
+    /** Silence for the sound system to wake up to, before a film and after a pause. */
+    private val overture: Overture = Overture(this) { main.post { if (!overture.owing) opens() } }
+    /** Whether this film has any sound to wait for. */
+    private var sounds = false
+    /** It's never waited for longer than it could take. */
+    private val enough = Runnable { overture.forget(); opens() }
+    private var timed = false
     /** This is what the TV was turned on for, so there's nothing behind it that anyone was watching. */
     private var alone = false
     // Something to skip: which, since where in the film, and what has been skipped by itself or waved away.
@@ -258,6 +266,7 @@ class PlayerActivity : Activity() {
         left = null
         paused = false
         rewind = intent.getIntExtra(REWIND, 0)
+        overture.lasting(intent.getIntExtra(LEAD, 0))
         lit = intent.getLongExtra(LIT, 0L)
         if (intent.getBooleanExtra(ALONE, false)) alone = true
         pressed = intent.getLongExtra(PRESSED, 0L)
@@ -301,7 +310,7 @@ class PlayerActivity : Activity() {
         if (l.asleep || SystemClock.elapsedRealtime() - l.since > 5 * 60_000) return leave()
         paused = l.paused
         // The sound stopped for whatever that was, as it does for a pause. Still paused, it goes back when they carry on.
-        again(l.film, if (paused) l.at else (l.at - rewind).coerceAtLeast(0.0), l.file)
+        again(l.film, if (paused || overture.on && overture.able) l.at else (l.at - rewind).coerceAtLeast(0.0), l.file)
     }
 
     /** Nothing is left running behind another app. A doorbell comes and goes, though, so it knows where they were. */
@@ -450,7 +459,7 @@ class PlayerActivity : Activity() {
     private fun engine(): ExoPlayer {
         player?.let { return it }
         picker = Picker(this)
-        val p = make(this, picker)
+        val p = make(this, picker, overture)
         p.setVideoSurfaceView(video)
         p.addListener(watcher)
         p.addAnalyticsListener(object : AnalyticsListener {
@@ -481,6 +490,8 @@ class PlayerActivity : Activity() {
             if (mine != turn || player !== p) return@suit
             p.setMediaItem(MediaItem.Builder().setUri(plan.url).apply { if (plan.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build(), (from * 1000).toLong())
             hold()
+            sounds = false
+            overture.ask()
             picker.hush(SystemClock.elapsedRealtime() < quiet)
             p.playWhenReady = !paused && !dark
             p.prepare()
@@ -578,7 +589,7 @@ class PlayerActivity : Activity() {
      * paused, so until then there's its name, and the line that says it's coming.
      */
     private fun raise() {
-        if (!seen || shown || dark || player?.playbackState != Player.STATE_READY) return
+        if (!seen || shown || dark || player?.playbackState != Player.STATE_READY || leading()) return
         shown = true
         now?.let { n ->
             if (pressed > 0) {
@@ -597,6 +608,29 @@ class PlayerActivity : Activity() {
         if (!opened || controls.up || paused) wake()
         main.postDelayed(ahead, 15_000)
         if (lookout.on) { main.removeCallbacks(faces); main.postDelayed(faces, 4_000) }
+    }
+
+    /** The film is ready, and its first picture stays still while there's silence ahead of the sound. */
+    private fun leading(): Boolean {
+        if (!overture.owing || !sounds || paused || dark || player?.playbackState != Player.STATE_READY) return false
+        if (!timed) { timed = true; main.postDelayed(enough, intent.getIntExtra(LEAD, 0) + LATE) }
+        return true
+    }
+
+    /** That's over, or as good as. */
+    private fun opens() {
+        untimed()
+        pace()
+        raise()
+        say()
+    }
+
+    private fun untimed() { timed = false; main.removeCallbacks(enough) }
+
+    /** Whether there's a wait to be shown. */
+    private fun pace() {
+        val state = player?.playbackState ?: return
+        controls.waiting = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE && now != null || leading()
     }
 
     private val watcher = object : Player.Listener {
@@ -620,7 +654,7 @@ class PlayerActivity : Activity() {
         }
 
         override fun onPlaybackStateChanged(state: Int) {
-            controls.waiting = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE && now != null
+            pace()
             if (state == Player.STATE_READY) { misses = 0; raise() }
             if (state == Player.STATE_ENDED) ended()
             say()
@@ -634,6 +668,8 @@ class PlayerActivity : Activity() {
         }
 
         override fun onTracksChanged(t: Tracks) {
+            // Counted even while it's left out, as it is until HDMI is back.
+            sounds = t.containsType(C.TRACK_TYPE_AUDIO)
             Log.i("Harbour", "Film: tracks " + t.groups.filter { it.isSelected }.joinToString { g -> g.getTrackFormat(0).run { "$id ${codecs ?: sampleMimeType} ${language.orEmpty()}" } })
         }
 
@@ -741,6 +777,7 @@ class PlayerActivity : Activity() {
         main.removeCallbacks(ahead)
         main.removeCallbacks(faces)
         main.removeCallbacks(light)
+        untimed()
         main.removeCallbacks(peek)
         main.removeCallbacks(who)
         lookout.end()
@@ -862,14 +899,21 @@ class PlayerActivity : Activity() {
         paused = on
         player?.playWhenReady = !on && !dark
         controls.playing = !on
+        // Paused part way through that, it begins again when they carry on.
+        if (timed) { untimed(); pace() }
+        if (leading()) controls.waiting = true
         wake()
         watch()
         tell(n)
         say()
     }
 
-    /** Back over the last few seconds, for sound systems that miss the first words after a pause. Not if they've been choosing where to be. */
+    /**
+     * For sound systems that miss the first words after a pause: silence for it to wake up to, and then on from where it stopped.
+     * Where the sound can't have that, it's back over the last few seconds instead, unless they've been choosing where to be.
+     */
     private fun over(n: Now) {
+        if (overture.on && overture.able) return overture.ask()
         val to = (place() - rewind).coerceAtLeast(0.0)
         if (rewind <= 0 || moved || controls.target != null || !n.plan.reaches(to)) return
         lines.clear()
@@ -1315,7 +1359,9 @@ class PlayerActivity : Activity() {
      * Subtitles are read as they're shown, and only the ones chosen. Left to itself the player reads all of them as the film
      * arrives, and where they are pictures it packs every one of every language away again: four seconds' work after a skip.
      */
-    private class Machinery(context: Context) : DefaultRenderersFactory(context) {
+    private class Machinery(context: Context, private val overture: Overture) : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(context: Context, float: Boolean, params: Boolean): AudioSink? = super.buildAudioSink(context, float, params)?.let(overture::before)
+
         override fun buildTextRenderers(context: Context, output: TextOutput, looper: Looper, mode: Int, out: ArrayList<Renderer>) {
             super.buildTextRenderers(context, output, looper, mode, out)
             @Suppress("DEPRECATION") out.filterIsInstance<TextRenderer>().forEach { it.experimentalSetLegacyDecodingEnabled(true) }
@@ -1324,8 +1370,8 @@ class PlayerActivity : Activity() {
 
     companion object {
         /** Tests have one that only pretends. */
-        internal var make: (Context, DefaultTrackSelector) -> ExoPlayer = { context, picker ->
-            ExoPlayer.Builder(context, Machinery(context).setEnableDecoderFallback(true))
+        internal var make: (Context, DefaultTrackSelector, Overture) -> ExoPlayer = { context, picker, overture ->
+            ExoPlayer.Builder(context, Machinery(context, overture).setEnableDecoderFallback(true))
                 .setTrackSelector(picker)
                 // Enough for a few seconds of the largest films, and never most of the memory there is.
                 .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 60_000, 1_000, 3_000).setTargetBufferBytes(minOf(96L shl 20, Runtime.getRuntime().maxMemory() / 2).toInt()).build())
@@ -1357,6 +1403,7 @@ class PlayerActivity : Activity() {
         private const val LOGO = "logo"
         private const val PRESSED = "pressed"
         private const val REWIND = "rewind"
+        private const val LEAD = "lead"
         private const val BEHIND = "behind"
         /** For a card that turned the TV on: when there will be a screen to see it on, by the clock that counts from when the TV started. */
         const val LIT = "lit"
@@ -1370,6 +1417,8 @@ class PlayerActivity : Activity() {
         /** How long HDMI's sound may take to go, once the picture has changed, and then to come back. */
         private const val GOES = 2_000L
         private const val RETURNS = 4_000L
+        /** How much longer than it should take the silence before the sound may be. */
+        private const val LATE = 2_000L
         /** How often Silo hears where they've got to. */
         private const val EVERY = 10_000L
         /** After this many episodes with nobody touching the remote, the next one waits to be asked for. */
@@ -1378,9 +1427,9 @@ class PlayerActivity : Activity() {
         private const val CAST = "Cast"
         private const val END = "At the end of this"
 
-        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int, behind: List<File>, server: String, faces: String = "", known: Boolean = false): Intent = Intent(context, PlayerActivity::class.java)
+        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int, lead: Int, behind: List<File>, server: String, faces: String = "", known: Boolean = false): Intent = Intent(context, PlayerActivity::class.java)
             .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(AT, at).putExtra(CHILD, who.child)
-            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(SERVER, server).putExtra(FACES, faces).putExtra(KNOWN, known).putExtra(PRESSED, SystemClock.elapsedRealtime())
+            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(LEAD, lead).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(SERVER, server).putExtra(FACES, faces).putExtra(KNOWN, known).putExtra(PRESSED, SystemClock.elapsedRealtime())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }

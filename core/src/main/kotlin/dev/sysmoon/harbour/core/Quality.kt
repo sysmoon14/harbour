@@ -42,3 +42,11 @@ object Rewind {
     const val USUAL = 3
     fun said(n: Int) = if (n == 0) "Off" else "$n seconds"
 }
+
+/** How long a film waits for the sound system to wake, before it begins and after a pause. */
+object HeadStart {
+    /** In milliseconds. Nought is not at all. */
+    val ALL = listOf(1_000, 1_500, 2_000, 3_000, 4_000, 0)
+    const val USUAL = 2_000
+    fun said(ms: Int) = when { ms == 0 -> "Off"; ms == 1_000 -> "1 second"; ms % 1_000 == 0 -> "${ms / 1_000} seconds"; else -> "${ms / 1_000.0} seconds" }
+}

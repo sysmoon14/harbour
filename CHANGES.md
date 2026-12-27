@@ -1,5 +1,14 @@
 # Changes
 
+## 0.17.0: The first words
+
+Films and shows played in Harbour now give a soundbar or amplifier a moment to wake up, so it doesn't miss the first words.
+
+- Before a film, the title stays up a little longer while the sound system is sent silence. Then the picture and the sound start together.
+- After a pause it does the same, and carries on from exactly where it stopped instead of going back a few seconds.
+- **Give the sound a head start**, under the gear or on the phone page, says how long. It's 2 seconds on a box connected by HDMI, or a TV that sends its sound out that way, and off on a TV using its own speakers. If words are still missed, go up; if the wait feels long, come down.
+- DTS and Dolby TrueHD sound can't have a head start yet. Those films start straight away, and go back after a pause as they did before.
+
 ## 0.16.5: Backup streams, and a tidier corner
 
 - Back clears what's in front of a channel first: what's on, a number half typed, or the picture's details. With nothing there it goes to the corner as before.
