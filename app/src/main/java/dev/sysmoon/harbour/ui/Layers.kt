@@ -481,7 +481,7 @@ class Faces(size: Float) {
 }
 
 /** A card's picture and words, measured once and kept while the card is the same. */
-class Look(val picture: String, val label: String, val big: List<String>) {
+class Look(val picture: String, val label: String, val big: List<String>, val belled: Boolean) {
     var bitmap: Bitmap? = null
     var named = false
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -532,7 +532,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
     /** Looks for [next], keeping those of [old] cards that are the same. */
     fun looks(next: List<Card>, old: List<Card>, had: List<Look>): List<Look> {
         val known = old.zip(had).associate { it.first.id to it.second }
-        return next.map { card -> known[card.id]?.takeIf { o -> o.picture == card.picture && o.label == cut(card) } ?: Look(card.picture, cut(card), wrapBig(card.big)) }
+        return next.map { card -> known[card.id]?.takeIf { o -> o.picture == card.picture && o.label == cut(card) && o.belled == belled(card) } ?: Look(card.picture, cut(card), wrapBig(card), belled(card)) }
     }
 
     /** A child's card has a frame, which takes a little of the room. */
@@ -547,17 +547,9 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         }
     }
 
-    private fun wrapBig(text: String): List<String> {
-        if (text.isEmpty()) return emptyList()
-        val out = ArrayList<String>()
-        var row = ""
-        for (w in text.split(' ')) {
-            val next = if (row.isEmpty()) w else "$row $w"
-            if (row.isNotEmpty() && big.measureText(next) > W - 44f) { out += row; row = w } else row = next
-        }
-        out += row
-        return out.take(3).map { Kit.cut(it, big, W - 40f) }
-    }
+    /** Clear of the strip along the bottom, if it has one, and of what's in its corner. */
+    private fun wrapBig(card: Card) = Kit.wrap(card.big, big, W - if (belled(card)) 88f else 44f, if (card.now.isNotEmpty()) 2 else 3)
+    private fun belled(card: Card) = card.mark != Sign.NONE && card.logo.isEmpty()
 
     fun draw(c: Canvas, card: Card, look: Look, x: Float, y: Float, lift: Float) {
         if (Kit.young) return chunky(c, card, look, x, y, lift)
