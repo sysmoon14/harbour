@@ -368,8 +368,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
             showing = false
             view.drop()
             Hub.main.removeCallbacks(steady)
-            word = if (lines > Supply.EASY) "4K can\u2019t keep up just now, so this is HD" else ""
-            said(word.ifEmpty { "It keeps stopping. Trying another stream\u2026" }, false)
+            word = SWITCHED
+            said(word, false)
             turn++
             Hub.main.postDelayed(again, LET_GO_MS)
         }
@@ -416,6 +416,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         /** Long enough for the provider to have noticed that the last one has been let go. */
         private const val STUMBLE_MS = 700L
         private const val LET_GO_MS = 300L
+        private const val SWITCHED = "Switched to a backup stream due to buffering"
         private val rules = LiveRules { SystemClock.elapsedRealtime() }
 
         /** Channels whose 4K couldn't be kept up with, and until when it isn't worth another go. */

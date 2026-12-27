@@ -861,7 +861,9 @@ class WatchingTest {
     @Test fun `with nothing easier to go to, one that runs dry is left to it`() {
         streams = { listOf("$it-1") }
         behind(); key(ok); played[0].picture(); pass(500)
-        repeat(5) { played[0].runsDry(); pass(5_000) }
+        repeat(3) { played[0].runsDry(); pass(5_000) }
+        until("it's looked for", 50) { "bbc1 chosen -bbc1-1" in asked }
+        repeat(4) { played[0].runsDry(); pass(5_000); Thread.sleep(20) }
         assertTrue(playing.single() === played[0] && !played[0].gone && Hub.watching)
         assertEquals("asked once, not every time", 1, asked.count { it == "bbc1 chosen -bbc1-1" })
     }
