@@ -52,6 +52,8 @@ class Director(private val view: Backdrop, private val store: Store, private val
 
     /** The film or show the highlight is on, those near it, and whose picture is up. */
     private var stopped: Card? = null
+    /** The channel somebody has just stopped. It doesn't start again behind the menus until they've been to another. */
+    private var spent: String? = null
     private var near: List<Card> = emptyList()
     private var up: String? = null
     /** A child's drawn scene is up. */
@@ -83,7 +85,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
     /** A film's picture has no business behind a channel. */
     private val bare = Runnable { if (running && !resting && !small && up != null && live.with(stopped)) nextStill(first = true, ms = QUICK) }
 
-    private fun welcome(card: Card) = !live.watched && Live.on && card.kind == CardKind.CHANNEL && running && !young && !Hub.silo.young && !resting && !enough && clear()
+    private fun welcome(card: Card) = !live.watched && card.id != spent && Live.on && card.kind == CardKind.CHANNEL && running && !young && !Hub.silo.young && !resting && !enough && clear()
 
     /** A channel's picture is up. */
     val onAir: Boolean get() = live.showing
@@ -104,6 +106,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         for (r in arrayOf(tooLong, coming, arriving, cover, bare)) Hub.main.removeCallbacks(r)
         asks++
         small = false
+        spent = null
         stopped = card
         live.watch(card)
     }
@@ -113,6 +116,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         for (r in arrayOf(tooLong, coming, arriving, cover, bare)) Hub.main.removeCallbacks(r)
         asks++
         small = false
+        spent = null
         stopped = card
         live.replay(card, show, from)
     }
@@ -129,9 +133,10 @@ class Director(private val view: Backdrop, private val store: Store, private val
         press()
     }
 
-    /** The one in the corner is over. */
-    fun quit() {
+    /** It's over. [asked] when that's what somebody wanted. */
+    fun quit(asked: Boolean = false) {
         if (!live.watched) return
+        spent = if (asked) live.on?.id else null
         live.unwatch()
         live.stop()
         small = false
@@ -155,6 +160,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
     fun about(card: Card, row: List<Card>) {
         if (full || !follow && !Live.on) return
         near = row
+        if (card.id != spent) spent = null
         if (card == stopped) return
         if (card.id != stopped?.id && !live.watched) { hush(); live.since = SystemClock.uptimeMillis() }
         stopped = card

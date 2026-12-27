@@ -189,6 +189,7 @@ class HomeActivity : Activity() {
         root.isFocusableInTouchMode = true
         root.defaultFocusHighlightEnabled = false
         setContentView(root)
+        @Suppress("DEPRECATION") dev.sysmoon.harbour.ui.Pace.keep(root, windowManager.defaultDisplay.refreshRate)
         // It's only there for before this. The backdrop fills the screen, so from now on it would be painted for nothing, every frame.
         window.setBackgroundDrawable(null)
         root.requestFocus()
@@ -411,7 +412,7 @@ class HomeActivity : Activity() {
                 if (!viewer.full) swallowed = e.keyCode
                 return true
             }
-            if (e.repeatCount == 0) viewer.lasting()
+            if (e.repeatCount == 0) { viewer.lasting(); if (e.keyCode != KeyEvent.KEYCODE_BACK && e.keyCode != KeyEvent.KEYCODE_ESCAPE) viewer.settled() }
             dozeLater()
         } else if (e.keyCode == swallowed) { swallowed = 0; pressing = false; held = false; return true }
         else if (viewer.full) return viewer.press(e) || super.dispatchKeyEvent(e)
@@ -455,7 +456,7 @@ class HomeActivity : Activity() {
                     else { browse.close(); if (browse.kind == Browse.Kind.ICONS) facing?.let(::chooseFace) }
                 }
                 else if (moving) settle()
-                else if (nav.focus.zone == Zone.CORNER) { swallowed = e.keyCode; viewer.leave() }
+                else if (nav.focus.zone == Zone.CORNER || viewer.offered) { swallowed = e.keyCode; viewer.stop() }
                 else if (dock.up) { if (!dock.back()) lower() }
                 else if (nav.back()) draw()
                 return true
@@ -472,7 +473,7 @@ class HomeActivity : Activity() {
                 if (down) viewer.hop(if (e.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) 1 else -1)
                 return true
             }
-            KeyEvent.KEYCODE_MEDIA_STOP -> if (viewer.small) { if (down) viewer.leave(); return true }
+            KeyEvent.KEYCODE_MEDIA_STOP -> if (viewer.small) { if (down) viewer.stop(); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 if (down && e.repeatCount == 0 && !chooser.open && !moving) highlighted()?.takeIf { it.kind == CardKind.TITLE }?.let(::open)
                 return true

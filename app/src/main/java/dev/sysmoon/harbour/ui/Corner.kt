@@ -19,6 +19,7 @@ class Nook(val at: RectF) {
     private val dark = Kit.fill(0xE608101D.toInt())
     private val shut = Kit.fill(0xFF08101D.toInt())
     private val now = Kit.fill(Kit.LIVE)
+    private val track = Kit.fill(0x42FFFFFF)
     private val words = Kit.text(Kit.strong, 24f, Kit.TEXT)
     private val ring = Kit.stroke(Kit.GOLD, 5f)
 
@@ -28,11 +29,18 @@ class Nook(val at: RectF) {
     fun draw(c: Canvas, name: String, through: Float, picture: Boolean, lit: Float = 0f) {
         if (!picture) c.drawRoundRect(at, R, R, shut)
         c.save()
-        c.clipRect(at.left, at.bottom - 58f, at.right, at.bottom)
+        val bar = through >= 0f
+        c.clipRect(at.left, at.bottom - if (bar) 66f else 58f, at.right, at.bottom)
         c.drawRoundRect(at, R, R, dark)
-        if (through >= 0f) c.drawRect(at.left, at.bottom - 7f, at.left + at.width() * through, at.bottom, now)
         c.restore()
-        c.drawText(Kit.cut(name, words, at.width() - 32f), at.left + 16f, at.bottom - 21f, words)
+        // In from the edge, which is round at its ends.
+        if (bar) {
+            val l = at.left + 16f
+            val w = at.width() - 32f
+            c.drawRoundRect(l, at.bottom - 18f, l + w, at.bottom - 12f, 3f, 3f, track)
+            c.drawRoundRect(l, at.bottom - 18f, l + maxOf(6f, w * through), at.bottom - 12f, 3f, 3f, now)
+        }
+        c.drawText(Kit.cut(name, words, at.width() - 32f), at.left + 16f, at.bottom - if (bar) 31f else 21f, words)
         c.drawRoundRect(at, R, R, edge)
         if (lit <= 0f) return
         ring.color = Kit.gold
@@ -57,7 +65,13 @@ class Corner(context: Context) : Layer(context) {
     var lit = false
         set(v) { if (field != v) { field = v; heat.to(if (v) 1f else 0f); invalidate() } }
     private val heat = Glide(this, 0f, 110)
+    /** What can be done with it just now, for as long as it can. */
+    var tip = ""
+        set(v) { if (field != v) { field = v; if (v.isNotEmpty()) last = v; note.to(if (v.isEmpty()) 0f else 1f); invalidate() } }
+    private var last = ""
+    private val note = Glide(this, 0f, 140)
     private val soft = Kit.text(Kit.strong, 24f, Kit.gold)
+    private val plate = Kit.fill(0)
 
     init { visibility = View.INVISIBLE }
 
@@ -79,6 +93,7 @@ class Corner(context: Context) : Layer(context) {
         if (!up) return
         up = false
         lit = false
+        tip = ""
         animate().cancel()
         animate().alpha(0f).setStartDelay(0).setDuration(100).withEndAction { if (!up) visibility = View.INVISIBLE }
     }
@@ -88,9 +103,17 @@ class Corner(context: Context) : Layer(context) {
     override fun paint(c: Canvas) {
         val h = heat.step()
         Nook.HOME.draw(c, name, through, picture = true, lit = h)
-        if (h <= 0f) return
-        soft.alpha = (255 * h).toInt()
-        c.drawText("OK for the whole screen. Back stops it.", 1344f, 462f, soft)
+        val n = note.step()
+        if (h > 0f) say(c, "OK for the whole screen. Back stops it.", h) else if (n > 0f) say(c, last, n)
+    }
+
+    /** On something dark, as there could be anything behind it. */
+    private fun say(c: Canvas, what: String, seen: Float) {
+        plate.color = 0xFF08101D.toInt()
+        plate.alpha = (0xD9 * seen).toInt()
+        c.drawRoundRect(1344f, 432f, 1344f + soft.measureText(what) + 32f, 476f, 22f, 22f, plate)
+        soft.alpha = (255 * seen).toInt()
+        c.drawText(what, 1360f, 462f, soft)
     }
 }
 

@@ -2,6 +2,12 @@
 
 ## 0.16.1: Live TV, tidied up
 
+- Up and down show what's on the other channels while yours carries on, and OK goes to one. Back or a few seconds' wait stays where you are. The channel buttons still change channel straight away.
+- Back while watching does the same as Home: the channel goes to a corner of the menus. Back again straight away stops it. So do **Stop watching**, at the end of the list you get by holding OK, and a Stop button.
+- Back from a match's channel goes to the match, with the channel in its corner.
+- In the TV guide, Back goes up to the groups from wherever you are in a list. Back again closes it, and so does the Guide button.
+- The progress bar in the corner picture no longer sticks out past its rounded edge.
+- Movement is steadier on TVs that ask for frames faster than they can show them.
 - A channel opened from outside Harbour, such as from Home Assistant or a link, has its number straight away and can be started from the beginning.
 - A recording of something that's still on says **Recording** instead of Now.
 - White badges, such as Liverpool's, can be seen on the highlighted match.

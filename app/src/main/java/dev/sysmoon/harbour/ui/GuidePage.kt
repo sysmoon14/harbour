@@ -110,7 +110,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         say(if (nav.choosing || nav.dial == null) {
             val n = g?.count ?: 0
             Said(top = "TV guide", head = g?.name.orEmpty(), times = if (g == Listings.SOURCES) "Every category just as it comes from your provider" else if (n == 1) "1 channel" else if (n > 0) "$n channels" else "",
-                does = if (g == null) "" else if (g == Listings.SOURCES) "OK to choose one" else if (nav.rows.isEmpty()) "" else "Down to go in. Left and right for other lists.")
+                does = if (g == null) "" else if (g == Listings.SOURCES) "OK to choose one" else if (nav.rows.isEmpty()) "" else "Left and right for other groups. Down to go in.")
         } else {
             val s = nav.dial!!
             val p = nav.show
@@ -121,7 +121,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
                 head = p?.title ?: if (nav.shows.containsKey(s.key)) "No listings" else s.name,
                 times = p?.let { words.times(it, t) }.orEmpty(),
                 about = p?.about?.let { Kit.wrap(it.replace(SPACES, " ").trim(), about, room, 2) }.orEmpty(),
-                does = what.hint)
+                does = what.hint + if (nav.lists.size > 1) " Back for other groups." else "")
         })
     }
 

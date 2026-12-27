@@ -53,6 +53,14 @@ class FadesTest {
         behind.show(picture(0x00000000, clear = true), null); through("to one with holes in it", 960); assertEquals("so there's something behind them", 1, plain)
     }
 
+    @Test fun `a TV that calls for four frames where it can show three gets three`() {
+        var at = 1_000L; var last = 0L; val drawn = ArrayList<Long>()
+        repeat(12) { for (gap in listOf(15L, 15L, 15L, 5L)) { at += gap; if (dev.sysmoon.harbour.ui.Pace.due(at - last)) { last = at; drawn += at } } }
+        assertEquals("sixty a second", 36, drawn.size); assertEquals(setOf(15L, 20L), drawn.zipWithNext { a, b -> b - a }.toSet())
+        // One that keeps time has all of its own, whatever it goes at, and the same frame twice is still that frame.
+        for (gap in listOf(16L, 17L, 20L, 33L, 41L, 0L)) assertTrue("$gap", dev.sysmoon.harbour.ui.Pace.due(gap))
+    }
+
     @Test fun `the shading is kept as a picture while it stays the same`() {
         val scrim = Scrim(a); a.setContentView(scrim, FrameLayout.LayoutParams(960, 540)); looper.idle()
         look(scrim); looper.idle(); assertEquals(View.LAYER_TYPE_HARDWARE, scrim.layerType)

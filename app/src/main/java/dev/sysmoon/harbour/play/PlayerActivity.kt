@@ -204,6 +204,7 @@ class PlayerActivity : Activity() {
             defaultFocusHighlightEnabled = false
         }
         setContentView(stage)
+        @Suppress("DEPRECATION") dev.sysmoon.harbour.ui.Pace.keep(stage, windowManager.defaultDisplay.refreshRate)
         stage.requestFocus()
         stage.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         fun rise() {

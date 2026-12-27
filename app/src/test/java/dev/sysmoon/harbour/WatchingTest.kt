@@ -215,18 +215,31 @@ class WatchingTest {
         assertFalse("what it is goes away by itself", banner.up)
     }
 
-    @Test fun `Back brings the menus back over it, silent, on the same card`() {
+    @Test fun `Back is the same as Home, and Back again straight away stops it`() {
         watching()
-        key(back)
-        assertFalse(played[0].loud)
-        assertFalse(played[0].gone)
-        assertFalse(awake || Hub.watching)
-        pass(3_000)
+        key(back); pass(500)
+        assertTrue("it goes on in the corner, with its sound", Hub.watching && corner.up && played[0].loud && !played[0].gone)
+        assertEquals("Back again stops it", corner.tip); shot("corner-back")
+        assertEquals(View.VISIBLE, menus.visibility); assertEquals(1f, menus.alpha)
+        key(back); pass(1_000)
+        assertTrue(played[0].gone && !Hub.watching && !corner.up && !awake)
         assertEquals(View.VISIBLE, menus.visibility)
-        assertEquals(1f, menus.alpha)
-        assertEquals("not joined again", 1, played.size)
-        key(ok)
-        assertTrue("and in again", played[0].loud)
+        pass(20_000); assertEquals("and it doesn't start again behind its card", 1, played.size)
+        key(right); until("though the next one does", 100) { played.size == 2 }; assertFalse(played[1].loud)
+        key(left); until("and then so can this", 100) { played.size == 3 }; assertEquals("bbc1-1", played[2].stream.id)
+    }
+
+    @Test fun `Back is the menus' own again once they've gone on, or left it a while`() {
+        watching(); key(back); pass(500)
+        key(right); assertEquals("", corner.tip); key(back); assertTrue(Hub.watching && corner.up)
+        goHome(); key(back); pass(6_000); assertEquals("", corner.tip); key(back); assertTrue(Hub.watching && corner.up)
+    }
+
+    @Test fun `it can be stopped from its own list, and with the button for it`() {
+        watching(); hold(ok); pass(300); repeat(14) { if (panel.picked?.id != "stop") key(down) }; shot("panel-stop")
+        key(ok); pass(500); assertTrue(played[0].gone && !Hub.watching && !corner.up); assertEquals(View.VISIBLE, menus.visibility)
+        key(ok); until("again", 50) { played.size == 2 }; played[1].picture(); assertTrue(played[1].loud)
+        key(KeyEvent.KEYCODE_MEDIA_STOP); pass(500); assertTrue(played[1].gone && !Hub.watching && !corner.up)
     }
 
     @Test fun `Home has it carry on in a corner of the menus, and Home again is all of it`() {
@@ -245,7 +258,7 @@ class WatchingTest {
         assertTrue(played[0].loud && !corner.up && banner.up)
         assertEquals("it's never been touched", 1, played.size)
         key(back); pass(500)
-        assertFalse(Hub.watching || played[0].loud || played[0].gone)
+        assertTrue("and Back is the same", Hub.watching && corner.up && played[0].loud)
     }
 
     @Test fun `Home is answered at once when this has the screen, and leaving for another app lets the channel go`() {
@@ -277,7 +290,7 @@ class WatchingTest {
         open("harbour://channel/old?tvg=Film4.uk"); until("Film4", 50) { Hub.watching && banner.about == "live:film4" }
         open("harbour://guide"); assertTrue(page.open); key(back); pass(500)
         open(android.content.Intent("dev.sysmoon.ferry.action.PLAY").putExtra("tvg_id", "Film4.uk")); until("Film4 again", 50) { Hub.watching && banner.about == "live:film4" }
-        key(back); pass(500); assertFalse(Hub.watching)
+        key(back, back); pass(500); assertFalse(Hub.watching)
         open("ferry://last"); until("the last one", 50) { Hub.watching && banner.about == "live:film4" }
 
         // Ferry's own addresses are Ferry's for as long as it's here.
@@ -406,7 +419,7 @@ class WatchingTest {
         played[1].picture()
         key(above); assertEquals("up and down go on from there", "live:ch8", banner.about)
         number(999); pass(1_000); until("there isn't one") { banner.up && typed.digits.isEmpty() }
-        assertEquals("live:ch8", banner.about)
+        assertEquals("which is about the one that's on", "live:ch7", banner.about)
     }
 
     @Test fun `a channel from outside has its number, and can be watched from the start, before the guide has had cause to know it`() {
@@ -535,10 +548,10 @@ class WatchingTest {
         assertEquals(0f, page.alpha); assertEquals(View.VISIBLE, menus.visibility)
         pass(300)
         assertEquals(1f, page.alpha); assertEquals("with a hole for the channel", View.LAYER_TYPE_NONE, page.layerType); assertEquals(View.INVISIBLE, menus.visibility)
-        key(back); assertEquals("there at once", View.VISIBLE, menus.visibility)
+        key(back, back); assertEquals("there at once", View.VISIBLE, menus.visibility)
         // Asked for again before it has gone.
         key(KeyEvent.KEYCODE_GUIDE); pass(300); assertTrue(page.open); assertEquals(1f, page.alpha); assertEquals(View.VISIBLE, page.visibility); assertEquals(View.INVISIBLE, menus.visibility)
-        key(back); pass(300); assertEquals(View.INVISIBLE, page.visibility); assertEquals(View.VISIBLE, menus.visibility)
+        key(back, back); pass(300); assertEquals(View.INVISIBLE, page.visibility); assertEquals(View.VISIBLE, menus.visibility)
     }
 
     @Test fun `Back from the guide is the menus as they were`() {
@@ -547,6 +560,7 @@ class WatchingTest {
         key(KeyEvent.KEYCODE_GUIDE); until("the channels") { nav.dial?.id == "bbc1" }
         key(down); until("the next", 50) { played.size == 2 }; played[1].picture()
         drawn(null); pass(300); drawn(null)
+        key(back); assertTrue("the groups, first", page.open && nav.choosing)
         key(back); pass(1_000)
         assertFalse(page.open || Hub.watching)
         assertEquals(View.VISIBLE, menus.visibility)
@@ -599,7 +613,18 @@ class WatchingTest {
         key(ok); until("just as it comes") { nav.rows.size == 4 }
         assertEquals("source:21", nav.group?.id)
         assertTrue(page.open)
-        key(back); pass(300); assertFalse(page.open)
+        key(back, back); pass(300); assertFalse(page.open)
+    }
+
+    @Test fun `the other groups are one press from anywhere in a long list`() {
+        guided = true
+        behind(); key(KeyEvent.KEYCODE_GUIDE); until("the channels") { nav.dial?.id == "bbc1" }
+        key(above, right, right); until("all of them") { nav.group?.id == "all" && nav.rows.size == 43 }
+        key(down); repeat(30) { key(down) }; assertEquals("ch28", nav.dial?.id)
+        key(back); assertTrue(page.open && nav.choosing); assertEquals("all", nav.group?.id); pass(500); shot("guide-groups")
+        key(down); assertEquals("just where they were", "ch28", nav.dial?.id)
+        key(back, right, right); until("another") { nav.group?.id == "sport" && nav.dial?.id == "ch3" }
+        key(down); assertFalse(nav.choosing); key(ok); pass(500); assertTrue(!page.open && Hub.watching); assertEquals("live:ch3", banner.about)
     }
 
     @Test fun `Home from the guide is the menus`() {
@@ -625,7 +650,7 @@ class WatchingTest {
         assertEquals(1f, video.scaleX)
     }
 
-    @Test fun `with nothing playing behind the menus, OK still plays it here and Back stops it`() {
+    @Test fun `with nothing playing behind the menus, OK still plays it here and Back twice stops it`() {
         Live.on = false
         home()
         pass(3_000)
@@ -639,7 +664,7 @@ class WatchingTest {
         played[0].picture()
         pass(4_500)
         assertFalse(banner.up)
-        key(back); pass(1_000)
+        key(back, back); pass(1_000)
         assertTrue(played[0].gone)
         assertEquals(View.VISIBLE, menus.visibility)
     }
@@ -676,27 +701,24 @@ class WatchingTest {
         pass(1_000); key(down); pass(600); shot("groups")
         key(ok); assertEquals("live:ch5", banner.about)
         until("it's on", 50) { played.lastOrNull()?.stream?.id == "ch5-1" }
-        key(above); until("the next in that row", 50) { played.last().stream.id == "ch6-1" }
+        key(above, ok); until("the next in that row", 50) { played.last().stream.id == "ch6-1" }
         key(back); pass(1_000)
         repeat(2) { key(right) }
         key(ok); assertTrue(page.open)
         until("at that list") { nav.group?.id == "sport" && nav.rows.isNotEmpty() }
         assertEquals("ch3", nav.dial!!.id)
         // And from its own card it opens as it always did.
-        key(back); pass(500); assertFalse(page.open)
+        key(back, back); pass(500); assertFalse(page.open)
     }
 
-    @Test fun `4K doesn't stay on behind the menus`() {
+    @Test fun `4K goes on in the corner like any other`() {
         sharp = setOf("bbc1-1")
         behind()
         key(ok)
         until("the sharper one starts") { played.size == 2 }
         played[1].picture(fourK = true)
-        key(back)
-        assertTrue(played[1].gone)
-        until("the other takes over behind the menus", 100) { played.size == 3 }
-        assertEquals("bbc1-2", played[2].stream.id)
-        assertFalse(played[2].loud)
+        key(back); pass(1_000)
+        assertTrue(corner.up && playing.single() === played[1] && played[1].loud)
     }
 
     @Test fun `a press brings the sound back if something else took it`() {
@@ -719,22 +741,43 @@ class WatchingTest {
         assertEquals(1f, menus.alpha)
     }
 
-    @Test fun `up and down change channel, and only the one they stop on is opened`() {
+    @Test fun `up and down show the other channels, and OK goes to one`() {
         watching()
-        key(above); assertEquals("live:itv1", banner.about)
+        key(above); assertEquals("live:itv1", banner.about); pass(300); shot("aiming")
         pass(100); key(above); assertEquals("live:c4", banner.about)
+        pass(5_000); assertTrue("what's on carries on", banner.up && playing.single() === played[0] && played[0].loud)
+        key(ok); assertTrue(asked.none { it.startsWith("itv1") })
+        until("it's tuned", 50) { played.size == 2 }
+        assertEquals("c4-1", played[1].stream.id); assertTrue(played[1].loud); assertEquals(1, playing.size)
+        // Round past the end, over the cards that aren't channels.
+        played[1].picture(); key(above); assertEquals("live:bbc1", banner.about)
+        key(down); assertEquals("the one that's on", "live:c4", banner.about); pass(5_000); assertFalse("which goes by itself", banner.up)
+        key(back); pass(500); assertTrue(corner.up)
+        key(ok)
+        assertEquals("the menus are where they left off", "live:c4", banner.about)
+    }
+
+    @Test fun `thinking better of it stays where they were`() {
+        guided = true
+        watching(); until("the guide") { nav.rows.size == 3 }
+        key(above, above); assertEquals("live:c4", banner.about)
+        key(back); pass(500); assertTrue("Back only closes that", Hub.watching && !banner.up && !corner.up)
+        key(above); assertEquals("and it starts from the one that's on", "live:itv1", banner.about)
+        pass(10_500); assertFalse("it goes by itself", banner.up)
+        key(above); assertEquals("live:itv1", banner.about); key(left); pass(300); assertFalse(banner.up)
+        key(above, right); assertTrue("what's on the others, from the one that's on", others.open); assertEquals("live:itv1", others.picked?.id); key(back)
+        key(above); hold(ok); assertTrue("OK goes to it, and held has its list", panel.open); until("it's on", 50) { played.size == 2 }; assertEquals("itv1-1", played[1].stream.id)
+    }
+
+    @Test fun `the channel buttons change channel by themselves, and only the one they stop on is opened`() {
+        watching()
+        key(KeyEvent.KEYCODE_CHANNEL_UP); assertEquals("live:itv1", banner.about)
+        pass(100); key(KeyEvent.KEYCODE_CHANNEL_UP); assertEquals("live:c4", banner.about)
         assertFalse("the last one stays until there's another", played[0].gone)
         until("it's tuned", 50) { played.size == 2 }
         assertEquals("c4-1", played[1].stream.id)
-        assertTrue(played[1].loud)
-        assertEquals(1, playing.size)
-        assertTrue(asked.none { it.startsWith("itv1") })
-        // Round past the end, over the cards that aren't channels.
-        played[1].picture(); key(above); assertEquals("live:bbc1", banner.about)
-        key(down); assertEquals("live:c4", banner.about)
-        pass(1_000); key(back); pass(500)
-        key(ok)
-        assertEquals("the menus are where they left off", "live:c4", banner.about)
+        assertTrue(played[1].loud && playing.size == 1 && asked.none { it.startsWith("itv1") })
+        played[1].picture(); key(above); key(KeyEvent.KEYCODE_CHANNEL_DOWN); assertEquals("from the one that's on", "live:itv1", banner.about)
     }
 
     @Test fun `one that stops is started again, then another is tried, saying so`() {
@@ -819,7 +862,7 @@ class WatchingTest {
 
     @Test fun `the last channel is a card of its own`() {
         watching()
-        key(above); pass(1_000); key(back); pass(500)
+        key(above, ok); pass(1_000); key(back, back); pass(500)
         val before = played.size
         key(right, right)
         until("nothing's behind that one", 100) { playing.isEmpty() || played.size > before }
@@ -868,7 +911,7 @@ class WatchingTest {
         shot("show-1", "$stills/p_drama.webp")
         key(ok); pass(400)
         shot("show-3", "$stills/p_drama.webp")
-        key(above); pass(400)
+        key(above, ok); pass(400)
         until("the next starts", 50) { playing.singleOrNull()?.stream?.id == "itv1-1" }
         playing.single().picture()
         shot("show-4", "$stills/p_dragon.webp")

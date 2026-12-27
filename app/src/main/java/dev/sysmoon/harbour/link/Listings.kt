@@ -122,6 +122,15 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
         nav.choose(false)
     }
 
+    /** Up to the lists from wherever it is, which can be hundreds of channels down one. False when there's only the one. */
+    fun choose(): Boolean {
+        if (nav.choosing || nav.lists.size < 2) return false
+        early = false
+        sought = null
+        nav.choose(true)
+        return true
+    }
+
     fun tick(was: Long) { nav.tick(was); want() }
 
     /** One of the provider's own categories, after the others. */
