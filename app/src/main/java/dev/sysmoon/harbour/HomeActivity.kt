@@ -112,7 +112,7 @@ class HomeActivity : Activity() {
     private lateinit var corner: Corner
     /** What has been put on, wherever it's playing. */
     private lateinit var viewer: Viewer
-    private val tuning by lazy { LiveSettings(chooser, toast::say, { director.again() }, ::setUp) }
+    private val tuning by lazy { LiveSettings(chooser, toast::say, { director.again() }) { setUp(SetupActivity.LIVE) } }
 
     private val nav = HomeNav(Hub.TABS.size, topCount = TopBar.COUNT)
     private val shown = Array(Hub.TABS.size) { emptyList<Row>() }
@@ -515,7 +515,7 @@ class HomeActivity : Activity() {
     /** Back to the cards from the controls. */
     private fun lower() { if (nav.move(Dir.UP)) draw() }
 
-    private fun setUp() { Hub.errand = true; startActivity(Intent(this, SetupActivity::class.java)) }
+    private fun setUp(page: String = "") { Hub.errand = true; startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.PAGE, page)) }
 
     // Settings.
 
@@ -1061,7 +1061,7 @@ class HomeActivity : Activity() {
         if (card.kind == CardKind.WISH) return wish(card)
         if (Hub.live.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) (if (card.id == LAST) lastWatched() else card)?.let { return watch(it) }
         if (Hub.live.here && card.id == LiveCards.GUIDE) return guide()
-        if (card.id == LiveCards.SETUP) return setUp()
+        if (card.id == LiveCards.SETUP) return setUp(SetupActivity.LIVE)
         if (card.kind == CardKind.CHANNEL || card.kind == CardKind.LINK) return toast.say(Hub.live.why)
         // Free the decoder first: the app about to open wants it.
         viewer.end()

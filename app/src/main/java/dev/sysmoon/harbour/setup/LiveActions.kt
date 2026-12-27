@@ -91,8 +91,11 @@ class LiveActions {
             "" -> lookAtSky()
             "/source" -> {
                 fun said(key: String) = if (o.isNull(key)) null else o.optString(key)
-                save(SourceEntity(id = o.optLong("id"), name = o.getString("name"), type = SourceType.valueOf(o.getString("type")), url = o.optString("url"), username = said("username"),
-                    password = said("password"), epgUrl = said("epgUrl"), refreshHours = o.optInt("hours", 12)))
+                // A link with a login in it isn't shown, so left empty it stays as it was.
+                val old = playlists().firstOrNull { it.id == o.optLong("id") }
+                fun kept(typed: String?, was: String?) = if (typed.isNullOrBlank() && was != null && Backup.carriesLogin(was)) was else typed
+                save(SourceEntity(id = o.optLong("id"), name = o.getString("name"), type = SourceType.valueOf(o.getString("type")), url = kept(o.optString("url"), old?.url).orEmpty(), username = said("username"),
+                    password = said("password"), epgUrl = kept(said("epgUrl"), old?.epgUrl), refreshHours = o.optInt("hours", 12)))
             }
             "/source/remove" -> remove(o.getLong("id"))
             "/source/refresh" -> again(if (o.has("id")) o.getLong("id") else null)
@@ -133,7 +136,12 @@ class LiveActions {
             "/teams" -> return JSONObject().put("teams", JSONArray(clubs().map { JSONObject().put("id", it.id).put("name", it.name) }))
             "/reminders" -> { if (o.has("cancel")) cancel(o.getString("cancel")); if (o.has("forget")) forget(o.getString("forget")); Hub.main.post { Hub.live.changed() } }
             "/backup" -> return JSONObject(Backup.write(export(Follow.name, logins = o.optBoolean("logins"))))
-            "/restore" -> return done(adopt(try { Backup.read(o.getJSONObject("setup").toString()) } catch (e: IllegalArgumentException) { throw IllegalArgumentException("that isn\u2019t a backup of live TV") }))
+            "/restore" -> {
+                val setup = o.getJSONObject("setup")
+                // Any file at all would otherwise pass for a set-up with nothing in it.
+                val e = runCatching { Backup.read(setup.toString()) }.getOrNull()?.takeIf { setup.has("ferryExport") }
+                return done(adopt(requireNotNull(e) { "that isn\u2019t a backup of live TV" }))
+            }
             "/undo" -> return done(undo())
             "/follow" -> when {
                 o.has("url") -> Follow.begin(this, o.getString("url"), o.getString("pin"))
@@ -147,6 +155,9 @@ class LiveActions {
     }
 
     private fun JSONObject.names(key: String) = optJSONArray(key).let { a -> if (a == null) emptyList() else List(a.length()) { a.getString(it) } }
+
+    /** A link, unless it has a login in it: then only that there is one. */
+    private fun JSONObject.shown(key: String, kept: String, url: String?) = (url != null && Backup.carriesLogin(url)).let { put(key, if (it) "" else url.orEmpty()).put(kept, it) }
 
     private fun done(a: Adopted) = own.ask { state() }.put("did", listOfNotNull(
         if (a.playlists == 1) "One playlist is set up here" else "${a.playlists} playlists are set up here",
@@ -169,7 +180,7 @@ class LiveActions {
             .put("tv", Follow.name).put("stage", own.stage.name).put("note", own.note)
             .put("busy", !now.none || own.stage == Stage.MOVING)
             .put("sources", JSONArray(playlists().map { s ->
-                JSONObject().put("id", s.id).put("name", s.name).put("type", s.type.name).put("url", s.url).put("username", s.username).put("password", !s.password.isNullOrEmpty()).put("epgUrl", s.epgUrl).put("hours", s.refreshHours)
+                JSONObject().put("id", s.id).put("name", s.name).put("type", s.type.name).shown("url", "kept", s.url).put("username", s.username).put("password", !s.password.isNullOrEmpty()).shown("epgUrl", "epgKept", s.epgUrl).put("hours", s.refreshHours)
                     .put("at", s.lastRefreshed).put("error", s.lastError).put("count", s.channelCount).put("needs", s.needsLogin).put("busy", s.id in now.sources || s.id in now.guides).put("waiting", s.id in next.sources || s.id in next.guides)
             }))
             .put("regions", JSONArray(BbcIplayer.REGIONS.values.map { JSONObject().put("id", it.id).put("label", it.label) }))

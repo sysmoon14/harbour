@@ -45,7 +45,7 @@ class SetupActivity : Activity() {
     /** Looked for until it is there: this may be the first thing anyone does with a new TV. */
     private fun find() {
         if (view.address.isNotEmpty()) return
-        Hub.io.execute { val at = runCatching { SetupPage.address() }.getOrNull() ?: return@execute; Hub.main.post { view.at(at, SetupPage.link(at)) } }
+        Hub.io.execute { val at = runCatching { SetupPage.address() }.getOrNull() ?: return@execute; Hub.main.post { view.at(at, SetupPage.link(at, intent.getStringExtra(PAGE).orEmpty())) } }
     }
 
     override fun onStop() {
@@ -77,6 +77,12 @@ class SetupActivity : Activity() {
         val there = straight.resolveActivity(packageManager)
         if (there != null && "stub" !in there.flattenToString().lowercase() && runCatching { startActivity(straight) }.isSuccess) return
         if (runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }.isSuccess) Toast.makeText(this, "Device Preferences, then Accessibility, then Harbour", Toast.LENGTH_LONG).show()
+    }
+
+    companion object {
+        /** Which of the phone's pages the code goes to. */
+        const val PAGE = "page"
+        const val LIVE = "live"
     }
 }
 

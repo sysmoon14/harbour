@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harbour: live TV</title>
+<link rel="stylesheet" href="/page.css">
+<main>
+<a class="back" href="/">&#8249; All settings</a>
+<h1 id="title">Live TV</h1>
+<div id="gone" role="alert" hidden>The TV has closed this page. On the TV, open Settings, then Set up from your phone, and scan the code again.</div>
+<form id="lock" hidden><p>Scan the code on the TV to come straight in, or enter the PIN next to it.</p><label>PIN<input id="pin" inputmode="numeric" autocomplete="off" maxlength="4" required></label><button>Continue</button><p class="err" role="alert"></p></form>
+<div id="all" hidden>
+<p id="how"></p>
+<div id="moving" class="first-time" hidden><h2>Bring everything from Ferry</h2><p id="ferry-say"></p>
+<form id="ferry"><label id="ferry-pin-l">PIN from Ferry&#8217;s settings screen<input id="ferry-pin" inputmode="numeric" autocomplete="off"></label><button>Bring it across</button><p class="err" role="alert"></p></form></div>
+
+<details id="d-lists"><summary><h2>Playlists</h2><span class="tag" id="t-lists"></span></summary><div>
+<div id="lists"></div>
+<button id="again" class="plain" type="button" hidden>Download everything again</button>
+<form id="source"><h3 id="source-head">Add a playlist</h3>
+<div class="kinds" id="kinds"><button type="button" data-kind="M3U" aria-pressed="true">Link</button><button type="button" data-kind="XTREAM" aria-pressed="false">Login</button><button type="button" data-kind="BBC" aria-pressed="false">BBC iPlayer</button></div>
+<p id="kind-note"></p>
+<label>Name<input id="s-name" placeholder="My provider" autocomplete="off" required></label>
+<label id="s-url-l"><span id="s-url-name">Playlist link</span><input id="s-url" type="text" inputmode="url" autocapitalize="none" autocomplete="off"></label>
+<div id="s-login" hidden><label>Username<input id="s-user" autocapitalize="none" autocomplete="off"></label><label>Password<input id="s-pass" type="password" autocomplete="new-password"></label></div>
+<label id="s-epg-l">Guide link, if it has one of its own<input id="s-epg" type="text" inputmode="url" autocapitalize="none" autocomplete="off"></label>
+<label id="s-region-l" hidden>BBC One region<select id="s-region"></select></label>
+<label id="s-hours-l">Download it again every<select id="s-hours"></select></label>
+<div class="pair"><button id="source-go">Add playlist</button><button id="source-no" class="plain" type="button" hidden>Never mind</button></div><p class="err" role="alert"></p></form></div></details>
+
+<details id="d-channels"><summary><h2>Channels</h2><span class="tag" id="t-channels"></span></summary><div>
+<label>Find a channel<input id="q" type="search" autocapitalize="none" autocomplete="off"></label>
+<label>In<select id="group"></select></label>
+<div id="channels" class="first"></div><p id="channels-note"></p><button id="more" class="plain" type="button" hidden>Show more</button></div></details>
+
+<details id="d-mine"><summary><h2>Your channels</h2><span class="tag" id="t-mine"></span></summary><div>
+<p>The row on the home screen, in this order. Star a channel above to add it here.</p>
+<div id="mine" class="first"></div></div></details>
+
+<details id="d-groups"><summary><h2>Groups</h2><span class="tag" id="t-groups"></span></summary><div>
+<p id="groups-how"></p>
+<label>Find a group<input id="group-q" type="search" autocapitalize="none" autocomplete="off"></label>
+<div class="pair"><button id="group-all" class="plain" type="button">Tick all of these</button><button id="group-none" class="plain" type="button">Untick all of these</button></div>
+<div id="groups" class="first"></div><p id="groups-note"></p><button id="groups-go" type="button" disabled>Save groups</button></div></details>
+
+<details id="d-sky"><summary><h2>Sky numbers</h2><span class="tag" id="t-sky"></span></summary><div>
+<p>Puts your channels in the order a Sky box has them, with the same numbers and sections: 101 for BBC One, 401 for Sky Sports Main Event.</p>
+<label class="pick first"><input type="checkbox" id="sky"><span>Number and group channels like Sky</span></label>
+<label>Your region<select id="sky-region"></select></label>
+<p id="sky-note"></p>
+<div id="sky-lost"></div><div id="sky-found"></div></div></details>
+
+<details id="d-guide"><summary><h2>TV guide</h2><span class="tag" id="t-guide"></span></summary><div>
+<p>Where your provider&#8217;s guide has nothing for a channel, Harbour looks elsewhere: Sky&#8217;s own listings first, if you use Sky numbers, and then anything here.</p>
+<label class="pick first"><input type="checkbox" id="sports"><span>Look in other countries&#8217; guides for their sports channels</span></label>
+<form id="feeds"><label>Other guide links, one on each line<textarea id="feeds-t" rows="3" autocapitalize="none" autocomplete="off"></textarea></label><button>Save links</button><p class="err" role="alert"></p></form>
+<p id="gaps-note"></p><button id="gaps" class="plain" type="button">Fill the gaps now</button>
+<h3>Channels that are there twice</h3>
+<label class="pick"><input type="checkbox" id="merge"><span>Show one row for each channel, and play its best stream</span></label>
+<p>If that stream won&#8217;t play, the others are tried. On the TV, hold OK on a channel to choose one yourself. Changing this downloads your playlists again.</p></div></details>
+
+<details id="d-football"><summary><h2>Football</h2><span class="tag" id="t-football"></span></summary><div>
+<label class="pick first"><input type="checkbox" id="goals"><span>Say when there&#8217;s a goal in one of my teams&#8217; matches</span></label>
+<p>Only while you&#8217;re watching something else, and never about a match you&#8217;re watching or may be.</p>
+<h3>My teams</h3><div id="teams"></div>
+<label>Find a club<input id="team-q" type="search" autocomplete="off"></label><div id="clubs" class="first"></div>
+<h3>Competitions</h3><div id="competitions"></div></div></details>
+
+<details id="d-bells"><summary><h2>Reminders</h2><span class="tag" id="t-bells"></span></summary><div>
+<p>To set one, hold OK on a programme in the TV guide.</p><div id="bells" class="first"></div></div></details>
+
+<details id="d-raw"><summary><h2>Everything your provider sends</h2></summary><div>
+<p>Every stream under your provider&#8217;s own headings, with spare and hidden ones too. Play puts exactly that one on the TV.</p>
+<label>Find a stream<input id="raw-q" type="search" autocapitalize="none" autocomplete="off"></label>
+<label>Or look in<select id="raw-list"></select></label><div id="raw" class="first"></div><p id="raw-note"></p></div></details>
+
+<details id="d-watching"><summary><h2>Watching</h2></summary><div>
+<label class="pick first"><input type="checkbox" id="behind"><span>Play channels as you browse, before you press OK</span></label>
+<label>With no button pressed, ask if anyone&#8217;s still watching after<select id="idle"></select></label></div></details>
+
+<details id="d-follow"><summary><h2>Another TV</h2><span class="tag" id="t-follow"></span></summary><div>
+<p>Keep live TV the same on two TVs. This one follows the other: every quarter of an hour it picks up whatever has changed there.</p>
+<div id="following" hidden><p id="following-note"></p><div class="pair"><button id="follow-now" type="button">Look now</button><button id="follow-stop" class="plain" type="button">Stop following</button></div></div>
+<form id="follow"><p>On the other TV, open Settings, then Set up from your phone, and leave it there. It shows an address and a PIN.</p><label>Its address<input id="follow-url" placeholder="192.168.1.20:8770" inputmode="url" autocapitalize="none" autocomplete="off" required></label><label>Its PIN<input id="follow-pin" inputmode="numeric" autocomplete="off" maxlength="4" required></label><button>Follow it</button><p class="err" role="alert"></p></form>
+<div id="followers"></div></div></details>
+
+<details id="d-backup"><summary><h2>Backup</h2></summary><div>
+<label class="pick first"><input type="checkbox" id="logins"><span>Put my provider logins in it</span></label>
+<p>Without them, you type them in again after putting it back. With them, keep the file somewhere safe: anyone who has it can use your account.</p>
+<button id="backup" type="button">Save a backup to this phone</button>
+<h3>Put one back</h3><p>Everything set up for live TV on this TV becomes as it is in the backup. One saved from Ferry works too.</p>
+<label class="button plain" style="display:block;text-align:center" for="restore">Choose a backup</label><input id="restore" type="file" accept=".json,application/json" hidden>
+<p class="err" id="restore-x" role="alert"></p>
+<div id="undone" hidden><h3>Go back</h3><p id="undo-note"></p><button id="undo" class="plain" type="button">Put it back as it was</button></div></div></details>
+</div>
+<div id="toast" role="status"></div></main>
+<script src="/page.js"></script>
+<script>
+let kind = 'M3U', editing = null, groups = null, sky = false, clubs = null, found = {total: 0, channels: []}, order = null, asked = 0;
+const n = x => x.toLocaleString('en-GB');
+const small = (text, bad) => text ? el('small', {textContent: text, className: bad ? 'err' : ''}) : null;
+const item = (name, notes, ...buttons) => el('div', {className: 'item'}, el('span', {}, name, ...notes), ...buttons);
+/** A small button that does [work], with its label for those who can't see what it's beside. */
+const button = (text, label, work, pressed) => { const b = el('button', {type: 'button', className: 'plain', textContent: text, onclick: async () => { b.disabled = true; try { await work() } catch (f) { toast(why(f), true) } b.disabled = false }}); b.setAttribute('aria-label', label); if (pressed != null) b.setAttribute('aria-pressed', pressed); return b };
+const tick = (value, text, checked, note, disabled) => el('label', {className: 'pick'}, el('input', {type: 'checkbox', value, checked, disabled: !!disabled}), el('span', {textContent: text}), note ? el('small', {textContent: note}) : null);
+/** "14:05", or with the day if that wasn't today. */
+function at(t) { const d = new Date(t), clock = d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'}); return d.toDateString() === new Date().toDateString() ? clock : d.toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short'}) + ' at ' + clock }
+/** Fills [id], unless it's just as it was: somebody may be on one of its buttons. */
+const drawn = {};
+function fill(id, from, kids) { const now = JSON.stringify(from); if (drawn[id] === now) return; drawn[id] = now; $(id).replaceChildren(...kids().filter(k => k != null)) }
+
+function show(s) {
+  state = s; $('gone').hidden = true;
+  $('title').textContent = 'Live TV on ' + s.tv;
+  const ready = s.stage === 'READY', none = !s.sources.length, led = s.follow.name;
+  $('how').textContent = led ? 'This TV follows ' + led + ', so change things there. What you change here lasts until something changes on ' + led + '.' : none ? 'Add a playlist and your channels appear on the TV within a minute or so.' : 'Changes are saved as you make them and show on the TV straight away.';
+
+  const f = s.ferry;
+  $('moving').hidden = !(f.here && none || s.stage === 'MOVING');
+  $('ferry-say').textContent = s.stage === 'MOVING' ? 'Your channels are on their way across.' : (s.note ? s.note + '. Open it on this TV and try again. ' : '') + 'Your playlists, channels, favourites and reminders are in the Ferry app on this TV. Harbour can take all of it over, and then you can remove Ferry.';
+  $('ferry').hidden = s.stage === 'MOVING'; $('ferry-pin-l').hidden = f.paired; $('ferry-pin').required = !f.paired;
+
+  const total = s.sources.reduce((a, x) => a + x.count, 0), wrong = s.sources.some(x => x.error || x.needs);
+  tag('t-lists', !none && !wrong, many(s.sources.length, 'playlist'), none ? 'None yet' : 'Needs a look');
+  if (none && !$('d-lists').dataset.seen) { $('d-lists').open = true } $('d-lists').dataset.seen = 1;
+  $('again').hidden = none;
+  fill('lists', s.sources, () => s.sources.map(x => {
+    const now = x.busy ? 'Downloading' : x.waiting ? 'Waiting until nobody\u2019s watching' : '', what = x.needs ? 'Enter its link or login to use it' : x.error ? 'Didn\u2019t download: ' + x.error : '';
+    return item(x.name, [small([x.count ? n(x.count) + ' channels' : '', now || (x.at ? 'downloaded ' + at(x.at) : '')].filter(Boolean).join(', ')), small(now ? '' : what, true)],
+      x.needs ? null : button('Refresh', 'Download ' + x.name + ' again', async () => show(await call('/api/tv/source/refresh', {id: x.id}))),
+      button('Edit', 'Edit ' + x.name, async () => edit(x)));
+  }));
+  if (!busy($('s-region'))) options($('s-region'), listed(s.regions), $('s-region').value);
+  for (const id of ['channels', 'mine', 'groups', 'sky', 'guide', 'raw']) $('d-' + id).hidden = none;
+
+  tag('t-channels', ready, n(total), '');
+  tag('t-mine', s.mine.length > 0, n(s.mine.length), 'None yet');
+  if (!order) fill('mine', s.mine, () => s.mine.length ? s.mine.map((c, i) => item(c.name, [small(c.group)],
+    i ? button('\u2191', 'Move ' + c.name + ' up', () => move(i, -1)) : null, i < s.mine.length - 1 ? button('\u2193', 'Move ' + c.name + ' down', () => move(i, 1)) : null,
+    button('Remove', 'Remove ' + c.name, async () => { await call('/api/tv/channel', {id: c.id, star: false}); show(await call('/api/tv')); find() }))) : [said('None yet.')]);
+
+  const k = s.sky; sky = k.on;
+  tag('t-sky', k.on, k.total ? n(k.matched) + ' of ' + n(k.total) : 'On', 'Off');
+  if (!busy($('sky'))) $('sky').checked = k.on; options($('sky-region'), listed(k.regions), k.region); $('sky-region').disabled = !k.on;
+  $('sky-note').textContent = !k.on ? '' : k.busy ? 'Working it out. This takes up to a minute.' : k.error ? 'That didn\u2019t work: ' + k.error : k.total ? n(k.matched) + ' of Sky\u2019s ' + n(k.total) + ' channels are in your playlists.' : '';
+  fill('sky-lost', k.on && !k.busy ? k.missing : [], () => k.on && k.missing.length ? [el('details', {}, el('summary', {}, el('h3', {textContent: 'Not found in your playlists', style: 'margin:0 auto 0 0'}), el('span', {className: 'tag', textContent: n(k.missing.length)})), el('div', {}, said('If you know you have one of these, choose it by hand.'), ...k.missing.map(m => item(m.number + ' ' + m.title, [small(m.section)], button('Choose', 'Choose a channel for ' + m.title, async () => pick(m))))))] : []);
+  fill('sky-found', k.on && !k.busy ? [k.notes, k.picked] : [], () => k.on && k.notes.length ? [el('details', {}, el('summary', {}, el('h3', {textContent: 'Worked out, or chosen by you', style: 'margin:0 auto 0 0'}), el('span', {className: 'tag', textContent: n(k.notes.length)})), el('div', {}, ...k.notes.map(m => item(m.number + ' ' + m.title, [small(m.channel + ', ' + m.how)], button(k.picked.includes(m.number) ? 'Undo' : 'Change', 'Change ' + m.title, k.picked.includes(m.number) ? async () => show(await call('/api/tv/sky/pick', {number: m.number, id: null})) : async () => pick(m))))))] : []);
+
+  const o = s.options, g = s.gaps;
+  $('sports').checked = o.sports; $('merge').checked = o.merge; $('behind').checked = o.behind;
+  if (!busy($('feeds-t')) && drawn.feeds !== o.feeds.join('\n')) $('feeds-t').value = drawn.feeds = o.feeds.join('\n');
+  $('gaps').disabled = g.busy;
+  $('gaps-note').textContent = g.busy ? 'Filling the gaps' : g.at ? 'Last done ' + at(g.at) + ': ' + n(g.sky + g.feeds + g.sports) + ' channels filled, and ' + n(g.missing) + ' still have nothing.' + (g.errors.length ? ' ' + g.errors.join('. ') + '.' : '') : '';
+  tag('t-guide', g.at && !g.missing, 'Complete', g.at ? n(g.missing) + ' without one' : '');
+  options($('idle'), [[0, 'Never'], ...[1, 2, 3, 4, 6, 8, 12].map(h => [h, many(h, 'hour')])], o.idle);
+
+  const b = s.football, on = b.competitions.filter(c => c.on);
+  tag('t-football', b.teams.length > 0, many(b.teams.length, 'team'), '');
+  $('goals').checked = b.goals;
+  fill('competitions', b.competitions, () => { const out = []; let area = ''; for (const c of b.competitions) { if (c.area !== area) out.push(el('h3', {textContent: area = c.area})); out.push(tick(c.id, c.label, c.on)) } return out });
+  if (clubs) teams();
+
+  const bells = [...s.rules.map(r => ({...r, all: true})), ...s.reminders.filter(r => !r.every)];
+  tag('t-bells', bells.length > 0, n(bells.length), 'None set');
+  fill('bells', bells, () => bells.length ? bells.map(r => item(r.all ? (r.title ? 'Every ' + r.title : 'Every match of my teams') : r.title, [small([r.channel, r.start ? at(r.start) : ''].filter(Boolean).join(', '))], button('Remove', 'Remove the reminder for ' + (r.title || 'my teams'), async () => show(await call('/api/tv/reminders', r.all ? {forget: r.key} : {cancel: r.key}))))) : [said('None set.')]);
+
+  const w = s.follow;
+  tag('t-follow', !!led || w.followers.length > 0, led ? 'Follows ' + led : 'Followed by ' + w.followers.map(x => x.name).join(', '), '');
+  $('following').hidden = !led; $('follow').hidden = !!led;
+  $('following-note').textContent = led ? 'Following ' + led + '. ' + (w.trouble ? w.trouble + '.' : w.at ? 'Last looked ' + at(w.at) + '.' : '') : '';
+  if (!led && f.with && !$('follow-url').value) $('follow-url').placeholder = 'The address on ' + f.with;
+  fill('followers', w.followers, () => w.followers.length ? [el('h3', {textContent: 'TVs that follow this one'}), ...w.followers.map(x => item(x.name, [], button('Stop', 'Stop ' + x.name + ' following this TV', async () => show(await call('/api/tv/followers', {remove: x.id})))))] : []);
+  $('undone').hidden = !s.undo;
+  if (s.undo) $('undo-note').textContent = 'What was here before ' + at(s.undo.at) + ' has been kept.';
+}
+
+// Playlists.
+
+const KINDS = {M3U: 'A link your provider gave you, ending in .m3u or holding your login.', XTREAM: 'A server address with a username and password. Some providers call this Xtream Codes.', BBC: 'The BBC\u2019s channels straight from iPlayer. It only works in the UK, and you need a TV Licence. It isn\u2019t official, so it can stop working if the BBC changes something.'};
+function choose(k) {
+  kind = k;
+  for (const b of $('kinds').children) b.setAttribute('aria-pressed', b.dataset.kind === k);
+  $('kind-note').textContent = KINDS[k];
+  $('s-url-l').hidden = $('s-epg-l').hidden = $('s-hours-l').hidden = k === 'BBC'; $('s-login').hidden = k !== 'XTREAM'; $('s-region-l').hidden = k !== 'BBC';
+  $('s-url-name').textContent = k === 'XTREAM' ? 'Server address' : 'Playlist link';
+  const kept = editing && editing.type === k;
+  $('s-url').placeholder = kept && editing.kept ? 'Saved. Leave empty to keep it.' : k === 'XTREAM' ? 'http://example.com:8080' : 'http://example.com/list.m3u';
+  $('s-url').required = k !== 'BBC' && !(kept && editing.kept); $('s-user').required = k === 'XTREAM';
+  $('s-pass').placeholder = kept && editing.password ? 'Saved. Leave empty to keep it.' : ''; $('s-epg').placeholder = kept && editing.epgKept ? 'Saved. Leave empty to keep it.' : '';
+}
+function edit(x) {
+  editing = x;
+  $('source-head').textContent = x ? 'Edit ' + x.name : 'Add a playlist'; $('source-go').textContent = x ? 'Save' : 'Add playlist'; $('source-no').hidden = !x;
+  $('kinds').hidden = !!x; $('gone-list')?.remove();
+  $('s-name').value = x ? x.name : ''; $('s-url').value = x && x.type !== 'BBC' ? x.url : ''; $('s-user').value = x?.username || ''; $('s-pass').value = ''; $('s-epg').value = x?.epgUrl || '';
+  options($('s-hours'), [3, 6, 12, 24, 48, 168].concat(x && ![3, 6, 12, 24, 48, 168].includes(x.hours) ? [x.hours] : []).sort((a, b) => a - b).map(h => [h, h === 168 ? 'Week' : h === 24 ? 'Day' : h === 48 ? '2 days' : h + ' hours']), x ? x.hours : 12);
+  if (x?.type === 'BBC') $('s-region').value = x.url;
+  choose(x ? x.type : 'M3U');
+  if (!x) return;
+  $('source').append(el('button', {id: 'gone-list', type: 'button', className: 'plain', textContent: 'Remove this playlist', onclick: async () => { if (!confirm('Remove ' + x.name + ' and its channels from this TV?')) return; try { show(await call('/api/tv/source/remove', {id: x.id})); edit(null); toast('Removed') } catch (f) { toast(why(f), true) } }}));
+  $('source-head').scrollIntoView({behavior: 'smooth', block: 'center'});
+}
+on('kinds', 'click', e => { if (e.target.dataset.kind) choose(e.target.dataset.kind) });
+on('source-no', 'click', () => edit(null));
+form('source', async () => {
+  const b = {id: editing?.id || 0, name: $('s-name').value, type: kind, url: kind === 'BBC' ? $('s-region').value : $('s-url').value.trim(), hours: +$('s-hours').value};
+  if (kind === 'XTREAM') { b.username = $('s-user').value; if ($('s-pass').value) b.password = $('s-pass').value }
+  if (kind !== 'BBC') b.epgUrl = $('s-epg').value.trim();
+  show(await call('/api/tv/source', b)); toast(editing ? 'Saved' : 'Added. It\u2019s downloading now.'); edit(null);
+});
+on('again', 'click', async () => { try { show(await call('/api/tv/source/refresh', {})); toast('Downloading') } catch (f) { toast(why(f), true) } });
+
+// Channels.
+
+/** [more]: goes on from what's there. */
+async function find(more) {
+  const mine = ++asked;
+  const f = await call('/api/tv/channels', {q: $('q').value, group: $('group').value, from: more ? found.channels.length : 0});
+  if (mine !== asked) return;
+  found = more ? {total: f.total, channels: [...found.channels, ...f.channels]} : f;
+  $('channels').replaceChildren(...found.channels.map(c => row(c)));
+  $('channels-note').textContent = f.total ? n(found.channels.length) + ' of ' + n(f.total) : 'Nothing found'; $('more').hidden = found.channels.length >= f.total;
+}
+function row(c) {
+  const line = item((c.number ? c.number + ' ' : '') + c.name, [small([c.group, c.streams > 1 ? c.streams + ' streams' : '', c.hide ? 'hidden' : ''].filter(Boolean).join(', '))],
+    button('Play', 'Play ' + c.name + ' on the TV', async () => { await call('/api/tv/play', {id: c.id}); toast('Look at the TV') }),
+    button('\u2605', (c.star ? 'Take ' + c.name + ' out of' : 'Add ' + c.name + ' to') + ' your channels', () => change({star: !c.star}), c.star),
+    button(c.hide ? 'Show' : 'Hide', (c.hide ? 'Show ' : 'Hide ') + c.name, () => change({hide: !c.hide})));
+  async function change(what) { const f = await call('/api/tv/channel', {id: c.id, ...what}); Object.assign(c, f.channel); line.replaceWith(row(c)); show(await call('/api/tv')) }
+  return line;
+}
+const slowly = (id, work) => { let t; on(id, 'input', () => { clearTimeout(t); t = setTimeout(() => work().catch(f => toast(why(f), true)), 300) }) };
+slowly('q', () => find()); on('group', 'change', () => find().catch(f => toast(why(f), true))); on('more', 'click', () => find(true).catch(f => toast(why(f), true)));
+
+/** It moves at the tap, and the TV hears of it once they've stopped. */
+let settle;
+function move(i, by) {
+  const all = order || state.mine; order = [...all]; order.splice(i + by, 0, ...order.splice(i, 1));
+  const to = order[i + by].name; state.mine = order; order = null; show(state); order = state.mine;
+  document.querySelector('#mine [aria-label="' + CSS.escape('Move ' + to + (by < 0 ? ' up' : ' down')) + '"]')?.focus({preventScroll: true});
+  clearTimeout(settle); settle = setTimeout(async () => { const ids = order.map(c => c.id); order = null; await set('/api/tv/order', {ids}) }, 700);
+}
+
+// Groups.
+
+const shownGroups = () => { const q = $('group-q').value.toLowerCase(); return groups.filter(g => g.name.toLowerCase().includes(q)) };
+function drawGroups() {
+  const some = shownGroups();
+  $('groups-how').textContent = 'Untick what you never watch, and it\u2019s gone from every list on the TV.' + (sky ? ' A group can also have a list of its own beside Sky\u2019s sections: tap Own list.' : '');
+  $('groups').replaceChildren(...some.slice(0, 200).map(g => el('div', {className: 'row'}, tick(g.name, g.name, g.use, n(g.count)), sky ? (() => { const b = button('Own list', 'Give ' + g.name + ' a list of its own', async () => { g.own = !g.own; changed() }, g.own); b.className = 'plain dim'; return b })() : null)));
+  $('groups-note').textContent = some.length > 200 ? n(some.length - 200) + ' more. Type more to narrow it down.' : some.length ? '' : 'Nothing found';
+  tag('t-groups', true, n(groups.filter(g => g.use).length) + ' of ' + n(groups.length), '');
+}
+function changed() { $('groups-go').disabled = false; drawGroups() }
+on('group-q', 'input', drawGroups);
+on('groups', 'change', e => { const g = groups.find(x => x.name === e.target.value); g.use = e.target.checked; $('groups-go').disabled = false; tag('t-groups', true, n(groups.filter(x => x.use).length) + ' of ' + n(groups.length), '') });
+for (const [id, use] of [['group-all', true], ['group-none', false]]) on(id, 'click', () => { shownGroups().forEach(g => g.use = use); changed() });
+on('groups-go', 'click', async () => {
+  $('groups-go').disabled = true;
+  try { await call('/api/tv/groups', {use: groups.filter(g => g.use).map(g => g.name), own: groups.filter(g => g.own).map(g => g.name)}); toast('Saved'); show(await call('/api/tv')); find() } catch (f) { toast(why(f), true); $('groups-go').disabled = false }
+});
+async function loadGroups() {
+  const f = await call('/api/tv/groups'); groups = f.groups; sky = f.sky; drawGroups();
+  options($('group'), [['', 'Every group'], ...groups.map(g => [g.name, g.name])], $('group').value);
+}
+
+// Sky numbers.
+
+on('sky', 'change', e => { const b = {on: e.target.checked, region: +$('sky-region').value}; e.target.blur(); set('/api/tv/sky', b) });
+on('sky-region', 'change', e => { const b = {on: true, region: +e.target.value}; e.target.blur(); set('/api/tv/sky', b) });
+/** A search of its own, in the place of the line it's for. */
+function pick(m) {
+  const line = document.activeElement.closest('.item'), q = el('input', {type: 'search', autocomplete: 'off'}), out = el('div'), box = el('div', {className: 'box'}, el('label', {textContent: m.number + ' ' + m.title + ' is'}, q), out, button('Never mind', 'Never mind', async () => box.replaceWith(line)));
+  let t;
+  const look = async () => { const f = await call('/api/tv/channels', {q: q.value, group: ''}); out.replaceChildren(...f.channels.slice(0, 12).map(c => item(c.name, [small(c.group)], button('Choose', 'Choose ' + c.name, async () => { drawn['sky-lost'] = drawn['sky-found'] = null; show(await call('/api/tv/sky/pick', {number: m.number, id: c.id})); toast('Saved') })))) };
+  q.oninput = () => { clearTimeout(t); t = setTimeout(look, 300) };
+  line.replaceWith(box); q.value = m.title.replace(/ (HD|\+1)$/, ''); q.focus(); look();
+}
+
+// The guide, football, watching.
+
+saves('sports', '/api/tv/options', e => ({sports: e.checked})); saves('merge', '/api/tv/options', e => ({merge: e.checked})); saves('behind', '/api/tv/options', e => ({behind: e.checked}));
+saves('idle', '/api/tv/options', e => ({idle: +e.value})); saves('goals', '/api/tv/options', e => ({goals: e.checked}));
+form('feeds', async () => { show(await call('/api/tv/options', {feeds: $('feeds-t').value.split('\n').map(l => l.trim()).filter(Boolean)})); toast('Saved') });
+on('gaps', 'click', async () => { try { show(await call('/api/tv/gaps', {})) } catch (f) { toast(why(f), true) } });
+on('competitions', 'change', async () => { await set('/api/tv/options', {competitions: [...$('competitions').querySelectorAll(':checked')].map(i => i.value)}); loadTeams() });
+function teams() {
+  const mine = state.football.teams, q = $('team-q').value.trim().toLowerCase(), named = id => clubs.find(c => c.id === id)?.name || 'A club from another competition';
+  const swap = async id => { await set('/api/tv/options', {teams: mine.includes(id) ? mine.filter(t => t !== id) : [...mine, id]}) };
+  fill('teams', [mine, clubs.length], () => mine.length ? mine.map(id => item(named(id), [], button('Remove', 'Remove ' + named(id), () => swap(id)))) : [said('None yet.')]);
+  const some = q ? clubs.filter(c => c.name.toLowerCase().includes(q) && !mine.includes(c.id)).slice(0, 12) : [];
+  fill('clubs', [some, q], () => some.length ? some.map(c => item(c.name, [], button('Add', 'Add ' + c.name, () => swap(c.id)))) : q ? [said('No club by that name in the competitions ticked below.')] : []);
+}
+async function loadTeams() { clubs = (await call('/api/tv/teams')).teams; teams() }
+on('team-q', 'input', () => { if (clubs) teams() });
+
+// A provider's own lists.
+
+function streams(f) {
+  $('raw').replaceChildren(...f.streams.slice(0, 200).map(c => item(c.name, [small([c.quality, c.spare ? 'a spare' : '', c.hide ? 'hidden' : ''].filter(Boolean).join(', '))], button('Play', 'Play ' + c.name + ' on the TV', async () => { await call('/api/tv/play', {id: c.id}); toast('Look at the TV') }))));
+  $('raw-note').textContent = f.streams.length > 200 ? n(f.streams.length - 200) + ' more. Search to narrow it down.' : f.streams.length ? '' : 'Nothing found';
+}
+slowly('raw-q', async () => { $('raw-list').value = ''; if ($('raw-q').value.trim().length > 1) streams(await call('/api/tv/lists', {q: $('raw-q').value})); else $('raw').replaceChildren() });
+on('raw-list', 'change', async e => { $('raw-q').value = ''; if (e.target.value) try { streams(await call('/api/tv/lists', {list: e.target.value})) } catch (f) { toast(why(f), true) } });
+
+// Another TV, and backups.
+
+form('follow', async () => { show(await call('/api/tv/follow', {url: $('follow-url').value, pin: $('follow-pin').value})); $('follow-pin').value = ''; toast('This TV follows ' + state.follow.name) });
+on('follow-now', 'click', async () => { try { show(await call('/api/tv/follow', {now: true})) } catch (f) { toast(why(f), true) } });
+on('follow-stop', 'click', async () => { try { show(await call('/api/tv/follow', {stop: true})); toast('Everything stays as it is now') } catch (f) { toast(why(f), true) } });
+form('ferry', async () => did(await call('/api/tv/ferry', state.ferry.paired ? {} : {pin: $('ferry-pin').value})));
+function did(s) { show(s); if (s.did) { toast(s.did); $('how').textContent = s.did } }
+on('backup', 'click', async () => {
+  try {
+    const f = await call('/api/tv/backup', {logins: $('logins').checked}), a = el('a', {href: URL.createObjectURL(new Blob([JSON.stringify(f, null, 1)], {type: 'application/json'})), download: 'harbour-live-tv-' + new Date().toISOString().slice(0, 10) + '.json'});
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (f) { toast(why(f), true) }
+});
+on('restore', 'change', async e => {
+  const f = e.target.files[0], x = $('restore-x'); e.target.value = ''; x.textContent = ''; if (!f) return;
+  let setup; try { setup = JSON.parse(await f.text()) } catch { x.textContent = 'That isn\u2019t a backup of live TV'; return }
+  if (state.sources.length && !confirm('Everything set up for live TV here becomes as it is in the backup. You can go back afterwards.')) return;
+  try { did(await call('/api/tv/restore', {setup})) } catch (g) { x.textContent = why(g) }
+});
+on('undo', 'click', async () => { if (!confirm('Put live TV back as it was before the last change of everything?')) return; try { did(await call('/api/tv/undo', {})) } catch (f) { toast(why(f), true) } });
+
+// Only what's opened is asked for.
+
+const once = {channels: async () => { await loadGroups(); await find() }, groups: loadGroups, football: loadTeams, raw: async () => options($('raw-list'), [['', 'Choose a list'], ...(await call('/api/tv/lists')).lists.map(l => [l.id, l.name + ' (' + n(l.count) + ')'])], '')};
+for (const [id, load] of Object.entries(once)) on('d-' + id, 'toggle', e => { if (e.target.open) load().catch(f => toast(why(f), true)) });
+
+edit(null);
+start('/api/tv', async () => follow('/api/tv', () => state?.busy ? 2000 : 8000));
+</script>
+</html>

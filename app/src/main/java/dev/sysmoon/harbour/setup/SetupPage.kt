@@ -19,7 +19,7 @@ object SetupPage {
     val kept get() = Hub.prefs.getBoolean(KEPT, false)
     val pin get() = server?.takeIf { it.open }?.pin.orEmpty()
     /** Goes straight in, so it is only ever drawn as a code on the TV. Phones keep what follows the # to themselves. */
-    fun link(address: String) = server?.takeIf { it.open }?.let { "$address/#${it.key}" }.orEmpty()
+    fun link(address: String, page: String = "") = server?.takeIf { it.open }?.let { "$address/$page#${it.key}" }.orEmpty()
 
     fun show(on: Boolean) { showing = on; settle() }
 

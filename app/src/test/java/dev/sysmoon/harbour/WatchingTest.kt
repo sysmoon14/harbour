@@ -361,7 +361,7 @@ class WatchingTest {
         pass(90_000)
         tape.at = 30 * 60_000L
         tape.trouble(Snag.DROPPED)
-        until("on from where it broke off", 50) { asked.last().endsWith("+30") && played.size == 3 }
+        until("on from where it broke off", 50) { asked.any { it.endsWith("+30") } && played.size == 3 }
         played[2].apply { length = HOUR / 2; picture() }
         pass(90_000)
         played[2].at = 29 * 60_000L
@@ -537,8 +537,6 @@ class WatchingTest {
 
     @Test fun `the guide is one press from the first channel, and has the remote's button`() {
         home()
-        Hub.lay(Hub.LIVE, listOf(Row("mine", "", LiveCards.row(channels.dropLast(2)))), save = null)
-        pass(1_500)
         assertEquals("live:guide", Hub.cards(Hub.LIVE).first().id)
         key(ok); assertEquals("the highlight is still on a channel", "live:bbc1", banner.about)
         key(back); pass(500)

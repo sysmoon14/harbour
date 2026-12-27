@@ -35,9 +35,9 @@ class Asked(val method: String, val path: String, val query: String, val headers
 class Answer(val code: Int, val text: String = "", val file: ByteArray? = null, val location: String? = null, val stream: ((OutputStream) -> Unit)? = null, val talk: ((Talk) -> Unit)? = null)
 
 /** A very small HTTP server for tests. */
-class StandIn(port: Int = 0, private val on: (Asked) -> Answer) : Closeable {
-    private val socket = ServerSocket(port, 20, InetAddress.getByName("127.0.0.1"))
-    val url = "http://127.0.0.1:${socket.localPort}"
+class StandIn(port: Int = 0, host: String = "127.0.0.1", private val on: (Asked) -> Answer) : Closeable {
+    private val socket = ServerSocket(port, 20, InetAddress.getByName(host))
+    val url = "http://$host:${socket.localPort}"
 
     init {
         thread(isDaemon = true) {
