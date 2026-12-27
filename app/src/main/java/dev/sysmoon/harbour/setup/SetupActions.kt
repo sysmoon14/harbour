@@ -12,6 +12,7 @@ import dev.sysmoon.harbour.bg.Idle
 import dev.sysmoon.harbour.bg.Live
 import dev.sysmoon.harbour.bg.Mode
 import dev.sysmoon.harbour.core.Caller
+import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dawn
 import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.Faces
@@ -38,7 +39,10 @@ import java.util.concurrent.TimeUnit
 class SetupActions(private val closed: () -> Boolean) {
     @Volatile private var code: SiloLink.Code? = null
 
+    private val live = LiveActions()
+
     fun route(path: String, o: JSONObject): JSONObject {
+        if (path == "/api/tv" || path.startsWith("/api/tv/")) return live.route(path.removePrefix("/api/tv"), o)
         when (path) {
             // Asked every few seconds while the page is open, so a run that had to wait for another to stop gets its turn.
             "/api/state" -> Hub.backdrops.refill(closed)
@@ -107,7 +111,6 @@ class SetupActions(private val closed: () -> Boolean) {
                 o.optInt("rewind", -1).takeIf { it in Rewind.ALL }?.let { Hub.silo.player.rewind = it }
             }
             "/api/profile" -> o.getString("id").let { id -> Hub.main.post { Hub.silo.choose(id) } }
-            "/api/ferry" -> { Hub.ferry.pair(o.getString("pin").trim()); Hub.main.post { Hub.ferry.refresh() } }
             "/api/backgrounds" -> Hub.prefs.edit().putString("bg.mode", Mode.valueOf(o.getString("mode")).name).putBoolean("bg.slow", false).apply().also { Hub.backdrops.askAgain(); Hub.main.post(Hub::changed) }
             // What the home screen does by itself.
             "/api/habits" -> onMain {
@@ -210,7 +213,6 @@ class SetupActions(private val closed: () -> Boolean) {
                 .put("profile", Hub.silo.profile?.id).put("profiles", JSONArray().apply { Hub.silo.profiles.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("pin", it.pin).put("child", it.child)) } }))
             .put("cards", JSONObject().put("on", Hub.tags.on).put("who", Hub.tags.who?.id).put("unless", Hub.tags.unless).put("reader", Hub.tags.reader).put("wait", Hub.tags.wait).put("waits", choices(Dawn.ALL.map { it to Dawn.said(it) }))
                 .put("all", JSONArray(Hub.tags.all.map { JSONObject().put("id", it.id).put("title", it.card?.title ?: it.plays).put("how", if (!it.show) "" else if (it.next) "The next episode" else "Any episode") })))
-            .put("ferry", !Hub.prefs.getString("ferry.token", "").isNullOrEmpty())
             .put("backgrounds", JSONObject().put("mode", Hub.prefs.getString("bg.mode", Mode.MIX.name)).put("slow", Hub.prefs.getBoolean("bg.slow", false))
                 .put("note", listOf(SceneKind.PHOTO, SceneKind.AERIAL).mapNotNull { Hub.prefs.getString("bg.note.$it", null) }.joinToString(". "))
                 .put("photos", scenes.count { it.kind == SceneKind.PHOTO }).put("aerials", scenes.count { it.kind == SceneKind.AERIAL })
@@ -219,8 +221,8 @@ class SetupActions(private val closed: () -> Boolean) {
                 .put("photos", scenes.count { it.kind == SceneKind.OWN }).put("note", Hub.prefs.getString("bg.note.OWN", ""))
                 .put("faces", Hub.silo.player.faces).put("mode", (Hub.prefs.getString("bg.idle", null) ?: Idle.OWN.name)).put("modes", JSONArray().apply { Idle.entries.forEach { put(JSONObject().put("id", it.name).put("label", it.label)) } }))
             .put("speed", JSONObject().put("count", Hub.presses.total).put("typical", Hub.presses.percentile(50).toDouble()).put("slow", Hub.presses.percentile(95).toDouble()))
-            .put("live", JSONObject().put("on", Live.on).put("old", Live.old).put("count", Live.starts.total).put("typical", Live.starts.percentile(50).toDouble()).put("slow", Live.starts.percentile(95).toDouble()).put("presses", JSONObject().put("count", Live.presses.total).put("typical", Live.presses.percentile(50).toDouble()).put("slow", Live.presses.percentile(95).toDouble())).put("note", Live.note)
-                .put("own", JSONObject().put("on", Hub.ferry.own.on).put("ready", Hub.ferry.own.ready).put("note", Hub.ferry.own.note).put("watching", Hub.watching)))
+            .put("live", JSONObject().put("on", Live.on).put("count", Live.starts.total).put("typical", Live.starts.percentile(50).toDouble()).put("slow", Live.starts.percentile(95).toDouble()).put("presses", JSONObject().put("count", Live.presses.total).put("typical", Live.presses.percentile(50).toDouble()).put("slow", Live.presses.percentile(95).toDouble())).put("note", Live.note)
+                .put("stage", Hub.live.own.stage.name).put("said", if (Hub.live.here) "" else Hub.live.why).put("channels", Hub.cards(Hub.LIVE).count { it.kind == CardKind.CHANNEL }).put("watching", Hub.watching))
             .put("pictures", JSONObject().put("count", Hub.art.waits.total).put("typical", Hub.art.waits.percentile(50).toDouble()).put("slow", Hub.art.waits.percentile(95).toDouble()))
     }
 }

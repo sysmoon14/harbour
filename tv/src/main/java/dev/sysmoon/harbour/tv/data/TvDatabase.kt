@@ -26,7 +26,7 @@ abstract class TvDatabase : RoomDatabase() {
                 // Lists stay readable while a refresh writes. Room's own choice is no write-ahead
                 // log on low-memory devices, which many TV boxes are.
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                // Only when an older Ferry is installed over a newer one. Upgrades must have a
+                // Only when an older Harbour is installed over a newer one. Upgrades must have a
                 // migration (MigrationsTest checks the chain): a missing one used to wipe
                 // favourites and hidden channels without a word.
                 .fallbackToDestructiveMigrationOnDowngrade()

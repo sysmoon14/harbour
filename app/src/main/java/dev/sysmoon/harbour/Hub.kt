@@ -17,7 +17,7 @@ import dev.sysmoon.harbour.bg.Store
 import dev.sysmoon.harbour.core.Camera
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.Chip
-import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Notice
 import dev.sysmoon.harbour.core.Post
 import dev.sysmoon.harbour.core.QuietGate
@@ -25,7 +25,7 @@ import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Timings
 import dev.sysmoon.harbour.link.Apps
 import dev.sysmoon.harbour.link.Art
-import dev.sysmoon.harbour.link.FerryLink
+import dev.sysmoon.harbour.link.LiveLink
 import dev.sysmoon.harbour.link.HouseLink
 import dev.sysmoon.harbour.link.IconPacks
 import dev.sysmoon.harbour.link.ImmichLink
@@ -42,7 +42,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-class HarbourApp : Application() {
+open class HarbourApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // The player runs on its own, and has no use for rows, lights or photos.
@@ -65,7 +65,7 @@ object Hub {
     lateinit var app: Context private set
     lateinit var prefs: SharedPreferences private set
     lateinit var silo: SiloLink private set
-    lateinit var ferry: FerryLink private set
+    lateinit var live: LiveLink private set
     lateinit var wishes: WishLink private set
     lateinit var tags: TagLink private set
     lateinit var house: HouseLink private set
@@ -121,7 +121,7 @@ object Hub {
     })
     /** Light switches and the like, so a press never waits behind a row of films. */
     val hands: ExecutorService = pool(3, "house", Process.THREAD_PRIORITY_DEFAULT)
-    /** Asking Ferry what someone is waiting to know: what to play for a channel they've stopped on, or what's on later. It can take a while, and no light switch should wait for that. */
+    /** What someone is waiting to know about live TV: what to play for a channel they've stopped on, or what's on later. It can take a while, and no light switch should wait for that. */
     val tuner: ExecutorService = pool(2, "tuner", Process.THREAD_PRIORITY_DEFAULT)
     /** What's in the TV guide. One at a time, so a list somebody has gone past is never read. */
     val listings: ExecutorService = pool(1, "listings", Process.THREAD_PRIORITY_DEFAULT)
@@ -141,7 +141,7 @@ object Hub {
         prefs = context.getSharedPreferences("harbour", Context.MODE_PRIVATE)
         art = Art(context)
         silo = SiloLink(context)
-        ferry = FerryLink()
+        live = LiveLink()
         wishes = WishLink(silo)
         tags = TagLink()
         house = HouseLink()
@@ -151,14 +151,14 @@ object Hub {
         backdrops = Store(context, gate)
         updates = Updates(context)
         silo.player.warm()
-        ferry.own.start()
+        live.own.start()
         // Asleep, or left long enough for a screensaver: whoever picks up the remote next may be someone else.
         context.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { askWho = true }
         }, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_DREAMING_STARTED) })
-        shelves[LIVE] = listOf(Row("ferry", "", FerryCards.links))
+        shelves[LIVE] = listOf(Row("only", "", LiveCards.links))
         // Last time's rows straight away; fresh ones replace them when they land.
-        restore(LIVE, "row$LIVE.json") { shelves[LIVE].singleOrNull()?.cards === FerryCards.links }
+        restore(LIVE, "row$LIVE.json") { shelves[LIVE].singleOrNull()?.cards === LiveCards.links }
         apps.restore()
         silo.restore()
         // Left on from last time.
@@ -201,8 +201,8 @@ object Hub {
     fun refresh() {
         apps.refresh()
         silo.refresh()
-        ferry.refresh(home = true)
-        ferry.take()
+        live.refresh(home = true)
+        live.take()
         wishes.refresh()
         wishes.watch(soon = true)
         tags.fill()

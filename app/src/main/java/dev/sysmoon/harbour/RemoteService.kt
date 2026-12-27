@@ -80,7 +80,7 @@ class RemoteService : AccessibilityService() {
     }
     private var awake = false
     /** What came due, or came in, while the TV was off. */
-    private fun catchUp() { Hub.ferry.take(); Hub.wishes.watch(soon = true) }
+    private fun catchUp() { Hub.live.take(); Hub.wishes.watch(soon = true) }
     private val onData: () -> Unit = { attend() }
 
     private fun attend() {

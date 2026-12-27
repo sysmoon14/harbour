@@ -9,7 +9,7 @@ import dev.sysmoon.harbour.bg.Live
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dir
-import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Filling
 import dev.sysmoon.harbour.core.GuideWords
 import dev.sysmoon.harbour.core.Show
@@ -64,7 +64,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     private val typed get() = views.typed
     private val page get() = views.guide
     private val live get() = director.live
-    private val desk: Listings get() = Hub.ferry.guide
+    private val desk: Listings get() = Hub.live.guide
 
     /** What's on, with its sound. */
     var on: Card? = null
@@ -87,7 +87,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         backdrop.said = { if (it.isEmpty() || on != null && !page.open) views.lines.found(it) }
         backdrop.learnt = { if (full) banner.change(airing()); if (panel.kind == "menu") panel.show("menu", "", menu(), menu().indexOfFirst { it.id == panel.picked?.id }.coerceAtLeast(0)) }
         page.covering = { over -> covering(over); backdrop.hidden(over) }
-        page.belled = { s, show -> Hub.ferry.bell(s.id, show.start) }
+        page.belled = { s, show -> Hub.live.bell(s.id, show.start) }
         desk.changed = ::fresh
         backdrop.how = Filling.entries.firstOrNull { it.name == Hub.prefs.getString(HOW, null) } ?: Filling.FIT
     }
@@ -101,7 +101,7 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     /** [line] is the channels it was among. Without one they're those of the guide's list. */
     fun watch(card: Card, line: List<Card>? = null) {
-        val channel = Hub.cards(Hub.LIVE).firstOrNull { FerryCards.channel(it) == FerryCards.channel(card) && it.kind == CardKind.CHANNEL } ?: card
+        val channel = Hub.cards(Hub.LIVE).firstOrNull { LiveCards.channel(it) == LiveCards.channel(card) && it.kind == CardKind.CHANNEL } ?: card
         dial = line?.let { all -> (if (all.any { it.id == channel.id }) all else listOf(channel) + Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL && it.id != channel.id }).distinctBy { it.id } }
         enter(channel) { director.watch(channel) }
         banner.show(airing(), stays = !director.onAir)
@@ -213,11 +213,11 @@ class Viewer(private val home: Home, private val director: Director, private val
         Hub.main.removeCallbacks(seen)
         Hub.main.postDelayed(seen, SEEN_MS)
     }
-    private val seen = Runnable { on?.let { c -> Hub.ferry.ask("Recently watched", { it.watched(FerryCards.channel(c)) }) } }
+    private val seen = Runnable { on?.let { c -> Hub.live.ask("Recently watched", { it.watched(LiveCards.channel(c)) }) } }
 
     // What there is to say about it.
 
-    private fun station(card: Card): Station? = desk.station(FerryCards.channel(card))
+    private fun station(card: Card): Station? = desk.station(LiveCards.channel(card))
 
     /** What a channel has on now, as far as that's known, and whatever is after it. */
     private fun listed(card: Card, at: Long = System.currentTimeMillis()): Pair<Show?, Show?> {
@@ -225,7 +225,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         val row = s?.let(desk.nav::row).orEmpty()
         val i = row.indexOfFirst { at in it.start until it.stop }
         if (i >= 0) return row[i] to row.getOrNull(i + 1)
-        val known = Hub.ferry.known(card)
+        val known = Hub.live.known(card)
         return known.firstOrNull { at in it.start until it.stop }?.let { Show(it.title, it.start, it.stop) } to known.firstOrNull { it.start > at }?.let { Show(it.title, it.start, it.stop) }
     }
 
@@ -285,7 +285,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     private fun swap() {
         val to = before ?: return banner.show(airing(), "There\u2019s no channel to go back to yet")
         dial?.let { l -> if (l.none { it.id == to.id }) dial = null }
-        if (dial == null) desk.nav.find(FerryCards.channel(to))
+        if (dial == null) desk.nav.find(LiveCards.channel(to))
         change(to)
     }
 
@@ -306,7 +306,7 @@ class Viewer(private val home: Home, private val director: Director, private val
             page.note = "There\u2019s no channel $n in this list"
             return
         }
-        Hub.ferry.ask("Channel $n", { it.numbered(n) }) { s ->
+        Hub.live.ask("Channel $n", { it.numbered(n) }) { s ->
             if (!full) return@ask
             if (s == null) return@ask banner.show(airing(), "There\u2019s no channel $n")
             dial = null
@@ -386,7 +386,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         val line = dial
         val (all, at) = if (line != null) line.map(::fresh) to line.indexOfFirst { it.id == now.id } else {
             val nav = desk.nav
-            val i = nav.rows.indexOfFirst { it.id == FerryCards.channel(now) }.coerceAtLeast(0)
+            val i = nav.rows.indexOfFirst { it.id == LiveCards.channel(now) }.coerceAtLeast(0)
             val start = (i - NEAR).coerceAtLeast(0)
             nav.rows.subList(start, minOf(nav.rows.size, i + NEAR * 2)).map { desk.card(it) } to i - start
         }
@@ -458,7 +458,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     private fun streams() {
         val c = on ?: return
         panel.show("streams", "Streams", listOf(Choice("wait", "One moment")))
-        Hub.ferry.ask("A channel's streams", { it.feeds(FerryCards.channel(c)) }) { all ->
+        Hub.live.ask("A channel's streams", { it.feeds(LiveCards.channel(c)) }) { all ->
             if (panel.kind != "streams" || on?.id != c.id) return@ask
             val playing = live.playing
             panel.show("streams", "Streams", feeds(all.orEmpty(), playing), all.orEmpty().indexOfFirst { it.id == playing }.coerceAtLeast(0) + if (all.orEmpty().any { it.picked }) 1 else 0)
@@ -469,9 +469,9 @@ class Viewer(private val home: Home, private val director: Director, private val
         all.map { f -> Choice(f.id, f.name, listOfNotNull(f.quality, if (f.picked) "your pick" else if (f.best) "the best" else null, if (f.archive) "keeps what it has shown" else null).joinToString(" \u00b7 "), on = if (playing != null) f.id == playing else f.picked) }
 
     /** Has a channel start from [stream] from now on, and puts it on. Null is whichever is best. */
-    private fun pick(card: Card, stream: String?) = Hub.ferry.ask("A channel's stream", { it.pick(FerryCards.channel(card), stream) }) { if (on?.id == card.id && !page.open) { live.stop(); director.watch(card); banner.show(airing(), stays = true) } }
+    private fun pick(card: Card, stream: String?) = Hub.live.ask("A channel's stream", { it.pick(LiveCards.channel(card), stream) }) { if (on?.id == card.id && !page.open) { live.stop(); director.watch(card); banner.show(airing(), stays = true) } }
 
-    private fun star(s: Station) = Hub.ferry.altered("Your channels", { it.star(s.id, !s.star) }) {
+    private fun star(s: Station) = Hub.live.altered("Your channels", { it.star(s.id, !s.star) }) {
         val said = if (s.star) "${s.name} is off your channels" else "${s.name} is one of your channels"
         if (full) banner.show(airing(), said) else home.say(said)
     }
@@ -500,7 +500,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     fun lasting() {
         Hub.main.removeCallbacks(still)
         Hub.main.removeCallbacks(gone)
-        val hours = Hub.ferry.patience
+        val hours = Hub.live.patience
         if (on != null && hours > 0) Hub.main.postDelayed(still, hours * 3_600_000L)
     }
 
@@ -511,7 +511,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         if (page.open) return
         val from = on ?: home.highlighted()
         tidy()
-        desk.open(from?.let(FerryCards::channel))
+        desk.open(from?.let(LiveCards::channel))
         page.show()
         views.corner.away()
         views.lines.clear()
@@ -552,7 +552,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         if (page.open) { page.lay(); peek() }
         mark()
         if (full) banner.change(airing())
-        if (others.open && dial == null) { val i = desk.nav.rows.indexOfFirst { it.id == FerryCards.channel(on ?: return) }.coerceAtLeast(0); others.change(desk.nav.rows.subList((i - NEAR).coerceAtLeast(0), minOf(desk.nav.rows.size, i + NEAR * 2)).map { desk.card(it) }) }
+        if (others.open && dial == null) { val i = desk.nav.rows.indexOfFirst { it.id == LiveCards.channel(on ?: return) }.coerceAtLeast(0); others.change(desk.nav.rows.subList((i - NEAR).coerceAtLeast(0), minOf(desk.nav.rows.size, i + NEAR * 2)).map { desk.card(it) }) }
     }
 
     /** True if the highlight moved. */
@@ -577,7 +577,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         if (long) return about(s)
         val show = nav.show
         val card = desk.card(s)
-        when (nav.words.does(show, s, System.currentTimeMillis(), if (show == null) GuideWords.Bell.NONE else Hub.ferry.bell(s.id, show.start))) {
+        when (nav.words.does(show, s, System.currentTimeMillis(), if (show == null) GuideWords.Bell.NONE else Hub.live.bell(s.id, show.start))) {
             GuideWords.Does.WATCH -> { if (on?.id == card.id && live.tape == null) { if (small) { page.close(); grow() } else shut() } else watch(card) }
             GuideWords.Does.REPLAY -> replay(card, show!!)
             GuideWords.Does.REMIND -> remind(card, show!!, on = true, every = false)
@@ -588,7 +588,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     }
 
     private fun remind(card: Card, show: Show, on: Boolean, every: Boolean) =
-        Hub.ferry.remind(card, show.start, on, every) { ok -> page.fresh(); if (!ok) home.say("That didn\u2019t work. Try it again in a moment.") }
+        Hub.live.remind(card, show.start, on, every) { ok -> page.fresh(); if (!ok) home.say("That didn\u2019t work. Try it again in a moment.") }
 
     /** Every other button, while the guide is open. */
     fun key(e: KeyEvent): Boolean {
@@ -615,7 +615,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     // Lists over the guide: a channel's own, and the provider's.
 
     /** Everything there is to do with [card], which is a channel, from the menus. */
-    fun about(card: Card) = about(station(card) ?: Station(FerryCards.channel(card), 0, card.big.ifEmpty { card.title }, card.logo, star = Hub.cards(Hub.LIVE).any { it.id == card.id }))
+    fun about(card: Card) = about(station(card) ?: Station(LiveCards.channel(card), 0, card.big.ifEmpty { card.title }, card.logo, star = Hub.cards(Hub.LIVE).any { it.id == card.id }))
 
     private var subject: Station? = null
     private var evenings = emptyList<Pair<String, Long>>()
@@ -627,7 +627,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         evenings = if (page.open) desk.nav.evenings() else emptyList()
         found = emptyList()
         home.choose("station", s.name, if (s.number > 0) "Channel ${s.number}" else "", station())
-        Hub.ferry.ask("A channel's streams", { it.feeds(s.id) }) { all -> if (subject?.id == s.id && !all.isNullOrEmpty()) { found = all; home.choose("station", s.name, if (s.number > 0) "Channel ${s.number}" else "", station(), -1) } }
+        Hub.live.ask("A channel's streams", { it.feeds(s.id) }) { all -> if (subject?.id == s.id && !all.isNullOrEmpty()) { found = all; home.choose("station", s.name, if (s.number > 0) "Channel ${s.number}" else "", station(), -1) } }
     }
 
     private fun station(): List<Choice> = subject?.let { s -> listOfNotNull(
@@ -655,7 +655,7 @@ class Viewer(private val home: Home, private val director: Director, private val
             }
             "evening" -> { home.chosen(); evenings.getOrNull(id.toIntOrNull() ?: -1)?.let { desk.goTo(it.second); moved() } }
             "feed" -> { home.chosen(); s?.let { st -> pick(desk.card(st), id.ifEmpty { null }) } }
-            "hide" -> { home.chosen(); if (id == "hide" && s != null) { if (on?.let(FerryCards::channel) == s.id) leave(); Hub.ferry.altered("Hiding a channel", { it.hide(s.id, true) }) { home.say("${s.name} is hidden") } } }
+            "hide" -> { home.chosen(); if (id == "hide" && s != null) { if (on?.let(LiveCards::channel) == s.id) leave(); Hub.live.altered("Hiding a channel", { it.hide(s.id, true) }) { home.say("${s.name} is hidden") } } }
             "sources" -> { if (id == "wait") return true; home.chosen(); theirs.firstOrNull { it.id == id }?.let { desk.look(it); moved() } }
             else -> return false
         }

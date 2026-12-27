@@ -120,7 +120,7 @@ class SiloLink(private val context: Context) {
         Hub.lay(Hub.CARRY_ON, rows?.carry.orEmpty(), save = null)
         Hub.lay(Hub.LIBRARY, rows?.library.orEmpty(), save = null)
         Hub.apps.present()
-        Hub.ferry.tick()
+        Hub.live.tick()
         Hub.changed()
         if (who != null && rows == null) restore()
     }

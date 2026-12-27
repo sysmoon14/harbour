@@ -300,7 +300,7 @@ class Chooser(context: Context) : Layer(context) {
         private const val ROW = Rail.H + 24f
         private const val LINE = 92f
         /** Lines of a list there's room for under its name. */
-        private const val FIT = 9
+        private const val FIT = 8
         const val PIN = 4
         private val PAD = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back")
     }

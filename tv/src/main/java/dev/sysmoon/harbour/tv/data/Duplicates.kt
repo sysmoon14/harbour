@@ -4,7 +4,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Providers often list one channel several times: "Disney Jr. FHD (1080p)", "… HD (720p)",
- * "… SD (576p)", plus "backup" feeds. Ferry folds these into one guide row that plays the best
+ * "… SD (576p)", plus "backup" feeds. These are folded into one guide row that plays the best
  * stream and keeps the rest as fallbacks.
  *
  * Quality is read from the channel name, the only signal a playlist gives before a stream is

@@ -1,0 +1,196 @@
+package dev.sysmoon.harbour.setup
+
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.bg.Live
+import dev.sysmoon.harbour.core.LiveCards
+import dev.sysmoon.harbour.link.Ferry
+import dev.sysmoon.harbour.link.Follow
+import dev.sysmoon.harbour.link.FrontDoor
+import dev.sysmoon.harbour.link.HttpFailure
+import dev.sysmoon.harbour.link.OwnTv
+import dev.sysmoon.harbour.link.Stage
+import dev.sysmoon.harbour.tv.Adopted
+import dev.sysmoon.harbour.tv.Backup
+import dev.sysmoon.harbour.tv.GuideJobs
+import dev.sysmoon.harbour.tv.Tv
+import dev.sysmoon.harbour.tv.everyStream
+import dev.sysmoon.harbour.tv.everyGroup
+import dev.sysmoon.harbour.tv.sayGoals
+import dev.sysmoon.harbour.tv.support
+import dev.sysmoon.harbour.tv.askAfter
+import dev.sysmoon.harbour.tv.playlists
+import dev.sysmoon.harbour.tv.adopt
+import dev.sysmoon.harbour.tv.again
+import dev.sysmoon.harbour.tv.before
+import dev.sysmoon.harbour.tv.cancel
+import dev.sysmoon.harbour.tv.categories
+import dev.sysmoon.harbour.tv.clubs
+import dev.sysmoon.harbour.tv.export
+import dev.sysmoon.harbour.tv.follow
+import dev.sysmoon.harbour.tv.forget
+import dev.sysmoon.harbour.tv.hidden
+import dev.sysmoon.harbour.tv.hide
+import dev.sysmoon.harbour.tv.inList
+import dev.sysmoon.harbour.tv.laySky
+import dev.sysmoon.harbour.tv.lookAtSky
+import dev.sysmoon.harbour.tv.mergeDuplicates
+import dev.sysmoon.harbour.tv.needsLogin
+import dev.sysmoon.harbour.tv.order
+import dev.sysmoon.harbour.tv.placeSky
+import dev.sysmoon.harbour.tv.remove
+import dev.sysmoon.harbour.tv.save
+import dev.sysmoon.harbour.tv.search
+import dev.sysmoon.harbour.tv.star
+import dev.sysmoon.harbour.tv.undo
+import dev.sysmoon.harbour.tv.useFeeds
+import dev.sysmoon.harbour.tv.useGroups
+import dev.sysmoon.harbour.tv.useSportsGuides
+import dev.sysmoon.harbour.tv.data.BbcIplayer
+import dev.sysmoon.harbour.tv.data.ChannelEntity
+import dev.sysmoon.harbour.tv.data.Competition
+import dev.sysmoon.harbour.tv.data.SkyLineup
+import dev.sysmoon.harbour.tv.data.SourceEntity
+import dev.sysmoon.harbour.tv.data.SourceType
+import dev.sysmoon.harbour.tv.data.StreamQuality
+import dev.sysmoon.harbour.tv.data.displayName
+import dev.sysmoon.harbour.tv.data.shownNumber
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Something to tell whoever asked, just as it is. */
+class Said(message: String) : Exception(message)
+
+/**
+ * Setting up live TV, for the phone page and the command line: everything under /api/tv. Logins go in and never come out, but for a
+ * backup that was asked for with them. What takes a while is only begun here, and [state] says how it's going.
+ */
+class LiveActions {
+    private val own: OwnTv get() = Hub.live.own
+
+    fun route(path: String, o: JSONObject): JSONObject = try {
+        when (path) {
+            // Asked by another TV, and not by a phone.
+            "/meet" -> JSONObject().put("token", Follow.welcome(o.getString("name"))).put("name", Follow.name).put("playlists", own.ask { playlists().size })
+            "/ferry" -> {
+                if (o.has("pin")) Ferry.pair(o.getString("pin").trim())
+                done(own.ask { own.bring() })
+            }
+            else -> own.ask { act(path, o) }
+        }
+    } catch (e: HttpFailure) {
+        throw Said(if (path == "/ferry" && e.code in 401..403) "That isn\u2019t the PIN on Ferry\u2019s settings screen" else e.message.orEmpty())
+    } catch (e: java.io.IOException) {
+        throw Said(if (path == "/ferry") "Ferry isn\u2019t answering. Open it on this TV, and try again." else e.message.orEmpty())
+    } catch (e: IllegalArgumentException) { throw Said(tell(e)) } catch (e: IllegalStateException) { throw Said(tell(e)) }
+
+    private fun tell(e: Exception) = e.message.orEmpty().ifEmpty { "That didn\u2019t work" }.replaceFirstChar { it.uppercase() }
+
+    private suspend fun Tv.act(path: String, o: JSONObject): JSONObject {
+        when (path) {
+            "" -> lookAtSky()
+            "/source" -> {
+                fun said(key: String) = if (o.isNull(key)) null else o.optString(key)
+                save(SourceEntity(id = o.optLong("id"), name = o.getString("name"), type = SourceType.valueOf(o.getString("type")), url = o.optString("url"), username = said("username"),
+                    password = said("password"), epgUrl = said("epgUrl"), refreshHours = o.optInt("hours", 12)))
+            }
+            "/source/remove" -> remove(o.getLong("id"))
+            "/source/refresh" -> again(if (o.has("id")) o.getLong("id") else null)
+            // Every group there is, or which of them to use and which have a list of their own.
+            "/groups" -> {
+                if (o.has("use")) useGroups(o.names("use").toSet(), o.names("own").toSet())
+                val hidden = settings.hiddenGroups()
+                val extra = settings.skyExtraGroups()
+                return JSONObject().put("sky", settings.skyLayout()).put("groups", JSONArray(everyGroup().map { JSONObject().put("name", it.name).put("count", it.count).put("use", it.name !in hidden).put("own", it.name in extra) }))
+            }
+            "/channels" -> search(o.optString("q"), o.optString("group"), PAGE, o.optInt("from")).let { (total, some) -> return JSONObject().put("total", total).put("channels", JSONArray(some.map(::channel))) }
+            "/channel" -> {
+                val id = o.getString("id")
+                if (o.has("star")) star(id, o.getBoolean("star"))
+                if (o.has("hide")) hide(id, o.getBoolean("hide"))
+                Hub.main.post { Hub.live.changed() }
+                return JSONObject().put("channel", channel(id)?.let(::channel))
+            }
+            "/play" -> { val id = o.getString("id"); requireNotNull(channel(id)) { "that channel isn\u2019t here any more" }; Hub.main.post { FrontDoor.follow(Hub.app, LiveCards.CHANNEL + android.net.Uri.encode(id)) }; return JSONObject() }
+            "/order" -> { order(o.names("ids")); Hub.main.post { Hub.live.changed() } }
+            // A provider's lists just as it sends them, or what's in one, or any stream by part of its name.
+            "/lists" -> return if (o.has("list")) JSONObject().put("streams", JSONArray(inList(o.getString("list")).take(MOST).map(::stream)))
+                else if (o.has("q")) JSONObject().put("streams", JSONArray(if (o.getString("q").trim().length < 2) emptyList<Any>() else everyStream(o.getString("q").trim(), 100).map(::stream)))
+                else JSONObject().put("lists", JSONArray(categories().map { JSONObject().put("id", it.id).put("name", it.name).put("count", it.count) }))
+            "/sky" -> laySky(o.getBoolean("on"), o.optInt("region"))
+            "/sky/pick" -> placeSky(o.getInt("number"), if (o.isNull("id")) null else o.getString("id"))
+            "/options" -> {
+                if (o.has("merge")) mergeDuplicates(o.getBoolean("merge"))
+                if (o.has("sports")) useSportsGuides(o.getBoolean("sports"))
+                if (o.has("feeds")) useFeeds(o.names("feeds"))
+                if (o.has("idle")) askAfter(o.getInt("idle"))
+                if (o.has("competitions")) follow(o.names("competitions"))
+                if (o.has("teams")) support(o.names("teams"))
+                if (o.has("goals")) sayGoals(o.getBoolean("goals"))
+                if (o.has("behind")) Hub.main.post { Live.on = o.getBoolean("behind") }
+            }
+            "/gaps" -> guide.start(GuideJobs(gaps = true))
+            "/teams" -> return JSONObject().put("teams", JSONArray(clubs().map { JSONObject().put("id", it.id).put("name", it.name) }))
+            "/reminders" -> { if (o.has("cancel")) cancel(o.getString("cancel")); if (o.has("forget")) forget(o.getString("forget")); Hub.main.post { Hub.live.changed() } }
+            "/backup" -> return JSONObject(Backup.write(export(Follow.name, logins = o.optBoolean("logins"))))
+            "/restore" -> return done(adopt(try { Backup.read(o.getJSONObject("setup").toString()) } catch (e: IllegalArgumentException) { throw IllegalArgumentException("that isn\u2019t a backup of live TV") }))
+            "/undo" -> return done(undo())
+            "/follow" -> when {
+                o.has("url") -> Follow.begin(this, o.getString("url"), o.getString("pin"))
+                o.optBoolean("stop") -> Follow.stop()
+                o.optBoolean("now") -> Follow.look(this)
+            }
+            "/followers" -> Follow.dismiss(o.getString("remove"))
+            else -> throw IllegalArgumentException("Unknown request")
+        }
+        return state()
+    }
+
+    private fun JSONObject.names(key: String) = optJSONArray(key).let { a -> if (a == null) emptyList() else List(a.length()) { a.getString(it) } }
+
+    private fun done(a: Adopted) = own.ask { state() }.put("did", listOfNotNull(
+        if (a.playlists == 1) "One playlist is set up here" else "${a.playlists} playlists are set up here",
+        if (a.loading > 0) "its channels are on their way".let { if (a.loading > 1) "their channels are on their way" else it } else null,
+        if (a.removed > 0) "${a.removed} that ${if (a.removed == 1) "was" else "were"} here before ${if (a.removed == 1) "has" else "have"} gone" else null,
+    ).joinToString(", ") + "." + if (a.needLogin.isEmpty()) "" else " Enter the link or login for ${a.needLogin.joinToString(" and ")} to go on.")
+
+    private fun channel(c: ChannelEntity) = JSONObject().put("id", c.id).put("name", c.displayName).put("number", c.shownNumber).put("group", c.groupTitle).put("star", c.favourite).put("hide", c.hidden).put("streams", c.streamCount)
+    /** Exactly that one, which is what a provider's own list is for. */
+    private fun stream(c: ChannelEntity) = JSONObject().put("id", Tv.EXACTLY + c.id).put("name", c.name).put("group", c.groupTitle).put("quality", StreamQuality.parse(c.name).label).put("spare", c.primaryId != null).put("hide", c.hidden)
+
+    private suspend fun Tv.state(): JSONObject {
+        val now = guide.underway()
+        val next = guide.waiting()
+        val report = repository.skyReport
+        val gaps = repository.gapReport
+        val before = before()
+        val chosen = settings.competitions()
+        return JSONObject()
+            .put("tv", Follow.name).put("stage", own.stage.name).put("note", own.note)
+            .put("busy", !now.none || own.stage == Stage.MOVING)
+            .put("sources", JSONArray(playlists().map { s ->
+                JSONObject().put("id", s.id).put("name", s.name).put("type", s.type.name).put("url", s.url).put("username", s.username).put("password", !s.password.isNullOrEmpty()).put("epgUrl", s.epgUrl).put("hours", s.refreshHours)
+                    .put("at", s.lastRefreshed).put("error", s.lastError).put("count", s.channelCount).put("needs", s.needsLogin).put("busy", s.id in now.sources || s.id in now.guides).put("waiting", s.id in next.sources || s.id in next.guides)
+            }))
+            .put("regions", JSONArray(BbcIplayer.REGIONS.values.map { JSONObject().put("id", it.id).put("label", it.label) }))
+            .put("sky", JSONObject().put("on", settings.skyLayout()).put("region", settings.skyRegion()).put("regions", JSONArray(SkyLineup.REGIONS.map { (id, name) -> JSONObject().put("id", id).put("label", name) }))
+                .put("matched", report?.matched ?: 0).put("total", report?.total ?: 0).put("error", report?.error).put("busy", now.sky || now.sources.isNotEmpty())
+                .put("missing", JSONArray(report?.unmatched.orEmpty().map { JSONObject().put("number", it.number).put("title", it.title).put("section", it.section) }))
+                .put("notes", JSONArray(report?.notes.orEmpty().map { JSONObject().put("number", it.number).put("title", it.title).put("channel", it.channel).put("how", it.how) }))
+                .put("picked", JSONArray(settings.skyOverrides().keys.sorted())))
+            .put("options", JSONObject().put("merge", settings.mergeDuplicates()).put("sports", settings.sportsGuides()).put("feeds", JSONArray(settings.backupEpgUrls())).put("idle", settings.idleStopHours()).put("behind", Live.on))
+            .put("gaps", JSONObject().put("busy", now.gaps || now.sources.isNotEmpty()).apply { if (gaps != null) put("missing", gaps.missing).put("sky", gaps.fromSky).put("feeds", gaps.fromBackup).put("sports", gaps.fromSportsGuides).put("errors", JSONArray(gaps.errors)).put("at", gaps.at) })
+            .put("football", JSONObject().put("goals", settings.goalAlerts.first()).put("teams", JSONArray(settings.myTeams.first())).put("competitions", JSONArray(Competition.entries.map { JSONObject().put("id", it.name).put("label", it.label).put("area", it.area.label).put("on", it.name in chosen) })))
+            .put("mine", JSONArray(favourites().map(::channel))).put("hidden", JSONArray(hidden().map(::channel)))
+            .put("reminders", JSONArray(reminders.reminders.value.map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName).put("start", it.start).put("every", it.rule != null) }))
+            .put("rules", JSONArray(rules.rules.value.map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName) }))
+            .put("undo", before?.let { JSONObject().put("at", it.at).put("from", it.from) })
+            .put("follow", JSONObject().put("name", Follow.leader).put("url", Follow.url).put("at", Follow.at).put("trouble", Follow.trouble).put("followers", JSONArray(Follow.followers.map { JSONObject().put("id", it.id).put("name", it.name) })))
+            .put("ferry", JSONObject().put("here", Ferry.installed).put("paired", Ferry.paired).put("with", Hub.prefs.getString(OwnTv.WITH, "")))
+    }
+
+    private companion object {
+        const val PAGE = 100
+        const val MOST = 1_000
+    }
+}

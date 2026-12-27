@@ -12,7 +12,7 @@ import dev.sysmoon.harbour.bg.Backdrop
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Chip
-import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.House
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.link.Art
@@ -62,12 +62,14 @@ class ScreensTest {
     private fun <T : View> find(v: View, type: Class<T>): T = seek(v, type)!!
     private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
 
+    private fun said(root: View) = find(root, dev.sysmoon.harbour.ui.Toast::class.java).let { v -> v.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(v) as String }
+
     private fun fill() {
         Hub.put(Hub.CARRY_ON, listOf(
             Card("movie:1", CardKind.TITLE, "The Grinch", "Silo", "2018 \u00b7 1 h 6 min left", "OK carries on", progress = .23f, target = "movie:1", position = 1199.4),
             Card("ep:1", CardKind.TITLE, "Bluey", "Silo", "Series 3, episode 22 \u00b7 Whale Watching", "OK carries on", progress = .6f, target = "ep:1"),
             Card("ep:2", CardKind.TITLE, "A title long enough that it has to be cut short somewhere near the edge", "Silo", "Series 1, episode 1", target = "ep:2")))
-        Hub.put(Hub.LIVE, FerryCards.on(FerryCards.favourites("""[{"id":"1","name":"BBC One","tvgId":"BBCOne.uk"},{"id":"2","name":"Channel 4","tvgId":"C4.uk"}]"""), mapOf("ferry:1" to FerryCards.Showing("The evening news", 0, 100, "", 0), "ferry:2" to FerryCards.Showing("A quiz", 40, 100, "", 0)), 70) { "21:30" } + FerryCards.links)
+        Hub.put(Hub.LIVE, LiveCards.on(Wired.cards("""[{"id":"1","name":"BBC One","tvgId":"BBCOne.uk"},{"id":"2","name":"Channel 4","tvgId":"C4.uk"}]"""), mapOf("live:1" to LiveCards.Showing("The evening news", 0, 100, "", 0), "live:2" to LiveCards.Showing("A quiz", 40, 100, "", 0)), 70) { "21:30" } + LiveCards.links)
         Hub.prefs.edit().putString("ha.room", "Den").commit()
         Hub.house.heard(listOf("""{"entity_id":"light.den_lamp","state":"on","attributes":{"friendly_name":"Den Lamp","brightness":102,"supported_color_modes":["color_temp"]}}""",
             """{"entity_id":"light.den_ceiling","state":"off","attributes":{"friendly_name":"Den Ceiling"}}""",
@@ -121,10 +123,10 @@ class ScreensTest {
         a.key(KeyEvent.KEYCODE_DPAD_UP); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_DOWN)
         shot(root, "live")
         a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
-        assertNull("a release without a press does nothing", shadowOf(a).nextStartedActivity)
+        assertEquals("a release without a press does nothing", "", said(root))
         a.key(KeyEvent.KEYCODE_DPAD_CENTER)
-        val sent = shadowOf(a).nextStartedActivity
-        assertEquals("ferry://channel/1?tvg=BBCOne.uk", sent.dataString); assertEquals("dev.sysmoon.ferry", sent.`package`)
+        assertEquals("the TV has only just come on", "Live TV is starting. Try again in a moment.", said(root))
+        assertNull(shadowOf(a).nextStartedActivity)
         looper.idleFor(Duration.ofMinutes(5))
         shot(root, "rest")
         a.key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -137,16 +139,14 @@ class ScreensTest {
         val a = c.get(); val root = a.window.decorView
         scene(root); fill()
         fun one(id: Int, name: String, on: String, match: String = "") = """{"channel":{"id":"$id","name":"$name","tvgId":"c$id","logo":null},"now":{"id":"$id","title":"$on","start":0,"stop":${100 + id * 7},"next":null,"nextStop":null},"match":${if (match.isEmpty()) "null" else "\"$match\""},"competition":${if (match.isEmpty()) "null" else "\"Premier League\""}}"""
-        val p = FerryCards.popular("[" + listOf(one(1, "Sky Sports Main Event", "Live: Premier League football", "Leeds v Everton"), one(2, "BBC One", "The evening news"), one(3, "ITV1", "A drama with a long name, part one of two"), one(4, "Channel 4", "A quiz"), one(5, "BBC Two", "Nature"), one(6, "5", "A film")).joinToString(",") + "]")
+        val p = Wired.popular("[" + listOf(one(1, "Sky Sports Main Event", "Live: Premier League football", "Leeds v Everton"), one(2, "BBC One", "The evening news"), one(3, "ITV1", "A drama with a long name, part one of two"), one(4, "Channel 4", "A quiz"), one(5, "BBC Two", "Nature"), one(6, "5", "A film")).joinToString(",") + "]")
         val mine = Hub.cards(Hub.LIVE)
-        Hub.lay(Hub.LIVE, listOf(Row("only", "Your channels", mine), Row("popular", "Popular now", FerryCards.on(p.cards, p.showing, 60) { "21:45" })), save = null)
+        Hub.lay(Hub.LIVE, listOf(Row("only", "Your channels", mine), Row("popular", "Popular now", LiveCards.on(p.cards, p.showing, 60) { "21:45" })), save = null)
         a.key(KeyEvent.KEYCODE_DPAD_UP); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_DOWN)
         shot(root, "live-two")
         a.key(KeyEvent.KEYCODE_DPAD_DOWN)
         shot(root, "live-popular")
         assertFalse(find(root, Dock::class.java).up)
-        a.key(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals("ferry://channel/1?tvg=c1", shadowOf(a).nextStartedActivity.dataString)
         c.pause().stop().destroy()
     }
 

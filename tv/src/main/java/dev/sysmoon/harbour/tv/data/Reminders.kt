@@ -156,7 +156,7 @@ internal fun nextFixtureLook(reminders: List<Reminder>, now: Long): Long = remin
 
 /**
  * When an unanswered reminder goes: [after] past the start, but never less than two minutes after
- * it was first on screen. One that was late to be shown (Ferry was closed, or another was in front)
+ * it was first on screen. One that was late to be shown (the TV was off, or another was in front)
  * used to vanish as it appeared.
  */
 internal fun goneBy(start: Long, firstShown: Long, after: Long): Long = maxOf(start + after, firstShown + 2 * 60_000L)
@@ -189,7 +189,7 @@ internal class DueQueue {
 class ReminderManager(private val settings: Settings, scope: CoroutineScope) {
     val reminders: StateFlow<List<Reminder>> = settings.reminders.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** Fired and not yet shown to anyone: Ferry's own pop-up works through these, or Harbour takes them to say over whatever else is on. */
+    /** Fired and not yet shown to anyone: the notes in the corner work through these. */
     private val queue = DueQueue()
     private val _due = MutableStateFlow<Reminder?>(null)
     val due: StateFlow<Reminder?> = _due.asStateFlow()
@@ -222,7 +222,7 @@ class ReminderManager(private val settings: Settings, scope: CoroutineScope) {
         left to skipping(rules, gone)
     }
 
-    /** Hands over what has fired and is still on. Whoever takes it shows it, so Ferry doesn't ask again. */
+    /** Hands over what has fired and is still on. Whoever takes it shows it, so nobody asks again. */
     fun take(now: Long = System.currentTimeMillis()): List<Reminder> = queue.take(now).also { _due.value = queue.current(now) }
 
     /** Adds or removes a reminder for a match (five minutes before kick-off); true if one is now set. */
@@ -264,7 +264,7 @@ class ReminderManager(private val settings: Settings, scope: CoroutineScope) {
         val startingNow = settings.reminders.first().filter { it.start <= now + it.lead }
         if (startingNow.isEmpty()) return
         settings.updateReminders { list -> list.filterNot { r -> startingNow.any { it.key == r.key } } }
-        // Only remind about programmes still on (Ferry may have been off when one started).
+        // Only remind about programmes still on (the TV may have been off when one started).
         val on = startingNow.filter { it.stop > now }.sortedBy { it.start }
         if (on.isEmpty()) return
         queue.add(on)

@@ -111,31 +111,29 @@ class WantedTest {
 
     @Test fun `a programme says where and when`() {
         val t = at(24, 20, 30)
-        val found = FerryCards.found("""[{"channel":{"id":"a/b","name":"Dave","tvgId":"dave.uk","logo":"https://l/d.png"},"title":"Top Gear","start":${at(24, 20)},"stop":${at(24, 21)},"reminder":false},
-            {"channel":{"id":"two","name":"BBC Two","tvgId":null,"logo":null},"title":"Top Gear","start":${at(24, 23)},"stop":${at(25, 0)},"reminder":true}]""")
+        val found = listOf(LiveCards.Found(LiveCards.channel(0, "a/b", "Dave", "https://l/d.png"), "Top Gear", at(24, 20), at(24, 21)), LiveCards.Found(LiveCards.channel(1, "two", "BBC Two", null), "Top Gear", at(24, 23), at(25, 0), bell = true))
         val (on, later) = found.map { it.card(t, zone) }
         assertEquals("Dave \u00b7 until 21:00", on.meta); assertEquals(.5f, on.progress); assertEquals("Top Gear", on.now); assertEquals("Dave", on.big)
-        assertEquals("ferry://channel/a%2Fb?tvg=dave.uk", on.target); assertEquals("a/b", FerryCards.channel(on)); assertEquals("https://l/d.png", on.logo)
+        assertEquals("a/b", LiveCards.channel(on)); assertEquals("https://l/d.png", on.logo)
         assertEquals("BBC Two \u00b7 today at 23:00", later.meta); assertEquals("23:00 Top Gear", later.now); assertEquals(Sign.BELL, later.mark); assertEquals(-1f, later.progress)
         assertTrue(on.id != later.id)
-        val twice = FerryCards.found("""[{"channel":{"id":"x","name":"X"},"title":"A","start":1,"stop":2},{"channel":{"id":"x","name":"X"},"title":"B","start":2,"stop":3}]""")
-        assertEquals("a channel is one colour", twice[0].channel.colour, twice[1].channel.colour)
         fun said(start: Long) = found[1].copy(start = start, stop = start + 3_600_000).card(t, zone).let { it.meta.substringAfter("\u00b7 ") to it.now }
         assertEquals("tomorrow at 00:30" to "Fri 00:30 Top Gear", said(at(25, 0, 30)))
         assertEquals("Tuesday at 21:00" to "Tue 21:00 Top Gear", said(at(29, 21)))
         assertEquals("Thursday 31 December at 21:00" to "31 Dec Top Gear", said(at(31, 21)))
     }
 
-    @Test fun `a channel's own card is known by the same name`() = assertEquals("x:1", FerryCards.channel(Card("ferry:x:1", CardKind.CHANNEL, "X", "Ferry")))
+    @Test fun `a channel's own card is known by the same name`() = assertEquals("x:1", LiveCards.channel(Card("live:x:1", CardKind.CHANNEL, "X", LiveCards.SOURCE)))
 
     // Reminders.
 
     @Test fun `a channel says when there's a reminder for it`() {
         val clock = { t: Long -> "T${(t - now) / 60_000}" }
-        val card = Card("ferry:1", CardKind.CHANNEL, "Sport One", "Ferry", meta = "The Build-up", hint = "OK tunes in")
-        val link = FerryCards.links[0]
-        val bells = FerryCards.bells("""[{"channelId":"1","channel":"Sport One","title":"Later still","start":${now + 7_200_000},"stop":${now + 9_000_000},"fixtureId":null},{"channelId":"1","channel":"Sport One","title":"City v Rovers","start":${now + 3_600_000},"stop":${now + 7_200_000}},{"channelId":"","channel":"Premier League","title":"A match","start":${now + 60_000},"stop":${now + 9_000_000},"fixtureId":"77"}]""")
-        val (a, b, c) = FerryCards.ring(listOf(card, card.copy(id = "ferry:2"), link), bells, now, clock)
+        val card = Card("live:1", CardKind.CHANNEL, "Sport One", LiveCards.SOURCE, meta = "The Build-up", hint = "OK tunes in")
+        val link = LiveCards.links[0]
+        val bells = listOf(LiveCards.Bell("1", "Sport One", "Later still", now + 7_200_000, now + 9_000_000), LiveCards.Bell("1", "Sport One", "City v Rovers", now + 3_600_000, now + 7_200_000),
+            LiveCards.Bell("", "Premier League", "A match", now + 60_000, now + 9_000_000, match = "77"))
+        val (a, b, c) = LiveCards.ring(listOf(card, card.copy(id = "live:2"), link), bells, now, clock)
         assertEquals(Sign.BELL, a.mark); assertEquals("The Build-up \u00b7 City v Rovers at T60", a.meta); assertTrue("Hold OK" in a.hint)
         assertEquals(Sign.NONE, b.mark); assertEquals("The Build-up", b.meta)
         assertEquals(link, c)
@@ -143,19 +141,18 @@ class WantedTest {
 
     @Test fun `a reminder says how long there is, and opens the right thing`() {
         val clock = { _: Long -> "21:00" }
-        fun said(ms: Long, match: String = "") = FerryCards.Bell("a b", "Sport One", "City v Rovers", now + ms, now + 7_200_000, match).notice(now, clock)
+        fun said(ms: Long, match: String = "") = LiveCards.Bell("a b", "Sport One", "City v Rovers", now + ms, now + 7_200_000, match).notice(now, clock)
         assertEquals("In 2 minutes on Sport One", said(120_000).message); assertEquals("In 2 minutes on Sport One", said(108_000).message)
         assertEquals("In 1 minute on Sport One", said(45_000).message); assertEquals("Starting now on Sport One", said(5_000).message); assertEquals("Starting now on Sport One", said(-60_000).message)
         assertEquals("the TV was off", "Started at 21:00 on Sport One", said(-600_000).message)
-        assertEquals("ferry://channel/a%20b", said(0).opens); assertTrue(said(0).bell)
-        said(300_000, "77").let { assertEquals("In 5 minutes, Sport One", it.message); assertEquals("ferry://football/77", it.opens) }
+        assertEquals(LiveCards.CHANNEL + "a%20b", said(0).opens); assertTrue(said(0).bell)
+        said(300_000, "77").let { assertEquals("In 5 minutes, Sport One", it.message); assertEquals(LiveCards.MATCH + "77", it.opens) }
     }
 
     @Test fun `what's already known about a channel is there at once`() {
-        val s = FerryCards.Showing("The Build-up", now - 60_000, now + 60_000, "City v Rovers", now + 600_000)
-        assertEquals(listOf("The Build-up", "City v Rovers"), FerryCards.known(s, now).map { it.title })
-        assertEquals(listOf("City v Rovers"), FerryCards.known(s, now + 120_000).map { it.title })
-        assertTrue(FerryCards.known(null, now).isEmpty())
-        assertEquals(listOf(true, false), FerryCards.later("""[{"title":"A","start":1,"stop":2,"reminder":true},{"title":"B","start":2,"stop":3}]""").map { it.bell })
+        val s = LiveCards.Showing("The Build-up", now - 60_000, now + 60_000, "City v Rovers", now + 600_000)
+        assertEquals(listOf("The Build-up", "City v Rovers"), LiveCards.known(s, now).map { it.title })
+        assertEquals(listOf("City v Rovers"), LiveCards.known(s, now + 120_000).map { it.title })
+        assertTrue(LiveCards.known(null, now).isEmpty())
     }
 }

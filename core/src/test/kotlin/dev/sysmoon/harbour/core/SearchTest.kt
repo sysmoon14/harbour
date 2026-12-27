@@ -61,7 +61,7 @@ class SearchTest {
     }
 
     @Test fun `channels and apps match on the start of a word`() {
-        val cards = listOf("BBC One", "BBC Two", "ITV1", "Caf\u00e9", "E4", "YouTube").map { Card(it, CardKind.CHANNEL, it, "Ferry") }
+        val cards = listOf("BBC One", "BBC Two", "ITV1", "Caf\u00e9", "E4", "YouTube").map { Card(it, CardKind.CHANNEL, it, LiveCards.SOURCE) }
         fun find(q: String) = Finding.here(q, cards).map { it.title }
         assertEquals(listOf("BBC One", "BBC Two"), find("bb")); assertEquals(listOf("BBC One"), find("bbco"))
         assertEquals(listOf("BBC Two"), find("tw")); assertEquals(listOf("Caf\u00e9"), find("cafe")); assertEquals(listOf("E4"), find("e4"))

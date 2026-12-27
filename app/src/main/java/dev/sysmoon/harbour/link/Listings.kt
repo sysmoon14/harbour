@@ -4,7 +4,7 @@ import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.Dir
-import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Group
 import dev.sysmoon.harbour.core.GuideNav
 import dev.sysmoon.harbour.core.Show
@@ -135,10 +135,10 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
         val now = clock()
         val all = nav.row(s)
         val at = all.indexOfFirst { now in it.start until it.stop }
-        val card = FerryCards.channel(maxOf(i, 0), s.id, s.name, s.tvg, s.logo)
+        val card = LiveCards.channel(maxOf(i, 0), s.id, s.name, s.logo)
         val on = all.getOrNull(at) ?: return card
         val next = all.getOrNull(at + 1)?.takeIf { it.start <= on.stop + 300_000 }
-        return FerryCards.on(listOf(card), mapOf(card.id to FerryCards.Showing(on.title, on.start, on.stop, next?.title.orEmpty(), next?.stop ?: 0)), now, nav.words::clock).single()
+        return LiveCards.on(listOf(card), mapOf(card.id to LiveCards.Showing(on.title, on.start, on.stop, next?.title.orEmpty(), next?.stop ?: 0)), now, nav.words::clock).single()
     }
 
     /** [ask] on a worker, and then what it gives back here. Nothing is asked if by then it's not [still] wanted. */

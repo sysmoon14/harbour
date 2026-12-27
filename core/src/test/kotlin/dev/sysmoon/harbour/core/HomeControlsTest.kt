@@ -106,7 +106,7 @@ class HomeControlsTest {
     }
 
     @Test fun `only a match says what it is above its name`() {
-        assertEquals("", Card("a", CardKind.TITLE, "A Film", "Silo").tag); assertEquals("", Card("a", CardKind.CHANNEL, "Bravo", "Ferry").tag); assertEquals("", Card("a", CardKind.APP, "An app", "App").tag)
+        assertEquals("", Card("a", CardKind.TITLE, "A Film", "Silo").tag); assertEquals("", Card("a", CardKind.CHANNEL, "Bravo", LiveCards.SOURCE).tag); assertEquals("", Card("a", CardKind.APP, "An app", "App").tag)
         assertEquals("Cup", Card("a", CardKind.CHANNEL, "Reds v Blues", "Cup").tag)
     }
 }

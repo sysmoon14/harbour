@@ -79,19 +79,14 @@ class RowsTest {
         assertEquals("kept for next time", shelves, Row.list(Row.json(shelves)))
     }
 
-    @Test fun `a channel opens by its own id, with the guide id for if it has been renamed`() {
-        val cards = FerryCards.favourites("""[{"id":"1f","name":"BBC One","tvgId":"BBC One&HD.uk"},{"id":"a b","name":"Odd","tvgId":null}]""")
-        assertEquals(listOf("ferry://channel/1f?tvg=BBC%20One%26HD.uk", "ferry://channel/a%20b"), cards.map { it.target })
-    }
-
     @Test fun `channels say what's on, and move on by themselves`() {
-        val cards = FerryCards.favourites("""[{"id":"1","name":"One"},{"id":"2","name":"Two"},{"id":"3","name":"Three"}]""") + FerryCards.links
-        val on = FerryCards.showing("""[{"id":"1","title":"News","start":1000,"stop":2000,"next":"Drama","nextStop":4000},{"id":"2","title":"Quiz","start":0,"stop":2000,"next":null,"nextStop":null}]""")
-        fun at(now: Long) = FerryCards.on(cards, on, now) { "t$it" }.map { it.meta to it.progress }
+        val cards = listOf("One", "Two", "Three").mapIndexed { i, n -> LiveCards.channel(i, "${i + 1}", n, null) } + LiveCards.links
+        val on = mapOf("live:1" to LiveCards.Showing("News", 1000, 2000, "Drama", 4000), "live:2" to LiveCards.Showing("Quiz", 0, 2000, "", 0))
+        fun at(now: Long) = LiveCards.on(cards, on, now) { "t$it" }.map { it.meta to it.progress }
         assertEquals(listOf("News \u00b7 until t2000" to .5f, "Quiz \u00b7 until t2000" to .75f, "" to -1f), at(1500).take(3))
-        assertEquals(listOf("News", "Quiz", "", "", ""), FerryCards.on(cards, on, 1500) { "" }.map { it.now })
-        assertEquals("kept for next time", "News", Card.list(Card.json(FerryCards.on(cards, on, 1500) { "" }))[0].now)
-        assertEquals("the links are left alone", FerryCards.links.map { it.meta }, at(1500).drop(3).map { it.first })
+        assertEquals(listOf("News", "Quiz", "", "", ""), LiveCards.on(cards, on, 1500) { "" }.map { it.now })
+        assertEquals("kept for next time", "News", Card.list(Card.json(LiveCards.on(cards, on, 1500) { "" }))[0].now)
+        assertEquals("the links are left alone", LiveCards.links.map { it.meta }, at(1500).drop(3).map { it.first })
         assertEquals(listOf("Drama \u00b7 until t4000" to .5f, "" to -1f), at(3000).take(2))
         assertEquals("" to -1f, at(5000)[0])
     }

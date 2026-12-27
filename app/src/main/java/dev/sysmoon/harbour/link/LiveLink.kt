@@ -1,0 +1,207 @@
+package dev.sysmoon.harbour.link
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import android.util.Log
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.LiveCards
+import dev.sysmoon.harbour.core.GuideWords
+import dev.sysmoon.harbour.core.Row
+import dev.sysmoon.harbour.core.Show
+import dev.sysmoon.harbour.core.Snag
+import dev.sysmoon.harbour.core.Stream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Live TV, as the screens see it: the channels' cards, what's on, reminders, and what to play. */
+class LiveLink {
+    private var at = 0L
+
+    // Main thread.
+    private var cards = emptyList<Card>()
+    private var showing = emptyMap<String, LiveCards.Showing>()
+    private var popular = LiveCards.Popular(emptyList(), emptyMap())
+    private val clock = SimpleDateFormat("HH:mm", Locale.UK)
+    /** The reminders there are. Null until they've been read. */
+    private var bells: List<LiveCards.Bell>? = null
+
+    /** [home] is when you have just come back, perhaps from changing your favourites. */
+    fun refresh(home: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        // Only this programme and the next are known, and a child's are over in ten minutes. So once one ends, it's time to ask again.
+        val over = System.currentTimeMillis().let { t -> (showing.values + popular.showing.values).any { t >= it.stop } }
+        if (!here || (at > 0 && now - at < if (home) 20_000 else if (over) 55_000 else 10 * 60_000)) return tick()
+        at = now
+        // What follows is known already, so nothing waits for the answer.
+        tick()
+        Hub.background("Your channels") {
+            val from = telly
+            val next = try { from.favourites() } catch (e: Exception) {
+                Hub.main.post { at = now - 9 * 60_000 }
+                throw e
+            }
+            // The channels are worth having whatever happens to the rest.
+            val on = runCatching { from.showing() }.getOrDefault(emptyMap())
+            val most = runCatching { from.popular() }.getOrDefault(LiveCards.Popular(emptyList(), emptyMap()))
+            val set = runCatching { from.bells() }.getOrNull()
+            Hub.main.post { if (from !== telly) return@post; cards = next; showing = on; popular = most; bells = set; heard = true; tick(); guide.warm() }
+        }
+    }
+
+    /** Every minute while the home screen is showing: moves the bars along, and asks again before the listings run out. */
+    fun tick() {
+        if (pretend == null && own.stage == Stage.EMPTY) { heard = false; cards = emptyList(); popular = LiveCards.Popular(emptyList(), emptyMap()); return lay(LiveCards.empty) }
+        if (!heard) return
+        val now = System.currentTimeMillis()
+        val mine = LiveCards.row(ringed(LiveCards.on(cards, showing, now, ::at), now))
+        // Only what is still on, and never for a child: what everyone's watching at ten at night isn't for them.
+        val most = if (Hub.silo.young) emptyList() else ringed(LiveCards.on(popular.cards, popular.showing, now, ::at).filter { it.now.isNotEmpty() }, now)
+        Hub.lay(Hub.LIVE, if (most.isEmpty()) listOf(Row("only", "", mine)) else listOf(Row("only", "Your channels", mine), Row(POPULAR, "Popular now", most)), save = null)
+        keep(mine)
+    }
+
+    private fun lay(only: List<Card>) { Hub.lay(Hub.LIVE, listOf(Row("only", "", only)), save = null); keep(only) }
+    /** Popular last night is no use this morning, so only your own are kept for next time. */
+    private fun keep(mine: List<Card>) { if (mine != saved) { saved = mine; Hub.keep(Hub.LIVE, listOf(Row("only", "", mine))) } }
+    /** Something has been said about the channels since they last changed hands. */
+    private var heard = false
+
+    private fun at(t: Long): String = clock.format(Date(t))
+    private fun ringed(cards: List<Card>, now: Long) = bells?.takeIf { !Hub.silo.young }?.let { LiveCards.ring(cards, it, now, ::at) } ?: cards
+
+    // Where it all comes from.
+
+    val own by lazy { OwnTv(Hub.app) }
+    /** Tests have one that only pretends. */
+    internal var pretend: Telly? = null
+    private val telly: Telly get() = pretend ?: own
+    /** There are channels to watch. */
+    val here get() = pretend != null || own.ready
+    /** What to say when there aren't. */
+    val why get() = own.note.ifEmpty {
+        when (own.stage) {
+            Stage.MOVING -> "Your channels are on their way across from Ferry"
+            Stage.LOADING -> "Your channels are downloading. It takes a minute or so."
+            else -> "Live TV is starting. Try again in a moment."
+        }
+    }
+    /** What's in the TV guide. */
+    val guide = Listings({ telly })
+    /** Hours without a press before asking whether anyone is still watching. */
+    val patience get() = if (pretend != null) 1 else own.patience
+
+    /** The channels, the guide or what's set up is different, so everything about them is asked again. */
+    fun changed() { at = 0; refresh(); if (here) guide.refresh() }
+
+    /** Asks something that isn't in a hurry, or does something, and gives back the answer, or null if that went wrong. */
+    fun <T> ask(what: String, ask: (Telly) -> T, then: (T?) -> Unit = {}) = with(Hub.quick) { from ->
+        val got = runCatching { ask(from) }.onFailure { Log.w("Harbour", "$what: ${it.message}") }.getOrNull()
+        Hub.main.post { then(got) }
+    }
+    /** Has [work] ask whoever there is to ask now, whatever has changed by the time it's done. */
+    private fun with(on: java.util.concurrent.Executor, work: (Telly) -> Unit) { val from = telly; on.execute { work(from) } }
+
+    /** Something about a channel is different, so the cards and the guide have to say so. */
+    fun altered(what: String, how: (Telly) -> Unit, then: () -> Unit = {}) = ask(what, how) { at = 0; refresh(); guide.refresh(); then() }
+
+    // Channels playing in Harbour itself.
+
+    /** What to play for a channel, leaving out what has been [tried], or why there is nothing. */
+    fun stream(card: Card, tried: List<String>, chosen: Boolean, still: () -> Boolean, found: (Stream?, Snag?) -> Unit) = with(Hub.tuner) { from ->
+        if (!still()) return@with
+        val (stream, snag) = if (!here) null to Snag.SILENT else try { from.stream(LiveCards.channel(card), tried, chosen) } catch (e: Exception) {
+            Log.w("Harbour", "What to play: ${e.message}")
+            null to Snag.SILENT
+        }
+        Hub.main.post { if (still()) found(stream, snag) }
+    }
+
+    /** What to play for something shown earlier, or null when there's no recording of it. */
+    fun replay(card: Card, show: Show, from: Long, still: () -> Boolean, found: (Stream?) -> Unit) = with(Hub.tuner) { telly ->
+        if (!still()) return@with
+        val stream = runCatching { telly.replay(LiveCards.channel(card), show, from) }.onFailure { Log.w("Harbour", "A recording: ${it.message}") }.getOrNull()
+        Hub.main.post { if (still()) found(stream) }
+    }
+
+    fun follows(card: Card, stop: Long, found: (Show?) -> Unit) = with(Hub.tuner) { from -> val next = runCatching { from.follows(LiveCards.channel(card), stop) }.getOrNull(); Hub.main.post { found(next) } }
+
+    /** The provider hasn't got one it was given, so that one goes down the list for a while. */
+    fun failed(card: Card, stream: Stream) = telly.let { from -> Hub.background("A channel's stream") { from.failed(LiveCards.channel(card), stream.id) } }
+
+    // Reminders.
+
+    /** What is known already about a channel. */
+    fun known(card: Card): List<LiveCards.Later> = ("live:" + LiveCards.channel(card)).let { id -> LiveCards.known(popular.showing[id] ?: showing[id], System.currentTimeMillis()) }
+        .map { p -> p.copy(bell = belled(card, p.start)) }
+
+    private fun belled(card: Card, start: Long) = bells.orEmpty().any { it.id == LiveCards.channel(card) && it.start == start }
+
+    /** The same programmes with the reminders there are now. */
+    fun belled(found: List<LiveCards.Found>) = if (bells == null) found else found.map { it.copy(bell = belled(it.channel, it.start)) }
+
+    /** What is on TV by that name, now and to come. Not for a child, and nothing at all before there are channels. */
+    fun find(text: String, still: () -> Boolean, found: (List<LiveCards.Found>) -> Unit) {
+        if (!here || Hub.silo.young) return
+        with(Hub.tuner) { from ->
+            if (!still()) return@with
+            val list = try { from.find(text) } catch (e: Exception) {
+                Log.w("Harbour", "What's on TV: ${e.message}")
+                emptyList()
+            }
+            Hub.main.post { if (still()) found(list) }
+        }
+    }
+
+    /** What is on a channel now and next. Null when that can't be said. */
+    fun later(card: Card, found: (List<LiveCards.Later>?) -> Unit) = with(Hub.tuner) { from ->
+        val list = if (!here) null else runCatching { from.later(LiveCards.channel(card)) }.onFailure { Log.w("Harbour", "What's on later: ${it.message}") }.getOrNull()
+        Hub.main.post { found(list) }
+    }
+
+    /** Whether there's a reminder for what [id] has at [start]. */
+    fun bell(id: String, start: Long): GuideWords.Bell = bells?.firstOrNull { it.start == start && it.id == id }?.let { if (it.every) GuideWords.Bell.ALWAYS else GuideWords.Bell.ONCE } ?: GuideWords.Bell.NONE
+
+    /** Sets a reminder or takes it off, for that showing or for [every] one. */
+    fun remind(card: Card, start: Long, on: Boolean, every: Boolean = false, done: (Boolean) -> Unit) = with(Hub.quick) { telly ->
+        val ok = runCatching { LiveCards.channel(card).let { id -> if (every) telly.every(id, start, on) else telly.remind(id, start, on) } }.onFailure { Log.w("Harbour", "Reminder: ${it.message}") }.isSuccess
+        val set = if (ok) runCatching { telly.bells() }.getOrNull() else null
+        Hub.main.post { if (set != null) { bells = set; tick() }; done(ok) }
+    }
+
+    /** Shows whatever has come due. One that has been handed over is forgotten, so not unless somebody would see it. */
+    fun take() {
+        if (!here || !Hub.canSay) return
+        with(Hub.tuner) { from -> show(runCatching { from.take() }.getOrDefault(emptyList())) }
+        // And anything set in Ferry since, for as long as it's here. It may be slow, so it holds nothing else up.
+        if (pretend == null && Ferry.paired) Hub.background("Ferry's reminders") { show(Ferry.due().filterNot(own::brought)) }
+    }
+
+    private fun show(due: List<LiveCards.Bell>) {
+        if (due.isEmpty()) return
+        Hub.main.post {
+            val now = System.currentTimeMillis()
+            // A child can be told it's nearly time, but not taken there.
+            due.forEach { b -> Hub.say(b.notice(now, ::at).let { if (Hub.silo.young) it.copy(opens = "") else it }) }
+            bells = bells?.filter { b -> due.none { it.id == b.id && it.start == b.start } }
+            tick()
+        }
+    }
+
+    /** The channel a reminder is about. */
+    fun channel(id: String, found: (Card?) -> Unit) = with(Hub.tuner) { from -> val card = runCatching { from.channel(id) }.getOrNull(); Hub.main.post { found(card) } }
+
+    /** Ferry says one has come due in it. It doesn't say which, so nothing is lost by anyone hearing it, or pretending to be it. */
+    class Due : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = Hub.live.take()
+    }
+
+    private var saved = emptyList<Card>()
+
+    companion object {
+        const val POPULAR = "popular"
+    }
+}

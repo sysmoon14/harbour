@@ -13,8 +13,8 @@ import java.net.SocketTimeoutException
 
 /**
  * Copies settings straight from one TV to another, encrypted with a key used
- * once. This room's controls stay as they are, and so does Ferry, which every
- * TV pairs with for itself.
+ * once. This room's controls stay as they are, and so does live TV, which one
+ * TV can follow another for: see [dev.sysmoon.harbour.link.Follow].
  */
 object Courier {
     @JvmField var PORT = 8771

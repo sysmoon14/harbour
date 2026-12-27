@@ -50,12 +50,12 @@ class SmallTest {
     }
 
     @Test fun `short words for everything else`() {
-        assertEquals("On now: Hey Duggee", Small.about(Card("f", CardKind.CHANNEL, "CBeebies", "Ferry", "Until 10:30", "OK tunes in", now = "Hey Duggee")))
-        assertEquals("", Small.about(Card("f", CardKind.CHANNEL, "CBeebies", "Ferry", hint = "OK tunes in")))
+        assertEquals("On now: Hey Duggee", Small.about(Card("f", CardKind.CHANNEL, "CBeebies", LiveCards.SOURCE, "Until 10:30", "OK tunes in", now = "Hey Duggee")))
+        assertEquals("", Small.about(Card("f", CardKind.CHANNEL, "CBeebies", LiveCards.SOURCE, hint = "OK tunes in")))
         assertEquals("12 to choose from", Small.about(Card("c", CardKind.COLLECTION, "Pixar", "Silo", "12 titles", "OK opens it")))
         assertEquals("", Small.about(Card("c", CardKind.COLLECTION, "Pixar", "Silo", "Collection", "OK opens it")))
         assertEquals("Open", Small.does(Card("a", CardKind.APP, "Silo", "App", hint = "OK opens it. Hold OK to move it or take it off.")))
-        assertEquals("Tunes in", Small.does(FerryCards.links.first()))
+        assertEquals("Tunes in", Small.does(LiveCards.links.first()))
         val moving = Card("a", CardKind.APP, "Silo", "App", hint = "Left and right move it. OK when it's in place.")
         assertEquals("instructions are left alone", moving.hint, Small.does(moving)); assertFalse(Small.presses(moving))
     }

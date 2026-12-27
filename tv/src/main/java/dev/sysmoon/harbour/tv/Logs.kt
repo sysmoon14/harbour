@@ -6,7 +6,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * Ferry's own log: the last few hundred lines kept in memory, whatever the TV's logcat buffer is
+ * The engine's own log: the last few hundred lines kept in memory, whatever the TV's logcat buffer is
  * doing (some TVs flood a 256 KB buffer within seconds). Served at `GET /api/debug/log` and the
  * tail is attached to the Last crash sensor in Home Assistant. Everything also goes to logcat.
  */

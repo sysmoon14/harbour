@@ -423,7 +423,7 @@ class NightTest {
     @Test fun `a child's profile can have only Silo`() {
         people = people.replace(""""name":"Kids",""", """"name":"Kids","is_child":true,""")
         Hub.silo.loadProfiles(); until("Silo says so") { Hub.silo.profiles.any { it.child } }
-        Hub.put(Hub.LIVE, listOf(Card("ferry:1", CardKind.CHANNEL, "Bravo", "Ferry")), save = false)
+        Hub.put(Hub.LIVE, listOf(Card("live:1", CardKind.CHANNEL, "Bravo", "Live TV")), save = false)
         val actions = SetupActions { true }
         val c = home(); val a = c.get(); val root = a.window.decorView
         val nav = nav(a)
@@ -482,7 +482,7 @@ class NightTest {
 
     @Test fun `a child's screen is drawn for them, and goes when they do`() {
         child()
-        Hub.put(Hub.LIVE, listOf(Card("ferry:1", CardKind.CHANNEL, "Bravo", "Ferry", now = "The Big Garden", progress = .4f, big = "Bravo")), save = false)
+        Hub.put(Hub.LIVE, listOf(Card("live:1", CardKind.CHANNEL, "Bravo", "Live TV", now = "The Big Garden", progress = .4f, big = "Bravo")), save = false)
         Hub.put(Hub.APPS, listOf("Silo", "Ferry").map { Card("app:$it", CardKind.APP, it, "App", hint = "OK opens it", big = it, target = "$it/.Main") }, save = false)
         val c = home(); val a = c.get(); val root = a.window.decorView
         val behind = find(root, Backdrop::class.java)

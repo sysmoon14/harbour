@@ -34,9 +34,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -44,6 +48,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -69,12 +74,17 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
     val matches = MatchFinder(db, settings, sky, picks)
 
     val guide = GuideWork(scope, busy) { jobs ->
-        if (jobs.sources.isNotEmpty() || jobs.guides.isNotEmpty()) repository.refreshAll(jobs.sources, jobs.guides)
-        if (jobs.sources.isEmpty()) {
-            if (jobs.sky) repository.applySky()
-            if (jobs.gaps) repository.fillGuideGaps()
-        }
+        try {
+            if (jobs.sources.isNotEmpty() || jobs.guides.isNotEmpty()) repository.refreshAll(jobs.sources, jobs.guides)
+            if (jobs.sources.isEmpty()) {
+                if (jobs.sky) repository.applySky()
+                if (jobs.gaps) repository.fillGuideGaps()
+            }
+        } finally { _worked.tryEmit(Unit) }
     }
+    private val _worked = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** The guide work has got somewhere: whatever is showing channels should look again. */
+    val worked: SharedFlow<Unit> = _worked
 
     /** Keeps the channels and the guide up to date from here on. */
     fun start() = scope.launch {
@@ -84,6 +94,9 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
             delay(30 * 60_000L)
         }
     }
+
+    /** Lets go of everything. Only tests have any reason to. */
+    fun close() { scope.cancel(); db.close() }
 
     /** Whether there are channels to watch yet. */
     suspend fun ready(): Boolean = db.sources().all().any { it.channelCount > 0 }
@@ -249,43 +262,9 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
         settings.setStreamFailures(stream, StreamChoice.recordFailure(settings.streamFailures()[stream].orEmpty(), now), keepAfter = now - StreamChoice.FAILURE_WINDOW_MS)
     }
 
-    // ---- Moving in
-
-    /** Makes everything here as it is in [e], and starts downloading what that needs. Doing it again only changes what has changed. */
-    suspend fun moveIn(e: FerryExport): Int = moving.withLock {
-        require(e.includesPasswords && e.sources.isNotEmpty()) { "Ferry has no playlists to bring across" }
-        val s = settings
-        val existing = db.sources().all()
-        val plan = MovingIn.plan(existing, e, mergeChanged = e.settings.mergeDuplicates != s.mergeDuplicates())
-        val ids = HashMap<Long, Long>()
-        plan.ids.forEach { (ref, new) -> if (new !in existing) db.sources().update(new); ids[ref] = new.id }
-        plan.add.forEach { (ref, new) -> ids[ref] = repository.addSource(new) }
-        plan.remove.forEach { repository.deleteSource(it.id) }
-        val before = listOf(s.hiddenGroups(), s.skyLayout(), s.skyRegion(), s.skyOverrides())
-        with(e.settings) {
-            s.setHiddenGroups(hiddenGroups.toSet())
-            s.setMergeDuplicates(mergeDuplicates)
-            s.setSky(skyLayout, skyRegion, skyExtraGroups.toSet())
-            s.setSkyOverrides(MovingIn.overrides(skyOverrides, ids))
-            s.setBackupEpgUrls(backupEpgUrls)
-            s.setResumeLastChannel(resumeLastChannel)
-            myTeams?.let { s.setMyTeams(it.toSet()) }
-            competitions?.let { s.setCompetitions(it.toSet()) }
-            sportsGuides?.let { s.setSportsGuides(it) }
-            idleStopHours?.let { s.setIdleStopHours(it) }
-            guideComfortable?.let { s.setGuideComfortable(it) }
-            goalAlerts?.let { s.setGoalAlerts(it) }
-        }
-        e.picks?.let { s.setPinnedStreams(MovingIn.pins(it, ids)) }
-        MovingIn.prefs(e, ids).forEach { (id, prefs) -> repository.applyPrefsNow(id, prefs) }
-        val sources = db.sources().all()
-        val load = sources.filter { !it.needsLogin && (it.id in plan.reload || it.lastRefreshed == 0L) }.map { it.id }.toSet()
-        guide.later(GuideJobs(sky = plan.remove.isNotEmpty() || before != listOf(s.hiddenGroups(), s.skyLayout(), s.skyRegion(), s.skyOverrides())))
-        guide.start(GuideJobs(sources = load))
-        Logs.i("Tv", "Moved in from Ferry: ${ids.size} playlists, ${load.size} to download")
-        load.size
-    }
-    private val moving = Mutex()
+    /** One set-up at a time takes the place of another: see [adopt]. */
+    internal val moving = Mutex()
+    internal val kept = File(context.filesDir, "live-before.json")
 
     companion object {
         /** Goes before a channel's id to mean that very stream, and none of the others it could have. */

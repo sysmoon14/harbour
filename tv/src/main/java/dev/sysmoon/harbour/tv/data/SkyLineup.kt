@@ -14,7 +14,7 @@ import java.io.File
 
 /**
  * Sky UK's channel line-up (numbers and genre sections) from the public feed behind sky.com's
- * TV guide, used to lay Ferry out like a Sky box: matched channels take their Sky number and sit
+ * TV guide, used to lay the channels out like a Sky box: matched channels take their Sky number and sit
  * in Sky's sections in Sky order. Nothing is streamed from Sky; this is only the channel list.
  */
 class SkyLineup(private val http: OkHttpClient, private val cacheDir: File) {

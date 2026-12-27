@@ -2,9 +2,10 @@ package dev.sysmoon.harbour
 
 import android.os.Looper
 import dev.sysmoon.harbour.core.CardKind
-import dev.sysmoon.harbour.core.FerryCards
-import dev.sysmoon.harbour.link.FerryLink
+import dev.sysmoon.harbour.core.LiveCards
+import dev.sysmoon.harbour.link.Ferry
 import dev.sysmoon.harbour.link.OwnTv
+import dev.sysmoon.harbour.link.Stage
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -60,31 +61,34 @@ http://tv/live/a/b/3.ts
             if (gone) Answer(503) else when (r.path) {
                 "/api/export" -> Answer(200, export)
                 "/api/reminders" -> Answer(200, """[{"channelId":"x","channel":"BBC One","title":"The News","start":${began + hour},"stop":${began + 2 * hour}}]""")
-                "/api/favourites" -> Answer(200, """[{"id":"old","name":"From Ferry"}]""")
+                "/api/sync" -> Answer(200, """{"following":true,"name":"Kitchen"}""")
+                "/api/reminders/take" -> Answer(200, """[{"channelId":"x","channel":"BBC One","title":"The News","start":${began + hour},"stop":${began + 2 * hour}},{"channelId":"y","channel":"ITV1","title":"Set since","start":${began + 3 * hour},"stop":${began + 4 * hour}}]""")
                 else -> Answer(200, "[]")
             }
         }
-        FerryLink.BASE = ferry.url
+        Ferry.BASE = ferry.url
         Hub.app.deleteDatabase("tv.db")
-        Hub.prefs.edit().clear().putString("ferry.token", "t").putBoolean("live.own", true).commit()
+        OwnTv.asleep = false
+        Hub.prefs.edit().clear().putString("ferry.token", "t").commit()
         Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
     }
 
     @After fun stop() {
-        own.forEach { it.on = false }
-        Hub.ferry.own.on = false
+        own.forEach { it.stop() }
+        Hub.live.own.stop()
         ferry.close(); provider.close()
-        FerryLink.BASE = "http://127.0.0.1:8765"
+        Ferry.BASE = "http://127.0.0.1:8765"
+        OwnTv.asleep = true
         Hub.prefs.edit().clear().commit()
     }
 
     private fun until(what: String, ok: () -> Boolean) {
         repeat(PATIENCE) { looper.idle(); if (ok()) return; Thread.sleep(20) }
-        throw AssertionError("Never happened: $what. Asked: $asked. Note: ${Hub.ferry.own.note}\n" + org.robolectric.shadows.ShadowLog.getLogs().filter { it.type >= 5 }.takeLast(20).joinToString("\n") { "${it.tag}: ${it.msg} ${it.throwable ?: ""}" })
+        throw AssertionError("Never happened: $what. Asked: $asked. Note: ${Hub.live.own.note}\n" + org.robolectric.shadows.ShadowLog.getLogs().filter { it.type >= 5 }.takeLast(20).joinToString("\n") { "${it.tag}: ${it.msg} ${it.throwable ?: ""}" })
     }
 
     @Test fun `everything set up in Ferry is here, and stays when Ferry has gone`() {
-        val link = Hub.ferry
+        val link = Hub.live
         assertFalse(link.here)
         link.own.start()
         until("the channels arrive") { link.here }
@@ -93,20 +97,19 @@ http://tv/live/a/b/3.ts
         until("the guide arrives") { link.own.showing().size == 2 }
         val bbc = link.own.favourites()[1]
         assertEquals("The Repair Shop", link.own.showing().getValue(bbc.id).title)
-        assertEquals("The News", link.own.later(FerryCards.channel(bbc)).last().title)
+        assertEquals("The News", link.own.later(LiveCards.channel(bbc)).last().title)
         assertEquals("BBC One", link.own.find("repair").single().channel.title)
 
-        val (stream, snag) = link.own.stream(FerryCards.channel(bbc), emptyList(), chosen = true)
+        val (stream, snag) = link.own.stream(LiveCards.channel(bbc), emptyList(), chosen = true)
         assertEquals("http://tv/live/a/b/1.ts", stream?.url)
         assertEquals(null, snag)
-        assertEquals("tried", dev.sysmoon.harbour.core.Snag.NONE, link.own.stream(FerryCards.channel(bbc), listOf(stream!!.id), chosen = true).second)
+        assertEquals("tried", dev.sysmoon.harbour.core.Snag.NONE, link.own.stream(LiveCards.channel(bbc), listOf(stream!!.id), chosen = true).second)
 
-        // The cards on the screen are these ones, not Ferry's.
-        link.changed()
+        // And so do the cards on the screen.
         until("the cards change") { Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL }.map { it.title } == listOf("ITV1", "BBC One") || Hub.cards(Hub.LIVE).any { it.big == "ITV1" } }
-        assertTrue(Hub.cards(Hub.LIVE).none { it.big == "From Ferry" })
 
         // Another start, with no Ferry at all.
+        link.own.stop()
         gone = true
         val again = OwnTv(Hub.app).also { own += it }
         val before = asked.count { it == "provider /list.m3u" }
@@ -117,24 +120,39 @@ http://tv/live/a/b/3.ts
     }
 
     @Test fun `a reminder set in Ferry comes too, once`() {
-        val link = Hub.ferry
+        val link = Hub.live
         link.own.start()
-        until("the channels and guide arrive") { link.here && link.own.showing().size == 2 }
-        // The second time round, now that there's a guide to find it in.
+        until("the reminder is here") { link.here && link.own.bells().any { it.title == "The News" && it.channel == "BBC One" } }
+        val b = link.own.bells().single()
+        assertNotNull(link.own.channel(b.id))
+        until("it's noted as brought") { link.own.brought(b) }
+        assertEquals("Ferry still says it when it's due, and only one set there since is news", listOf("Set since"), Ferry.due().filterNot(link.own::brought).map { it.title })
+        assertEquals("Kitchen", Hub.prefs.getString(OwnTv.WITH, ""))
+        link.own.remind(b.id, b.start, false)
+        assertTrue(link.own.bells().isEmpty())
+        // The next start leaves it alone: this is where it's changed now.
+        link.own.stop()
         val again = OwnTv(Hub.app).also { own += it }
+        val before = asked.count { "export" in it }
         again.start()
-        until("it's set") { again.ready && again.bells().any { it.title == "The News" && it.channel == "BBC One" } }
-        val b = again.bells().single()
-        assertNotNull(again.channel(b.id))
-        again.remind(b.id, b.start, false)
-        until("it's off") { again.bells().isEmpty() }
+        until("it's ready") { again.ready }
+        repeat(10) { looper.idle(); Thread.sleep(20) }
+        assertTrue(again.bells().isEmpty())
+        assertEquals(before, asked.count { "export" in it })
     }
 
-    @Test fun `off, nothing is asked and Ferry goes on as it was`() {
-        Hub.prefs.edit().putBoolean("live.own", false).commit()
-        Hub.ferry.own.start()
-        repeat(10) { looper.idle(); Thread.sleep(20) }
-        assertFalse(Hub.ferry.here)
-        assertTrue(asked.none { "export" in it })
+    @Test fun `with nothing set up anywhere, there's one card, for setting it up`() {
+        Hub.prefs.edit().remove("ferry.token").commit()
+        Hub.live.own.start()
+        until("it says so") { Hub.live.own.stage == Stage.EMPTY && Hub.cards(Hub.LIVE).map { it.id } == listOf(LiveCards.SETUP) }
+        assertFalse(Hub.live.here)
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test fun `a Ferry that's slow to wake is waited for`() {
+        gone = true
+        Hub.live.own.start()
+        until("it says why") { "answering" in Hub.live.why }
+        assertTrue("and tries again", !Hub.prefs.getBoolean("live.moved", false))
     }
 }

@@ -201,7 +201,7 @@ class LivePlayer(
         if (player != null) return
         try {
             val http = DefaultHttpDataSource.Factory().setTransferListener(meter).setUserAgent(stream.agent).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(LATE_MS).setReadTimeoutMs(LATE_MS)
-            // Channels often have no complete picture for seconds at a time, so it starts from the next best, as Ferry does.
+            // Channels often have no complete picture for seconds at a time, so it starts from the next best.
             val kinds = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
             val p = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
                 .setLooper(worker.looper)

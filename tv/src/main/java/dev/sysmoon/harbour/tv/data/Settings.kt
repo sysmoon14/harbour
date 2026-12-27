@@ -16,6 +16,20 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore("settings")
 
+/** Where Home Assistant's broker is, and what to call things there. */
+@kotlinx.serialization.Serializable
+data class MqttConfig(
+    val enabled: Boolean = false,
+    val host: String = "",
+    val port: Int = 1883,
+    val username: String = "",
+    val password: String = "",
+    val discoveryPrefix: String = "homeassistant",
+    val baseTopic: String = "ferry",
+    /** Over TLS (usually port 8883), checked against the TV's trusted certificates. */
+    val tls: Boolean = false,
+)
+
 class Settings(private val context: Context) {
     private val store get() = context.dataStore
 
@@ -26,7 +40,7 @@ class Settings(private val context: Context) {
         val footballPicks = stringPreferencesKey("football_picks")
         val sportsGuides = booleanPreferencesKey("sports_guides")
         val reminders = stringPreferencesKey("reminders")
-        val guideComfortable = booleanPreferencesKey("guide_comfortable")
+        val mqtt = stringPreferencesKey("mqtt")
         val goalAlerts = booleanPreferencesKey("goal_alerts")
         val recentSearches = stringPreferencesKey("recent_searches")
         val lastChannel = stringPreferencesKey("last_channel")
@@ -175,7 +189,6 @@ class Settings(private val context: Context) {
         .lines().map { it.trim() }.filter { it.startsWith("http") }
     suspend fun setBackupEpgUrls(urls: List<String>) = store.edit { it[Keys.backupEpgUrls] = urls.joinToString("\n") }
 
-    /** Open straight into the last watched channel when Ferry is launched. */
     /** Tunnelled playback (decoder straight to display). Switched off for good on a box whose audio path can't do it. */
     suspend fun tunnelling(): Boolean = store.data.first()[Keys.tunnelling] ?: true
     suspend fun setTunnelling(on: Boolean) = store.edit { it[Keys.tunnelling] = on }
@@ -184,9 +197,6 @@ class Settings(private val context: Context) {
     /** Picture zoom mode name (see player Zoom). */
     suspend fun zoom(): String = store.data.first()[Keys.zoom] ?: "FIT"
     suspend fun setZoom(name: String) = store.edit { it[Keys.zoom] = name }
-    /** Bigger rows and text in the TV guide, for watching from further away. */
-    val guideComfortable: Flow<Boolean> = store.data.map { it[Keys.guideComfortable] ?: false }
-    suspend fun setGuideComfortable(on: Boolean) = store.edit { it[Keys.guideComfortable] = on }
 
     /** A note in the corner for a goal in a My teams match, while something else is on. */
     val goalAlerts: Flow<Boolean> = store.data.map { it[Keys.goalAlerts] ?: false }.distinctUntilChanged()
@@ -205,7 +215,10 @@ class Settings(private val context: Context) {
     suspend fun lastChannelId(): String? = store.data.first()[Keys.lastChannel]
     suspend fun setLastChannelId(id: String) = store.edit { it[Keys.lastChannel] = id }
 
-    // ---- For the web page, backups and Keep in sync
+    suspend fun mqtt(): MqttConfig = store.data.first()[Keys.mqtt]?.let { runCatching { json.decodeFromString(MqttConfig.serializer(), it) }.getOrNull() } ?: MqttConfig()
+    suspend fun setMqtt(m: MqttConfig) = store.edit { it[Keys.mqtt] = json.encodeToString(MqttConfig.serializer(), m) }
+
+    // ---- For the phone page and backups
     suspend fun setMyTeams(ids: Set<String>) = store.edit { it[Keys.myTeams] = ids }
     /** Replaces every hand-picked stream (row id → stream id). */
     suspend fun setPinnedStreams(pins: Map<String, String>) = store.edit { it[Keys.pinnedStreams] = pins.map { (row, stream) -> "$row=$stream" }.toSet() }

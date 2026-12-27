@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.setup
 
 import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.link.Follow
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.UUID
@@ -16,25 +17,28 @@ object SetupPage {
 
     /** Left on until it is turned off, even if the TV restarts. */
     val kept get() = Hub.prefs.getBoolean(KEPT, false)
-    val pin get() = server?.pin.orEmpty()
+    val pin get() = server?.takeIf { it.open }?.pin.orEmpty()
     /** Goes straight in, so it is only ever drawn as a code on the TV. Phones keep what follows the # to themselves. */
-    fun link(address: String) = server?.let { "$address/#${it.key}" }.orEmpty()
+    fun link(address: String) = server?.takeIf { it.open }?.let { "$address/#${it.key}" }.orEmpty()
 
     fun show(on: Boolean) { showing = on; settle() }
 
     fun keep(on: Boolean) {
         // A phone that is already in stays in, and is let in again after a restart. Turned off, that way in is gone for good.
-        Hub.prefs.edit().putBoolean(KEPT, on).apply { if (on) putString(KEY, server?.key ?: fresh()) else remove(KEY) }.apply()
+        Hub.prefs.edit().putBoolean(KEPT, on).apply { if (on) putString(KEY, server?.takeIf { it.open }?.key ?: fresh()) else remove(KEY) }.apply()
         Hub.main.removeCallbacks(stop)
         // If the phone turned it off, it is still waiting to hear that it worked.
         if (on || showing) settle() else Hub.main.postDelayed(stop, 600)
     }
 
+    /** Open to a phone, there only for the TVs that follow this one, or not there at all. */
     fun settle() {
-        val want = showing || kept
-        if (want == (server != null)) return
-        if (want) server = SetupServer(Hub.app, Hub.prefs.getString(KEY, null) ?: fresh()).also { it.start() }
-        else { server?.stop(); server = null }
+        val open = showing || kept
+        val want = open || Follow.followers.isNotEmpty()
+        if (if (want) server?.open == open else server == null) return
+        server?.stop()
+        // A page that has closed can't be got back into with what opened it.
+        server = if (want) SetupServer(Hub.app, if (open) Hub.prefs.getString(KEY, null) ?: fresh() else fresh(), open).also { it.start() } else null
     }
 
     private fun fresh() = UUID.randomUUID().toString().replace("-", "")

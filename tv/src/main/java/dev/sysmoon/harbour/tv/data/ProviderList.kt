@@ -6,10 +6,10 @@ import java.io.File
 
 /**
  * The provider's own lists, as the source sends them: its categories in playlist order, and every
- * stream in each, duplicates and hidden channels included. A fallback for when Ferry's own lists
+ * stream in each, duplicates and hidden channels included. A fallback for when Harbour's own lists
  * (merged duplicates, the Sky layout, hidden groups) leave out a stream you want.
  *
- * Ferry's rows reshape the playlist (a merged row takes the group and position of its first copy),
+ * The rows here reshape the playlist (a merged row takes the group and position of its first copy),
  * so each refresh also saves the playlist's own order, one "group<TAB>channel id" line per entry.
  * Before a source's first refresh with this in place, its order is read back from the rows.
  */

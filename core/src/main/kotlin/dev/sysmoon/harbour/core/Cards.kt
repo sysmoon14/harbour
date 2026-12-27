@@ -50,7 +50,7 @@ data class Card(
     val picture: String get() = if (kind == CardKind.APP) "app:$target" + (if (art.isEmpty()) "" else " $art") else art.substringBefore('?') + "|" + logo.substringBefore('?')
 
     /** Worth saying above the title: which competition a match is in. Where a card comes from isn't. */
-    val tag: String get() = if (kind == CardKind.CHANNEL && source != "Ferry") source else ""
+    val tag: String get() = if (kind == CardKind.CHANNEL && source != LiveCards.SOURCE) source else ""
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("k", kind.name).put("t", title).put("s", source).put("m", meta).put("h", hint)
         .put("a", art).put("b", big).put("c", colour).put("p", progress.toDouble()).put("g", target).put("o", position).put("l", logo).put("n", now).put("f", silo?.toJson())
@@ -175,45 +175,20 @@ object SiloCards {
     }
 }
 
-object FerryCards {
+object LiveCards {
     private val COLOURS = intArrayOf(0xFF7A1F2B.toInt(), 0xFF7A5A10.toInt(), 0xFF1F4E8C.toInt(), 0xFF4B2E83.toInt(), 0xFF14506B.toInt(), 0xFF1E5B45.toInt())
 
-    fun favourites(json: String): List<Card> = JSONArray(json).let { a ->
-        List(a.length()) { i ->
-            val o = a.getJSONObject(i)
-            val name = o.getString("name")
-            val tvg = o.optString("tvgId").takeIf { it.isNotEmpty() && it != "null" }
-            channel(i, o.getString("id"), name, tvg, o.optString("logo"))
-        }
-    }
+    /** What a card of its own says it is from. It goes without saying, so it's never shown: see [Card.tag]. */
+    const val SOURCE = "Live TV"
 
-    fun channel(i: Int, id: String, name: String, tvg: String?, logo: String?) = Card("ferry:$id", CardKind.CHANNEL, name, "Ferry", hint = "OK tunes in", big = name, colour = COLOURS[Math.floorMod(i, COLOURS.size)],
-        logo = logo.orEmpty().takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty(),
-        // This very channel: others can have the same guide id, which is only for if the playlist has renamed it.
-        target = "ferry://channel/" + enc(id) + if (tvg != null) "?tvg=" + enc(tvg) else "")
+    fun channel(i: Int, id: String, name: String, logo: String?) = Card("live:$id", CardKind.CHANNEL, name, SOURCE, hint = "OK tunes in", big = name, colour = COLOURS[Math.floorMod(i, COLOURS.size)],
+        logo = logo.orEmpty().takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty())
 
     /** What a channel is showing, and what follows it. Times are epoch milliseconds. */
     data class Showing(val title: String, val start: Long, val stop: Long, val next: String, val nextStop: Long)
 
-    /** Ferry's own list of what its favourites are showing, by card. */
-    fun showing(json: String): Map<String, Showing> = JSONArray(json).let { a ->
-        (0 until a.length()).map(a::getJSONObject).associate { o ->
-            fun s(key: String) = o.optString(key).takeIf { it != "null" }.orEmpty()
-            "ferry:" + o.getString("id") to Showing(s("title"), o.getLong("start"), o.getLong("stop"), s("next"), o.optLong("nextStop"))
-        }
-    }
-
     /** What plenty of people are probably watching: big matches under their own names, then the biggest channels. */
     class Popular(val cards: List<Card>, val showing: Map<String, Showing>)
-
-    fun popular(json: String): Popular = JSONArray(json).let { a ->
-        val all = List(a.length()) { a.getJSONObject(it) }
-        val cards = favourites(JSONArray(all.map { it.getJSONObject("channel") }).toString()).mapIndexed { i, card ->
-            val match = all[i].optString("match").takeIf { it != "null" }.orEmpty()
-            if (match.isEmpty()) card else card.copy(title = match, source = all[i].optString("competition").takeIf { it != "null" && it.isNotEmpty() } ?: "Football")
-        }
-        Popular(cards, showing(JSONArray(all.map { it.getJSONObject("now") }).toString()))
-    }
 
     /** The same cards, saying what's on at [now]. One whose programme has ended moves on to the next by itself. */
     fun on(cards: List<Card>, showing: Map<String, Showing>, now: Long, clock: (Long) -> String): List<Card> = cards.map { card ->
@@ -243,9 +218,7 @@ object FerryCards {
     /** A programme on a channel, on now or coming up. [bell] when there is a reminder for it. */
     data class Later(val title: String, val start: Long, val stop: Long, val bell: Boolean = false)
 
-    fun later(json: String): List<Later> = objects(json) { Later(it.optString("title"), it.getLong("start"), it.getLong("stop"), it.optBoolean("reminder")) }
-
-    /** What is known already about a channel, to show while Ferry is asked for the rest. */
+    /** What is known already about a channel, to show while the rest is looked up. */
     fun known(s: Showing?, now: Long): List<Later> = if (s == null) emptyList() else listOfNotNull(Later(s.title, s.start, s.stop), if (s.next.isEmpty()) null else Later(s.next, s.stop, s.nextStop)).filter { it.stop > now }
 
     /** Something on TV that was searched for, with the card of the channel it's on. */
@@ -264,20 +237,15 @@ object FerryCards {
         }
     }
 
-    fun found(json: String): List<Found> {
-        val all = objects(json) { it }
-        return favourites(JSONArray(all.map { it.getJSONObject("channel") }).toString()).zip(all) { c, o -> Found(c.copy(colour = COLOURS[Math.floorMod(c.id.hashCode(), COLOURS.size)]), o.optString("title"), o.getLong("start"), o.getLong("stop"), o.optBoolean("reminder")) }
-    }
-
-    /** Ferry's own name for the channel a card is about. */
-    fun channel(card: Card) = card.id.substringAfter("ferry:")
+    /** The channel a card is about, by its own name. */
+    fun channel(card: Card) = card.id.substringAfter("live:")
 
     /** A reminder that is set, or has come due. [match] is a football match rather than a programme, and [channel] is then its competition. [every]: it's one of all there are to come. */
     data class Bell(val id: String, val channel: String, val title: String, val start: Long, val stop: Long, val match: String = "", val every: Boolean = false) {
         /** The same one, whichever of two lists it came from. */
         val key get() = if (match.isEmpty()) "$channel@$start" else match
         /** What to open for it. */
-        val opens get() = if (match.isEmpty()) "ferry://channel/" + enc(id) else "ferry://football/" + enc(match)
+        val opens get() = if (match.isEmpty()) CHANNEL + enc(id) else MATCH + enc(match)
 
         /** The corner note, two minutes before or whenever the TV was next on. */
         fun notice(now: Long, clock: (Long) -> String): Notice {
@@ -288,29 +256,32 @@ object FerryCards {
         }
     }
 
-    fun bells(json: String): List<Bell> = objects(json) { o ->
-        Bell(o.optString("channelId"), o.optString("channel"), o.optString("title"), o.getLong("start"), o.getLong("stop"), o.optString("fixtureId").takeIf { it != "null" }.orEmpty())
-    }
-
     /** The same channels with a bell on those that have a reminder, and a word about what holding OK does. */
     fun ring(cards: List<Card>, bells: List<Bell>, now: Long, clock: (Long) -> String): List<Card> = cards.map { card ->
         if (card.kind != CardKind.CHANNEL) return@map card
-        val next = bells.filter { "ferry:" + it.id == card.id && it.stop > now }.minByOrNull { it.start }
+        val next = bells.filter { "live:" + it.id == card.id && it.stop > now }.minByOrNull { it.start }
         card.copy(hint = "OK tunes in. Hold OK for what's on later.", mark = if (next == null) Sign.NONE else Sign.BELL,
             meta = if (next == null) card.meta else listOf(card.meta, "${next.title} at ${clock(next.start)}").filter { it.isNotEmpty() }.joinToString(" \u00b7 "))
     }
 
-    private fun <T> objects(json: String, of: (JSONObject) -> T): List<T> = JSONArray(json).let { a -> List(a.length()) { of(a.getJSONObject(it)) } }
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
-    const val GUIDE = "ferry:guide"
+    const val GUIDE = "live:guide"
+    const val LAST = "live:last"
+    const val SETUP = "live:setup"
+    /** What a note opens: a channel, or a football match. */
+    const val CHANNEL = "live://channel/"
+    const val MATCH = "live://match/"
 
     /** Your channels, with the guide just before the first of them, where one press reaches it. The highlight starts on the channel: see [HomeNav]. */
     fun row(channels: List<Card>) = if (channels.isEmpty()) links else listOf(links[1]) + channels + links[0]
 
-    /** Always there, so Live TV works before Ferry is paired. */
+    /** Always there. */
     val links = listOf(
-        Card("ferry:last", CardKind.LINK, "Last channel", "Ferry", "Back to what was on", "OK tunes in", big = "Last channel", colour = 0xFF1B2F4A.toInt(), target = "ferry://last"),
-        Card(GUIDE, CardKind.LINK, "TV guide", "Ferry", "Every channel, now and later", "OK opens it", big = "TV guide", colour = 0xFF1B2F4A.toInt(), target = "ferry://guide"),
+        Card(LAST, CardKind.LINK, "Last channel", SOURCE, "Back to what was on", "OK tunes in", big = "Last channel", colour = 0xFF1B2F4A.toInt()),
+        Card(GUIDE, CardKind.LINK, "TV guide", SOURCE, "Every channel, now and later", "OK opens it", big = "TV guide", colour = 0xFF1B2F4A.toInt()),
     )
+
+    /** All there is before there's a playlist. */
+    val empty = listOf(Card(SETUP, CardKind.LINK, "Set up live TV", SOURCE, "Add your channels from your phone", "OK shows you how", big = "Set up live TV", colour = 0xFF1B2F4A.toInt()))
 }

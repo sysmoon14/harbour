@@ -21,7 +21,7 @@ data class Notice(
     /** A bell goes ahead of a washing machine. */
     val rank: Int = 0,
     val colour: Int = GOLD,
-    /** What holding Home opens, when it isn't a camera: a link of Ferry's, or a title in Silo. */
+    /** What holding Home opens, when it isn't a camera: a channel, a match, or a title in Silo. */
     val opens: String = "",
     /** A TV reminder: a bell, with a ring round it that runs down while it stays. */
     val bell: Boolean = false,

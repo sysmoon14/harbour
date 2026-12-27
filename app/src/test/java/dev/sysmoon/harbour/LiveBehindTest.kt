@@ -13,11 +13,11 @@ import dev.sysmoon.harbour.bg.Live
 import dev.sysmoon.harbour.bg.LivePlayer
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
-import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
-import dev.sysmoon.harbour.link.FerryLink
+import dev.sysmoon.harbour.link.LiveLink
 import dev.sysmoon.harbour.link.Updates
 import dev.sysmoon.harbour.ui.Chooser
 import dev.sysmoon.harbour.ui.Headline
@@ -57,25 +57,25 @@ class LiveBehindTest {
     private val looper = shadowOf(Looper.getMainLooper())
     private val played = ArrayList<Pretend>()
     private val asked = CopyOnWriteArrayList<String>()
-    private lateinit var ferry: StandIn
+    private lateinit var tv: StandIn
     /** Not just what to play, but everything. */
     @Volatile private var frozen: java.util.concurrent.CountDownLatch? = null
-    @Volatile private var answer: (Asked) -> Answer = { r -> Answer(200, """{"id":"${r.path.split('/')[3]}-1","url":"http://tv/${r.path.split('/')[3]}.ts","agent":"Ferry/0.1"}""") }
+    @Volatile private var answer: (Asked) -> Answer = { r -> Answer(200, """{"id":"${r.path.split('/')[3]}-1","url":"http://tv/${r.path.split('/')[3]}.ts","agent":"Harbour"}""") }
     private lateinit var c: ActivityController<HomeActivity>
     private val a get() = c.get()
 
-    private fun channel(id: String, name: String, now: String = "") = Card("ferry:$id", CardKind.CHANNEL, name, "Ferry", if (now.isEmpty()) "" else "$now \u00b7 until 21:00", "OK tunes in. Hold OK for what's on later.", big = name, now = now, target = "ferry://channel/$id")
-    private val channels = listOf(channel("bbc1", "BBC One", "The Repair Shop"), channel("itv1", "ITV1"), channel("c4", "Channel 4")) + FerryCards.links
+    private fun channel(id: String, name: String, now: String = "") = Card("live:$id", CardKind.CHANNEL, name, LiveCards.SOURCE, if (now.isEmpty()) "" else "$now \u00b7 until 21:00", "OK tunes in. Hold OK for what's on later.", big = name, now = now)
+    private val channels = listOf(channel("bbc1", "BBC One", "The Repair Shop"), channel("itv1", "ITV1"), channel("c4", "Channel 4")) + LiveCards.links
 
     @Before fun start() {
         Later.start(looper)
         dev.sysmoon.harbour.ui.Glass.behind(null)
-        ferry = StandIn { r -> frozen?.await(); asked += "${r.method} ${r.path.removePrefix("/api")}${if (r.query.isEmpty()) "" else "?${r.query}"}${r.body}"; if (r.path.endsWith("/stream")) answer(r) else Answer(200, "{}") }
-        FerryLink.BASE = ferry.url
+        tv = StandIn { r -> frozen?.await(); asked += "${r.method} ${r.path.removePrefix("/api")}${if (r.query.isEmpty()) "" else "?${r.query}"}${r.body}"; if (r.path.endsWith("/stream")) answer(r) else Answer(200, "{}") }
+        Hub.live.pretend = Wired { tv.url }
         Updates.BASE = "http://127.0.0.1:9"
         Backdrop.make = { _, holder, stream, _, first, end -> Pretend(holder, stream, first, end).also { played += it } }
         Hub.askWho = false
-        Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("ferry.token", "t").commit()
+        Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").commit()
         Live.on = true
         Live.starts.clear()
         Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
@@ -83,8 +83,8 @@ class LiveBehindTest {
 
     @After fun stop() {
         if (::c.isInitialized) c.pause().stop().destroy()
-        ferry.close()
-        FerryLink.BASE = "http://127.0.0.1:8765"
+        tv.close()
+        Hub.live.pretend = null
         Backdrop.make = ::LivePlayer
         Live.on = false
         Hub.prefs.edit().clear().commit()
@@ -104,7 +104,7 @@ class LiveBehindTest {
         repeat(PATIENCE) { if (step > 0) pass(step) else looper.idle(); if (ok()) return; Thread.sleep(10) }
         throw AssertionError("Never happened: $what. Asked: $asked. Played: ${played.map { it.stream.id }}\n" + org.robolectric.shadows.ShadowLog.getLogsForTag("Harbour").joinToString("\n") { it.msg })
     }
-    /** Whatever Ferry has been asked, it has answered, and that has been taken in: both of the threads that ask are free. */
+    /** Whatever has been asked, has been answered, and that has been taken in: both of the threads that ask are free. */
     private fun answered() {
         val free = java.util.concurrent.CountDownLatch(2)
         repeat(2) { Hub.tuner.execute { free.countDown(); free.await() } }
@@ -123,7 +123,7 @@ class LiveBehindTest {
     private fun <T : View> find(type: Class<T>): T = seek(a.window.decorView, type)!!
     private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
     private val note get() = find(Headline::class.java).silent
-    private val streams get() = asked.filter { "/stream?" in it }
+    private val streams get() = asked.filter { it.startsWith("GET") && "/stream" in it }
     private val playing get() = played.filterNot { it.gone }
     /** Stopped on the first channel until its picture is up. */
     private fun watching() { home(); until("the first channel starts", 100) { played.size == 1 }; played[0].picture() }
@@ -132,13 +132,13 @@ class LiveBehindTest {
         home()
         assertTrue("nothing before anyone has stopped", asked.none { "/stream" in it })
         pass(300)
-        until("Ferry is asked ahead of time") { streams.size == 1 }
-        assertEquals("GET /channels/bbc1/stream?max=1080", streams[0])
+        until("it's looked up ahead of time") { streams.size == 1 }
+        assertEquals("GET /channels/bbc1/stream", streams[0])
         answered()
         assertTrue("the account's stream waits for a real stop", played.isEmpty())
         pass(300)
         until("it plays") { played.size == 1 }
-        assertEquals(Stream("bbc1-1", "http://tv/bbc1.ts", "Ferry/0.1"), played[0].stream)
+        assertEquals(Stream("bbc1-1", "http://tv/bbc1.ts", "Harbour"), played[0].stream)
         assertFalse("nothing is said until there's a picture", note)
         played[0].picture()
         assertTrue(note)
@@ -160,18 +160,16 @@ class LiveBehindTest {
         assertTrue(asked.none { "/stream" in it })
     }
 
-    @Test fun `it is let go before Ferry opens, and joined again on the way back`() {
+    @Test fun `it is let go when something else opens, and joined again on the way back`() {
         watching()
-        key(ok)
-        assertTrue(played[0].gone)
-        assertEquals("ferry://channel/bbc1", shadowOf(a).nextStartedActivity.dataString)
         c.pause()
+        assertTrue(played[0].gone)
         pass(5_000)
         assertEquals("nothing plays behind another app", 1, played.size)
-        // Ferry takes a moment to let go of its own.
-        var busy = 2
+        // Whatever it was takes a moment to let go of its own.
+        var busy = 1
         val usual = answer
-        answer = { if (busy-- > 0) Answer(200, """{"why":"playing"}""") else usual(it) }
+        answer = { if (busy-- > 0) Answer(200, """{"why":"full"}""") else usual(it) }
         c.resume()
         until("it comes back", 100) { played.size == 2 }
         assertEquals("bbc1-1", played[1].stream.id)
@@ -183,8 +181,8 @@ class LiveBehindTest {
         until("it starts", 100) { played.size == 1 }
         played[0].trouble(Snag.GONE)
         until("the other starts", 100) { played.size == 2 }
-        assertEquals("GET /channels/bbc1/stream?max=1080&skip=bbc1-1", streams.last())
-        until("Ferry hears about the first") { asked.any { it == """POST /channels/bbc1/stream/failed{"stream":"bbc1-1"}""" } }
+        assertEquals("GET /channels/bbc1/stream?skip=bbc1-1", streams.last())
+        until("the first is reported") { asked.any { it == """POST /channels/bbc1/stream/failed{"stream":"bbc1-1"}""" } }
         assertEquals(1, playing.size)
         played[1].trouble(Snag.LATE)
         pass(20_000)
@@ -206,35 +204,24 @@ class LiveBehindTest {
         assertTrue(played.isEmpty())
     }
 
-    @Test fun `an older Ferry is asked once, and settings say so`() {
-        answer = { Answer(404) }
-        home()
-        until("asked", 100) { streams.size == 1 }
-        until("known", 0) { Live.old }
-        pass(3_000); key(right); pass(3_000)
-        assertEquals(1, streams.size)
-        key(menu); pass(500)
-        assertEquals("Ferry needs updating", find(Chooser::class.java).let { l -> repeat(8) { if (l.picked?.id != "live") key(down) }; l.picked!!.note })
-    }
-
-    @Test fun `it is off until asked for, and off means nothing is asked`() {
+    @Test fun `it can be turned off in settings, and off means nothing is asked`() {
         Live.on = false
         home()
         pass(3_000); answered()
         assertTrue(asked.none { "/stream" in it })
         // From settings it starts straight away.
-        key(menu); pass(500)
         val list = find(Chooser::class.java)
-        repeat(8) { if (list.picked?.id != "live") key(down) }
+        fun row() { key(menu); pass(500); repeat(12) { if (list.picked?.id != "live-tv") key(down) }; key(ok); assertEquals("live-tv", list.kind); repeat(8) { if (list.picked?.id != "behind") key(down) } }
+        row()
         assertEquals("Off", list.picked!!.note)
         key(ok)
         assertEquals("On", list.picked!!.note)
         pass(2_000); answered()
         assertTrue("not while the settings are over it", played.isEmpty())
-        key(back)
+        key(back); assertEquals("back where it was opened from", "live-tv", list.picked!!.id); key(back)
         until("it plays", 100) { played.size == 1 }
         played[0].picture()
-        key(menu); pass(500); repeat(8) { if (list.picked?.id != "live") key(down) }; key(ok)
+        row(); key(ok)
         assertTrue(played[0].gone)
         assertFalse(note)
     }
@@ -285,7 +272,7 @@ class LiveBehindTest {
         assertFalse("nothing left over from the first stops the second", played[1].gone)
     }
 
-    @Test fun `a press never waits for a channel, however slow it or Ferry is`() {
+    @Test fun `a press never waits for a channel, however slow it or its stream is`() {
         watching()
         played[0].slow = 1_500
         answer = { Thread.sleep(1_500); Answer(503) }
@@ -296,7 +283,7 @@ class LiveBehindTest {
         assertTrue("took $spent ms", spent.all { it < 500 })
     }
 
-    @Test fun `lights don't wait for a Ferry that has frozen`() {
+    @Test fun `lights don't wait for live TV that has frozen`() {
         val stuck = java.util.concurrent.CountDownLatch(1)
         answer = { frozen = stuck; stuck.await(); Answer(503) }
         try {
@@ -305,7 +292,7 @@ class LiveBehindTest {
             key(right)
             for (i in 0..5) { key(if (i % 2 == 0) right else left); pass(1_000); Thread.sleep(20) }
             // Nor for a search of what's on, or what's on later.
-            repeat(3) { Hub.ferry.find("news", { true }) {}; Hub.ferry.later(channels[0]) { _, _ -> } }
+            repeat(3) { Hub.live.find("news", { true }) {}; Hub.live.later(channels[0]) { } }
             Thread.sleep(50)
             // What a light switch is sent on.
             val sent = java.util.concurrent.CountDownLatch(3)
@@ -322,6 +309,7 @@ class LiveBehindTest {
         pass(1_000)
         val behind = find(Backdrop::class.java)
         val still = behind.getChildAt(1)
+        val layer = find(android.view.SurfaceView::class.java)
         val shut = { still.javaClass.getDeclaredField("open").apply { isAccessible = true }.get(still).let { (it as dev.sysmoon.harbour.ui.Glide).target } }
         assertEquals(1f, shut())
         key(right)
@@ -331,8 +319,8 @@ class LiveBehindTest {
         assertEquals(0f, shut())
         // Going along the row for a while, the layer isn't taken down under the cards.
         answer = { Answer(200, """{"why":"none"}""") }
-        repeat(20) { key(if (it % 2 == 0) right else left); pass(200); assertEquals(View.VISIBLE, behind.getChildAt(0).visibility) }
-        until("the layer goes once it's quiet", 200) { behind.getChildAt(0).visibility == View.GONE }
+        repeat(20) { key(if (it % 2 == 0) right else left); pass(200); assertEquals(View.VISIBLE, layer.visibility) }
+        until("the layer goes once it's quiet", 200) { layer.visibility == View.GONE }
     }
 
     @Test fun `search has no channel playing unseen behind it`() {

@@ -499,7 +499,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         /** Long enough that going along a row changes nothing until you stop. */
         const val STOP_MS = 500L
         const val COVER_MS = 1_200L
-        /** Ferry is asked about a channel this much sooner than anything is played. */
+        /** What to play for a channel is looked up this much sooner than anything is played. */
         const val ASK_MS = 250L
         /** How long a film's picture is left up waiting for a channel's. */
         const val PATIENCE_MS = 2_500L

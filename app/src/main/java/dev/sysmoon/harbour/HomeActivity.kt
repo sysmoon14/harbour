@@ -34,7 +34,7 @@ import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Face
-import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Finding
 import dev.sysmoon.harbour.core.Heard
 import dev.sysmoon.harbour.core.HomeNav
@@ -50,6 +50,8 @@ import dev.sysmoon.harbour.link.Ears
 import dev.sysmoon.harbour.link.FrontDoor
 import dev.sysmoon.harbour.link.Inputs
 import dev.sysmoon.harbour.link.Profile
+import dev.sysmoon.harbour.link.Stage
+import dev.sysmoon.harbour.live.LiveSettings
 import dev.sysmoon.harbour.live.Viewer
 import dev.sysmoon.harbour.play.Lines
 import dev.sysmoon.harbour.play.Panel
@@ -110,6 +112,7 @@ class HomeActivity : Activity() {
     private lateinit var corner: Corner
     /** What has been put on, wherever it's playing. */
     private lateinit var viewer: Viewer
+    private val tuning by lazy { LiveSettings(chooser, toast::say, { director.again() }, ::setUp) }
 
     private val nav = HomeNav(Hub.TABS.size, topCount = TopBar.COUNT)
     private val shown = Array(Hub.TABS.size) { emptyList<Row>() }
@@ -133,7 +136,7 @@ class HomeActivity : Activity() {
         override fun run() {
             clock()
             viewer.tick()
-            Hub.ferry.refresh()
+            Hub.live.refresh()
             // Left on the home screen all evening, the rows still keep up.
             if (++minutes % 10 == 0) Hub.silo.refresh()
             Hub.main.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000)
@@ -175,7 +178,7 @@ class HomeActivity : Activity() {
         val root = FrameLayout(this)
         curtain = Curtain(this)
         corner = Corner(this)
-        val on = Viewer.Views(Banner(this, Hub.art) { time.format(Date(it)) }, Others(this, Hub.art), Panel(this), Lines(this), Typed(this), GuidePage(this, Hub.ferry.guide), corner)
+        val on = Viewer.Views(Banner(this, Hub.art) { time.format(Date(it)) }, Others(this, Hub.art), Panel(this), Lines(this), Typed(this), GuidePage(this, Hub.live.guide), corner)
         listOf(backdrop, on.lines, on.banner, on.others, on.panel, menu, corner, on.guide, on.typed, browse, page, chooser, curtain, rest, toast).forEach(root::addView)
         val k = resources.displayMetrics.widthPixels / 1920f
         root.addView(doorstep, FrameLayout.LayoutParams((Doorstep.W * k).toInt(), (Doorstep.H * k).toInt(), Gravity.TOP or Gravity.END).apply { topMargin = (Doorstep.TOP * k).toInt(); rightMargin = (Doorstep.RIGHT * k).toInt() })
@@ -304,7 +307,7 @@ class HomeActivity : Activity() {
         if (Hub.silo.locked) return false
         if (resting) setResting(false)
         Hub.askWho = false
-        Hub.ferry.channel(id) { card -> if (card == null) toast.say("That channel isn't here any more") else if (!isFinishing) watch(card, emptyList()) }
+        Hub.live.channel(id) { card -> if (card == null) toast.say("That channel isn't here any more") else if (!isFinishing) watch(card, emptyList()) }
         return true
     }
 
@@ -420,7 +423,7 @@ class HomeActivity : Activity() {
             }
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
                 if (!down) return true
-                if (chooser.open) { if (chooser.kind == "pin") whosWatching() else if (chooser.kind == "idle") settings(at = "idle") else { chooser.close(); takeData(now = true) } }
+                if (chooser.open) { if (chooser.kind == "pin") whosWatching() else if (chooser.kind == "idle" || chooser.kind == LiveSettings.TOP) settings(at = chooser.kind) else if (!tuning.back(chooser.kind)) { chooser.close(); takeData(now = true) } }
                 else if (page.open) page.close()
                 else if (ears.on) deafen()
                 else if (browse.open) {
@@ -532,10 +535,9 @@ class HomeActivity : Activity() {
         val rest = listOfNotNull(
             Choice("tv", "TV settings", "Picture, sound, network"),
             Choice("phone", "Set up from your phone", "Rooms, Silo, photos"),
+            Choice(LiveSettings.TOP, "Live TV", tuning.line),
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
             if (Hub.silo.ready) Choice("direct", "Play films in Harbour (trial)", if (Hub.silo.player.on) "On" else "Off") else null,
-            if (Hub.ferry.paired) Choice("live", "Play channels as you browse (trial)", if (!Live.on) "Off" else if (Live.old) "Ferry needs updating" else "On") else null,
-            if (Hub.ferry.paired) Choice("own", "Live TV without Ferry (trial)", Hub.ferry.own.run { if (!on) "Off" else if (ready) "On" else note.ifEmpty { "Starting" } }) else null,
             if (Hub.silo.ready && Hub.silo.player.on) Choice("rewind", "After a pause, go back", Rewind.said(Hub.silo.player.rewind)) else null,
             if (FrontDoor.ours(this)) Choice("other", "Use a different home screen") else Choice("ours", "Make Harbour the home screen"))
         return if (newFirst) listOf(version) + rest else rest + version
@@ -563,18 +565,7 @@ class HomeActivity : Activity() {
     private fun set(what: String) {
         if (what == "idle") return chooser.show("idle", "Backgrounds and screensaver", "OK changes one", Chooser.Shape.LIST, idling())
         if (what == "direct") { Hub.silo.player.on = !Hub.silo.player.on; return chooser.update(settingsNow()) }
-        if (what == "live") {
-            Live.on = !Live.on
-            director.again()
-            // Said here and now, rather than nothing ever happening.
-            if (Live.on) Hub.ferry.playable { if (chooser.open && chooser.kind == "settings") chooser.update(settingsNow()) }
-            return chooser.update(settingsNow())
-        }
-        if (what == "own") {
-            Hub.ferry.own.run { on = !on }
-            if (!Hub.ferry.own.on) Hub.ferry.changed()
-            return chooser.update(settingsNow())
-        }
+        if (what == LiveSettings.TOP) return tuning.open()
         if (what == "rewind") { Hub.silo.player.run { rewind = Idling.after(Rewind.ALL, rewind) }; return chooser.update(settingsNow()) }
         if (what == "look") return Hub.updates.look(now = true) { ok ->
             toast.say(if (!ok) "GitHub isn't answering" else if (Hub.updates.ready == null) "This is the latest version" else "Harbour ${Hub.updates.ready!!.version} is ready")
@@ -690,7 +681,7 @@ class HomeActivity : Activity() {
         val here = if (Hub.gone.isEmpty()) Finding.here(text, Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL } + Hub.apps.everything() + Hub.apps.inputs) else emptyList()
         if (text.length < 2) return browse.show(here, "Another letter or two")
         var ready = false
-        Hub.ferry.find(text, still = { mine == asked && browse.open }) { found ->
+        Hub.live.find(text, still = { mine == asked && browse.open }) { found ->
             aired = found
             if (ready) showFound(keep = true)
         }
@@ -709,7 +700,7 @@ class HomeActivity : Activity() {
 
     private var library = emptyList<Card>()
     private var missing = emptyList<Wanted>()
-    private var aired = emptyList<FerryCards.Found>()
+    private var aired = emptyList<LiveCards.Found>()
     private var none = ""
 
     /** What you have comes first, then what's on TV, then what could be asked for. */
@@ -726,7 +717,7 @@ class HomeActivity : Activity() {
         val f = aired.firstOrNull { it.start > now && it.card(now, ZoneId.systemDefault()).id == card.id } ?: return false
         fun mark(on: Boolean) { aired = aired.map { if (it.start == f.start && it.channel.id == f.channel.id) it.copy(bell = on) else it }; if (finding) showFound(keep = true) }
         mark(!f.bell)
-        Hub.ferry.remind(card, f.start, !f.bell) { ok -> if (!ok) { mark(f.bell); toast.say(TRY) } }
+        Hub.live.remind(card, f.start, !f.bell) { ok -> if (!ok) { mark(f.bell); toast.say(TRY) } }
         return true
     }
 
@@ -893,7 +884,7 @@ class HomeActivity : Activity() {
 
     private fun picked() {
         val choice = chooser.picked ?: return
-        if (viewer.chose(chooser.kind, choice.id)) return
+        if (viewer.chose(chooser.kind, choice.id) || tuning.chose(chooser.kind, choice)) return
         when (chooser.kind) {
             "who" -> {
                 val same = choice.id == Hub.silo.profile?.id
@@ -939,23 +930,23 @@ class HomeActivity : Activity() {
     // What's on a channel later, and reminders for it.
 
     private var tuned: Card? = null
-    private var laters = emptyList<FerryCards.Later>()
+    private var laters = emptyList<LiveCards.Later>()
 
     private fun later(card: Card) {
         tuned = card
-        laters = Hub.ferry.known(card)
+        laters = Hub.live.known(card)
         chooser.show("later", card.big.ifEmpty { card.title }, LATER, Chooser.Shape.LIST, listings(), if (laters.size > 1) 1 else 0, room = MOST_LATER)
-        Hub.ferry.later(card) { found, old ->
+        Hub.live.later(card) { found ->
             if (!chooser.open || chooser.kind != "later" || tuned !== card) return@later
             if (found != null) laters = found.take(MOST_LATER)
-            chooser.fill(listings(), if (old) "Ferry needs its update before it can remind you" else if (found == null) "Ferry isn't answering" else if (found.isEmpty()) "There's no guide for this channel" else LATER)
+            chooser.fill(listings(), if (found == null) "That didn\u2019t come through. Try again." else if (found.isEmpty()) "There's no guide for this channel" else LATER)
         }
     }
 
     private fun listings(): List<Choice> {
         val now = System.currentTimeMillis()
         return laters.map { p -> if (p.start <= now) Choice(p.start.toString(), p.title, "until ${time.format(Date(p.stop))}", lead = "Now") else Choice(p.start.toString(), p.title, on = p.bell, lead = time.format(Date(p.start))) }
-            .ifEmpty { listOf(Choice("now", "Watch it now")) } + listOfNotNull(if (Hub.ferry.here) Choice("more", "More about this channel") else null)
+            .ifEmpty { listOf(Choice("now", "Watch it now")) } + listOfNotNull(if (Hub.live.here) Choice("more", "More about this channel") else null)
     }
 
     /** OK on what's on now tunes in. On anything later it sets a reminder, or takes it off, and the list stays. */
@@ -968,10 +959,10 @@ class HomeActivity : Activity() {
             if (chooser.open && chooser.kind == "later" && tuned === card) chooser.update(listings())
         }
         mark(!p.bell)
-        Hub.ferry.remind(card, p.start, !p.bell) { ok ->
+        Hub.live.remind(card, p.start, !p.bell) { ok ->
             if (!ok) { mark(p.bell); toast.say(TRY) }
             // The same programme may be among what was searched for.
-            aired = Hub.ferry.belled(aired)
+            aired = Hub.live.belled(aired)
             if (finding && aired.isNotEmpty()) showFound(keep = true)
         }
     }
@@ -1068,8 +1059,10 @@ class HomeActivity : Activity() {
         if (card.id == Apps.CHOOSE.id) return chooseApps()
         if (card.kind == CardKind.COLLECTION) return lookInside(card)
         if (card.kind == CardKind.WISH) return wish(card)
-        if (Hub.ferry.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) (if (card.id == LAST) lastWatched() else card)?.let { return watch(it) }
-        if (Hub.ferry.here && card.id == FerryCards.GUIDE) return guide()
+        if (Hub.live.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) (if (card.id == LAST) lastWatched() else card)?.let { return watch(it) }
+        if (Hub.live.here && card.id == LiveCards.GUIDE) return guide()
+        if (card.id == LiveCards.SETUP) return setUp()
+        if (card.kind == CardKind.CHANNEL || card.kind == CardKind.LINK) return toast.say(Hub.live.why)
         // Free the decoder first: the app about to open wants it.
         viewer.end()
         director.stop()
@@ -1081,9 +1074,8 @@ class HomeActivity : Activity() {
                     else if (Hub.silo.player.on && !Hub.silo.locked) { Hub.errand = true; film(card, who, fresh) }
                     else check(Hub.silo.play(card, who))
                 }
-                CardKind.CHANNEL, CardKind.LINK -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(card.target)).setPackage("dev.sysmoon.ferry"))
                 CardKind.INPUT -> startActivity(Inputs.open(card))
-                CardKind.COLLECTION, CardKind.WISH -> Unit
+                CardKind.COLLECTION, CardKind.WISH, CardKind.CHANNEL, CardKind.LINK -> Unit
                 CardKind.APP -> {
                     Hub.apps.used(card)
                     startActivity(Intent(Intent.ACTION_MAIN).setComponent(ComponentName.unflattenFromString(card.target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
@@ -1097,7 +1089,7 @@ class HomeActivity : Activity() {
     private fun guide() {
         if (Hub.askWho || Hub.silo.locked || chooser.open && chooser.kind in WHO) return
         if (moving) settle()
-        if (!Hub.ferry.here) { viewer.end(); return open(FerryCards.links.first { it.id == FerryCards.GUIDE }) }
+        if (!Hub.live.here) return if (Hub.live.own.stage == Stage.EMPTY) tuning.open() else toast.say(Hub.live.why)
         closeAll()
         if (dock.up) lower()
         if (aside) setAside(false)
@@ -1247,7 +1239,7 @@ class HomeActivity : Activity() {
         val lift = if (row?.title.isNullOrEmpty()) 0f else -52f * resources.displayMetrics.widthPixels / 1920f
         if (lift != raised) { raised = lift; for (v in arrayOf(headline, tabs)) v.animate().translationY(lift).setStartDelay(0).setDuration(170).setInterpolator(EASE) }
         val card = cards.getOrNull(nav.card) ?: empty(nav.tab)
-        headline.show(if (moving) card.copy(hint = "Left and right move it. OK when it's in place.") else if (Live.on && !Kit.young) FerryCards.onAir(card) else card)
+        headline.show(if (moving) card.copy(hint = "Left and right move it. OK when it's in place.") else if (Live.on && !Kit.young) LiveCards.onAir(card) else card)
         director.about(card, cards.drop((nav.card - 1).coerceAtLeast(0)))
         // The neighbours' lettering and the next row's pictures, so they are there before you are.
         for (i in nav.card - 2..nav.card + 3) cards.getOrNull(i)?.let(Hub.art::lettering)
@@ -1397,10 +1389,12 @@ class HomeActivity : Activity() {
         const val ABOUT = "about"
         /** A channel to put on, as its id. */
         const val CHANNEL = "channel"
+        /** A football match to open, by its own name. */
+        const val MATCH = "match"
         /** As many as fit without the list touching the top of the screen. */
         const val MOST_LATER = 7
         /** Whatever was on last. */
-        const val LAST = "ferry:last"
+        const val LAST = "live:last"
         const val LATER = "OK reminds you, or tunes in if it's on now"
         const val TRY = "That didn't work. Try it again in a moment."
         val DRIFT = AccelerateDecelerateInterpolator()

@@ -181,24 +181,24 @@ class HomeNavTest {
     }
 
     @Test fun `the guide is before the first channel, which is where the highlight starts`() {
-        fun channels(vararg names: String) = names.map { Card("ferry:$it", CardKind.CHANNEL, it, "Ferry") }
+        fun channels(vararg names: String) = names.map { Card("live:$it", CardKind.CHANNEL, it, LiveCards.SOURCE) }
         val nav = HomeNav(2, 1)
         nav.setRows(0, listOf(Row("carry", "", channels("a"))))
         nav.setRows(1, listOf(Row("only", "", channels("one", "two"))))
         nav.move(Dir.UP); nav.move(Dir.RIGHT); nav.move(Dir.DOWN)
         assertEquals(0, nav.card)
         // It has been moved to the front of a row somebody was already on.
-        nav.setRows(1, listOf(Row("only", "", FerryCards.row(channels("one", "two")))))
+        nav.setRows(1, listOf(Row("only", "", LiveCards.row(channels("one", "two")))))
         assertEquals("the same channel", Focus(Zone.RAIL, 1), nav.focus)
-        nav.setRows(1, listOf(Row("only", "", FerryCards.row(channels("two", "one")))))
+        nav.setRows(1, listOf(Row("only", "", LiveCards.row(channels("two", "one")))))
         assertEquals("still first, whichever that is", 1, nav.card)
         nav.move(Dir.LEFT)
         assertEquals(Focus(Zone.RAIL, 0), nav.focus)
-        nav.setRows(1, listOf(Row("only", "", FerryCards.row(channels("three", "one")))))
+        nav.setRows(1, listOf(Row("only", "", LiveCards.row(channels("three", "one")))))
         assertEquals("on the guide, it stays there", 0, nav.card)
         assertTrue(nav.reset())
         nav.move(Dir.UP); nav.move(Dir.RIGHT); nav.move(Dir.DOWN)
         assertEquals("and starts on the channel again", 1, nav.card)
-        assertEquals("nothing but the links before there are channels", FerryCards.links, FerryCards.row(emptyList()))
+        assertEquals("nothing but the links before there are channels", LiveCards.links, LiveCards.row(emptyList()))
     }
 }

@@ -18,7 +18,7 @@ import android.view.ViewGroup
 import dev.sysmoon.harbour.bg.Backdrop
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
-import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Sealed
 import dev.sysmoon.harbour.link.Art
 import dev.sysmoon.harbour.link.Profile
@@ -166,7 +166,7 @@ class SecondVersionTest {
         val none = Card("m2", CardKind.TITLE, "No lettering here", "Silo", "2020", "OK plays it", art = web.url + "/still.png", target = "m2")
         val broken = Card("m3", CardKind.TITLE, "Lettering that never comes", "Silo", "2021", "OK plays it", art = web.url + "/still.png", logo = web.url + "/gone.png", target = "m3")
         Hub.put(Hub.CARRY_ON, listOf(grinch, bluey, none, broken), save = false)
-        Hub.put(Hub.LIVE, FerryCards.on(FerryCards.favourites("""[{"id":"1","name":"BBC One","logo":"${web.url}/bbc.png"},{"id":"2","name":"Channel 4","logo":"${web.url}/moved.png"},{"id":"3","name":"Film4","logo":null},{"id":"4","name":"Gone TV","logo":"${web.url}/gone.png"}]"""), mapOf("ferry:1" to FerryCards.Showing("The evening news and a long title after it", 0, 100, "", 0), "ferry:2" to FerryCards.Showing("A quiz", 60, 100, "", 0)), 70) { "21:30" } + FerryCards.links, save = false)
+        Hub.put(Hub.LIVE, LiveCards.on(Wired.cards("""[{"id":"1","name":"BBC One","logo":"${web.url}/bbc.png"},{"id":"2","name":"Channel 4","logo":"${web.url}/moved.png"},{"id":"3","name":"Film4","logo":null},{"id":"4","name":"Gone TV","logo":"${web.url}/gone.png"}]"""), mapOf("live:1" to LiveCards.Showing("The evening news and a long title after it", 0, 100, "", 0), "live:2" to LiveCards.Showing("A quiz", 60, 100, "", 0)), 70) { "21:30" } + LiveCards.links, save = false)
         until("every picture") { listOf(grinch, bluey, none, broken).all { Hub.art.card(it) != null } && listOf(grinch, bluey).all { Hub.art.lettering(it) != null } && !Hub.art.coming(broken) }
         shot(root, "v2-home")
         // Put together once, then only read back: without the still or the lettering to hand, both are still there.

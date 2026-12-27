@@ -14,7 +14,7 @@ import dev.sysmoon.harbour.bg.Live
 import dev.sysmoon.harbour.bg.LivePlayer
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
-import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Group
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Show
@@ -87,10 +87,10 @@ class WatchingTest {
     @Volatile private var sharp = emptySet<String>()
     @Volatile private var full = false
     private val telly = object : Telly {
-        override fun favourites() = emptyList<Card>()
-        override fun showing() = emptyMap<String, FerryCards.Showing>()
-        override fun popular() = FerryCards.Popular(emptyList(), emptyMap())
-        override fun bells() = emptyList<FerryCards.Bell>()
+        override fun favourites() = channels.filter { it.kind == CardKind.CHANNEL }
+        override fun showing() = System.currentTimeMillis().let { t -> favourites().filter { it.now.isNotEmpty() }.associate { it.id to LiveCards.Showing(it.now, t - HOUR, t + 24 * HOUR, "", 0) } }
+        override fun popular() = LiveCards.Popular(emptyList(), emptyMap())
+        override fun bells() = emptyList<LiveCards.Bell>()
         override fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?> {
             asked += id + (if (chosen) " chosen" else "") + tried.joinToString("") { " -$it" }
             if (full) return null to Snag.FULL
@@ -98,11 +98,11 @@ class WatchingTest {
             return Stream(s, "http://tv/$s.ts", "Harbour") to null
         }
         override fun failed(id: String, stream: String) { turnedDown += stream }
-        override fun find(text: String) = emptyList<FerryCards.Found>()
-        override fun later(id: String) = emptyList<FerryCards.Later>()
+        override fun find(text: String) = emptyList<LiveCards.Found>()
+        override fun later(id: String) = emptyList<LiveCards.Later>()
         override fun remind(id: String, start: Long, on: Boolean) { asked += "$id reminder $on" }
         override fun channel(id: String) = if (id == "film4") channel("film4", "Film4") else null
-        override fun take() = emptyList<FerryCards.Bell>()
+        override fun take() = emptyList<LiveCards.Bell>()
 
         // Its guide: an hour for each programme, on the hour.
         override fun lists() = if (guided) listOf(Group("mine", "Your channels", 3), Group("recent", "Recently watched", 1), Group("all", "All channels", many.size), Group("film", "Films", 12), Group("sport", "Sport", 20), Group("news", "News", 9)) else emptyList()
@@ -126,8 +126,8 @@ class WatchingTest {
     private lateinit var c: ActivityController<HomeActivity>
     private val a get() = c.get()
 
-    private fun channel(id: String, name: String, now: String = "") = Card("ferry:$id", CardKind.CHANNEL, name, "Ferry", if (now.isEmpty()) "" else "$now \u00b7 until 21:00", "OK tunes in", big = name, now = now, progress = if (now.isEmpty()) -1f else .4f, target = "ferry://channel/$id")
-    private val channels = listOf(channel("bbc1", "BBC One", "The Repair Shop"), channel("itv1", "ITV1", "Coronation Street"), channel("c4", "Channel 4")) + FerryCards.links
+    private fun channel(id: String, name: String, now: String = "") = Card("live:$id", CardKind.CHANNEL, name, LiveCards.SOURCE, if (now.isEmpty()) "" else "$now \u00b7 until 21:00", "OK tunes in", big = name, now = now, progress = if (now.isEmpty()) -1f else .4f)
+    private val channels = LiveCards.row(listOf(channel("bbc1", "BBC One", "The Repair Shop"), channel("itv1", "ITV1", "Coronation Street"), channel("c4", "Channel 4")))
 
     @Before fun start() {
         Later.start(looper)
@@ -136,14 +136,14 @@ class WatchingTest {
         Backdrop.make = { _, holder, stream, _, first, end -> Pretend(holder, stream, first, end).also { played += it } }
         Hub.askWho = false
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").commit()
-        Hub.ferry.pretend = telly
+        Hub.live.pretend = telly
         Live.on = true
         Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
     }
 
     @After fun stop() {
         if (::c.isInitialized) c.pause().stop().destroy()
-        Hub.ferry.pretend = null
+        Hub.live.pretend = null
         Backdrop.make = ::LivePlayer
         Live.on = false
         Hub.prefs.edit().clear().commit()
@@ -188,7 +188,7 @@ class WatchingTest {
     private val page get() = find(GuidePage::class.java)
     private val chooser get() = find(Chooser::class.java)
     private val typed get() = find(Typed::class.java)
-    private val nav get() = Hub.ferry.guide.nav
+    private val nav get() = Hub.live.guide.nav
     private val video get() = find(android.view.SurfaceView::class.java).parent as View
     private val awake get() = a.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
     private val playing get() = played.filterNot { it.gone }
@@ -266,7 +266,7 @@ class WatchingTest {
     @Test fun `another channel can go on from the menus while one is in the corner`() {
         watching(); goHome()
         key(right, ok); pass(500)
-        assertEquals("ferry:itv1", banner.about)
+        assertEquals("live:itv1", banner.about)
         until("it starts", 50) { played.size == 2 }
         assertTrue(played[0].gone && played[1].loud && !corner.up)
         assertEquals(1f, video.scaleX)
@@ -287,9 +287,9 @@ class WatchingTest {
     @Test fun `what's on the others is one press to the right`() {
         watching()
         key(right); assertTrue(others.open && !banner.up)
-        assertEquals("ferry:itv1", others.picked?.id)
+        assertEquals("live:itv1", others.picked?.id)
         pass(300); shot("others")
-        key(right); assertEquals("ferry:c4", others.picked?.id)
+        key(right); assertEquals("live:c4", others.picked?.id)
         key(ok); assertFalse(others.open)
         until("it's on", 50) { played.size == 2 }
         assertEquals("c4-1", played[1].stream.id)
@@ -333,10 +333,13 @@ class WatchingTest {
         assertEquals("ch7-1", played[1].stream.id)
         assertEquals("", typed.digits)
         played[1].picture()
-        key(above); assertEquals("up and down go on from there", "ferry:ch8", banner.about)
+        key(above); assertEquals("up and down go on from there", "live:ch8", banner.about)
         number(999); pass(1_000); until("there isn't one") { banner.up && typed.digits.isEmpty() }
-        assertEquals("ferry:ch8", banner.about)
+        assertEquals("live:ch8", banner.about)
     }
+
+    /** Onto what was before [now]. In the second half of an hour the first press only goes back to where [now] began. */
+    private fun before(now: Show) = repeat(2) { if (nav.show!!.stop > now.start) key(left) }
 
     @Test fun `what it showed earlier plays from the provider's recording`() {
         guided = true
@@ -344,7 +347,7 @@ class WatchingTest {
         key(KeyEvent.KEYCODE_GUIDE)
         until("its listings") { nav.show != null }
         val now = nav.show!!
-        key(left); assertTrue(nav.show!!.stop <= now.start)
+        before(now); assertTrue(nav.show!!.stop <= now.start)
         key(ok)
         until("it's asked for", 50) { played.size == 2 }
         assertEquals("bbc1-tape", played[1].stream.id)
@@ -372,7 +375,7 @@ class WatchingTest {
         guided = true; recorded = false
         watching()
         key(KeyEvent.KEYCODE_GUIDE); until("its listings") { nav.show != null }
-        key(left, ok)
+        before(nav.show!!); key(ok)
         until("what's on now", 50) { played.size == 2 }
         assertEquals("bbc1-1", played[1].stream.id)
         assertTrue(Hub.watching && played[1].loud)
@@ -425,7 +428,7 @@ class WatchingTest {
         assertTrue(played[1].loud && Hub.watching && !page.open)
         assertEquals("the same picture, all over the screen", 1f, video.scaleX)
         assertTrue(menus.visibility == View.INVISIBLE)
-        key(above); assertEquals("up and down follow the guide's list", "ferry:c4", banner.about)
+        key(above); assertEquals("up and down follow the guide's list", "live:c4", banner.about)
         key(down); pass(1_000)
         key(KeyEvent.KEYCODE_GUIDE); pass(500)
         assertTrue("over the channel, which carries on", page.open && playing.single().loud && Hub.watching)
@@ -534,10 +537,10 @@ class WatchingTest {
 
     @Test fun `the guide is one press from the first channel, and has the remote's button`() {
         home()
-        Hub.lay(Hub.LIVE, listOf(Row("mine", "", FerryCards.row(channels.dropLast(2)))), save = null)
+        Hub.lay(Hub.LIVE, listOf(Row("mine", "", LiveCards.row(channels.dropLast(2)))), save = null)
         pass(1_500)
-        assertEquals("ferry:guide", Hub.cards(Hub.LIVE).first().id)
-        key(ok); assertEquals("the highlight is still on a channel", "ferry:bbc1", banner.about)
+        assertEquals("live:guide", Hub.cards(Hub.LIVE).first().id)
+        key(ok); assertEquals("the highlight is still on a channel", "live:bbc1", banner.about)
         key(back); pass(500)
         key(left, ok)
         assertTrue(page.open)
@@ -583,8 +586,8 @@ class WatchingTest {
 
     @Test fun `up and down change channel, and only the one they stop on is opened`() {
         watching()
-        key(above); assertEquals("ferry:itv1", banner.about)
-        pass(100); key(above); assertEquals("ferry:c4", banner.about)
+        key(above); assertEquals("live:itv1", banner.about)
+        pass(100); key(above); assertEquals("live:c4", banner.about)
         assertFalse("the last one stays until there's another", played[0].gone)
         until("it's tuned", 50) { played.size == 2 }
         assertEquals("c4-1", played[1].stream.id)
@@ -592,11 +595,11 @@ class WatchingTest {
         assertEquals(1, playing.size)
         assertTrue(asked.none { it.startsWith("itv1") })
         // Round past the end, over the cards that aren't channels.
-        played[1].picture(); key(above); assertEquals("ferry:bbc1", banner.about)
-        key(down); assertEquals("ferry:c4", banner.about)
+        played[1].picture(); key(above); assertEquals("live:bbc1", banner.about)
+        key(down); assertEquals("live:c4", banner.about)
         pass(1_000); key(back); pass(500)
         key(ok)
-        assertEquals("the menus are where they left off", "ferry:c4", banner.about)
+        assertEquals("the menus are where they left off", "live:c4", banner.about)
     }
 
     @Test fun `one that stops is started again, then another is tried, saying so`() {
@@ -671,7 +674,7 @@ class WatchingTest {
     @Test fun `a reminder puts its channel on, whatever is there already`() {
         watching()
         c.newIntent(android.content.Intent(android.content.Intent.ACTION_MAIN).putExtra(HomeActivity.CHANNEL, "film4"))
-        until("it's on") { banner.about == "ferry:film4" && played.size == 2 }
+        until("it's on") { banner.about == "live:film4" && played.size == 2 }
         assertEquals("film4-1", played[1].stream.id)
         assertTrue(played[1].loud && played[0].gone && Hub.watching)
         c.newIntent(android.content.Intent(android.content.Intent.ACTION_MAIN).putExtra(HomeActivity.CHANNEL, "nothing"))
@@ -686,7 +689,7 @@ class WatchingTest {
         key(right, right)
         until("nothing's behind that one", 100) { playing.isEmpty() || played.size > before }
         key(ok)
-        assertEquals("ferry:itv1", banner.about)
+        assertEquals("live:itv1", banner.about)
         assertTrue(Hub.watching)
     }
 
@@ -722,9 +725,8 @@ class WatchingTest {
         val stills = System.getenv("HARBOUR_STILLS")
         org.junit.Assume.assumeNotNull(stills)
         val row = listOf(channel("bbc1", "BBC One", "The Repair Shop"), channel("itv1", "ITV1", "Coronation Street"), channel("c4", "Channel 4", "Grand Designs"), channel("bbc2", "BBC Two", "University Challenge"), channel("film4", "Film4", "Local Hero"))
-        Hub.prefs.edit().putString("ferry.token", "t").commit()
         home()
-        Hub.lay(Hub.LIVE, listOf(Row("mine", "Your channels", FerryCards.row(row)), Row("popular", "Popular now", row.reversed())), save = null)
+        Hub.lay(Hub.LIVE, listOf(Row("mine", "Your channels", LiveCards.row(row)), Row("popular", "Popular now", row.reversed())), save = null)
         pass(1_500)
         until("it starts", 100) { playing.isNotEmpty() }
         playing.single().picture()
@@ -739,7 +741,7 @@ class WatchingTest {
         shot("show-2", "$stills/p_drama.webp")
         key(KeyEvent.KEYCODE_MENU); pass(500)
         val list = find(dev.sysmoon.harbour.ui.Chooser::class.java)
-        repeat(12) { if (list.picked?.id != "own") key(down) }
+        repeat(12) { if (list.picked?.id != "live-tv") key(down) }
         shot("show-5")
     }
 }

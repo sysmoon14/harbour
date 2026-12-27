@@ -448,12 +448,12 @@ class ChannelRepository(
                 SourceType.XTREAM -> {
                     val live = xtream.liveChannels(XtreamClient.Account(src.url.trimEnd('/'), src.username.orEmpty(), src.password.orEmpty()))
                     // Without groups every hidden one would come back.
-                    check(live.grouped || !db.channels().hasGroups(src.id)) { "The provider didn't send its groups, so Ferry kept the old list" }
+                    check(live.grouped || !db.channels().hasGroups(src.id)) { "The provider didn't send its groups, so Harbour kept the old list" }
                     timezone = live.timezone
                     storeChannels(src, live.entries.asSequence())
                 }
                 SourceType.M3U -> open(resolveUrls(src).first).bufferedReader().use { reader ->
-                    // Xtream-style M3Us also list films and series; Ferry is live TV only.
+                    // Xtream-style M3Us also list films and series; this is live TV only.
                     storeChannels(src, M3uParser.parse(reader).filterNot { it.isVod() })
                 }
                 SourceType.BBC -> storeChannels(src, bbc.entries(bbcRegion(src)).asSequence())
@@ -499,8 +499,8 @@ class ChannelRepository(
 
     /** A playlist much shorter than last time: more likely a provider's bad day than its new line-up. */
     private class ShortPlaylist(val count: Int, previous: Int) : Exception() {
-        override val message = "The playlist came back with only $count channels instead of $previous, so Ferry kept the old list. " +
-            "If the next refresh finds the same, Ferry will use it."
+        override val message = "The playlist came back with only $count channels instead of $previous, so Harbour kept the old list. " +
+            "If the next refresh finds the same, Harbour will use it."
     }
 
     private class Stored(val count: Int, val changed: Boolean)
@@ -598,7 +598,7 @@ class ChannelRepository(
             }
         }
         db.withTransaction { writer.finish(); writer.dropUnlisted(keys, now) }
-        if (writer.listed.isEmpty() && db.programmes().hasUpcoming(src.id, now)) error("the provider sent an empty guide, so Ferry kept the old one")
+        if (writer.listed.isEmpty() && db.programmes().hasUpcoming(src.id, now)) error("the provider sent an empty guide, so Harbour kept the old one")
         return writer
     }
 

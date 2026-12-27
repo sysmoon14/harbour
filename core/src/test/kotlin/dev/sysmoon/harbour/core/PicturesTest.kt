@@ -28,7 +28,7 @@ class PicturesTest {
     }
 
     @Test fun `channels bring their badge, but only from the web`() {
-        val cards = FerryCards.favourites("""[{"id":"1","name":"BBC One","logo":"https://x/bbc.png"},{"id":"2","name":"Odd","logo":"file:///etc"},{"id":"3","name":"None","logo":null}]""")
+        val cards = listOf("https://x/bbc.png", "file:///etc", null).map { LiveCards.channel(0, "1", "One", it) }
         assertEquals(listOf("https://x/bbc.png", "", ""), cards.map { it.logo })
     }
 

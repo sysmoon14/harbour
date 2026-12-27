@@ -1,8 +1,6 @@
 package dev.sysmoon.harbour.core
 
-import org.json.JSONObject
-
-/** One stream Ferry says will do for a channel, and the name to give when asking for it. */
+/** One stream that will do for a channel, and the name to give when asking for it. */
 data class Stream(val id: String, val url: String, val agent: String)
 
 /** One of a channel's languages, or its subtitles. */
@@ -36,11 +34,9 @@ enum class Filling(val label: String, val about: String) {
 
 /** Why a channel isn't playing behind its card, as the phone page says it. */
 enum class Snag(val said: String) {
-    PLAYING("Ferry was playing something itself"),
     FULL("the TV account had no stream to spare"),
     NONE("it has no stream that would do"),
-    OLD("Ferry needs updating"),
-    SILENT("Ferry didn't answer"),
+    SILENT("live TV wasn't ready"),
     REFUSED("the provider turned it down"),
     GONE("the provider hasn't got it"),
     LATE("no picture came"),
@@ -66,20 +62,17 @@ class LiveRules(private val clock: () -> Long) {
     fun after(snag: Snag, channel: String, before: List<Snag> = emptyList()): Again? {
         val times = before.count { it == snag }
         when (snag) {
-            // Just left, it takes a moment to let go of its stream.
-            Snag.PLAYING -> if (times < 3) return Again(1_000, other = false) else rest(10_000)
             // The provider takes a few seconds to notice that the last channel has been let go.
             Snag.FULL -> if (times < 1) return Again(2_500, other = false) else rest(60_000)
             in STREAMS -> if (before.none { it in STREAMS }) return Again(0, other = true) else rest(2 * 60_000, channel)
             Snag.DROPPED -> if (times < 2) return Again(1_000, other = false) else rest(2 * 60_000, channel)
             Snag.NONE -> rest(10 * 60_000, channel)
-            Snag.OLD -> rest(10 * 60_000)
             else -> rest(15_000)
         }
         return null
     }
 
-    /** Starts afresh: it has just been turned on, or Ferry may have been updated. */
+    /** Starts afresh: it has just been turned on, or the channels have changed. */
     fun forget() { left.clear(); allLeft = Long.MIN_VALUE }
 
     private fun rest(ms: Long, channel: String? = null) { val until = clock() + ms; if (channel == null) allLeft = until else left[channel] = until }
@@ -117,14 +110,6 @@ class Keeping {
 }
 
 object LiveTv {
-    /** Ferry's answer: something to play, or why not. */
-    fun of(json: String): Pair<Stream?, Snag?> {
-        val o = JSONObject(json)
-        fun s(key: String) = o.optString(key).takeIf { it != "null" }.orEmpty()
-        if (s("url").isNotEmpty()) return Stream(s("id"), s("url"), s("agent")) to null
-        return null to when (s("why")) { "playing" -> Snag.PLAYING; "full" -> Snag.FULL; else -> Snag.NONE }
-    }
-
     /** What the provider meant by [code]. Only [Snag.GONE] is the stream's own fault. */
     fun refused(code: Int): Snag = when (code) {
         429, 458 -> Snag.FULL

@@ -35,7 +35,7 @@ interface SourceDao {
     suspend fun write(source: SourceEntity)
 
     // ---- Results of a refresh. Only their own columns: the source may be edited meanwhile.
-    /** The guide comes next. [guideBy]: when to try it on its own, should Ferry be stopped before it's done. */
+    /** The guide comes next. [guideBy]: when to try it on its own, should Harbour be stopped before it's done. */
     @Query(
         """UPDATE sources SET lastRefreshed = :at, lastError = NULL, channelCount = :count, serverTimezone = COALESCE(:timezone, serverTimezone),
            refusedCount = CASE WHEN url = :url THEN 0 ELSE refusedCount END, guideRetryAt = CASE WHEN guideRetryAt = 0 THEN :guideBy ELSE guideRetryAt END

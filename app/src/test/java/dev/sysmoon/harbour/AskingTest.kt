@@ -26,7 +26,7 @@ import dev.sysmoon.harbour.core.Post
 import dev.sysmoon.harbour.core.Sign
 import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.link.Art
-import dev.sysmoon.harbour.link.FerryLink
+import dev.sysmoon.harbour.link.LiveLink
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.ui.Browse
 import dev.sysmoon.harbour.ui.Chooser
@@ -64,10 +64,9 @@ class AskingTest {
     private val asked = CopyOnWriteArrayList<Asked>()
     @Volatile private var slow: Long? = null
     private lateinit var web: StandIn
-    private lateinit var ferry: StandIn
+    private lateinit var tv: StandIn
     private lateinit var c: ActivityController<HomeActivity>
     private val a get() = c.get()
-    private val base = FerryLink.BASE
 
     // Silo's requests, as its own answers look.
     private val requests = CopyOnWriteArrayList<JSONObject>()
@@ -81,7 +80,7 @@ class AskingTest {
         """{"media_type":"$type","tmdb_id":$n,"title":"$t","year":${2020 + n},"overview":"A mapmaker sets out to prove that the last blank space on her map is empty. It isn't, and it would rather not be drawn.","poster_path":"/p.png","backdrop_path":${if (n == 3) "null" else "\"/$n.png\""},"availability":"missing","request":${request(n)}$more}"""
     }
 
-    // Ferry's reminders.
+    // Reminders for live TV.
     private val bells = CopyOnWriteArrayList<JSONObject>()
     private val due = CopyOnWriteArrayList<JSONObject>()
     @Volatile private var old = false
@@ -129,10 +128,9 @@ class AskingTest {
                 else -> Answer(404)
             }
         }
-        ferry = StandIn { x ->
+        tv = StandIn { x ->
             asked += x
             when {
-                x.headers["authorization"] != "Bearer f" -> Answer(401)
                 x.path == "/api/favourites" -> Answer(200, """[{"id":"one","name":"Sport One","tvgId":"SportOne.uk"},{"id":"two","name":"Bravo","tvgId":"Bravo.uk"}]""")
                 x.path == "/api/favourites/now" -> short?.let { Answer(200, it) } ?: Answer(200, """[{"id":"one","title":"${listing[0].first}","start":${listing[0].second},"stop":${listing[0].third},"next":"${listing[1].first}","nextStop":${listing[1].third}}]""")
                 x.path == "/api/popular/now" -> Answer(200, "[]")
@@ -156,9 +154,9 @@ class AskingTest {
             }
         }
         Wanted.PICTURES = web.url + "/t"
-        FerryLink.BASE = ferry.url
+        Hub.live.pretend = Wired { tv.url }
         Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
-        Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", web.url).putString("silo.refresh", "r").putString("silo.access", "a").putString("silo.profile", "ana").putString("ferry.token", "f").commit()
+        Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", web.url).putString("silo.refresh", "r").putString("silo.access", "a").putString("silo.profile", "ana").commit()
         reset()
         Hub.silo.loadProfiles()
         until("profiles") { Hub.silo.profiles.size == 2 }
@@ -168,7 +166,7 @@ class AskingTest {
     /** What the app remembers from one test to the next. */
     private fun reset() {
         fun set(on: Any, vararg to: Pair<String, Any?>) = to.forEach { (name, v) -> on.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(on, v) }
-        set(Hub.ferry, "at" to 0L, "bells" to null)
+        set(Hub.live, "at" to 0L, "bells" to null, "heard" to false)
         set(Hub.wishes, "at" to 0L, "whose" to "")
         for (name in listOf("mine", "seen")) (Hub.wishes.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(Hub.wishes) as MutableMap<*, *>).clear()
         set(Hub.silo, "profiles" to emptyList<Profile>(), "profile" to null, "at" to 0L)
@@ -177,9 +175,9 @@ class AskingTest {
     @After fun close() {
         if (::c.isInitialized) c.pause().stop().destroy()
         Hub.overlay = null
-        web.close(); ferry.close()
+        web.close(); tv.close()
         Wanted.PICTURES = "https://image.tmdb.org/t/p"
-        FerryLink.BASE = base
+        Hub.live.pretend = null
         Hub.prefs.edit().clear().commit()
         reset()
         Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
@@ -339,15 +337,15 @@ class AskingTest {
         }
         go("Highlights of the Week"); key(ok)
         assertEquals("a bell at once", Sign.BELL, browse.picked?.mark)
-        until("Ferry has it") { bells.size == 1 }
+        until("it's set") { bells.size == 1 }
         assertEquals(listing[2].second, bells.single().getLong("start")); assertTrue("still searching", browse.open)
         shot("a9-tv-reminder")
         key(ok); assertEquals(Sign.NONE, browse.picked?.mark); until("taken off") { bells.isEmpty() }
-        // One Ferry didn't take has no bell in the end.
+        // One that couldn't be set has no bell in the end.
         deaf = true; key(ok); assertEquals(Sign.BELL, browse.picked?.mark); until("put right") { browse.picked?.mark == Sign.NONE }
         while (shadowOf(a).nextStartedActivity != null) Unit
         browse.letters(); go("The Build-up"); key(ok)
-        assertEquals("ferry://channel/one?tvg=SportOne.uk", shadowOf(a).nextStartedActivity.dataString)
+        until("it's put on") { asked.any { it.path == "/api/channels/one/stream" } }
     }
 
     @Test fun `a slow answer about TV moves nothing from under the highlight`() {
@@ -365,8 +363,8 @@ class AskingTest {
         browse.show(own, "", keep = true, under = listOf("On TV" to tv, under[1])); assertEquals(on, browse.picked); assertEquals(at, cards().indexOf(on))
     }
 
-    @Test fun `an older Ferry, or a child, has nothing from TV`() {
-        old = true; ready()
+    @Test fun `with no channels here, a search has nothing from TV`() {
+        Hub.live.pretend = null; ready()
         key(find); type("the"); until("the library") { cards().isNotEmpty() }
         until("asked for") { cards().last().kind == CardKind.WISH }
         assertTrue(cards().none { it.id.startsWith("tv:") })
@@ -477,7 +475,7 @@ class AskingTest {
         key(right, down)
         assertEquals(Hub.LIVE, home.tab)
     }
-    private fun channel() = Hub.cards(Hub.LIVE).first { it.id == "ferry:one" }
+    private fun channel() = Hub.cards(Hub.LIVE).first { it.id == "live:one" }
 
     @Test fun `holding OK on a channel is what's on later, and OK there sets a reminder`() {
         live()
@@ -485,11 +483,11 @@ class AskingTest {
         key(ok, holdMs = 700)
         assertTrue("up at once", list.open); assertEquals("later", list.kind)
         assertEquals("on the first that can be reminded of", listing[1].second.toString(), list.picked?.id)
-        until("the rest") { list.count == 5 }
+        until("the rest") { list.count == 6 }
         assertEquals("the highlight hasn't moved", listing[1].second.toString(), list.picked?.id)
         key(ok)
-        assertEquals("the bell is there before Ferry has answered", true, list.picked?.on)
-        until("Ferry has it") { bells.size == 1 }
+        assertEquals("the bell is there at once", true, list.picked?.on)
+        until("it's set") { bells.size == 1 }
         JSONObject(posts("/reminders").single().body).let { assertEquals("one", it.getString("channelId")); assertEquals(listing[1].second, it.getLong("start")); assertTrue(it.getBoolean("on")) }
         assertTrue("the list stays", list.open)
         shot("b1-later")
@@ -497,11 +495,11 @@ class AskingTest {
         key(back); assertTrue(channel().meta, "City v Rovers at " in channel().meta)
         looper.idleFor(Duration.ofSeconds(1)); shot("b2-afterwards")
         // The same again takes it off.
-        key(ok, holdMs = 700); until("the rest") { list.count == 5 }; key(ok); until("taken off") { bells.isEmpty() }
+        key(ok, holdMs = 700); until("the rest") { list.count == 6 }; key(ok); until("taken off") { bells.isEmpty() }
         until("the bell has gone") { channel().mark == Sign.NONE }
         // What's on now is for watching.
         key(up, ok); assertFalse(list.open)
-        shadowOf(a).nextStartedActivity.let { assertEquals("dev.sysmoon.ferry", it.`package`); assertTrue(it.dataString!!, it.dataString!!.startsWith("ferry://channel/one")) }
+        until("it's put on") { asked.any { it.path == "/api/channels/one/stream" } }
     }
 
     @Test fun `short programmes don't leave a card with nothing on it`() {
@@ -513,49 +511,48 @@ class AskingTest {
         val before = calls()
         looper.idleFor(Duration.ofMinutes(4)); Thread.sleep(200); looper.idle(); assertEquals("nothing has ended, so nothing is asked", before, calls())
         // The first ends. What's next is already known, and by the time it ends so is what follows.
-        FerryLink::class.java.getDeclaredField("showing").apply { isAccessible = true }.set(Hub.ferry, dev.sysmoon.harbour.core.FerryCards.showing(on("First", "Second", now - 1_000)))
+        LiveLink::class.java.getDeclaredField("showing").apply { isAccessible = true }.set(Hub.live, Wired.showing(on("First", "Second", now - 1_000)))
         short = on("Second", "Third", now + 240_000)
         looper.idleFor(Duration.ofSeconds(61)); assertEquals("never empty in between", "Second", channel().now)
         until("asked again") { calls() > before }
         looper.idleFor(Duration.ofSeconds(1)); assertEquals("Second", channel().now)
     }
 
-    @Test fun `if Ferry doesn't take it, the bell goes again`() {
+    @Test fun `if it can't be set, the bell goes again`() {
         live(); deaf = true
-        key(ok, holdMs = 700); until("the rest") { list.count == 5 }; key(ok)
+        key(ok, holdMs = 700); until("the rest") { list.count == 6 }; key(ok)
         assertEquals(true, list.picked?.on)
         until("it's gone") { list.picked?.on == false }
     }
 
     @Test fun `a channel with no guide can still be watched`() {
         live(); key(right); key(ok, holdMs = 700)
-        assertEquals("now", list.picked?.id); key(ok); assertFalse(list.open); assertEquals("dev.sysmoon.ferry", shadowOf(a).nextStartedActivity.`package`)
+        assertEquals("now", list.picked?.id); key(ok); assertFalse(list.open); until("it's put on") { asked.any { it.path == "/api/channels/two/stream" } }
     }
 
-    @Test fun `a Ferry that is too old for reminders says so`() {
+    @Test fun `what's known already stays if the rest never comes`() {
         old = true
         live(); assertEquals("nothing is promised", "OK tunes in", channel().hint)
         key(ok, holdMs = 700); looper.idleFor(Duration.ofSeconds(1)); Thread.sleep(200); looper.idle()
-        assertTrue(list.open); assertEquals("what's known is still there", 2, list.count); shot("b3-old-ferry")
+        assertTrue(list.open); assertEquals("what's known is still there", 3, list.count); shot("b3-no-more")
     }
 
     @Test fun `one that comes due is shown over anything, and only if somebody would see it`() {
         val soon = System.currentTimeMillis() + 118_000
         fun ring() { due += JSONObject().put("channelId", "one").put("channel", "Sport One").put("title", "City v Rovers").put("start", soon).put("stop", soon + 7_200_000) }
-        until("Ferry is known") { true }
-        // Nothing to show it with: Ferry keeps it.
-        ring(); FerryLink.Due().onReceive(a0(), Intent()); Thread.sleep(200); looper.idle(); assertEquals(1, due.size)
+        // Nothing to show it with, so it is kept.
+        ring(); LiveLink.Due().onReceive(a0(), Intent()); Thread.sleep(200); looper.idle(); assertEquals(1, due.size)
         home(); until("shown on the home screen") { find(Doorstep::class.java).notice != null }
-        find(Doorstep::class.java).notice!!.let { assertEquals("City v Rovers", it.title); assertEquals("In 2 minutes on Sport One", it.message); assertEquals("ferry://channel/one", it.opens) }
+        find(Doorstep::class.java).notice!!.let { assertEquals("City v Rovers", it.title); assertEquals("In 2 minutes on Sport One", it.message); assertEquals("live://channel/one", it.opens) }
         assertTrue(due.isEmpty()); shot("b4-due-home")
         looper.idleFor(Duration.ofSeconds(31)); assertNull("it goes by itself", find(Doorstep::class.java).notice)
         // Over anything, by the service that sees the Home button.
         val said = ArrayList<Post>(); Hub.overlay = { said += it }
-        ring(); FerryLink.Due().onReceive(a0(), Intent()); until("said") { said.size == 1 }
+        ring(); LiveLink.Due().onReceive(a0(), Intent()); until("said") { said.size == 1 }
         // A child is told it's nearly time, but can't be taken there.
         Hub.silo.choose("kid"); until("the child") { Hub.silo.young }
-        ring(); FerryLink.Due().onReceive(a0(), Intent()); until("said again") { said.size == 2 }
-        assertEquals(listOf("ferry://channel/one", ""), said.map { (it as Post.Say).notice.opens })
+        ring(); LiveLink.Due().onReceive(a0(), Intent()); until("said again") { said.size == 2 }
+        assertEquals(listOf("live://channel/one", ""), said.map { (it as Post.Say).notice.opens })
     }
     private fun a0() = Hub.app
 
@@ -572,8 +569,8 @@ class AskingTest {
             File("build/screens").mkdirs(); File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
             d.away()
         }
-        note("b5-due", dev.sysmoon.harbour.core.FerryCards.Bell("one", "Sport One", "City v Rovers", now + 118_000, now + 7_200_000).notice(now) { "21:00" })
-        note("b6-due-long", dev.sysmoon.harbour.core.FerryCards.Bell("one", "Channel North East and Cumbria", "A Programme With Quite a Long Name: The Christmas Special", now + 118_000, now + 7_200_000).notice(now) { "21:00" })
+        note("b5-due", dev.sysmoon.harbour.core.LiveCards.Bell("one", "Sport One", "City v Rovers", now + 118_000, now + 7_200_000).notice(now) { "21:00" })
+        note("b6-due-long", dev.sysmoon.harbour.core.LiveCards.Bell("one", "Channel North East and Cumbria", "A Programme With Quite a Long Name: The Christmas Special", now + 118_000, now + 7_200_000).notice(now) { "21:00" })
         note("b7-ready", dev.sysmoon.harbour.core.Notice("Faraway Hill is ready", "", opens = "silo:x:y", stays = 30_000))
     }
 
@@ -584,8 +581,8 @@ class AskingTest {
         fun hold() { press.invoke(s, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_HOME)); looper.idleFor(Duration.ofMillis(600)); press.invoke(s, KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_HOME)); looper.idle() }
         while (shadowOf(s).nextStartedActivity != null) Unit
         val now = System.currentTimeMillis()
-        Hub.say(dev.sysmoon.harbour.core.FerryCards.Bell("one", "Sport One", "City v Rovers", now + 118_000, now + 7_200_000).notice(now) { "21:00" }); looper.idle(); hold()
-        shadowOf(s).nextStartedActivity.let { assertEquals("ferry://channel/one", it.dataString); assertEquals("dev.sysmoon.ferry", it.`package`) }
+        Hub.say(dev.sysmoon.harbour.core.LiveCards.Bell("one", "Sport One", "City v Rovers", now + 118_000, now + 7_200_000).notice(now) { "21:00" }); looper.idle(); hold()
+        assertEquals("one", shadowOf(s).nextStartedActivity.getStringExtra(HomeActivity.CHANNEL))
         Hub.say(dev.sysmoon.harbour.core.Notice("Faraway Hill is ready", "", opens = "silo:id:Faraway Hill")); looper.idle(); hold()
         assertEquals("id:Faraway Hill", shadowOf(s).nextStartedActivity.getStringExtra(HomeActivity.ABOUT))
         RemoteService::class.java.getDeclaredMethod("onUnbind", Intent::class.java).apply { isAccessible = true }.invoke(s, null)

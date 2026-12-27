@@ -19,7 +19,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** A stream that might show a match, with why Ferry thinks so. */
+/** A stream that might show a match, with why it might. */
 data class StreamCandidate(
     val channel: ChannelEntity, val score: Int, val reason: String, val group: Group = Group.OTHER,
     /** What a list shows about it, worked out here once rather than each time a row is drawn. */

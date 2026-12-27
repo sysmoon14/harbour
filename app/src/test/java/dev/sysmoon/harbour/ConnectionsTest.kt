@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour
 
 import android.os.Looper
+import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.setup.SetupActions
 import dev.sysmoon.harbour.setup.SetupPage
 import dev.sysmoon.harbour.setup.SetupServer
@@ -24,7 +25,7 @@ import java.net.URL
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Set-up from the phone page through to rows and chips, against stand-ins for Home Assistant, Silo and Ferry. */
+/** Set-up from the phone page through to rows and chips, against stand-ins for Home Assistant and Silo. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [30], qualifiers = "w960dp-h540dp-land-television-xhdpi")
@@ -240,41 +241,40 @@ class ConnectionsTest {
         assertFalse("access-" in shown || "refresh-" in shown)
     }
 
-    @Test fun `ferry pairs and its favourites come first`() {
-        var old = true
+    @Test fun `favourites come first, then what plenty of people are watching`() {
+        var silent = true
         serve(8765) { x ->
             when (x.path) {
-                "/api/pair" -> if ("4321" in x.body) Answer(200, """{"token":"f"}""") else Answer(403, "")
-                "/api/favourites" -> if (x.headers["authorization"] == "Bearer f") Answer(200, """[{"id":"1","name":"BBC One","tvgId":"BBCOne.uk"}]""") else Answer(401, "")
-                "/api/favourites/now" -> if (old) Answer(404, "") else System.currentTimeMillis().let { Answer(200, """[{"id":"1","title":"News","start":${it - 900_000},"stop":${it + 900_000},"next":"Drama","nextStop":${it + 5_400_000}}]""") }
-                "/api/popular/now" -> if (old) Answer(404, "") else System.currentTimeMillis().let { n ->
+                "/api/favourites" -> Answer(200, """[{"id":"1","name":"BBC One"}]""")
+                "/api/favourites/now" -> if (silent) Answer(404, "") else System.currentTimeMillis().let { Answer(200, """[{"id":"1","title":"News","start":${it - 900_000},"stop":${it + 900_000},"next":"Drama","nextStop":${it + 5_400_000}}]""") }
+                "/api/popular/now" -> if (silent) Answer(404, "") else System.currentTimeMillis().let { n ->
                     fun on(id: String, title: String) = """{"id":"$id","title":"$title","start":${n - 600_000},"stop":${n + 600_000},"next":null,"nextStop":null}"""
-                    Answer(200, """[{"channel":{"id":"7","name":"Sky Sports Main Event","tvgId":null,"logo":null},"now":${on("7", "Live: Premier League")},"match":"Leeds v Everton","competition":"Premier League"},
-                        {"channel":{"id":"1","name":"BBC One","tvgId":"BBCOne.uk","logo":null},"now":${on("1", "News")},"match":null,"competition":null}]""")
+                    Answer(200, """[{"channel":{"id":"7","name":"Sky Sports Main Event","logo":null},"now":${on("7", "Live: Premier League")},"match":"Leeds v Everton","competition":"Premier League"},
+                        {"channel":{"id":"1","name":"BBC One","logo":null},"now":${on("1", "News")},"match":null,"competition":null}]""")
                 }
                 else -> Answer(404, "")
             }
         }
-        unlock()
-        assertTrue("refused" in page("/api/ferry", JSONObject().put("pin", "1")).second.getString("error"))
-        assertTrue(page("/api/ferry", JSONObject().put("pin", "4321")).second.getBoolean("ferry"))
+        Hub.live.pretend = Wired { "http://127.0.0.1:8765" }
+        Hub.live.changed()
         until("favourites") { Hub.cards(Hub.LIVE).map { it.title } == listOf("TV guide", "BBC One", "Last channel") }
-        assertEquals("an older Ferry just doesn't say what's on", "" to -1f, Hub.cards(Hub.LIVE)[1].let { it.meta to it.progress })
-        old = false
-        looper.idleFor(Duration.ofMinutes(11)); Hub.ferry.refresh()
+        assertEquals("a channel is worth having with nothing known about it", "" to -1f, Hub.cards(Hub.LIVE)[1].let { it.meta to it.progress })
+        silent = false
+        looper.idleFor(Duration.ofMinutes(11)); Hub.live.refresh()
         until("what's on") { Hub.cards(Hub.LIVE)[1].meta.startsWith("News") }
         assertEquals(.5f, Hub.cards(Hub.LIVE)[1].progress, .01f)
         assertEquals(listOf("Your channels", "Popular now"), Hub.shelves[Hub.LIVE].map { it.title })
         val (match, one) = Hub.shelves[Hub.LIVE][1].cards
-        assertEquals(listOf("Leeds v Everton", "Premier League", "ferry://channel/7"), listOf(match.title, match.source, match.target))
+        assertEquals(listOf("Leeds v Everton", "Premier League", "7"), listOf(match.title, match.source, LiveCards.channel(match)))
         assertTrue(match.meta, match.meta.startsWith("Sky Sports Main Event \u00b7 until")); assertEquals("Leeds v Everton", match.now)
-        assertEquals(listOf("BBC One", "Ferry", "News"), listOf(one.title, one.source, one.now))
+        assertEquals(listOf("BBC One", LiveCards.SOURCE, "News"), listOf(one.title, one.source, one.now))
         // A child never sees the row, and it's back when they've gone.
         val who = Hub.silo.javaClass.getDeclaredField("profile").apply { isAccessible = true }
         val before = who.get(Hub.silo)
-        who.set(Hub.silo, dev.sysmoon.harbour.link.Profile("k", "Kid", pin = false, child = true)); Hub.ferry.tick()
+        who.set(Hub.silo, dev.sysmoon.harbour.link.Profile("k", "Kid", pin = false, child = true)); Hub.live.tick()
         assertEquals(listOf(""), Hub.shelves[Hub.LIVE].map { it.title })
-        who.set(Hub.silo, before); Hub.ferry.tick()
+        who.set(Hub.silo, before); Hub.live.tick()
         assertEquals(2, Hub.shelves[Hub.LIVE].size)
+        Hub.live.pretend = null
     }
 }

@@ -126,7 +126,7 @@ class FootballData(http: OkHttpClient, private val cacheDir: File) {
     @Volatile private var failedAt = 0L
 
     /**
-     * What Ferry knows about a competition's matches. [error] is set when some of it couldn't be
+     * What is known about a competition's matches. [error] is set when some of it couldn't be
      * updated, and what's shown for that is from last time. [known] is false when there was nothing
      * saved either.
      */
