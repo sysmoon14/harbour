@@ -207,6 +207,8 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
         val b = if (club.badge.isEmpty()) null else pictures.crest(club.badge)
         if (b != null) {
             val s = size / maxOf(b.width, b.height)
+            // Plenty of badges are white, or nearly, and the highlight is too pale to see them on.
+            if (hot) { disc.color = Kit.LIT_TEXT; c.drawCircle(x, y, size * .62f, disc) }
             place.set(x - b.width * s / 2, y - b.height * s / 2, x + b.width * s / 2, y + b.height * s / 2)
             return c.drawBitmap(b, null, place, art)
         }

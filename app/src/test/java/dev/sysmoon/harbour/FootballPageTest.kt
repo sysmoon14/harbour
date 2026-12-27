@@ -151,7 +151,8 @@ class FootballPageTest {
     /** A round badge with a stripe down it, put together by hand: Android's own drawing isn't there yet for whoever asks first. */
     private fun badge(n: Int): ByteArray {
         val colours = intArrayOf(0xEF0107, 0x670E36, 0x0057B8, 0x034694, 0x003399, 0x2B2B2B, 0xFFCD00, 0xC8102E, 0x241F20, 0x8FA3C8, 0x7A263A)
-        val c = colours[n % colours.size]
+        // The first is white all over, as Liverpool's is.
+        val c = if (n == 1) 0xFFFFFF else colours[n % colours.size]
         val side = 120
         val rows = ByteArrayOutputStream()
         for (y in 0 until side) { rows.write(0); for (x in 0 until side) {

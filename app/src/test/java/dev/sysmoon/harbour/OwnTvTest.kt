@@ -165,6 +165,9 @@ ${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop=
         tv.start()
         until("the guide") { Hub.live.here && tv.listings(listOf("bbc1.uk"), began, began + 48 * hour)["bbc1.uk"].orEmpty().size == 5 }
         val bbc = tv.stations("all").first { it.name == "BBC One" }
+        assertEquals("by itself it's as it is in a list", bbc, tv.station(bbc.id))
+        assertEquals("=" + bbc.id, tv.station("=" + bbc.id)?.id)
+        assertEquals(null, tv.station("gone"))
         until("what came from Ferry") { tv.bells().size == 1 }; tv.remind(bbc.id, began + hour, false); until("nothing set") { tv.bells().isEmpty() }
         fun set() = tv.bells().filter { it.title == "The Archers" }.map { ((it.start - began) / hour).toInt() to it.every }.sortedBy { it.first }
         val first = began + 3 * hour

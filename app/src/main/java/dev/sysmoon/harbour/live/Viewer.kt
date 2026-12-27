@@ -254,6 +254,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     }
 
     private fun keep(card: Card) {
+        desk.meet(LiveCards.channel(card))
         Hub.prefs.edit().putString(LAST, Card.json(listOf(card))).apply()
         Hub.main.removeCallbacks(seen)
         Hub.main.postDelayed(seen, SEEN_MS)
@@ -284,8 +285,8 @@ class Viewer(private val home: Home, private val director: Director, private val
         val at = if (mine) live.going?.let { (tape?.show ?: listed(c).first)?.start?.plus(it) } ?: live.moment else System.currentTimeMillis()
         val (now, next) = if (tape != null) tape.show to null else listed(c, at)
         val badges = if (mine && director.onAir) backdrop.clip?.signal?.badges.orEmpty() else emptyList()
-        val mark = if (mine && live.paused) "Paused" else if (tape != null) desk.nav.words.whenIs(tape.show, System.currentTimeMillis()).replaceFirstChar(Char::uppercase) else ""
-        return Airing(c, station(c)?.number ?: 0, now?.title.orEmpty(), now?.start ?: 0, now?.stop ?: 0, next?.title.orEmpty(), next?.start ?: 0, badges, at, mark,
+        val mark = if (mine && live.paused) "Paused" else if (tape == null) "" else System.currentTimeMillis().let { t -> if (t < tape.show.stop) "Recording" else desk.nav.words.whenIs(tape.show, t).replaceFirstChar(Char::uppercase) }
+        return Airing(c, station(c)?.number ?: c.number, now?.title.orEmpty(), now?.start ?: 0, now?.stop ?: 0, next?.title.orEmpty(), next?.start ?: 0, badges, at, mark,
             if (tape != null) "Left and right skip \u00b7 Down is what\u2019s on now \u00b7 Hold OK for sound and subtitles" else "Up and down change channel \u00b7 Right for what else is on \u00b7 Hold OK for sound and subtitles")
     }
 

@@ -32,16 +32,21 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     /** Opened before there were any channels, so there was nowhere to put the highlight, and what it was to be on. */
     private var early = false
     private var sought: String? = null
+    /** The channel that's on, when it's in none of the lists that have been looked at. */
+    private var met: Station? = null
 
     /** Everything again, with what's here staying up until it comes. */
     fun refresh() {
         asked = clock()
         known.clear()
+        val on = met?.id
         work {
             val lists = it.lists()
+            val again = on?.let(it::station)
             val until = it.until();
             {
                 waiting = false
+                if (again != null && met?.id == on) met = again
                 nav.until = until
                 nav.setLists(lists + listOfNotNull(extra) + if (lists.isEmpty()) emptyList() else listOf(SOURCES))
                 kept.keys.retainAll(nav.lists.mapTo(HashSet()) { l -> l.id })
@@ -86,7 +91,20 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     fun now() { nav.toNow(); want() }
 
     /** The channel called [id], wherever it's known from. */
-    fun station(id: String): Station? = nav.dial?.takeIf { it.id == id } ?: nav.rows.firstOrNull { it.id == id } ?: kept.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } }
+    fun station(id: String): Station? = nav.dial?.takeIf { it.id == id } ?: nav.rows.firstOrNull { it.id == id } ?: kept.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } } ?: met?.takeIf { it.id == id }
+
+    /** [channel] is on. Its number, whether it keeps recordings and what it's showing are asked for if the guide hasn't had cause to know them yet. */
+    fun meet(channel: String) {
+        val now = clock()
+        val had = station(channel)
+        if (had != null && nav.shows[had.key].orEmpty().any { now in it.start until it.stop }) return
+        val part = Math.floorDiv(now, PART_MS)
+        work {
+            val s = had ?: it.station(channel)
+            val shows = s?.let { s -> it.listings(listOf(s.key), (part - 1) * PART_MS, (part + 3) * PART_MS)[s.key] }.orEmpty();
+            { if (s != null) { met = s; nav.setShows(mapOf(s.key to shows)); known[s.key] = part } }
+        }
+    }
 
     /** To [channel] in whichever list has it: it's in none of the shorter ones, or one that isn't showing. The list with everything has it if any does. */
     fun seek(channel: String) {

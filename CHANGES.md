@@ -1,5 +1,12 @@
 # Changes
 
+## 0.16.1: Live TV, tidied up
+
+- A channel opened from outside Harbour, such as from Home Assistant or a link, has its number straight away and can be started from the beginning.
+- A recording of something that's still on says **Recording** instead of Now.
+- White badges, such as Liverpool's, can be seen on the highlighted match.
+- The TV guide and the football fade in and out with less work for the TV.
+
 ## 0.16.0: Live TV in Harbour
 
 Everything Ferry did, Harbour now does itself. Channels, the TV guide, football, reminders and Home Assistant's controls are all part of the home screen, so there's no other app to open and wait for.

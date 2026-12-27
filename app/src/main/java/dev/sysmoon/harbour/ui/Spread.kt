@@ -30,8 +30,6 @@ abstract class Spread(context: Context) : Layer(context) {
     var note = ""
         set(v) { if (field != v) { field = v; invalidate() } }
 
-    private val shade = Glide(this, 0f, 140)
-
     protected val top = Kit.text(Kit.strong, 26f, Kit.TEXT)
     protected val head = Kit.text(Kit.display, 72f, Kit.TEXT, -1.5f)
     protected val times = Kit.text(Kit.body, 28f, 0xFFD5DDE6.toInt())
@@ -47,7 +45,7 @@ abstract class Spread(context: Context) : Layer(context) {
         private set
     protected fun say(it: Said) { said = Said(Kit.cut(it.top, top, room - 30f), it.live, Kit.cut(it.head, head, room), Kit.cut(it.times, times, room), it.about, it.does) }
 
-    init { visibility = INVISIBLE; Glass.watch(this) }
+    init { alpha = 0f; visibility = INVISIBLE; Glass.watch(this) }
 
     override fun dress() { does.color = Kit.gold; lay(jump = true) }
 
@@ -60,15 +58,21 @@ abstract class Spread(context: Context) : Layer(context) {
         opening()
         lay(jump = true)
         visibility = VISIBLE
-        if (quickly) shade.snap(1f) else shade.to(1f)
+        if (quickly) { animate().cancel(); alpha = 1f }
+        else fade(1f) { if (open && !covered) { covered = true; covering(true) } }
         invalidate()
+    }
+
+    /** What's here is drawn once and kept as a picture for as long as this takes: all of it again for every frame is more than some TVs keep up with. */
+    private fun fade(to: Float, then: () -> Unit) {
+        animate().cancel()
+        animate().alpha(to).setDuration(140).setInterpolator(SETTLE).withLayer().withEndAction(then)
     }
 
     fun close() {
         open = false
         if (covered) { covered = false; covering(false) }
-        shade.to(0f)
-        invalidate()
+        fade(0f) { if (!open) visibility = View.INVISIBLE }
     }
 
     /** Something has changed: works out what there is to say, and sends the highlight to where it should be. */
@@ -77,10 +81,6 @@ abstract class Spread(context: Context) : Layer(context) {
     protected abstract fun body(c: Canvas)
 
     override fun paint(c: Canvas) {
-        val a = shade.step()
-        if (a <= 0f) { if (!open) visibility = View.INVISIBLE; return }
-        if (a >= 1f && open && !covered) { covered = true; post { if (covered) covering(true) } }
-        val all = if (a < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * a).toInt()) else c.save()
         val name = corner
         if (name != null && picture) {
             // Left clear for what's playing underneath. Its corners are rounded off by what's painted over them.
@@ -94,7 +94,6 @@ abstract class Spread(context: Context) : Layer(context) {
         words(c)
         if (name != null) Nook.GUIDE.draw(c, name, through, picture)
         body(c)
-        c.restoreToCount(all)
     }
 
     private fun words(c: Canvas) {
@@ -154,6 +153,7 @@ abstract class Spread(context: Context) : Layer(context) {
     }
 
     private companion object {
+        val SETTLE = android.view.animation.DecelerateInterpolator(1.5f)
         const val DIM = 0x59050A12
         const val GAP = 12f
     }

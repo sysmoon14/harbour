@@ -103,7 +103,8 @@ class WatchingTest {
         override fun later(id: String) = emptyList<LiveCards.Later>()
         override fun remind(id: String, start: Long, on: Boolean) { asked += "$id reminder $on" }
         override fun channel(id: String) = if (id == "film4") channel("film4", "Film4") else null
-        override fun wanted(said: List<String>) = if ("tvg:Film4.uk" in said) channel("film4") else null
+        override fun wanted(said: List<String>) = if ("tvg:Film4.uk" in said) channel("film4") else if ("number:220" in said) channel("ch20", "Channel number 20") else null
+        override fun station(id: String) = many.firstOrNull { it.id == id }
         override fun take() = emptyList<LiveCards.Bell>()
 
         // Its guide: an hour for each programme, on the hour.
@@ -124,7 +125,7 @@ class WatchingTest {
     }
     @Volatile private var guided = false
     @Volatile private var recorded = true
-    private val many = listOf("bbc1" to "BBC One", "itv1" to "ITV1", "c4" to "Channel 4").mapIndexed { i, (id, name) -> Station(id, 101 + i, name, archive = if (i == 0) 7 else 0) } + (1..40).map { Station("ch$it", 200 + it, "Channel number $it") }
+    private val many = listOf("bbc1" to "BBC One", "itv1" to "ITV1", "c4" to "Channel 4").mapIndexed { i, (id, name) -> Station(id, 101 + i, name, archive = if (i == 0) 7 else 0) } + (1..40).map { Station("ch$it", 200 + it, "Channel number $it", archive = if (it == 20) 7 else 0) }
     private lateinit var c: ActivityController<HomeActivity>
     private val a get() = c.get()
 
@@ -408,6 +409,25 @@ class WatchingTest {
         assertEquals("live:ch8", banner.about)
     }
 
+    @Test fun `a channel from outside has its number, and can be watched from the start, before the guide has had cause to know it`() {
+        guided = true
+        home()
+        until("your own channels") { nav.rows.size == 3 }
+        c.pause().newIntent(android.content.Intent(android.content.Intent.ACTION_MAIN).putExtra(HomeActivity.SAID, arrayOf("number:220"))).resume()
+        until("it's on", 50) { banner.about == "live:ch20" && played.lastOrNull()?.stream?.id == "ch20-1" }
+        played.last().picture()
+        until("what there is to know of it") { Hub.live.guide.station("ch20")?.number == 220 }
+        assertTrue("none of the lists has it", nav.rows.none { it.id == "ch20" })
+        pass(200); shot("from-outside")
+        hold(ok); repeat(12) { if (panel.picked?.id != "start") key(down) }
+        assertEquals("start", panel.picked?.id)
+        key(ok); until("its recording", 50) { asked.any { it.startsWith("ch20 again ch20 at") } }
+        until("which plays", 50) { played.last().stream.id == "ch20-tape" }
+        played.last().picture(); pass(200); shot("from-the-start")
+        // The guide being fetched again doesn't lose it.
+        Hub.live.guide.refresh(); pass(200); until("still there") { Hub.live.guide.station("ch20")?.number == 220 }
+    }
+
     /** Onto what was before [now]. In the second half of an hour the first press only goes back to where [now] began. */
     private fun before(now: Show) = repeat(2) { if (nav.show!!.stop > now.start) key(left) }
 
@@ -506,6 +526,19 @@ class WatchingTest {
         assertTrue(!page.open && Hub.watching)
         assertEquals(1f, video.scaleX)
         key(back); pass(500); assertEquals(View.VISIBLE, menus.visibility)
+    }
+
+    @Test fun `the menus are there until the guide covers them, and as soon as it starts to go`() {
+        guided = true
+        behind(); until("its channels") { nav.rows.isNotEmpty() }
+        key(KeyEvent.KEYCODE_GUIDE)
+        assertEquals(0f, page.alpha); assertEquals(View.VISIBLE, menus.visibility)
+        pass(300)
+        assertEquals(1f, page.alpha); assertEquals("with a hole for the channel", View.LAYER_TYPE_NONE, page.layerType); assertEquals(View.INVISIBLE, menus.visibility)
+        key(back); assertEquals("there at once", View.VISIBLE, menus.visibility)
+        // Asked for again before it has gone.
+        key(KeyEvent.KEYCODE_GUIDE); pass(300); assertTrue(page.open); assertEquals(1f, page.alpha); assertEquals(View.VISIBLE, page.visibility); assertEquals(View.INVISIBLE, menus.visibility)
+        key(back); pass(300); assertEquals(View.INVISIBLE, page.visibility); assertEquals(View.VISIBLE, menus.visibility)
     }
 
     @Test fun `Back from the guide is the menus as they were`() {

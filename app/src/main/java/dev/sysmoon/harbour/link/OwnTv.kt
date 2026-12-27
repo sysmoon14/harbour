@@ -120,6 +120,8 @@ interface Telly {
     /** When the listings run out. */
     fun until(): Long = 0
     fun numbered(number: Int): Station? = null
+    /** One channel, as the guide has it. */
+    fun station(id: String): Station? = null
 
     /** The provider's recording of what [id] showed, from [from] milliseconds into it. Null when there isn't one. */
     fun replay(id: String, show: Show, from: Long): Stream? = null
@@ -325,8 +327,10 @@ class OwnTv(private val context: Context) : Telly {
     override fun sources() = ask { categories() }.map { Group(it.id, it.name, it.count) }
     override fun stations(list: String): List<Station> = ask { inList(list) }.let { all ->
         // Numbered as they come, since the provider's own list may have the same channel many times over.
-        if (list.startsWith(Listings.SOURCE)) all.mapIndexed { i, c -> station(c).copy(id = Tv.EXACTLY + c.id, number = i + 1, name = c.name) } else all.map(::station)
+        if (list.startsWith(Listings.SOURCE)) all.mapIndexed { i, c -> exactly(c, i + 1) } else all.map(::station)
     }
+    private fun exactly(c: ChannelEntity, number: Int) = station(c).copy(id = Tv.EXACTLY + c.id, number = number, name = c.name)
+    override fun station(id: String) = ask { channel(id) }?.let { if (id.startsWith(Tv.EXACTLY)) exactly(it, 0) else station(it) }
     private fun station(c: ChannelEntity) = Station(c.id, c.shownNumber, c.displayName, c.logo.orEmpty(), c.epgKey, c.favourite, c.archiveDays, c.tvgId)
     override fun listings(keys: List<String>, from: Long, until: Long) = ask { listings(keys, from, until) }.mapValues { (_, all) -> all.map { Show(it.title, it.start, it.stop, it.description.orEmpty()) } }
     override fun until() = ask { lastListing() }
