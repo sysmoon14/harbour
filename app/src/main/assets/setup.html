@@ -272,9 +272,9 @@ async function shrink(file) {
 start('/api/state', async () => {
   follow('/api/state', () => 3000);
   apps().catch(() => { });
-  // On a TV with nothing connected, the way here was a card that says Connect Silo.
-  if (!state.house.token) $(state.silo.ready ? 'd-house' : 'd-silo').open = true;
-  else try { filled(await call('/api/house/look', {})) } catch (f) { $('house-x').textContent = why(f); $('d-house').open = true }
+  // The way here from a new TV is a card that says Connect Silo.
+  if (!state.silo.ready) $('d-silo').open = true; else if (!state.house.token) $('d-house').open = true;
+  if (state.house.token) try { filled(await call('/api/house/look', {})) } catch (f) { $('house-x').textContent = why(f); $('d-house').open = true }
 });
 
 form('house', async () => { const f = await call('/api/house', {url: $('ha-url').value, token: $('ha-token').value}); $('ha-token').value = ''; show(await call('/api/state')); filled(f); $('d-room').open = true });
