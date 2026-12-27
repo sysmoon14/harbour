@@ -8,6 +8,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** A very small MQTT broker for tests: it keeps what it's told to, passes the rest on, and says a client's last words for it. */
 class Broker(private val password: String? = null) : Closeable {
@@ -28,7 +30,9 @@ class Broker(private val password: String? = null) : Closeable {
             out.write(body); out.flush()
         }
         fun drop() = s.close()
-        fun run() = try { talk() } catch (_: Exception) { } finally { here -= this; s.close(); will?.let { (t, m) -> tell(name, t, m, true) } }
+        /** Its last words have been said. */
+        val gone = CountDownLatch(1)
+        fun run() = try { talk() } catch (_: Exception) { } finally { here -= this; s.close(); will?.let { (t, m) -> tell(name, t, m, true) }; gone.countDown() }
         private fun talk() {
             val i = DataInputStream(s.getInputStream().buffered())
             while (true) {
@@ -44,7 +48,8 @@ class Broker(private val password: String? = null) : Closeable {
                         if (flags and 4 != 0) will = d.readUTF() to d.readUTF()
                         val key = if (flags and 0x80 != 0) { d.readUTF(); d.readUTF() } else null
                         if (password != null && key != password) { will = null; send(0x20, byteArrayOf(0, 5)); return }
-                        here.filter { it.name == name }.forEach { it.drop() }
+                        // As a real one does: the old one is said to be gone before the new one is let in.
+                        here.filter { it.name == name }.forEach { it.drop(); it.gone.await(5, TimeUnit.SECONDS) }
                         here += this; send(0x20, byteArrayOf(0, 0))
                     }
                     3 -> {

@@ -105,7 +105,7 @@ class BridgeTest {
         // Asked for once and kept is still only once.
         house.publish("$base/cmd/key", "stop"); until("stopped") { asked.size == 4 }
         settings.value = cfg.copy(enabled = false)
-        until("off") { kept["$base/availability"] == "offline" }; assertNull(bridge.link.value)
+        until("off") { kept["$base/availability"] == "offline" && bridge.link.value == null }
         settings.value = cfg
         until("on again") { kept["$base/availability"] == "online" && bridge.link.value?.up == true }; Thread.sleep(300)
         assertEquals(4, asked.size)
