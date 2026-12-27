@@ -89,7 +89,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
     // ---- What's on
 
     suspend fun favourites(): List<ChannelEntity> = db.channels().favourites()
-    suspend fun channel(id: String): ChannelEntity? = db.channels().get(id)
+    suspend fun channel(id: String): ChannelEntity? = db.channels().get(id.removePrefix(EXACTLY))
     suspend fun called(name: String): ChannelEntity? = db.channels().byName(name)
 
     suspend fun nowOn(channels: List<ChannelEntity>): List<OnNow> {
@@ -102,7 +102,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
 
     /** What is on [id] now, and what follows it. */
     suspend fun later(id: String): List<Upcoming> {
-        val channel = db.channels().get(id) ?: return emptyList()
+        val channel = channel(id) ?: return emptyList()
         val now = System.currentTimeMillis()
         val reminded = reminders.reminders.value.filter { it.epgKey == channel.epgKey }.map { it.start }.toSet()
         return later(db.programmes().upcoming(channel.epgKey, now, 40), reminded, now, 12)
@@ -120,7 +120,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
 
     /** False when that programme isn't in the guide any more. */
     suspend fun remind(id: String, start: Long, on: Boolean): Boolean {
-        val channel = db.channels().get(id) ?: return false
+        val channel = channel(id) ?: return false
         val programme = db.programmes().upcoming(channel.epgKey, System.currentTimeMillis(), 200).firstOrNull { it.start == start } ?: return false
         reminders.set(channel, programme, on)
         return true
@@ -197,9 +197,11 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
      * which must never cost another TV what it's watching.
      */
     suspend fun choose(id: String, tried: Set<String> = emptySet(), max: Int? = null, polite: Boolean = false): Choice {
-        val channel = db.channels().get(id) ?: return Choice(null, full = false)
+        val channel = channel(id) ?: return Choice(null, full = false)
         var full = false
-        for (s in suitable(streams(channel), tried, max)) {
+        // From the provider's own list it's that stream or nothing.
+        val all = if (id.startsWith(EXACTLY)) listOf(channel) else streams(channel)
+        for (s in suitable(all, tried, max)) {
             if (BbcIplayer.isBbc(s.streamUrl)) {
                 val found = withContext(Dispatchers.IO) { bbc.resolve(s.streamUrl) }
                 if (found is BbcIplayer.Resolved.Ok) return Choice(Playable(s.id, found.url), false)
@@ -211,7 +213,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
 
     /** [stream] wouldn't play, so it moves down [id]'s list for a while. */
     suspend fun failed(id: String, stream: String) {
-        val streams = streams(db.channels().get(id) ?: return)
+        val streams = streams(channel(id) ?: return)
         if (streams.size < 2 || streams.none { it.id == stream }) return
         val now = System.currentTimeMillis()
         settings.setStreamFailures(stream, StreamChoice.recordFailure(settings.streamFailures()[stream].orEmpty(), now), keepAfter = now - StreamChoice.FAILURE_WINDOW_MS)
@@ -254,6 +256,11 @@ class Tv(private val context: Context, busy: Flow<Boolean>) {
         load.size
     }
     private val moving = Mutex()
+
+    companion object {
+        /** Goes before a channel's id to mean that very stream, and none of the others it could have. */
+        const val EXACTLY = "="
+    }
 }
 
 /** One answer, kept until [forget]. */

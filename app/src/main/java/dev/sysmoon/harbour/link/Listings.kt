@@ -1,0 +1,156 @@
+package dev.sysmoon.harbour.link
+
+import android.util.Log
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.Group
+import dev.sysmoon.harbour.core.GuideNav
+import dev.sysmoon.harbour.core.Show
+import dev.sysmoon.harbour.core.Station
+
+/**
+ * What's in the TV guide: the lists of channels, who is in the one that's showing, and what they have on. Main thread, and nothing here
+ * waits for anything: what's known is shown, and the rest is asked for around it. It outlives the page, so the next time it opens it's all there.
+ */
+class Listings(private val telly: () -> Telly, private val clock: () -> Long = System::currentTimeMillis) {
+    val nav = GuideNav(clock = clock)
+    /** Something has come. */
+    var changed: () -> Unit = {}
+    /** Nothing has been heard yet, so an empty guide isn't one with nothing in it. */
+    var waiting = true
+        private set
+
+    private val kept = HashMap<String, List<Station>>()
+    /** The part of the day each channel's listings are known for. */
+    private val known = HashMap<String, Long>()
+    private var asks = 0
+    /** A category of the provider's own, while it's the one being looked at. It isn't among the lists otherwise. */
+    private var extra: Group? = null
+    private var asked = 0L
+
+    /** Everything again, with what's here staying up until it comes. */
+    fun refresh() {
+        asked = clock()
+        known.clear()
+        work {
+            val lists = it.lists()
+            val until = it.until();
+            {
+                waiting = false
+                nav.until = until
+                nav.setLists(lists + listOfNotNull(extra) + if (lists.isEmpty()) emptyList() else listOf(SOURCES))
+                kept.keys.retainAll(nav.lists.mapTo(HashSet()) { l -> l.id })
+                load(afresh = nav.rows.isEmpty())
+            }
+        }
+    }
+
+    /** Ready before anyone opens it, and not asked again for a while. */
+    fun warm() { if (clock() - asked > STALE_MS) refresh() }
+
+    /** On its way in: at what's on now, on [channel] if there is one. */
+    fun open(channel: String?) {
+        nav.toNow()
+        if (channel == null || !nav.find(channel)) {
+            // It's in none of the shorter ones, or one that isn't showing. The list with everything has it if any does.
+            if (channel != null) (kept.entries.firstOrNull { (id, all) -> id != RECENT && all.any { it.id == channel } }?.key ?: ALL).let { if (nav.choose(it)) load(afresh = true, on = channel) }
+            nav.choose(false)
+        }
+        refresh()
+        want()
+    }
+
+    fun move(dir: Dir): Boolean {
+        val was = nav.group?.id
+        if (!nav.move(dir)) return false
+        if (nav.group?.id != was) load(afresh = true)
+        want()
+        return true
+    }
+    fun page(by: Int) = nav.page(by).also { want() }
+    fun jump(by: Int) = nav.jump(by).also { want() }
+    fun goTo(at: Long) { nav.goTo(at); want() }
+    fun number(n: Int) = nav.number(n).also { want() }
+    fun hop(by: Int): Station? = nav.hop(by).also { want() }
+    fun tick(was: Long) { nav.tick(was); want() }
+
+    /** One of the provider's own categories, after the others. */
+    fun look(into: Group) {
+        extra = into
+        nav.setLists(nav.lists.filter { it.id != SOURCES.id && !it.id.startsWith(SOURCE) } + into + SOURCES, on = into.id)
+        load(afresh = true)
+        changed()
+    }
+
+    fun sources(found: (List<Group>) -> Unit) = work { val all = it.sources(); { found(all) } }
+
+    private fun load(afresh: Boolean, on: String? = nav.dial?.id) {
+        val list = nav.group?.id ?: return nav.setRows(emptyList())
+        if (list == SOURCES.id) { nav.setRows(emptyList(), afresh = true); return changed() }
+        val had = kept[list]
+        if (afresh && had != null) { nav.setRows(had, on, afresh = true); want() }
+        work(still = { nav.group?.id == list }) {
+            val all = it.stations(list);
+            {
+                kept[list] = all
+                if (nav.group?.id == list) { nav.setRows(all, if (afresh && had == null) on else nav.dial?.id, afresh = afresh && had == null); want() }
+            }
+        }
+        changed()
+    }
+
+    /** What the channels showing have on, and those near them, for the hours that are showing and some either side. */
+    private fun want() {
+        val part = Math.floorDiv(nav.from, PART_MS)
+        val rows = nav.rows
+        fun near(by: Int) = rows.subList((nav.top - by).coerceIn(0, rows.size), (nav.top + GuideNav.PAGE + by).coerceIn(0, rows.size))
+        if (near(NEAR).all { known[it.key] == part }) return
+        val keys = near(FAR).mapTo(LinkedHashSet()) { it.key }.filter { known[it] != part }
+        val mine = ++asks
+        val since = asked
+        work(still = { mine == asks }) {
+            val got = it.listings(keys, (part - 1) * PART_MS, (part + 3) * PART_MS);
+            {
+                if (nav.shows.size > MOST) { nav.tidy(); known.keys.retainAll(nav.shows.keys) }
+                nav.setShows(keys.associateWith { k -> got[k].orEmpty() })
+                if (since == asked) keys.forEach { k -> known[k] = part }
+            }
+        }
+    }
+
+    /** A channel in the guide as a card, saying what it has on. */
+    fun card(s: Station, i: Int = nav.rows.indexOf(s)): Card {
+        val now = clock()
+        val all = nav.row(s)
+        val at = all.indexOfFirst { now in it.start until it.stop }
+        val card = FerryCards.channel(maxOf(i, 0), s.id, s.name, s.tvg, s.logo)
+        val on = all.getOrNull(at) ?: return card
+        val next = all.getOrNull(at + 1)?.takeIf { it.start <= on.stop + 300_000 }
+        return FerryCards.on(listOf(card), mapOf(card.id to FerryCards.Showing(on.title, on.start, on.stop, next?.title.orEmpty(), next?.stop ?: 0)), now, nav.words::clock).single()
+    }
+
+    /** [ask] on a worker, and then what it gives back here. Nothing is asked if by then it's not [still] wanted. */
+    private fun work(still: () -> Boolean = { true }, ask: (Telly) -> () -> Unit) {
+        val from = telly()
+        Hub.listings.execute {
+            if (!still()) return@execute
+            val then = try { ask(from) } catch (e: Exception) { Log.w("Harbour", "The guide: ${e.message}"); return@execute }
+            Hub.main.post { then(); changed() }
+        }
+    }
+
+    companion object {
+        const val ALL = "all"
+        const val RECENT = "recent"
+        const val SOURCE = "source:"
+        /** The way in to the provider's own categories, of which there can be hundreds. */
+        val SOURCES = Group("sources", "Provider\u2019s own lists")
+        private const val PART_MS = 3 * 3_600_000L
+        private const val NEAR = 8
+        private const val FAR = 30
+        private const val MOST = 800
+        private const val STALE_MS = 10 * 60_000L
+    }
+}

@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.media.MediaPlayer
@@ -13,6 +14,7 @@ import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import dev.sysmoon.harbour.core.Drift
 import dev.sysmoon.harbour.core.Snag
@@ -33,6 +35,8 @@ import kotlin.math.abs
  */
 class Backdrop(context: Context) : FrameLayout(context) {
     private val still = Still(context)
+    /** What the surface stands on. Moving this moves what's playing, with nothing laid out again and nothing about the player changed. */
+    private val stage = FrameLayout(context).apply { pivotX = 0f; pivotY = 0f }
     private var surface: SurfaceView? = null
     private var player: Clip? = null
 
@@ -46,6 +50,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
     init {
         setWillNotDraw(false)
         still.settled = { floor = !it }
+        still.hole = ::gap
+        addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(still, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
@@ -77,6 +83,46 @@ class Backdrop(context: Context) : FrameLayout(context) {
     private fun shaded(next: Shade, ms: Int) { if (next != shade) { shade = next; onShade(next, ms) } }
     var onShade: (Shade, Int) -> Unit = { _, _ -> }
 
+    /**
+     * Where a channel has gone to be out of the way: a corner of the screen, on the 1920 by 1080 grid, with the picture all round it.
+     * Null when it has the whole screen. It gets there in [ms] without missing a frame.
+     */
+    var nook: RectF? = null
+        private set
+
+    fun tuck(into: RectF?, ms: Int = TUCK_MS) {
+        if (into == nook) return
+        nook = into
+        val k = width / 1920f
+        stage.animate().cancel()
+        val size = if (into == null) 1f else into.width() / 1920f
+        val x = (into?.left ?: 0f) * k
+        val y = (into?.top ?: 0f) * k
+        if (ms <= 0 || !live && !loud) {
+            stage.scaleX = size; stage.scaleY = size; stage.translationX = x; stage.translationY = y
+            still.invalidate()
+        } else stage.animate().scaleX(size).scaleY(size).translationX(x).translationY(y).setDuration(ms.toLong()).setInterpolator(DecelerateInterpolator(1.6f)).setUpdateListener { still.invalidate() }.start()
+        still.invalidate()
+        Glass.moving(live && nook == null)
+    }
+
+    private val room = Hole()
+    /** Where what's playing is to be seen just now. Null when that's the whole screen. */
+    private fun gap(): Hole? {
+        if (stage.scaleX >= 1f) return null
+        val out = (1f - stage.scaleX) / .75f
+        return room.apply {
+            box.set(stage.translationX, stage.translationY, stage.translationX + width * stage.scaleX, stage.translationY + height * stage.scaleY)
+            path.rewind()
+            (NOOK_R * out * width / 1920f).let { path.addRoundRect(box, it, it, Path.Direction.CW) }
+        }
+    }
+
+    internal class Hole { val box = RectF(); val path = Path() }
+
+    /** Something hides all of the picture, so there's no need to draw it. */
+    fun hidden(on: Boolean) { still.visibility = if (on) INVISIBLE else VISIBLE; if (on) floor = false else still.settle() }
+
     /** Starts [file] behind the picture. [ended] runs once, whether it finished or failed. */
     fun play(file: File, ended: (failed: Boolean) -> Unit) {
         stopAerial()
@@ -87,7 +133,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
     fun tune(stream: Stream, began: () -> Unit, ended: (Snag) -> Unit) {
         // From one channel to another with nothing over them, the last picture stays up until there's a new one.
         if (loud) { letGo(); removeCallbacks(shut); leftAt = 0 } else stopAerial(LEAVING)
-        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(true); began() }, ended).also { it.loud(loud) }.open()
+        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { it.loud(loud) }.open()
     }
 
     /** Somebody is watching the channel, with nothing in front of it: it has its sound, and is all there. */
@@ -105,7 +151,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
     fun nudge() { player?.nudge() }
 
     private fun layer(): SurfaceHolder {
-        val view = surface ?: SurfaceView(context).also { surface = it; addView(it, 0, whole()) }
+        val view = surface ?: SurfaceView(context).also { surface = it; stage.addView(it, whole()) }
         shape = 0f
         if (view.layoutParams.width != LayoutParams.MATCH_PARENT || view.layoutParams.height != LayoutParams.MATCH_PARENT) view.layoutParams = whole()
         view.visibility = View.VISIBLE
@@ -176,6 +222,9 @@ class Backdrop(context: Context) : FrameLayout(context) {
         private const val COMING = 450
         /** Quicker than it came: it's about something you've left. */
         private const val LEAVING = 300
+        /** Into its corner, or back out of it. */
+        const val TUCK_MS = 240
+        const val NOOK_R = 16f
         /** The cards have arrived by then. */
         private const val REST_MS = 200L
         private const val LONGEST_MS = 1_000L
@@ -246,13 +295,33 @@ class Backdrop(context: Context) : FrameLayout(context) {
             return open.target == 0f && open.value == 0f && !new.hasAlpha() && if (old != null) !old.hasAlpha() else mix.value >= 1f
         }
 
+        /** Says it again. */
+        fun settle() = settled(hides())
+
         override fun hasOverlappingRendering() = false
+
+        /** Where to leave what's playing to be seen, when that isn't everywhere. */
+        var hole: () -> Hole? = { null }
 
         override fun onDraw(canvas: Canvas) {
             val shut = 1f - open.step()
             val m = mix.step()
             if (m >= 1f) { before = null; next?.let { post(it); next = null } }
             if (hides() != hid) { hid = !hid; removeCallbacks(tell); post(tell) }
+            val h = if (shut < 1f) hole() else null
+            if (h == null) return all(canvas, shut, m)
+            canvas.save()
+            canvas.clipOutPath(h.path)
+            all(canvas, 1f, m)
+            canvas.restore()
+            if (shut <= 0f) return
+            canvas.save()
+            canvas.clipPath(h.path)
+            all(canvas, shut, m)
+            canvas.restore()
+        }
+
+        private fun all(canvas: Canvas, shut: Float, m: Float) {
             if (shut <= 0f) return
             // Fading to nothing, the old picture has to go by itself.
             val at = if (held == 0L) SystemClock.uptimeMillis() else held

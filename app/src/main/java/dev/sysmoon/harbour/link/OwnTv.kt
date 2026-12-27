@@ -6,15 +6,33 @@ import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.FerryCards
+import dev.sysmoon.harbour.core.Group
+import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Snag
+import dev.sysmoon.harbour.core.Station
 import dev.sysmoon.harbour.core.Stream
+import dev.sysmoon.harbour.tv.Feed
 import dev.sysmoon.harbour.tv.FerryExport
 import dev.sysmoon.harbour.tv.MovingIn
 import dev.sysmoon.harbour.tv.OnNow
 import dev.sysmoon.harbour.tv.Tv
+import dev.sysmoon.harbour.tv.categories
+import dev.sysmoon.harbour.tv.feeds
+import dev.sysmoon.harbour.tv.hide
+import dev.sysmoon.harbour.tv.inList
+import dev.sysmoon.harbour.tv.lastListing
+import dev.sysmoon.harbour.tv.listings
+import dev.sysmoon.harbour.tv.lists
+import dev.sysmoon.harbour.tv.numbered
+import dev.sysmoon.harbour.tv.pick
+import dev.sysmoon.harbour.tv.star
+import dev.sysmoon.harbour.tv.watched
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.ChannelRepository
+import dev.sysmoon.harbour.tv.data.archiveDays
 import dev.sysmoon.harbour.tv.data.displayName
+import dev.sysmoon.harbour.tv.data.epgKey
+import dev.sysmoon.harbour.tv.data.shownNumber
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,6 +60,25 @@ interface Telly {
     fun channel(id: String): Card?
     /** Reminders that have come due. Taking them means showing them. */
     fun take(): List<FerryCards.Bell>
+
+    // The guide.
+    fun lists(): List<Group> = emptyList()
+    /** The provider's own categories. */
+    fun sources(): List<Group> = emptyList()
+    fun stations(list: String): List<Station> = emptyList()
+    /** By [Station.key]. */
+    fun listings(keys: List<String>, from: Long, until: Long): Map<String, List<Show>> = emptyMap()
+    /** When the listings run out. */
+    fun until(): Long = 0
+    fun numbered(number: Int): Station? = null
+
+    // Changing a channel.
+    fun star(id: String, on: Boolean) = Unit
+    fun hide(id: String, on: Boolean) = Unit
+    fun feeds(id: String): List<Feed> = emptyList()
+    /** Null for whichever is best. */
+    fun pick(id: String, stream: String?) = Unit
+    fun watched(id: String) = Unit
 }
 
 /**
@@ -151,6 +188,22 @@ class OwnTv(private val context: Context) : Telly {
     override fun channel(id: String) = ask { channel(id) }?.let { card(0, it) }
     override fun remind(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on) }) { "That programme isn't in the guide any more" }
     override fun take() = tv.reminders.take().map { FerryCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty()) }
+
+    override fun lists() = ask { lists() }.map { Group(it.id, it.name, it.count) }
+    override fun sources() = ask { categories() }.map { Group(it.id, it.name, it.count) }
+    override fun stations(list: String): List<Station> = ask { inList(list) }.let { all ->
+        // Numbered as they come, since the provider's own list may have the same channel many times over.
+        if (list.startsWith(Listings.SOURCE)) all.mapIndexed { i, c -> station(c).copy(id = Tv.EXACTLY + c.id, number = i + 1, name = c.name) } else all.map(::station)
+    }
+    private fun station(c: ChannelEntity) = Station(c.id, c.shownNumber, c.displayName, c.logo.orEmpty(), c.epgKey, c.favourite, c.archiveDays, c.tvgId)
+    override fun listings(keys: List<String>, from: Long, until: Long) = ask { listings(keys, from, until) }.mapValues { (_, all) -> all.map { Show(it.title, it.start, it.stop, it.description.orEmpty()) } }
+    override fun until() = ask { lastListing() }
+    override fun numbered(number: Int) = ask { numbered(number) }?.let(::station)
+    override fun star(id: String, on: Boolean) = ask { star(id, on) }
+    override fun hide(id: String, on: Boolean) = ask { hide(id, on) }
+    override fun feeds(id: String) = ask { feeds(id) }
+    override fun pick(id: String, stream: String?) = ask { pick(id, stream) }
+    override fun watched(id: String) = ask { watched(id) }
 
     private companion object {
         /** Counts what moving in has learnt to bring, so that it's done again when there's more. */
