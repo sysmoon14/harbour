@@ -169,6 +169,29 @@ class ScreensTest {
         assertEquals(SetupActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
     }
 
+    /** Wherever these are run may have a network, or not. */
+    private var network: String? = "http://192.168.1.20:8770"
+    @Before fun plugged() { SetupActivity.where = { network } }
+    @org.junit.After fun unplugged() { SetupActivity.where = dev.sysmoon.harbour.setup.SetupPage::address }
+
+    @Test fun `with no network, the way to one comes first`() {
+        network = null
+        val c = Robolectric.buildActivity(SetupActivity::class.java).setup(); val a = c.get()
+        fun press(vararg codes: Int) = codes.forEach { a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, it)); a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, it)) }
+        val pm = shadowOf(a.packageManager); val at = android.content.ComponentName("tv.settings", "tv.settings.Network")
+        pm.addActivityIfNotPresent(at); pm.addIntentFilterForActivity(at, android.content.IntentFilter(android.provider.Settings.ACTION_WIFI_SETTINGS).apply { addCategory(android.content.Intent.CATEGORY_DEFAULT) })
+        repeat(20) { Thread.sleep(20); looper.idleFor(Duration.ofMillis(100)) }
+        shot(a.window.decorView, "setup-lost")
+        press(KeyEvent.KEYCODE_DPAD_CENTER); assertEquals(android.provider.Settings.ACTION_WIFI_SETTINGS, shadowOf(a).nextStartedActivity.action)
+        assertFalse(dev.sysmoon.harbour.setup.SetupPage.kept)
+        // It's connected, and that button has done its job.
+        network = "http://192.168.1.20:8770"
+        repeat(20) { Thread.sleep(20); looper.idleFor(Duration.ofMillis(100)) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER); assertTrue(dev.sysmoon.harbour.setup.SetupPage.kept); assertNull(shadowOf(a).nextStartedActivity)
+        press(KeyEvent.KEYCODE_DPAD_CENTER); assertFalse(dev.sysmoon.harbour.setup.SetupPage.kept)
+        c.pause().stop().destroy()
+    }
+
     @Test fun setup() {
         val c = Robolectric.buildActivity(SetupActivity::class.java).setup()
         shot(c.get().window.decorView, "setup")

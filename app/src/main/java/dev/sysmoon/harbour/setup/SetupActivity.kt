@@ -45,7 +45,7 @@ class SetupActivity : Activity() {
     /** Looked for until it is there: this may be the first thing anyone does with a new TV. */
     private fun find() {
         if (view.address.isNotEmpty()) return
-        Hub.io.execute { val at = runCatching { SetupPage.address() }.getOrNull() ?: return@execute; Hub.main.post { view.at(at, SetupPage.link(at, intent.getStringExtra(PAGE).orEmpty())) } }
+        Hub.io.execute { val at = runCatching { where() }.getOrNull(); Hub.main.post { if (at == null) view.lost = true else view.at(at, SetupPage.link(at, intent.getStringExtra(PAGE).orEmpty())) } }
     }
 
     override fun onStop() {
@@ -61,41 +61,56 @@ class SetupActivity : Activity() {
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
         val dir = direction(code) ?: return if (code in OK) true else super.onKeyDown(code, e)
-        if (dir == Dir.UP) view.row = 0 else if (dir == Dir.DOWN && !RemoteService.running) view.row = 1
+        if (dir == Dir.UP) view.move(-1) else if (dir == Dir.DOWN) view.move(1)
         return true
     }
 
     override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
         if (code !in OK) return super.onKeyUp(code, e)
-        if (view.row == 1 && !RemoteService.running) accessibility() else { SetupPage.keep(!SetupPage.kept); view.invalidate() }
+        when (view.picked) {
+            Button.NETWORK -> open(Settings.ACTION_WIFI_SETTINGS, "Look for Network & Internet")
+            Button.HOME -> open(Settings.ACTION_ACCESSIBILITY_SETTINGS, "Device Preferences, then Accessibility, then Harbour")
+            Button.KEEP -> { SetupPage.keep(!SetupPage.kept); view.invalidate() }
+        }
         return true
     }
 
-    /** Some TVs answer to the name of this screen with one that only says they haven't got it. Theirs is inside the TV's own settings. */
-    private fun accessibility() {
-        val straight = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+    /** Some TVs answer to the name of one of these screens with one that only says they haven't got it. Theirs is inside the TV's own settings, and [found] says where. */
+    private fun open(screen: String, found: String) {
+        val straight = Intent(screen)
         val there = straight.resolveActivity(packageManager)
         if (there != null && "stub" !in there.flattenToString().lowercase() && runCatching { startActivity(straight) }.isSuccess) return
-        if (runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }.isSuccess) Toast.makeText(this, "Device Preferences, then Accessibility, then Harbour", Toast.LENGTH_LONG).show()
+        if (runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }.isSuccess) Toast.makeText(this, found, Toast.LENGTH_LONG).show()
     }
 
     companion object {
         /** Which of the phone's pages the code goes to. */
         const val PAGE = "page"
         const val LIVE = "live"
+        /** Tests are on whatever network they're on. */
+        internal var where: () -> String? = SetupPage::address
     }
 }
+
+/** What can be done from the TV itself, from the top. */
+private enum class Button { NETWORK, KEEP, HOME }
 
 private class SetupView(context: Context) : Layer(context) {
     var pin = ""
     var address = ""
         private set
     private var code: Qr? = null
-    /** 0 for keeping the page on, 1 for the Home button. */
-    var row = 0
+    /** It has looked, and this TV isn't on a network. Until then there's nothing to say about it. */
+    var lost = false
+        set(v) { if (field != v) { field = v; row = 0 } }
+    private var row = 0
         set(v) { field = v; invalidate() }
+    private val buttons get() = listOfNotNull(if (lost) Button.NETWORK else null, Button.KEEP, if (RemoteService.running) null else Button.HOME)
+    val picked get() = buttons.let { it[row.coerceIn(it.indices)] }
+    fun move(by: Int) { row = (row + by).coerceIn(buttons.indices) }
 
     fun at(address: String, link: String) {
+        lost = false
         this.address = address
         code = if (link.isEmpty()) null else Qr.of(link)
         invalidate()
@@ -123,8 +138,10 @@ private class SetupView(context: Context) : Layer(context) {
             val from = (430f - dot * q.size) / 2f
             for (y in 0 until q.size) for (x in 0 until q.size) if (q[x, y]) c.drawRect(96f + from + x * dot, 232f + from + y * dot, 96f + from + (x + 1) * dot, 232f + from + (y + 1) * dot, dark)
         }
-        if (address.isEmpty()) c.drawText("Connect this TV to your network first. Your phone finds it there.", 96f, 270f, words)
-        else {
+        if (lost) {
+            c.drawText("This TV isn't on your network yet.", 96f, 270f, words)
+            c.drawText("Connect it, and the code for your phone appears here.", 96f, 318f, quiet)
+        } else if (address.isNotEmpty()) {
             c.drawText("Point your phone's camera at this.", 576f, 270f, words)
             c.drawText("It goes straight in. Your phone needs", 576f, 318f, quiet)
             c.drawText("to be on the same Wi-Fi.", 576f, 356f, quiet)
@@ -146,16 +163,23 @@ private class SetupView(context: Context) : Layer(context) {
             c.drawText(label, 1310f, y, name)
             c.drawText(Kit.cut(note, quiet, 540f), 1310f, y + 42f, quiet)
         }
-        if (RemoteService.running && row == 1) row = 0
-        button(c, 0, "Keep the page on after you leave this screen", if (SetupPage.kept) "On" else "Off")
-        if (!RemoteService.running) button(c, 1, "Turn on the Home button", "In the TV's accessibility settings")
-        val y = if (RemoteService.running) 880f else 984f
+        // They stay at the foot of the screen, so one more goes above the rest.
+        val from = if (lost) 626f else 730f
+        val all = buttons
+        all.forEachIndexed { i, b ->
+            val y = from + i * 104f
+            when (b) {
+                Button.NETWORK -> button(c, b, y, "Connect to your network", "In the TV's settings")
+                Button.KEEP -> button(c, b, y, "Keep the page on after you leave this screen", if (SetupPage.kept) "On" else "Off")
+                Button.HOME -> button(c, b, y, "Turn on the Home button", "In the TV's accessibility settings")
+            }
+        }
+        val y = from + all.size * 104f + 46f
         c.drawText(if (SetupPage.kept) "Go back to the home screen and watch your changes appear. Turn this off when you've finished." else "The page closes when you leave this screen.", 96f, y, quiet)
     }
 
-    private fun button(c: Canvas, i: Int, label: String, note: String) {
-        val y = 730f + i * 104f
-        val lit = row == i
+    private fun button(c: Canvas, which: Button, y: Float, label: String, note: String) {
+        val lit = picked == which
         c.drawRoundRect(96f, y, 1176f, y + 84f, 24f, 24f, if (lit) on else plate)
         name.color = if (lit) Kit.INK else Kit.TEXT
         quiet.color = if (lit) Kit.INK else Kit.MUTED
