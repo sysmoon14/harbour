@@ -128,7 +128,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
     suspend fun later(id: String): List<Upcoming> {
         val channel = channel(id) ?: return emptyList()
         val now = System.currentTimeMillis()
-        val reminded = reminders.reminders.value.filter { it.epgKey == channel.epgKey }.map { it.start }.toSet()
+        val reminded = reminders.all().filter { it.epgKey == channel.epgKey }.map { it.start }.toSet()
         return later(db.programmes().upcoming(channel.epgKey, now, 40), reminded, now, 12)
     }
 
@@ -139,7 +139,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         val now = System.currentTimeMillis()
         val listings = db.programmes().search(pattern, now, 300)
         val channels = listings.map { it.channelKey }.distinct().chunked(400).flatMap { db.channels().visibleByEpgKeys(it) }
-        return found(text.trim(), listings, channels, reminders.reminders.value.map { it.epgKey to it.start }.toSet(), now, 12)
+        return found(text.trim(), listings, channels, reminders.all().map { it.epgKey to it.start }.toSet(), now, 12)
     }
 
     /** What was on in the last week by that name, and can be watched again. */
@@ -160,8 +160,8 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         val programme = db.programmes().window(listOf(channel.epgKey), start, start + 1).firstOrNull { it.start == start }
         if (!on) {
             // What was to be shown may have gone from the guide since, but the reminder can still be taken off.
-            val r = reminders.reminders.value.firstOrNull { it.epgKey == channel.epgKey && it.start == start }
-            if (every) (rules.rules.value.firstOrNull { it.key == r?.rule } ?: programme?.let { rules.ruleFor(channel, it) })?.let { rules.remove(it) }
+            val r = reminders.all().firstOrNull { it.epgKey == channel.epgKey && it.start == start }
+            if (every) (rules.all().firstOrNull { it.key == r?.rule } ?: programme?.let { rules.ruleFor(channel, it) })?.let { rules.remove(it) }
             if (r != null) reminders.cancel(r)
             return true
         }

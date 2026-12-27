@@ -286,7 +286,7 @@ class ChannelRepository(
         ).take(MAX_COUNTRY_FEEDS)
         // epgshare01's file names change now and then (US1 went away): read its listing (daily).
         val index = runCatching {
-            cachedFeed(SportsGuides.INDEX_URL, maxAgeMs = 24 * HOUR).use { SportsGuides.parseIndex(it.reader().readText()) }
+            cachedFeed(SportsGuides.site, maxAgeMs = 24 * HOUR).use { SportsGuides.parseIndex(it.reader().readText()) }
         }.getOrNull()?.takeIf { it.isNotEmpty() }
         for (code in feeds) for (file in SportsGuides.filesFor(code, index)) {
             val left = rows.filter { it.key !in filled && (code == SportsGuides.BEIN || it.country == code) }

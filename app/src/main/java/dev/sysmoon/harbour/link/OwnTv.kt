@@ -304,7 +304,7 @@ class OwnTv(private val context: Context) : Telly {
         val all = ask { shelves(ROWS, EACH) }
         return LiveCards.Shelves(all.map { (l, channels) -> LiveCards.Shelf(l.id, l.name, l.count, channels.mapIndexed(::card)) }, ask { nowOn(all.flatMap { it.second }.distinctBy { it.id }) }.byCard())
     }
-    override fun bells() = tv.reminders.reminders.value.map { LiveCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty(), every = it.rule != null) }
+    override fun bells() = ask { reminders.all() }.map { LiveCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty(), every = it.rule != null) }
     override fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?> {
         val c = ask { choose(id, tried.toSet(), if (chosen) null else 1080, polite = !chosen) }
         val s = c.stream ?: return null to if (c.full) Snag.FULL else Snag.NONE

@@ -9,8 +9,9 @@ package dev.sysmoon.harbour.tv.data
 object SportsGuides {
     const val BEIN = "BEIN"
 
-    const val INDEX_URL = "https://epgshare01.online/epgshare01/"
-    fun fileUrl(file: String) = "https://epgshare01.online/epgshare01/epg_ripper_$file.xml.gz"
+    /** Where they are. Tests have it somewhere there's nothing. */
+    @Volatile var site = "https://epgshare01.online/epgshare01/"
+    fun fileUrl(file: String) = "${site}epg_ripper_$file.xml.gz"
 
     /** File codes in epgshare01's directory listing ("UK1", "US_SPORTS1", "BEIN1"…). */
     fun parseIndex(html: String): Set<String> =

@@ -188,6 +188,8 @@ internal class DueQueue {
  */
 class ReminderManager(private val settings: Settings, scope: CoroutineScope) {
     val reminders: StateFlow<List<Reminder>> = settings.reminders.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    /** What's set at this very moment. [reminders] hears of a change a little after it's made. */
+    suspend fun all(): List<Reminder> = settings.reminders.first()
 
     /** Fired and not yet shown to anyone: the notes in the corner work through these. */
     private val queue = DueQueue()
@@ -289,6 +291,8 @@ class ReminderRules(
     scope: CoroutineScope,
 ) {
     val rules: StateFlow<List<ReminderRule>> = settings.reminderRules.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    /** Those there are at this very moment. */
+    suspend fun all(): List<ReminderRule> = settings.reminderRules.first()
 
     /** The rule that covers [programme], if there is one. */
     fun ruleFor(channel: ChannelEntity, programme: ProgrammeEntity): ReminderRule? =

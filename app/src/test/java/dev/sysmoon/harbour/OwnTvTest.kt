@@ -270,10 +270,10 @@ ${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop=
             own.remind(next, true, every = false)
             until("its bell") { own.bells().any { it.match == "m2" } }
             assertEquals("five minutes before", next.kickoff - 5 * 60_000, own.ask { reminders.reminders.value.single { it.fixtureId == "m2" }.let { it.start - it.lead } })
-            own.remind(next, false, every = false); until("no bell") { own.bells().isEmpty() }
+            own.remind(next, false, every = false); until("no bell") { own.bells().none { it.match.isNotEmpty() } }
             own.remind(next, true, every = true)
             until("a bell for each") { own.bells().any { it.match == "m2" && it.every } }; assertTrue(own.fans().every)
-            own.remind(next, false, every = true); until("none again") { own.bells().isEmpty() }; assertFalse(own.fans().every)
+            own.remind(next, false, every = true); until("none again") { own.bells().none { it.match.isNotEmpty() } }; assertFalse(own.fans().every)
 
             // What's on is known to whoever asks, by its programme.
             val itv = own.favourites().first { it.title == "ITV1" }

@@ -74,8 +74,8 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
             },
             !now.none || !next.none, settings.idleStopHours(),
             hidden().map { Choice(it.id, it.displayName, it.groupTitle.orEmpty()) },
-            rules.rules.value.map { Choice(RULE + it.key, if (it.teams) "Every My teams match" else "Every ${it.title}", it.channelName) } +
-                reminders.reminders.value.filter { it.rule == null }.sortedBy { it.start }.map { Choice(it.key, it.title, "${day.format(Date(it.start))}, ${it.channelName}") })
+            rules.all().map { Choice(RULE + it.key, if (it.teams) "Every My teams match" else "Every ${it.title}", it.channelName) } +
+                reminders.all().filter { it.rule == null }.sortedBy { it.start }.map { Choice(it.key, it.title, "${day.format(Date(it.start))}, ${it.channelName}") })
     }
 
     private fun ago(at: Long): String = if (System.currentTimeMillis() - at < 18 * 3_600_000L) clock.format(Date(at)) else day.format(Date(at))

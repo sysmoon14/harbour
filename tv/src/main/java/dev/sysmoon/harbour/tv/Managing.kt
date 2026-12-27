@@ -116,10 +116,10 @@ suspend fun Tv.search(q: String, group: String, limit: Int, from: Int): Pair<Int
 // ---- Reminders
 
 /** Takes off the reminder for [key]. If it's one of a rule's, the rule carries on without that showing. */
-suspend fun Tv.cancel(key: String) { reminders.reminders.value.firstOrNull { it.key == key }?.let { reminders.cancel(it) } }
+suspend fun Tv.cancel(key: String) { reminders.all().firstOrNull { it.key == key }?.let { reminders.cancel(it) } }
 
 /** Forgets a rule, and every reminder it made. */
-suspend fun Tv.forget(rule: String) { rules.rules.value.firstOrNull { it.key == rule }?.let { rules.remove(it) } }
+suspend fun Tv.forget(rule: String) { rules.all().firstOrNull { it.key == rule }?.let { rules.remove(it) } }
 
 /** A reminder as Ferry tells it. Its ids are its own, so the channel is by name. For a match, [match] is its id and [channel] the competition. */
 class Told(val channel: String, val title: String, val start: Long, val stop: Long, val match: String?)

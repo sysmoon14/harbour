@@ -57,7 +57,7 @@ jobs:
           gradle-version: 8.14.3
 
       - name: Test
-        run: gradle --console=plain :core:test :app:testDebugUnitTest
+        run: gradle --console=plain :core:test :tv:testDebugUnitTest :app:testDebugUnitTest
 
       - name: Build
         run: gradle --console=plain :app:assembleRelease
