@@ -96,6 +96,10 @@ interface Telly {
     fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?>
     fun failed(id: String, stream: String)
     fun find(text: String): List<LiveCards.Found>
+    /** What was on by that name, of what can be watched again, the latest first. */
+    fun shown(text: String): List<LiveCards.Found> = emptyList()
+    /** Every channel with that in its name. */
+    fun named(text: String): List<Card> = emptyList()
     fun later(id: String): List<LiveCards.Later>
     fun remind(id: String, start: Long, on: Boolean)
     /** One channel, for a reminder about it. */
@@ -298,6 +302,8 @@ class OwnTv(private val context: Context) : Telly {
     }
     override fun failed(id: String, stream: String) = ask { failed(id, stream) }
     override fun find(text: String) = ask { find(text) }.map { LiveCards.Found(card(Math.floorMod(it.channel.id.hashCode(), 6), it.channel), it.title, it.start, it.stop, it.reminder) }
+    override fun shown(text: String) = ask { shown(text) }.map { LiveCards.Found(card(Math.floorMod(it.channel.id.hashCode(), 6), it.channel), it.title, it.start, it.stop) }
+    override fun named(text: String) = ask { named(text) }.mapIndexed(::card)
     override fun later(id: String) = ask { later(id) }.map { LiveCards.Later(it.title, it.start, it.stop, it.reminder) }
     override fun channel(id: String) = ask { channel(id) }?.let { card(0, it) }
     override fun remind(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on) }) { "That programme isn't in the guide any more" }

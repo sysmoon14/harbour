@@ -42,6 +42,7 @@ import dev.sysmoon.harbour.core.HomeNav
 import dev.sysmoon.harbour.core.Idling
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.Row
+import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Tag
 import dev.sysmoon.harbour.core.Wanted
@@ -655,7 +656,7 @@ class HomeActivity : Activity() {
         val speech = ears.can || Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(packageManager) != null
         asked++
         missing = emptyList()
-        aired = emptyList()
+        aired = emptyList(); earlier = emptyList(); stations = emptyList()
         browse.search(speech)
         showWay()
         Hub.wishes.refresh(now = true, ::showWay)
@@ -674,7 +675,7 @@ class HomeActivity : Activity() {
         asked++
         Hub.main.removeCallbacks(seek)
         Hub.main.removeCallbacks(further)
-        if (text.isBlank() && browse.kind == Browse.Kind.SEARCH) { missing = emptyList(); aired = emptyList(); browse.show(emptyList(), ""); browse.type(text); showWay() } else Hub.main.postDelayed(seek, 220)
+        if (text.isBlank() && browse.kind == Browse.Kind.SEARCH) { missing = emptyList(); aired = emptyList(); earlier = emptyList(); stations = emptyList(); browse.show(emptyList(), ""); browse.type(text); showWay() } else Hub.main.postDelayed(seek, 220)
     }
 
     private fun seek() {
@@ -687,12 +688,16 @@ class HomeActivity : Activity() {
         if (text.length < 2) return browse.show(here, "Another letter or two")
         var ready = false
         Hub.live.find(text, still = { mine == asked && browse.open }) { found ->
-            aired = found
+            stations = Finding.here(text, found.channels)
+            aired = found.coming
+            found.past?.let { earlier = it }
             if (ready) showFound(keep = true)
         }
         // What was found on TV and further afield for fewer letters does until there's an answer for these.
         missing = missing.filter { Finding.still(it.title, text) }
         aired = aired.filter { Finding.still(it.title, text) }
+        earlier = earlier.filter { Finding.still(it.title, text) }
+        stations = stations.filter { Finding.still(it.title, text) }
         Hub.silo.find(text) { found ->
             if (mine != asked || !browse.open) return@find
             ready = true
@@ -706,19 +711,26 @@ class HomeActivity : Activity() {
     private var library = emptyList<Card>()
     private var missing = emptyList<Wanted>()
     private var aired = emptyList<LiveCards.Found>()
+    /** What was on in the last few days, and any channel that isn't among the cards. */
+    private var earlier = emptyList<LiveCards.Found>()
+    private var stations = emptyList<Card>()
     private var none = ""
 
     /** What you have comes first, then what's on TV, then what could be asked for. */
     private fun showFound(keep: Boolean) {
         val now = System.currentTimeMillis()
-        val tv = aired.filter { it.stop > now }.map { it.card(now, ZoneId.systemDefault()) }
-        val n = library.size + tv.size
-        browse.show(library, if (n == 0) none else if (n == 1) "1 result" else "$n results", keep, listOf("On TV" to tv, "Not in your library" to Hub.wishes.cards(missing)))
+        val zone = ZoneId.systemDefault()
+        val have = library.mapTo(HashSet()) { it.id }
+        val tv = stations.filter { it.id !in have } + aired.filter { it.stop > now }.map { it.card(now, zone) }
+        val past = earlier.map { it.card(now, zone) }
+        val n = library.size + tv.size + past.size
+        browse.show(library, if (n == 0) none else if (n == 1) "1 result" else "$n results", keep, listOf("On TV" to tv, "Watch again" to past, "Not in your library" to Hub.wishes.cards(missing)))
     }
 
-    /** OK on something that's on TV: watches it if it's on now, or sets a reminder for it. False when it's some other card. */
+    /** OK on something that's to come on TV, or has been: sets a reminder for it, or plays it. False when it's some other card. */
     private fun remind(card: Card): Boolean {
         val now = System.currentTimeMillis()
+        earlier.firstOrNull { it.card(now, ZoneId.systemDefault()).id == card.id }?.let { viewer.replay(it.channel, Show(it.title, it.start, it.stop)); return true }
         val f = aired.firstOrNull { it.start > now && it.card(now, ZoneId.systemDefault()).id == card.id } ?: return false
         fun mark(on: Boolean) { aired = aired.map { if (it.start == f.start && it.channel.id == f.channel.id) it.copy(bell = on) else it }; if (finding) showFound(keep = true) }
         mark(!f.bell)

@@ -173,16 +173,18 @@ class LiveLink {
     /** The same programmes with the reminders there are now. */
     fun belled(found: List<LiveCards.Found>) = if (bells == null) found else found.map { it.copy(bell = belled(it.channel, it.start)) }
 
-    /** What is on TV by that name, now and to come. Not for a child, and nothing at all before there are channels. */
-    fun find(text: String, still: () -> Boolean, found: (List<LiveCards.Found>) -> Unit) {
+    /** What is on TV by that name: said once for channels, what's on and what's to come, and again with what has been. Not for a child, and nothing at all before there are channels. */
+    fun find(text: String, still: () -> Boolean, found: (LiveCards.Sought) -> Unit) {
         if (!here || Hub.silo.young) return
         with(Hub.tuner) { from ->
             if (!still()) return@with
-            val list = try { from.find(text) } catch (e: Exception) {
-                Log.w("Harbour", "What's on TV: ${e.message}")
-                emptyList()
-            }
-            Hub.main.post { if (still()) found(list) }
+            fun <T> tell(what: () -> List<T>): List<T> = try { what() } catch (e: Exception) { Log.w("Harbour", "What's on TV: ${e.message}"); emptyList() }
+            val first = LiveCards.Sought(tell { from.named(text) }, tell { from.find(text) })
+            Hub.main.post { if (still()) found(first) }
+            // A week of what has been takes longer to look through.
+            if (!still()) return@with
+            val past = tell { from.shown(text) }
+            Hub.main.post { if (still()) found(LiveCards.Sought(first.channels, first.coming, past)) }
         }
     }
 

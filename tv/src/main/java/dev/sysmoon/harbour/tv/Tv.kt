@@ -142,6 +142,18 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         return found(text.trim(), listings, channels, reminders.reminders.value.map { it.epgKey to it.start }.toSet(), now, 12)
     }
 
+    /** What was on in the last week by that name, and can be watched again. */
+    suspend fun shown(text: String): List<Found> {
+        val pattern = titlePattern(text.trim())
+        if (pattern.length < 2) return emptyList()
+        val now = System.currentTimeMillis()
+        val listings = db.programmes().searchPast(pattern, now - 7 * 86_400_000L, now, 200)
+        return shown(text.trim(), listings, listings.map { it.channelKey }.distinct().chunked(400).flatMap { db.channels().visibleByEpgKeys(it) }, now, 12)
+    }
+
+    /** Channels with [text] in their names, as they're listed. */
+    suspend fun named(text: String): List<ChannelEntity> = if (text.trim().length < 2) emptyList() else db.channels().searchVisible(text.trim(), 60)
+
     /** False when that programme isn't in the guide any more. With [every], it's for each showing from now on, or for none of them. */
     suspend fun remind(id: String, start: Long, on: Boolean, every: Boolean = false): Boolean {
         val channel = channel(id) ?: return false

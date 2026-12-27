@@ -2,6 +2,7 @@ package dev.sysmoon.harbour.tv
 
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.ProgrammeEntity
+import dev.sysmoon.harbour.tv.data.archiveDays
 import dev.sysmoon.harbour.tv.data.epgKey
 
 /** What a channel is showing now, and what follows. Times are epoch milliseconds. */
@@ -93,5 +94,24 @@ internal fun found(q: String, listings: List<ProgrammeEntity>, channels: List<Ch
         .sortedWith(compareBy({ (p, _) -> if (p.start <= now) 0L else p.start }, { (_, title) -> title != asked }))
         .filter { (_, title) -> showings.merge(title, 1, Int::plus)!! <= if (title == asked) 6 else 3 }
         .take(most).map { (p, _) -> Found(best.getValue(p.channelKey), p.title, p.start, p.stop, (p.channelKey to p.start) in reminded) }.toList()
+}
+
+/**
+ * Those of [listings] that are over and can be watched again, the latest showing first. One that's repeated is there once for each
+ * channel at most, and no more than three times.
+ */
+internal fun shown(q: String, listings: List<ProgrammeEntity>, channels: List<ChannelEntity>, now: Long, most: Int): List<Found> {
+    val asked = plainTitle(q)
+    val best = HashMap<String, ChannelEntity>()
+    val rank = HashMap<String, Int>()
+    channels.sortedWith(compareBy({ it.skyNumber == null }, { it.skyNumber ?: 0 }, { it.position })).forEachIndexed { i, c -> if (best.putIfAbsent(c.epgKey, c) == null) rank[c.epgKey] = i }
+    val showings = HashMap<String, Int>()
+    val told = HashSet<Pair<Any, String>>()
+    return listings.asSequence().filter { p -> p.stop <= now && best[p.channelKey]?.let { it.archiveDays > 0 && p.start > now - it.archiveDays * 86_400_000L } == true }
+        .map { it to plainTitle(it.title).replace(YEAR_AT_END, "") }.filter { (_, title) -> " $asked" in " $title" }
+        .sortedWith(compareBy({ (p, _) -> -p.start }, { (p, _) -> rank[p.channelKey] }))
+        // The same thing at the same time on another channel, or a repeat on this one.
+        .filter { (p, title) -> told.add(p.start to title) && (title == asked || told.add(p.channelKey to title)) && showings.merge(title, 1, Int::plus)!! <= if (title == asked) 6 else 3 }
+        .take(most).map { (p, _) -> Found(best.getValue(p.channelKey), p.title, p.start, p.stop) }.toList()
 }
 private val YEAR_AT_END = Regex("(?<=.) (?:19|20)\\d\\d$")

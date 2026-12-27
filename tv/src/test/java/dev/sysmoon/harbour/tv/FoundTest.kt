@@ -20,6 +20,15 @@ class FoundTest {
         find("top g", on("bbc1 hd", "Top Gear", 5), on("mystery", "Top Gear", 2), on("dave", "Top Gear", 0), on("dave", "Top Gear", -3)),
     )
 
+    @Test fun whatCanBeWatchedAgainIsTheLatestFirst() {
+        fun kept(id: String, days: Int, sky: Int? = null) = channel(id, sky).copy(rowCatchupDays = days)
+        fun past(q: String, vararg p: ProgrammeEntity) = shown(q, p.toList(), listOf(kept("bbc1 hd", 7, 101), kept("dave", 1, 111), kept("dave ja vu", 3), channel("mystery")), now, 12).map { "${it.title} ${it.channel.id} ${(it.start - now) / hour}" }
+        assertEquals("not what's still on, or too long ago, or never kept", listOf("Top Gear bbc1 hd -3", "Top Gear bbc1 hd -100"),
+            past("top gear", on("bbc1 hd", "Top Gear", -3), on("bbc1 hd", "Top Gear", 0), on("bbc1 hd", "Top Gear", 4), on("dave", "Top Gear", -30), on("mystery", "Top Gear", -2), on("bbc1 hd", "Top Gear", -100), on("bbc1 hd", "Stop Gearing", -5)))
+        assertEquals("once at one time, and a repeat only if that's the very thing", listOf("The News at Ten bbc1 hd -2", "The News at Ten dave -4"),
+            past("news", on("dave", "The News at Ten", -2), on("bbc1 hd", "The News at Ten", -2), on("bbc1 hd", "The News at Ten", -26), on("dave", "The News at Ten", -4)))
+    }
+
     @Test fun theChannelsPeopleKnowComeFirst() {
         assertEquals(listOf("The News bbc1 hd 0", "News Now dave 0", "News Bulletin mystery 0"), find("news", on("mystery", "News Bulletin", 0), on("dave", "News Now", 0), on("bbc1 hd", "The News", 0)))
         assertEquals("but not before the very thing", listOf("Friends mystery 0", "Fake Friends bbc1 hd 0"), find("friends", on("bbc1 hd", "Fake Friends", 0), on("mystery", "Friends", 0)))

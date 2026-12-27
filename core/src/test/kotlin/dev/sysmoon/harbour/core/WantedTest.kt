@@ -120,6 +120,9 @@ class WantedTest {
         fun said(start: Long) = found[1].copy(start = start, stop = start + 3_600_000).card(t, zone).let { it.meta.substringAfter("\u00b7 ") to it.now }
         assertEquals("tomorrow at 00:30" to "Fri 00:30 Top Gear", said(at(25, 0, 30)))
         assertEquals("Tuesday at 21:00" to "Tue 21:00 Top Gear", said(at(29, 21)))
+        assertEquals("yesterday at 21:00" to "Wed 21:00 Top Gear", said(at(23, 21)))
+        assertEquals("Monday at 21:00" to "Mon 21:00 Top Gear", said(at(21, 21)))
+        found[1].copy(start = at(24, 18), stop = at(24, 19)).card(t, zone).let { assertEquals("OK plays it from the start", it.hint); assertEquals(Sign.NONE, it.mark); assertEquals(-1f, it.progress); assertEquals("BBC Two \u00b7 today at 18:00", it.meta) }
         assertEquals("Thursday 31 December at 21:00" to "31 Dec Top Gear", said(at(31, 21)))
     }
 

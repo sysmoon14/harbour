@@ -126,7 +126,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     }
 
     /** What a channel showed earlier, from the provider's recording. */
-    private fun replay(card: Card, show: Show, from: Long = 0) {
+    fun replay(card: Card, show: Show, from: Long = 0) {
         dial = null
         fromMatch = false
         enter(card) { director.replay(card, show, from) }

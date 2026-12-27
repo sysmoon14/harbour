@@ -140,6 +140,8 @@ class AskingTest {
                     Answer(200, JSONArray(listing.filter { (t, _, _) -> URLDecoder.decode(x.query.substringAfter("q="), "UTF-8").lowercase() in t.lowercase() }.map { (t, from, to) ->
                         JSONObject().put("channel", JSONObject("""{"id":"one","name":"Sport One","tvgId":"SportOne.uk"}""")).put("title", t).put("start", from).put("stop", to).put("reminder", bells.any { it.getLong("start") == from }) }).toString())
                 }
+                x.path == "/api/programmes/past" -> Answer(200, if ("the" !in x.query) "[]" else """[{"channel":{"id":"one","name":"Sport One","tvgId":"SportOne.uk"},"title":"The Final Again","start":${listing[0].second - 7_200_000},"stop":${listing[0].second - 3_600_000}}]""")
+                x.path == "/api/channels" -> Answer(200, if ("the" in x.query) """[{"id":"far","name":"The Other Channel"},{"id":"odd","name":"Not Another"}]""" else "[]")
                 x.path == "/api/channels/one/later" -> Answer(200, JSONArray(listing.map { (t, from, to) -> JSONObject().put("title", t).put("start", from).put("stop", to).put("reminder", bells.any { it.getLong("start") == from }) }).toString())
                 x.path == "/api/channels/two/later" -> Answer(200, "[]")
                 x.path == "/api/reminders" && x.method == "GET" -> Answer(200, JSONArray(bells).toString())
@@ -319,10 +321,11 @@ class AskingTest {
         ready()
         until("the channels") { Hub.cards(Hub.LIVE).size >= 2 }
         key(find); type("the")
-        until("what's on TV") { cards().count { it.id.startsWith("tv:") } == 3 }
+        until("what's on TV, and what has been") { cards().count { it.id.startsWith("tv:") } == 4 }
         assertEquals("the library is first", "silo:", cards().first().id.take(5))
         val tv = cards().filter { it.id.startsWith("tv:") }
-        assertEquals(listOf("The Build-up", "Highlights of the Week", "Darts from the Hall"), tv.map { it.title })
+        assertEquals("channels by name come first, and what can be watched again last", listOf("The Other Channel", "The Build-up", "Highlights of the Week", "Darts from the Hall", "The Final Again"), cards().filter { it.kind == CardKind.CHANNEL }.map { it.title })
+        assertEquals(listOf("The Build-up", "Highlights of the Week", "Darts from the Hall", "The Final Again"), tv.map { it.title })
         until("and what could be asked for, last") { cards().last().kind == CardKind.WISH }
         shot("a8-tv-search")
         fun go(title: String) {
@@ -346,6 +349,20 @@ class AskingTest {
         while (shadowOf(a).nextStartedActivity != null) Unit
         browse.letters(); go("The Build-up"); key(ok)
         until("it's put on") { asked.any { it.path == "/api/channels/one/stream" } }
+    }
+
+    @Test fun `what has been on plays from the start`() {
+        val tapes = ArrayList<Pair<String, Long>>()
+        val wired = Wired { tv.url }
+        Hub.live.pretend = object : dev.sysmoon.harbour.link.Telly by wired {
+            override fun replay(id: String, show: dev.sysmoon.harbour.core.Show, from: Long): dev.sysmoon.harbour.core.Stream? { tapes += id to show.start; return null }
+        }
+        ready(); until("the channels") { Hub.cards(Hub.LIVE).size >= 2 }
+        key(find); type("the"); until("it") { cards().any { it.title == "The Final Again" } }
+        while (browse.typing) key(right)
+        repeat(30) { if (browse.picked?.title != "The Final Again") if (!browse.move(dev.sysmoon.harbour.core.Dir.RIGHT)) browse.move(dev.sysmoon.harbour.core.Dir.DOWN) }
+        assertEquals("The Final Again", browse.picked?.title); shot("a9-watch-again"); key(ok)
+        until("it's asked for") { tapes.isNotEmpty() }; assertEquals("one" to listing[0].second - 7_200_000, tapes.first()); assertFalse(browse.open)
     }
 
     @Test fun `a slow answer about TV moves nothing from under the highlight`() {

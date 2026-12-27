@@ -33,6 +33,8 @@ class Wired(private val base: () -> String) : Telly {
         val all = objects(ask("programmes?q=${enc(text)}"))
         return all.map { o -> Found(cards("[${o.getJSONObject("channel")}]")[0], o.getString("title"), o.getLong("start"), o.getLong("stop"), o.optBoolean("reminder")) }
     }
+    override fun shown(text: String): List<Found> = objects(runCatching { ask("programmes/past?q=${enc(text)}") }.getOrDefault("[]")).map { o -> Found(cards("[${o.getJSONObject("channel")}]")[0], o.getString("title"), o.getLong("start"), o.getLong("stop")) }
+    override fun named(text: String) = cards(runCatching { ask("channels?q=${enc(text)}") }.getOrDefault("[]"))
     override fun later(id: String) = objects(ask("channels/${enc(id)}/later")).map { Later(it.getString("title"), it.getLong("start"), it.getLong("stop"), it.optBoolean("reminder")) }
     override fun remind(id: String, start: Long, on: Boolean) { ask("reminders", JSONObject().put("channelId", id).put("start", start).put("on", on)) }
     override fun channel(id: String): Card? = favourites().firstOrNull { LiveCards.channel(it) == id }
