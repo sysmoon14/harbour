@@ -36,6 +36,8 @@ class WishLink(private val silo: SiloLink) {
 
     /** The one a card stands for. */
     fun of(card: Card): Wanted? = seen[card.id]
+    /** Something found some other way than by searching for it. */
+    fun note(w: Wanted) { seen.putIfAbsent(w.id, w) }
 
     /** What this person is still waiting for. The last list there was, until Silo has been asked again. */
     fun way(): List<Wanted> {

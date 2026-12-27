@@ -111,7 +111,8 @@ class Art(context: Context) : Pictures {
 
     /** Main thread. One picture for most of the screen, which nothing keeps once it has gone from there. */
     fun wide(url: String, w: Int, h: Int, got: (Bitmap) -> Unit) = Hub.pictures.execute {
-        runCatching { decode(save(url), w, h) }.onSuccess { b -> Hub.main.post { got(b) } }
+        // Silo has the same address for every size, but for its query, so this mustn't be taken for the one on the card.
+        runCatching { decode(save("$w ${url.substringBefore('?')}", url), w, h) }.onSuccess { b -> Hub.main.post { got(b) } }
     }
 
     fun retryFailed() { asked.clear(); failed.clear() }
@@ -328,6 +329,8 @@ class Art(context: Context) : Pictures {
         val W = (CardArt.W * 1.06f).toInt()
         val H = (CardArt.H * 1.06f).toInt()
         const val LOGO_W = 640
+        /** A picture for behind everything. */
+        const val WIDE = 1280
         const val CREST = 112
         const val LOGO_H = 180
         private const val CARD_LOGO_W = 200

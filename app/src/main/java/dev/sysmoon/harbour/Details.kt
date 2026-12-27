@@ -1,0 +1,315 @@
+package dev.sysmoon.harbour
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import dev.sysmoon.harbour.core.About
+import dev.sysmoon.harbour.core.Actor
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.Cast
+import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.Extra
+import dev.sysmoon.harbour.core.Series
+import dev.sysmoon.harbour.core.SiloFacts
+import dev.sysmoon.harbour.core.Wanted
+import dev.sysmoon.harbour.link.Art
+import dev.sysmoon.harbour.play.Bill
+import dev.sysmoon.harbour.play.Frames
+import dev.sysmoon.harbour.ui.Choice
+import dev.sysmoon.harbour.ui.DetailsPage
+import dev.sysmoon.harbour.ui.DetailsPage.Button
+import dev.sysmoon.harbour.ui.DetailsPage.Pick
+import dev.sysmoon.harbour.ui.DetailsPage.Sheet
+import java.io.File
+
+/** Looks after a title's own page: finds out what goes on it, and does what's pressed there. */
+class Details(private val context: Context, private val home: Home) {
+    interface Home {
+        /** Plays it now. [file] is the copy they chose, if they did. */
+        fun play(card: Card, fresh: Boolean = false, file: String = "")
+        /** Where there may be a picture of it to go behind everything, and that picture if it's up already. */
+        fun behind(card: Card): Pair<File?, Bitmap?>
+        /** Something that isn't here, which could be asked for. */
+        fun wish(w: Wanted)
+        /** Whatever is wanted too seldom for a button. [card] is what would play, and [whole] the film or the show itself. */
+        fun more(card: Card?, whole: Card, from: SiloFacts?)
+        fun choose(kind: String, title: String, choices: List<Choice>, start: Int)
+        fun silo(card: Card)
+        fun say(what: String)
+        /** The same title, with something changed about it. */
+        fun changed(card: Card)
+    }
+
+    private val frames = Frames(File(context.cacheDir, "page")) { redraw() }
+    val page = DetailsPage(context, Hub.art, frames::at, frames::missing)
+    /** What somebody in it is known for, along the bottom. */
+    val bill = Bill(context, frames::at, frames::missing)
+    val open get() = page.open
+    private val silo get() = Hub.silo
+
+    private fun redraw() { page.invalidate(); bill.invalidate() }
+
+    fun open(card: Card) {
+        shut()
+        Hub.main.removeCallbacks(forget)
+        val (file, up) = home.behind(card)
+        // From a row on another title's page, the picture there is here already.
+        val s = page.open(card, up ?: if (open && card.art.isNotEmpty()) frames.at(card.art) else null)
+        s.chooses = silo.player.on
+        s.play = card.takeIf { it.target.isNotEmpty() }
+        s.sharp = up != null
+        buttons(s)
+        load(s)
+        silo.alike(id(s)) { all -> if (page.has(s) && !all.isNullOrEmpty()) { s.alike = all; page.lay(s) } }
+        if (up == null) picture(s, file)
+    }
+
+    /** What's behind it. One that's kept here is best, as that's what was behind its card. */
+    private fun picture(s: Sheet, file: File?) = Hub.pictures.execute {
+        val screen = context.resources.displayMetrics
+        val b = file?.takeIf(File::exists)?.let { runCatching { Art.decode(it, screen.widthPixels, screen.heightPixels) }.getOrNull() }
+        Hub.main.post { if (b != null) { s.sharp = true; page.picture(s, b) } else { s.searched = true; sharpen(s) } }
+    }
+
+    /** With none of ours, there's the one Silo has for it, once it has said where. */
+    private fun sharpen(s: Sheet) {
+        if (s.sharp || !s.searched || !s.told) return
+        val url = s.about?.backdrop?.ifEmpty { null } ?: s.card.art
+        if (url.isEmpty()) return
+        s.sharp = true
+        Hub.art.wide(url, Art.WIDE, Art.WIDE * 9 / 16) { page.picture(s, it) }
+    }
+
+    private fun id(s: Sheet) = s.card.silo?.let { it.series.ifEmpty { it.id } }.orEmpty()
+
+    /** The film or the show itself, rather than whichever episode was pressed. */
+    private fun whole(s: Sheet): Card = s.about?.card(s.card) ?: if (s.show) s.card.copy(position = 0.0, progress = -1f, silo = SiloFacts(id(s), "series", id(s))) else s.card
+
+    // Finding out about it.
+
+    /** [again] when something may have changed since: it has been watched, or marked. */
+    private fun load(s: Sheet, again: Boolean = false) {
+        val f = s.card.silo ?: return
+        if (s.show) {
+            silo.series(id(s)) { all ->
+                if (!page.has(s) || all == null) return@series
+                s.seasons = all
+                s.season = s.season?.let { had -> all.firstOrNull { it.number == had.number } ?: had }
+                page.lay(s)
+                // Nobody has said which to start with, so it's the first.
+                if (s.told && s.season == null) begin(s)
+            }
+            // A card from Carry on knows where it is, so its row needn't wait for anything else.
+            if (!again && f.season >= 0) list(s, f.season, s.card.target)
+        }
+        silo.about(id(s)) { a ->
+            if (!page.has(s)) return@about
+            s.told = true
+            if (a == null) { if (!again) home.say(QUIET) } else s.about = a
+            if (a != null && s.file !in a.copies.map { it.file }) { s.file = a.file; s.took = false }
+            if (a != null && !s.show) s.play = a.card(s.card)
+            page.lay(s)
+            sharpen(s)
+            buttons(s)
+            if (s.show) {
+                // Silo's idea of what's next is newer than the card's, once anything has been watched.
+                val next = if (!again && f.type == "episode" && f.episode >= 0) "" else a?.plays.orEmpty().ifEmpty { s.play?.target.orEmpty() }
+                if (next.isNotEmpty()) next(s, next, again) else if (s.season == null) begin(s) else if (again) list(s, s.season!!.number, s.play?.target.orEmpty())
+            }
+        }
+    }
+
+    private fun begin(s: Sheet) {
+        if (s.seasons.isNotEmpty()) list(s, s.seasons.first().number, "") else if (s.about == null) { s.note = QUIET; s.episodes = emptyList(); page.lay(s) }
+    }
+
+    /** [id] is the episode to play next. Which it is has to be known, as the button says so. */
+    private fun next(s: Sheet, id: String, again: Boolean) = silo.episode(id) { e ->
+        if (!page.has(s)) return@episode
+        if (e != null) s.play = e.card(whole(s))
+        buttons(s)
+        val on = s.season
+        if (e != null && (on == null || on.number != e.series && !page.among(s))) list(s, e.series, id)
+        else if (on == null) begin(s)
+        else if (again) list(s, on.number, id)
+    }
+
+    /** One series' episodes, with the highlight on [at] unless they're looking through them already. */
+    private fun list(s: Sheet, n: Int, at: String) {
+        val same = s.season?.number == n
+        s.season = s.seasons.firstOrNull { it.number == n } ?: Series(n, n == 0)
+        if (!same || s.episodes.isNullOrEmpty()) { s.episodes = null; s.note = "" }
+        page.lay(s)
+        silo.episodes(id(s), n) { all ->
+            if (!page.has(s) || s.season?.number != n) return@episodes
+            // What's there already is better than nothing.
+            if (all == null && same && !s.episodes.isNullOrEmpty()) return@episodes
+            val first = s.episodes == null
+            s.episodes = all.orEmpty()
+            s.note = if (all == null) QUIET else if (all.isEmpty()) "There's nothing here to watch in this one" else ""
+            page.lay(s)
+            if (first || !page.among(s)) page.episode(s, all.orEmpty().let { l -> l.indexOfFirst { it.id == at }.takeIf { it >= 0 } ?: l.indexOfFirst { !it.seen }.coerceAtLeast(0) })
+            // Until now there was only the card to go by, or nothing at all.
+            all?.firstOrNull { it.id == s.play?.target }?.let { e -> s.play = e.card(whole(s)) } ?: if (s.play == null) all?.firstOrNull()?.let { s.play = it.card(whole(s)) } else Unit
+            buttons(s)
+        }
+    }
+
+    /** Something has been watched, or marked, so what's here may have changed. */
+    fun again() { page.now?.takeIf { open }?.let { load(it, again = true) } }
+
+    private fun buttons(s: Sheet) {
+        val p = s.play
+        val a = s.about
+        val started = p != null && p.position > 0
+        val which = p?.silo?.takeIf { it.type == "episode" && it.episode >= 0 }?.let { " episode ${it.episode}" }.orEmpty()
+        page.buttons(s, listOfNotNull(
+            if (p != null || !s.told || s.show && s.episodes == null) Button("play", (if (started) "Carry on" else "Play") + which, DetailsPage.PLAY) else Button("silo", "Open in Silo", "film"),
+            if (started) Button("start", "From the start", "again") else null,
+            if (a?.extras?.any { it.trailer } == true) Button("trailer", "Trailer", "film") else null,
+            if (a != null) Button("want", "Watchlist", if (a.listed) "tick" else "plus") else null,
+            if (a != null && !a.show) Button("seen", if (a.seen) "Watched" else "Mark as watched", "tick") else null,
+            // All but the first wait until it's known what there will be, so that nothing arrives under anybody's thumb.
+            if (s.told) Button("more", "", "more") else null))
+    }
+
+    // Doing what's pressed.
+
+    fun move(dir: Dir): Boolean {
+        if (!bill.open) return page.move(dir)
+        when (dir) {
+            Dir.LEFT, Dir.RIGHT -> bill.move(dir == Dir.RIGHT)
+            Dir.UP -> if (!bill.back()) shut()
+            Dir.DOWN -> return false
+        }
+        return true
+    }
+
+    /** False when there was nothing to go back from. */
+    fun back(): Boolean {
+        if (bill.open) { if (!bill.back()) shut(); return true }
+        val was = page.now
+        if (!page.back()) return false
+        val s = page.now
+        if (s != null && s !== was) {
+            if (page.bare(s)) { s.sharp = false; s.searched = false; home.behind(s.card).let { (file, up) -> if (up != null) page.picture(s, up) else picture(s, file) } }
+            again()
+        }
+        return true
+    }
+
+    private fun shut() { bill.close(); page.aside = false }
+
+    fun close() {
+        if (!open) return
+        shut()
+        page.close()
+        // Not until it has gone from the screen.
+        Hub.main.postDelayed(forget, 600)
+    }
+    private val forget = Runnable { if (!open) frames.end() }
+    fun end() { Hub.main.removeCallbacks(forget); frames.close() }
+
+    fun press() {
+        val s = page.now ?: return
+        if (bill.open) return beyond()
+        when (val p = page.pick) {
+            null -> Unit
+            is Pick.Do -> act(s, p.id)
+            is Pick.Watch -> home.play(p.episode.card(whole(s)))
+            is Pick.Person -> known(s, p.who)
+            is Pick.Look -> look(s, p.extra)
+            is Pick.Title -> open(p.card)
+            is Pick.Take -> { s.file = p.file; s.took = true; page.invalidate() }
+            Pick.Seasons -> home.choose(SEASONS, whole(s).title, s.seasons.map { Choice("${it.number}", it.name) }, s.seasons.indexOfFirst { it.number == s.season?.number }.coerceAtLeast(0))
+        }
+    }
+
+    /** The remote's own button for it: whatever the highlight is on if that plays, and otherwise the title itself. */
+    fun play() {
+        val s = page.now ?: return
+        if (bill.open) { bill.film?.takeIf { it.target.isNotEmpty() }?.let { home.play(it) }; return }
+        when (val p = page.pick) {
+            is Pick.Watch, is Pick.Look -> press()
+            is Pick.Title -> if (p.card.target.isNotEmpty()) home.play(p.card)
+            else -> act(s, "play")
+        }
+    }
+
+    private fun act(s: Sheet, what: String) {
+        val p = s.play
+        val file = if (s.took) s.file else ""
+        when (what) {
+            "play" -> if (p != null) home.play(p, file = file)
+            "start" -> if (p != null) home.play(p.copy(position = 0.0), fresh = true, file = file)
+            "silo" -> home.silo(whole(s))
+            "trailer" -> s.about?.extras?.firstOrNull { it.trailer }?.let { look(s, it) }
+            "want" -> mark(s, silo::want, { it.listed }, { a, on -> a.copy(listed = on) }, "On your watchlist", "Off your watchlist")
+            "seen" -> mark(s, silo::seen, { it.seen }, { a, on -> a.copy(seen = on) }, "Marked as watched", "Marked as not watched")
+            "more" -> home.more(p, whole(s), s.card.silo)
+        }
+    }
+
+    /** Shown as done at once, and put back if Silo didn't agree. */
+    private fun mark(s: Sheet, tell: (Card, Boolean, (Boolean) -> Unit) -> Unit, now: (About) -> Boolean, change: (About, Boolean) -> About, yes: String, no: String) {
+        val a = s.about ?: return
+        val on = !now(a)
+        fun put(to: Boolean) { s.about = s.about?.let { change(it, to) }; page.lay(s); buttons(s) }
+        put(on)
+        tell(whole(s), on) { ok ->
+            if (!ok) put(!on)
+            home.say(if (!ok) QUIET else if (on) yes else no)
+            if (ok) home.changed(whole(s))
+        }
+    }
+
+    /** Another of its series was picked. */
+    fun turn(to: String) { page.now?.let { s -> to.toIntOrNull()?.let { n -> if (n != s.season?.number) list(s, n, s.play?.target.orEmpty()) } } }
+
+    private fun look(s: Sheet, x: Extra) {
+        if (x.tube.isEmpty()) return home.play(x.card(s.about ?: return))
+        val there = Uri.parse("https://www.youtube.com/watch?v=${x.tube}")
+        // Its app for TVs only opens on the right one by way of the web address. Anything else that can show it will do.
+        val ways = listOf(Intent(Intent.ACTION_VIEW, there).setPackage(TUBE), Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:${x.tube}")), Intent(Intent.ACTION_VIEW, there))
+        Hub.errand = true
+        if (ways.none { runCatching { context.startActivity(it) }.isSuccess }) { Hub.errand = false; home.say("YouTube isn't on this TV") }
+    }
+
+    // Who's in it, and what else they've been in.
+
+    private fun known(s: Sheet, who: Actor) {
+        val me = silo.profile ?: return
+        val famed = silo.player.fame(me)
+        val proof = silo.proof(me.id)
+        val id = id(s)
+        page.aside = true
+        bill.only(who, famed)
+        if (famed) frames.near(Wanted.PICTURES)
+        Hub.pages.execute {
+            if (famed) {
+                val shown = runCatching { silo.player.known(who.id, who.name, id, if (s.show) id else "", me.id, proof) }.getOrNull()
+                Hub.main.post { bill.answer(who, shown, if (shown == null) QUIET else NOTHING) }
+            } else {
+                val all = runCatching { silo.player.others(who.id, me.id, proof) }.getOrNull()
+                Hub.main.post { bill.answer(who, Cast.others(all.orEmpty(), id, if (s.show) id else ""), if (all == null) QUIET else NOTHING) }
+            }
+        }
+    }
+
+    /** OK on something else they've been in. */
+    private fun beyond() {
+        val r = bill.role
+        if (r == null || r.card != null) bill.film?.let(::open)
+        else if (r.all.isNotEmpty()) bill.enter(r)
+        else home.wish(r.wish().copy(can = bill.asks))
+    }
+
+    companion object {
+        /** What the list of a show's series is called, for whoever hears what was picked from it. */
+        const val SEASONS = "seasons"
+        private const val QUIET = "Silo isn't answering"
+        private const val NOTHING = "There's nothing else with them in your library"
+        private const val TUBE = "com.google.android.youtube.tv"
+    }
+}
