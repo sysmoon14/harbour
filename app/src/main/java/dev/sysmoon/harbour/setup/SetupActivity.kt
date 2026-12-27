@@ -136,7 +136,7 @@ private class SetupView(context: Context) : Layer(context) {
         val rows = listOf(
             Triple("Home Assistant", Hub.house.ready, if (Hub.house.ready) Hub.house.room else "Lights, heating and doors"),
             Triple("Silo", Hub.silo.ready, if (Hub.silo.ready) Hub.silo.profiles.joinToString(", ") { it.name } else "Films and shows"),
-            Triple("Live TV", Hub.live.here, if (Hub.live.here) Hub.cards(Hub.LIVE).count { it.kind == CardKind.CHANNEL && it.title == it.big }.let { if (it == 1) "1 favourite" else "$it favourites" } else "Your channels, from a playlist"),
+            Triple("Live TV", Hub.live.here, if (Hub.live.here) Hub.live.mine.size.let { if (it == 1) "1 favourite" else "$it favourites" } else "Your channels, from a playlist"),
             Triple("Immich", Hub.immich.ready, if (Hub.immich.ready) "${Hub.backdrops.ready.count { it.kind == SceneKind.OWN }} photos for the screensaver" else "Your photos as the screensaver"),
             Triple("Home button", RemoteService.running, if (RemoteService.running) "Tap for home, hold for the room" else "Not on yet"),
         )

@@ -7,10 +7,12 @@ import android.os.SystemClock
 import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.GuideWords
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Show
+import dev.sysmoon.harbour.core.Sign
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import java.text.SimpleDateFormat
@@ -25,6 +27,8 @@ class LiveLink {
     private var cards = emptyList<Card>()
     private var showing = emptyMap<String, LiveCards.Showing>()
     private var popular = LiveCards.Popular(emptyList(), emptyMap())
+    private var shelves = LiveCards.Shelves(emptyList(), emptyMap())
+    private var shelvesAt = 0L
     private val clock = SimpleDateFormat("HH:mm", Locale.UK)
     /** The reminders there are. Null until they've been read. */
     private var bells: List<LiveCards.Bell>? = null
@@ -49,24 +53,30 @@ class LiveLink {
             val most = runCatching { from.popular() }.getOrDefault(LiveCards.Popular(emptyList(), emptyMap()))
             val set = runCatching { from.bells() }.getOrNull()
             Hub.main.post { if (from !== telly) return@post; cards = next; showing = on; popular = most; bells = set; heard = true; tick(); guide.warm() }
+            // These are many more, and each says what's on after this too, so they needn't be asked for as often. Your own never wait for them.
+            if (shelvesAt > 0 && now - shelvesAt < 10 * 60_000) return@background
+            val rest = runCatching { from.shelves() }.onFailure { Log.w("Harbour", "Your groups: ${it.message}") }.getOrNull() ?: return@background
+            Hub.main.post { if (from !== telly) return@post; shelves = rest; shelvesAt = now; tick() }
         }
     }
 
     /** Every minute while the home screen is showing: moves the bars along, and asks again before the listings run out. */
     fun tick() {
-        if (pretend == null && own.stage == Stage.EMPTY) { heard = false; cards = emptyList(); popular = LiveCards.Popular(emptyList(), emptyMap()); return lay(LiveCards.empty) }
+        if (pretend == null && own.stage == Stage.EMPTY) { heard = false; cards = emptyList(); popular = LiveCards.Popular(emptyList(), emptyMap()); shelves = LiveCards.Shelves(emptyList(), emptyMap()); return lay(LiveCards.empty) }
         if (!heard) return
         val now = System.currentTimeMillis()
         val mine = LiveCards.row(ringed(LiveCards.on(cards, showing, now, ::at), now))
         // Only what is still on, and never for a child: what everyone's watching at ten at night isn't for them.
         val most = if (Hub.silo.young) emptyList() else ringed(LiveCards.on(popular.cards, popular.showing, now, ::at).filter { it.now.isNotEmpty() }, now)
-        Hub.lay(Hub.LIVE, if (most.isEmpty()) listOf(Row("only", "", mine)) else listOf(Row("only", "Your channels", mine), Row(POPULAR, "Popular now", most)), save = null)
+        val groups = shelves.all.filter { !Hub.silo.young || LiveCards.forChildren(it.name) }.map { LiveCards.shelf(it, ringed(LiveCards.on(it.cards, shelves.showing, now, ::at), now)) }
+        val under = listOfNotNull(if (most.isEmpty()) null else Row(POPULAR, "Popular now", most)) + groups
+        Hub.lay(Hub.LIVE, listOf(Row("only", if (under.isEmpty()) "" else "Your channels", mine)) + under, save = null)
         keep(mine)
     }
 
     private fun lay(only: List<Card>) { Hub.lay(Hub.LIVE, listOf(Row("only", "", only)), save = null); keep(only) }
-    /** Popular last night is no use this morning, so only your own are kept for next time. */
-    private fun keep(mine: List<Card>) { if (mine != saved) { saved = mine; Hub.keep(Hub.LIVE, listOf(Row("only", "", mine))) } }
+    /** What was on last night is no use this morning, so only your own are kept for next time, and nothing about what they're showing. */
+    private fun keep(mine: List<Card>) { val bare = mine.map { if (it.kind == CardKind.CHANNEL) it.copy(meta = "", now = "", progress = -1f, hint = "OK tunes in", mark = Sign.NONE) else it }; if (bare != saved) { saved = bare; Hub.keep(Hub.LIVE, listOf(Row("only", "", bare))) } }
     /** Something has been said about the channels since they last changed hands. */
     private var heard = false
 
@@ -95,7 +105,7 @@ class LiveLink {
     val patience get() = if (pretend != null) 1 else own.patience
 
     /** The channels, the guide or what's set up is different, so everything about them is asked again. */
-    fun changed() { at = 0; refresh(); if (here) guide.refresh() }
+    fun changed() { at = 0; shelvesAt = 0; refresh(); if (here) guide.refresh() }
 
     /** Asks something that isn't in a hurry, or does something, and gives back the answer, or null if that went wrong. */
     fun <T> ask(what: String, ask: (Telly) -> T, then: (T?) -> Unit = {}) = with(Hub.quick) { from ->
@@ -106,7 +116,7 @@ class LiveLink {
     private fun with(on: java.util.concurrent.Executor, work: (Telly) -> Unit) { val from = telly; on.execute { work(from) } }
 
     /** Something about a channel is different, so the cards and the guide have to say so. */
-    fun altered(what: String, how: (Telly) -> Unit, then: () -> Unit = {}) = ask(what, how) { at = 0; refresh(); guide.refresh(); then() }
+    fun altered(what: String, how: (Telly) -> Unit, then: () -> Unit = {}) = ask(what, how) { at = 0; shelvesAt = 0; refresh(); guide.refresh(); then() }
 
     // Channels playing in Harbour itself.
 
@@ -199,6 +209,8 @@ class LiveLink {
         override fun onReceive(context: Context, intent: Intent) = Hub.live.take()
     }
 
+    /** Your own channels, as they are on the home screen. Main thread. */
+    val mine get() = Hub.shelves[Hub.LIVE].firstOrNull()?.cards.orEmpty().filter { it.kind == CardKind.CHANNEL }
     private var saved = emptyList<Card>()
 
     companion object {

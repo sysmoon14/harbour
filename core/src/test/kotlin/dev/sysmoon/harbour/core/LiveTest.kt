@@ -52,11 +52,11 @@ class LiveTest {
     }
 
     @Test fun `over its own picture a channel says what's on first`() {
-        val card = Card("live:1", CardKind.CHANNEL, "BBC One", LiveCards.SOURCE, "The Repair Shop \u00b7 until 21:00", "OK tunes in", big = "BBC One", now = "The Repair Shop")
+        val card = Card("live:1", CardKind.CHANNEL, "BBC One", LiveCards.SOURCE, "The Repair Shop \u00b7 20:00\u201321:00 \u00b7 9 minutes left", "OK tunes in", big = "BBC One", now = "The Repair Shop", number = 101)
         val said = LiveCards.onAir(card)
-        assertEquals(listOf("The Repair Shop", "BBC One", "Until 21:00", "OK tunes in"), listOf(said.title, said.tag, said.meta, said.hint))
+        assertEquals(listOf("The Repair Shop", "101 \u00b7 BBC One", "20:00\u201321:00 \u00b7 9 minutes left", "OK tunes in"), listOf(said.title, said.tag, said.meta, said.hint))
         // With a reminder for later on the end.
-        assertEquals("Until 21:00 \u00b7 EastEnders at 21:30", LiveCards.onAir(card.copy(meta = card.meta + " \u00b7 EastEnders at 21:30")).meta)
+        assertEquals("20:00\u201321:00 \u00b7 9 minutes left \u00b7 EastEnders at 21:30", LiveCards.onAir(card.copy(meta = card.meta + " \u00b7 EastEnders at 21:30")).meta)
         // Nothing known, a match, and anything that isn't a channel all stay as they were.
         for (same in listOf(card.copy(now = "", meta = ""), card.copy(title = "Leeds v Hull", source = "Championship", now = "Leeds v Hull"), LiveCards.links[0])) assertEquals(same, LiveCards.onAir(same))
     }

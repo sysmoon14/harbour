@@ -40,7 +40,7 @@
 <details id="d-groups"><summary><h2>Groups</h2><span class="tag" id="t-groups"></span></summary><div>
 <p id="groups-how"></p>
 <label>Find a group<input id="group-q" type="search" autocapitalize="none" autocomplete="off"></label>
-<div class="pair"><button id="group-all" class="plain" type="button">Tick all of these</button><button id="group-none" class="plain" type="button">Untick all of these</button></div>
+<div class="pair"><button id="group-all" class="plain" type="button">Tick all</button><button id="group-none" class="plain" type="button">Untick all</button></div>
 <div id="groups" class="first"></div><p id="groups-note"></p><button id="groups-go" type="button" disabled>Save groups</button></div></details>
 
 <details id="d-sky"><summary><h2>Sky numbers</h2><span class="tag" id="t-sky"></span></summary><div>
@@ -223,7 +223,7 @@ async function find(more) {
 }
 function row(c) {
   const line = item((c.number ? c.number + ' ' : '') + c.name, [small([c.group, c.streams > 1 ? c.streams + ' streams' : '', c.hide ? 'hidden' : ''].filter(Boolean).join(', '))],
-    button('Play', 'Play ' + c.name + ' on the TV', async () => { await call('/api/tv/play', {id: c.id}); toast('Look at the TV') }),
+    button('\u25b6\ufe0e', 'Play ' + c.name + ' on the TV', async () => { await call('/api/tv/play', {id: c.id}); toast('Look at the TV') }),
     button('\u2605', (c.star ? 'Take ' + c.name + ' out of' : 'Add ' + c.name + ' to') + ' your channels', () => change({star: !c.star}), c.star),
     button(c.hide ? 'Show' : 'Hide', (c.hide ? 'Show ' : 'Hide ') + c.name, () => change({hide: !c.hide})));
   async function change(what) { const f = await call('/api/tv/channel', {id: c.id, ...what}); Object.assign(c, f.channel); line.replaceWith(row(c)); show(await call('/api/tv')) }

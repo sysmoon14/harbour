@@ -45,6 +45,8 @@ data class Card(
     val quality: List<String> = emptyList(),
     /** Not kept for next time: it is only so while something else says it is. */
     val mark: Sign = Sign.NONE,
+    /** A channel's, if it has one worth knowing. */
+    val number: Int = 0,
 ) {
     /** The same for as long as the picture is the same. Signed addresses change their query every time they are read. */
     val picture: String get() = if (kind == CardKind.APP) "app:$target" + (if (art.isEmpty()) "" else " $art") else art.substringBefore('?') + "|" + logo.substringBefore('?')
@@ -54,12 +56,12 @@ data class Card(
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("k", kind.name).put("t", title).put("s", source).put("m", meta).put("h", hint)
         .put("a", art).put("b", big).put("c", colour).put("p", progress.toDouble()).put("g", target).put("o", position).put("l", logo).put("n", now).put("f", silo?.toJson())
-        .also { if (quality.isNotEmpty()) it.put("q", JSONArray(quality)) }
+        .also { if (quality.isNotEmpty()) it.put("q", JSONArray(quality)); if (number > 0) it.put("#", number) }
 
     companion object {
         fun of(o: JSONObject) = Card(o.getString("id"), CardKind.valueOf(o.getString("k")), o.getString("t"), o.getString("s"), o.getString("m"),
             o.getString("h"), o.getString("a"), o.getString("b"), o.getInt("c"), o.getDouble("p").toFloat(), o.getString("g"), o.getDouble("o"), o.optString("l"), o.optString("n"), o.optJSONObject("f")?.let(SiloFacts::of),
-            o.optJSONArray("q")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty())
+            o.optJSONArray("q")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), number = o.optInt("#"))
         fun list(json: String): List<Card> = JSONArray(json).let { a -> List(a.length()) { of(a.getJSONObject(it)) } }
         fun json(cards: List<Card>): String = JSONArray().apply { cards.forEach { put(it.toJson()) } }.toString()
     }
@@ -181,7 +183,8 @@ object LiveCards {
     /** What a card of its own says it is from. It goes without saying, so it's never shown: see [Card.tag]. */
     const val SOURCE = "Live TV"
 
-    fun channel(i: Int, id: String, name: String, logo: String?) = Card("live:$id", CardKind.CHANNEL, name, SOURCE, hint = "OK tunes in", big = name, colour = COLOURS[Math.floorMod(i, COLOURS.size)],
+    fun channel(i: Int, id: String, name: String, logo: String?, number: Int = 0) = Card("live:$id", CardKind.CHANNEL, name, SOURCE, hint = "OK tunes in", big = name, colour = COLOURS[Math.floorMod(i, COLOURS.size)],
+        number = number,
         logo = logo.orEmpty().takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty())
 
     /** What a channel is showing, and what follows it. Times are epoch milliseconds. */
@@ -200,9 +203,11 @@ object LiveCards {
             s.next.isNotEmpty() && now < s.nextStop -> Triple(s.next, s.stop, s.nextStop)
             else -> null
         } ?: return@map card.copy(meta = "", progress = -1f, now = "")
+        val left = (stop - now + 59_999) / 60_000
         // A match is the headline, so the line below it says where, and the card under the badge says which.
         val match = card.title != card.big
-        card.copy(meta = "${if (match) card.big else title} \u00b7 until ${clock(stop)}", progress = ((now - start).toFloat() / (stop - start).coerceAtLeast(1)).coerceIn(0f, 1f), now = if (match) card.title else title)
+        card.copy(meta = "${if (match) card.big else title} \u00b7 ${clock(start)}\u2013${clock(stop)} \u00b7 ${if (left == 1L) "1 minute" else "$left minutes"} left",
+            hint = if (s != null && start == s.start && s.next.isNotEmpty()) "$NEXT${clock(s.stop)}: ${s.next}" else card.hint, progress = ((now - start).toFloat() / (stop - start).coerceAtLeast(1)).coerceIn(0f, 1f), now = if (match) card.title else title)
     }
 
     /**
@@ -211,8 +216,7 @@ object LiveCards {
      */
     fun onAir(card: Card): Card {
         if (card.kind != CardKind.CHANNEL || card.now.isEmpty() || card.title != card.big) return card
-        val rest = card.meta.removePrefix(card.now).removePrefix(" \u00b7 ")
-        return card.copy(title = card.now, source = card.big, meta = rest.replaceFirstChar { it.uppercase() })
+        return card.copy(title = card.now, source = if (card.number > 0) "${card.number} \u00b7 ${card.big}" else card.big, meta = card.meta.removePrefix(card.now).removePrefix(" \u00b7 "))
     }
 
     /** A programme on a channel, on now or coming up. [bell] when there is a reminder for it. */
@@ -260,11 +264,28 @@ object LiveCards {
     fun ring(cards: List<Card>, bells: List<Bell>, now: Long, clock: (Long) -> String): List<Card> = cards.map { card ->
         if (card.kind != CardKind.CHANNEL) return@map card
         val next = bells.filter { "live:" + it.id == card.id && it.stop > now }.minByOrNull { it.start }
-        card.copy(hint = "OK tunes in. Hold OK for what's on later.", mark = if (next == null) Sign.NONE else Sign.BELL,
+        card.copy(hint = if (card.hint.startsWith(NEXT)) card.hint else "OK tunes in. Hold OK for what's on later.", mark = if (next == null) Sign.NONE else Sign.BELL,
             meta = if (next == null) card.meta else listOf(card.meta, "${next.title} at ${clock(next.start)}").filter { it.isNotEmpty() }.joinToString(" \u00b7 "))
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    private const val NEXT = "Next at "
+
+    /** Some of the channels in one of the guide's lists, which has [count] in all. */
+    class Shelf(val id: String, val name: String, val count: Int, val cards: List<Card>)
+    /** The guide's lists as rows of cards, and what's on them. */
+    class Shelves(val all: List<Shelf>, val showing: Map<String, Showing>)
+
+    /** A list as a row. If it's a long one, the rest of it is in the guide. */
+    fun shelf(s: Shelf, cards: List<Card>) = Row(LIST + s.id, s.name, if (s.count <= cards.size) cards else cards +
+        Card(LIST + s.id, CardKind.LINK, "All ${s.name}", SOURCE, "${"%,d".format(Locale.UK, s.count)} channels, in the TV guide", "OK opens it", big = "All ${s.name}", colour = 0xFF1B2F4A.toInt()))
+    /** The list a card opens the guide at, if it does. */
+    fun list(card: Card) = card.id.takeIf { it.startsWith(LIST) }?.removePrefix(LIST)
+    private const val LIST = "live:list:"
+    /** One a child can be shown: a list by any other name isn't chosen with them in mind. */
+    fun forChildren(name: String) = CHILDREN.containsMatchIn(name)
+    private val CHILDREN = Regex("\\b(kids?|child(ren)?('?s)?|cbeebies|cbbc|cartoons?)\\b", RegexOption.IGNORE_CASE)
 
     const val GUIDE = "live:guide"
     const val LAST = "live:last"

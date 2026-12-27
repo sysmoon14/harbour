@@ -338,7 +338,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             Kit.words(c, SILENT, x + 44f, y, quiet)
         }
         if (it.tag.isEmpty()) return
-        if (young) Icons.draw(c, "star", 92f, y - 28f, 36f, sun) else c.drawCircle(102f, y - 9f, 6f, dot)
+        if (young) Icons.draw(c, "star", 92f, y - 28f, 36f, sun) else c.drawCircle(102f, y - 9f, 6f, dot.apply { color = if (silent) Kit.LIVE else Kit.GOLD })
         Kit.words(c, it.tag, if (young) 134f else 122f, y, source)
     }
 

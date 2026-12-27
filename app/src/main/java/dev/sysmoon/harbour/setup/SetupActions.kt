@@ -222,7 +222,7 @@ class SetupActions(private val closed: () -> Boolean) {
                 .put("faces", Hub.silo.player.faces).put("mode", (Hub.prefs.getString("bg.idle", null) ?: Idle.OWN.name)).put("modes", JSONArray().apply { Idle.entries.forEach { put(JSONObject().put("id", it.name).put("label", it.label)) } }))
             .put("speed", JSONObject().put("count", Hub.presses.total).put("typical", Hub.presses.percentile(50).toDouble()).put("slow", Hub.presses.percentile(95).toDouble()))
             .put("live", JSONObject().put("on", Live.on).put("count", Live.starts.total).put("typical", Live.starts.percentile(50).toDouble()).put("slow", Live.starts.percentile(95).toDouble()).put("presses", JSONObject().put("count", Live.presses.total).put("typical", Live.presses.percentile(50).toDouble()).put("slow", Live.presses.percentile(95).toDouble())).put("note", Live.note)
-                .put("stage", Hub.live.own.stage.name).put("said", if (Hub.live.here) "" else Hub.live.why).put("channels", Hub.cards(Hub.LIVE).count { it.kind == CardKind.CHANNEL }).put("watching", Hub.watching))
+                .put("stage", Hub.live.own.stage.name).put("said", if (Hub.live.here) "" else Hub.live.why).put("channels", Hub.live.mine.size).put("watching", Hub.watching))
             .put("pictures", JSONObject().put("count", Hub.art.waits.total).put("typical", Hub.art.waits.percentile(50).toDouble()).put("slow", Hub.art.waits.percentile(95).toDouble()))
     }
 }

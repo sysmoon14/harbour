@@ -54,6 +54,10 @@ suspend fun Tv.lists(): List<Listed> {
         groups = dao.observeGroups().first(), counts = dao.observeGroupCounts().first().associate { it.name to it.count })
 }
 
+/** The first [most] lists after everybody's own, each with as many as [each] of its channels. */
+suspend fun Tv.shelves(most: Int, each: Int): List<Pair<Listed, List<ChannelEntity>>> = lists().filter { Lists.section(it.id) != null || Lists.named(it.id) != null }.take(most)
+    .map { l -> l to (Lists.named(l.id)?.let { db.channels().observeGroup(it, each).first() } ?: inList(l.id).take(each)) }.filter { it.second.isNotEmpty() }
+
 /** The providers' own categories, just as they send them. A way to a stream that none of the other lists has. */
 suspend fun Tv.categories(): List<Listed> = repository.providerList.categories().let { all ->
     val several = all.distinctBy { it.sourceId }.size > 1

@@ -50,10 +50,13 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     /** Ready before anyone opens it, and not asked again for a while. */
     fun warm() { if (clock() - asked > STALE_MS) refresh() }
 
-    /** On its way in: at what's on now, on [channel] if there is one. */
-    fun open(channel: String?) {
+    /** On its way in: at what's on now, on [channel] if there is one, or at the top of [list]. */
+    fun open(channel: String?, list: String? = null) {
         nav.toNow()
-        if (channel == null || !nav.find(channel)) {
+        if (list != null) {
+            if (nav.choose(list)) load(afresh = true, on = null)
+            nav.choose(false)
+        } else if (channel == null || !nav.find(channel)) {
             if (channel != null) seek(channel)
             nav.choose(false)
         }
@@ -135,7 +138,7 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
         val now = clock()
         val all = nav.row(s)
         val at = all.indexOfFirst { now in it.start until it.stop }
-        val card = LiveCards.channel(maxOf(i, 0), s.id, s.name, s.logo)
+        val card = LiveCards.channel(maxOf(i, 0), s.id, s.name, s.logo, s.number)
         val on = all.getOrNull(at) ?: return card
         val next = all.getOrNull(at + 1)?.takeIf { it.start <= on.stop + 300_000 }
         return LiveCards.on(listOf(card), mapOf(card.id to LiveCards.Showing(on.title, on.start, on.stop, next?.title.orEmpty(), next?.stop ?: 0)), now, nav.words::clock).single()

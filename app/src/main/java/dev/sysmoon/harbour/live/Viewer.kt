@@ -102,7 +102,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     /** [line] is the channels it was among. Without one they're those of the guide's list. */
     fun watch(card: Card, line: List<Card>? = null) {
         val channel = Hub.cards(Hub.LIVE).firstOrNull { LiveCards.channel(it) == LiveCards.channel(card) && it.kind == CardKind.CHANNEL } ?: card
-        dial = line?.let { all -> (if (all.any { it.id == channel.id }) all else listOf(channel) + Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL && it.id != channel.id }).distinctBy { it.id } }
+        dial = line?.let { all -> (if (all.any { it.id == channel.id }) all else listOf(channel) + Hub.live.mine).distinctBy { it.id } }
         enter(channel) { director.watch(channel) }
         banner.show(airing(), stays = !director.onAir)
     }
@@ -506,12 +506,12 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     // The guide.
 
-    /** Opens it over whatever is there, on the channel that is on, or the one the highlight is on. */
-    fun open() {
+    /** Opens it over whatever is there, on the channel that is on, or the one the highlight is on, or at the top of [list]. */
+    fun open(list: String? = null) {
         if (page.open) return
         val from = on ?: home.highlighted()
         tidy()
-        desk.open(from?.let(LiveCards::channel))
+        desk.open(from?.let(LiveCards::channel), list)
         page.show()
         views.corner.away()
         views.lines.clear()
@@ -615,7 +615,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     // Lists over the guide: a channel's own, and the provider's.
 
     /** Everything there is to do with [card], which is a channel, from the menus. */
-    fun about(card: Card) = about(station(card) ?: Station(LiveCards.channel(card), 0, card.big.ifEmpty { card.title }, card.logo, star = Hub.cards(Hub.LIVE).any { it.id == card.id }))
+    fun about(card: Card) = about(station(card) ?: Station(LiveCards.channel(card), 0, card.big.ifEmpty { card.title }, card.logo, star = Hub.live.mine.any { it.id == card.id }))
 
     private var subject: Station? = null
     private var evenings = emptyList<Pair<String, Long>>()
@@ -683,6 +683,6 @@ class Viewer(private val home: Home, private val director: Director, private val
             KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_LAST_CHANNEL, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_GUIDE,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_NEXT)
 
-        fun last(): Card? = Hub.prefs.getString(LAST, null)?.let { runCatching { Card.list(it).firstOrNull() }.getOrNull() } ?: Hub.cards(Hub.LIVE).firstOrNull { it.kind == CardKind.CHANNEL }
+        fun last(): Card? = Hub.prefs.getString(LAST, null)?.let { runCatching { Card.list(it).firstOrNull() }.getOrNull() } ?: Hub.live.mine.firstOrNull()
     }
 }

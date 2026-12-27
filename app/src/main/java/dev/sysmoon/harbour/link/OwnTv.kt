@@ -28,6 +28,7 @@ import dev.sysmoon.harbour.tv.listings
 import dev.sysmoon.harbour.tv.lists
 import dev.sysmoon.harbour.tv.numbered
 import dev.sysmoon.harbour.tv.pick
+import dev.sysmoon.harbour.tv.shelves
 import dev.sysmoon.harbour.tv.star
 import dev.sysmoon.harbour.tv.watched
 import dev.sysmoon.harbour.tv.data.ChannelEntity
@@ -58,6 +59,8 @@ interface Telly {
     fun favourites(): List<Card>
     fun showing(): Map<String, LiveCards.Showing>
     fun popular(): LiveCards.Popular
+    /** The guide's lists, for a row each: the start of every one, and what's on. */
+    fun shelves(): LiveCards.Shelves = LiveCards.Shelves(emptyList(), emptyMap())
     fun bells(): List<LiveCards.Bell>
     /** [chosen]: someone is waiting to watch it, rather than going past. */
     fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?>
@@ -207,7 +210,7 @@ class OwnTv(private val context: Context) : Telly {
     fun <T> ask(what: suspend Tv.() -> T): T = runBlocking { withTimeout(LONGEST_MS) { made.await() }.what() }
     private val tv get() = runBlocking { withTimeout(LONGEST_MS) { made.await() } }
 
-    private fun card(i: Int, c: ChannelEntity) = LiveCards.channel(i, c.id, c.displayName, c.logo)
+    private fun card(i: Int, c: ChannelEntity) = LiveCards.channel(i, c.id, c.displayName, c.logo, c.skyNumber ?: c.number ?: 0)
     private fun List<OnNow>.byCard() = associate { "live:" + it.id to LiveCards.Showing(it.title, it.start, it.stop, it.next.orEmpty(), it.nextStop ?: 0) }
 
     override fun favourites() = ask { favourites() }.mapIndexed(::card)
@@ -215,6 +218,10 @@ class OwnTv(private val context: Context) : Telly {
     override fun popular(): LiveCards.Popular {
         val all = ask { popular() }
         return LiveCards.Popular(all.mapIndexed { i, p -> card(i, p.channel).let { c -> p.match?.let { c.copy(title = it, source = p.competition ?: "Football") } ?: c } }, all.map { it.now }.byCard())
+    }
+    override fun shelves(): LiveCards.Shelves {
+        val all = ask { shelves(ROWS, EACH) }
+        return LiveCards.Shelves(all.map { (l, channels) -> LiveCards.Shelf(l.id, l.name, l.count, channels.mapIndexed(::card)) }, ask { nowOn(all.flatMap { it.second }.distinctBy { it.id }) }.byCard())
     }
     override fun bells() = tv.reminders.reminders.value.map { LiveCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty(), every = it.rule != null) }
     override fun stream(id: String, tried: List<String>, chosen: Boolean): Pair<Stream?, Snag?> {
@@ -255,6 +262,9 @@ class OwnTv(private val context: Context) : Telly {
         private const val BELLS = "live.bells"
         /** Who this TV's Ferry was kept in step with, as that isn't something that can be brought across. */
         const val WITH = "live.with"
+        /** Rows on the home screen, and channels in each. The guide has the rest. */
+        private const val ROWS = 16
+        private const val EACH = 16
         private const val QUIET_MS = 30_000L
         private const val LONGEST_MS = 20_000L
     }

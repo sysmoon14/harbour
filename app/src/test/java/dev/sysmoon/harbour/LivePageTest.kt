@@ -1,7 +1,6 @@
 package dev.sysmoon.harbour
 
 import android.os.Looper
-import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.link.Follow
 import dev.sysmoon.harbour.link.OwnTv
 import dev.sysmoon.harbour.link.Stage
@@ -30,12 +29,13 @@ class LivePageTest {
     private val looper = shadowOf(Looper.getMainLooper())
     private lateinit var provider: StandIn
     private var key = ""
+    @Volatile private var fetched = 0
     private val list get() = "${provider.url}/get.php?username=ann&password=sesame"
     private val names = listOf("BBC One" to "UK", "ITV1" to "UK", "Channel 4" to "UK", "Film One" to "Films", "Film Two" to "Films", "Sport One" to "Sport")
 
     @Before fun start() {
         Later.start(looper)
-        provider = StandIn { r -> if (r.path == "/get.php") Answer(200, "#EXTM3U\n" + names.mapIndexed { i, (n, g) -> "#EXTINF:-1 tvg-id=\"c$i\" group-title=\"$g\",$n\nhttp://tv/live/ann/sesame/${i + 1}.ts" }.joinToString("\n")) else Answer(404) }
+        provider = StandIn { r -> if (r.path == "/get.php") fetched++; if (r.path == "/get.php") Answer(200, "#EXTM3U\n" + names.mapIndexed { i, (n, g) -> "#EXTINF:-1 tvg-id=\"c$i\" group-title=\"$g\",$n\nhttp://tv/live/ann/sesame/${i + 1}.ts" }.joinToString("\n")) else Answer(404) }
         Hub.app.deleteDatabase("tv.db")
         Hub.prefs.edit().clear().commit()
         Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
@@ -70,7 +70,7 @@ class LivePageTest {
     private fun of(vararg p: Pair<String, Any?>) = JSONObject().apply { p.forEach { (k, v) -> put(k, v) } }
     private fun JSONObject.list(key: String) = getJSONArray(key).let { a -> List(a.length()) { a.getJSONObject(it) } }
     private fun names(channels: List<JSONObject>) = channels.map { it.getString("name") }
-    private fun cards() = Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL }.map { it.title }
+    private fun cards() = Hub.live.mine.map { it.title }
     private fun added(): JSONObject {
         tv("/source", of("name" to "Mine", "type" to "M3U", "url" to list, "hours" to 24))
         until("the channels") { Hub.live.here && tv().getJSONArray("sources").getJSONObject(0).run { getInt("count") == names.size && !getBoolean("busy") } }
@@ -113,6 +113,9 @@ class LivePageTest {
         tv("/groups", of("use" to JSONArray(listOf("UK")), "own" to JSONArray()))
         assertEquals(listOf(true, false, false), tv("/groups").list("groups").map { it.getBoolean("use") })
         until("the films are gone too") { Hub.live.changed(); cards().isEmpty() }
+        // Under your own channels, a row for each group there is.
+        until("their rows") { Hub.shelves[Hub.LIVE].map { it.title } == listOf("Your channels", "UK") }
+        assertEquals(listOf("BBC One", "ITV1", "Channel 4"), Hub.shelves[Hub.LIVE][1].cards.map { it.title })
         // But a provider's own lists have everything in them.
         val raw = tv("/lists").list("lists").first { it.getString("name") == "Films" }
         assertEquals(listOf("Film One", "Film Two"), names(tv("/lists", of("list" to raw.getString("id"))).list("streams")))
@@ -133,6 +136,42 @@ class LivePageTest {
         until("back, with its star") { cards() == listOf("Channel 4") }
         tv().let { assertEquals(6, it.getJSONObject("options").getInt("idle")); assertEquals("359", it.getJSONObject("football").getJSONArray("teams").getString(0)) }
         assertEquals("That isn\u2019t a backup of live TV", wrong("/restore", of("setup" to of("a" to 1))))
+    }
+
+    @Test fun `the TV's own settings say how it is, and change what needs no typing`() {
+        added()
+        val c = org.robolectric.Robolectric.buildActivity(HomeActivity::class.java).setup()
+        try {
+            val a = c.get()
+            fun <T : android.view.View> seek(v: android.view.View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
+            val list = seek(a.window.decorView, dev.sysmoon.harbour.ui.Chooser::class.java)!!
+            fun key(code: Int) { val t = android.os.SystemClock.uptimeMillis(); a.dispatchKeyEvent(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, code, 0)); a.dispatchKeyEvent(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_UP, code, 0)); looper.idle() }
+            fun to(id: String) { for (way in listOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN)) repeat(12) { if (list.picked?.id != id) key(way) }; assertEquals(id, list.picked?.id) }
+            fun ok(id: String) { to(id); key(android.view.KeyEvent.KEYCODE_DPAD_CENTER) }
+            fun note(id: String): String { to(id); return list.picked!!.note }
+            looper.idleFor(java.time.Duration.ofSeconds(1))
+            val hidden = tv("/channels", of("q" to "itv1", "group" to "")).list("channels").single().getString("id")
+            tv("/channel", of("id" to hidden, "hide" to true))
+            key(android.view.KeyEvent.KEYCODE_MENU)
+            ok("live-tv")
+            val id = "list:${tv().list("sources").single().getLong("id")}"
+            until("how the playlist is") { runCatching { note(id).startsWith("6 channels, ") }.getOrDefault(false) }
+            // How long before it asks, saved at each press.
+            assertEquals("After 4 hours", note("idle"))
+            ok("idle"); assertEquals("After 6 hours", list.picked!!.note)
+            until("saved") { tv().getJSONObject("options").getInt("idle") == 6 }
+            // A hidden channel comes back at the press.
+            ok("hidden"); assertEquals("ITV1", list.picked!!.label)
+            key(android.view.KeyEvent.KEYCODE_DPAD_CENTER); assertEquals("Nothing is hidden", list.picked!!.label)
+            until("it's back") { tv().list("hidden").isEmpty() }
+            key(android.view.KeyEvent.KEYCODE_BACK)
+            ok("bells"); assertEquals("No reminders are set", list.picked!!.label)
+            key(android.view.KeyEvent.KEYCODE_BACK); assertEquals("back where it was opened from", "bells", list.picked!!.id)
+            // Downloading again asks the provider again.
+            val before = fetched
+            ok("again"); until("asked again") { fetched > before }
+            until("and here again") { tv().list("sources").single().let { !it.getBoolean("busy") && it.getInt("count") == 6 } }
+        } finally { c.pause().stop().destroy() }
     }
 
     @Test fun `another TV is let in by the PIN, and gets everything by what it was given`() {

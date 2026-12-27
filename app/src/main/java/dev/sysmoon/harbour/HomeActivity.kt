@@ -678,7 +678,7 @@ class HomeActivity : Activity() {
         if (!browse.open || browse.kind != Browse.Kind.SEARCH || text.isEmpty()) return
         val mine = ++asked
         // Channels and apps are on this TV, so they are here at once.
-        val here = if (Hub.gone.isEmpty()) Finding.here(text, Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL } + Hub.apps.everything() + Hub.apps.inputs) else emptyList()
+        val here = if (Hub.gone.isEmpty()) Finding.here(text, Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL }.distinctBy { it.id to it.title } + Hub.apps.everything() + Hub.apps.inputs) else emptyList()
         if (text.length < 2) return browse.show(here, "Another letter or two")
         var ready = false
         Hub.live.find(text, still = { mine == asked && browse.open }) { found ->
@@ -1060,7 +1060,7 @@ class HomeActivity : Activity() {
         if (card.kind == CardKind.COLLECTION) return lookInside(card)
         if (card.kind == CardKind.WISH) return wish(card)
         if (Hub.live.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) (if (card.id == LAST) lastWatched() else card)?.let { return watch(it) }
-        if (Hub.live.here && card.id == LiveCards.GUIDE) return guide()
+        if (Hub.live.here) (LiveCards.list(card) ?: "".takeIf { card.id == LiveCards.GUIDE })?.let { return guide(it.ifEmpty { null }) }
         if (card.id == LiveCards.SETUP) return setUp(SetupActivity.LIVE)
         if (card.kind == CardKind.CHANNEL || card.kind == CardKind.LINK) return toast.say(Hub.live.why)
         // Free the decoder first: the app about to open wants it.
@@ -1086,14 +1086,14 @@ class HomeActivity : Activity() {
     }
 
     /** The remote's own button for it, wherever you are. Not past somebody's PIN. */
-    private fun guide() {
+    private fun guide(list: String? = null) {
         if (Hub.askWho || Hub.silo.locked || chooser.open && chooser.kind in WHO) return
         if (moving) settle()
         if (!Hub.live.here) return if (Hub.live.own.stage == Stage.EMPTY) tuning.open() else toast.say(Hub.live.why)
         closeAll()
         if (dock.up) lower()
         if (aside) setAside(false)
-        viewer.open()
+        viewer.open(list)
     }
 
     // Watching a channel. It plays in the same place as it did behind the menus, so all that happens is that they get out of its way.

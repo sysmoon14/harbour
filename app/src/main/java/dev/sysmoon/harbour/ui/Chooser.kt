@@ -270,9 +270,11 @@ class Chooser(context: Context) : Layer(context) {
         if (hint.isNotEmpty()) c.drawText(Kit.cut(hint, quiet, 1600f), 96f, top - 40f, quiet)
         val at = spot.step()
         val rows = c.save()
-        if (choices.size > FIT) c.clipRect(0f, top - 6f, 1920f, 1080f)
+        // One more than fits is there below, to say that it goes on, and nothing runs off the bottom of the screen.
+        val foot = top + (FIT + 1) * LINE
+        if (choices.size > FIT) c.clipRect(0f, top - 6f, 1920f, foot)
         c.translate(0f, -down)
-        val seen = (down / LINE).toInt()..minOf(choices.lastIndex, ((down + 1080f - top) / LINE).toInt())
+        val seen = (down / LINE).toInt()..minOf(choices.lastIndex, ((down + foot - top - 1f) / LINE).toInt())
         for (i in seen) c.drawRoundRect(96f, top + i * 92f, right, top + i * 92f + 78f, 24f, 24f, plate)
         if (choices.isNotEmpty()) c.drawRoundRect(96f, top + at * 92f, right, top + at * 92f + 78f, 24f, 24f, gold)
         for (i in seen) {

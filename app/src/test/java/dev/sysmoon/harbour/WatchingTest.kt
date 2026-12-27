@@ -87,6 +87,7 @@ class WatchingTest {
     @Volatile private var sharp = emptySet<String>()
     @Volatile private var full = false
     private val telly = object : Telly {
+        override fun shelves() = LiveCards.Shelves(if (!guided) emptyList() else listOf(LiveCards.Shelf("sport", "Sport", 40, listOf(channel("ch5", "Channel number 5"), channel("ch6", "Channel number 6")))), emptyMap())
         override fun favourites() = channels.filter { it.kind == CardKind.CHANNEL }
         override fun showing() = System.currentTimeMillis().let { t -> favourites().filter { it.now.isNotEmpty() }.associate { it.id to LiveCards.Showing(it.now, t - HOUR, t + 24 * HOUR, "", 0) } }
         override fun popular() = LiveCards.Popular(emptyList(), emptyMap())
@@ -547,6 +548,24 @@ class WatchingTest {
         key(right, ok); assertTrue(Hub.watching)
         key(KeyEvent.KEYCODE_GUIDE)
         assertTrue(page.open && Hub.watching)
+    }
+
+    @Test fun `each group has a row, and the rest of it is in the guide`() {
+        guided = true
+        home()
+        Hub.live.changed()
+        until("the row of sport", 100) { Hub.shelves[Hub.LIVE].map { it.title } == listOf("Your channels", "Sport") }
+        pass(1_000); key(down); pass(600); shot("groups")
+        key(ok); assertEquals("live:ch5", banner.about)
+        until("it's on", 50) { played.lastOrNull()?.stream?.id == "ch5-1" }
+        key(above); until("the next in that row", 50) { played.last().stream.id == "ch6-1" }
+        key(back); pass(1_000)
+        repeat(2) { key(right) }
+        key(ok); assertTrue(page.open)
+        until("at that list") { nav.group?.id == "sport" && nav.rows.isNotEmpty() }
+        assertEquals("ch3", nav.dial!!.id)
+        // And from its own card it opens as it always did.
+        key(back); pass(500); assertFalse(page.open)
     }
 
     @Test fun `4K doesn't stay on behind the menus`() {
