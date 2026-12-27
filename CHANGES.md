@@ -9,7 +9,7 @@
 - A show opens at the episode you're on, with a bar on the one you've started and ticks on the ones you've seen. Up from the episodes chooses another series.
 - OK on someone in it shows what else they've been in, without having to start the film first.
 - If you have more than one copy of a film, you can choose which to play, under Details. That needs films to play in Harbour.
-- The page takes the place of the list you got by holding OK. From the start, Watchlist and Mark as watched are buttons on it, and the rest are behind the three dots, including **Put it on a card**. Holding OK opens the same page.
+- The page takes the place of the list you got by holding OK. From the start, Watchlist and Mark as watched are buttons on it, and the rest are behind the three dots, including **Put it on a card**. Holding OK opens the same page, except on something that's leaving soon, where it has a short list with **Keep it** at the top.
 - A child's screen is as it was: OK plays at once, and holding OK has the short list.
 
 **The first words**
