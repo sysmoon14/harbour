@@ -743,6 +743,13 @@ class PlayerTest {
     /** And on again. */
     private fun stopIt2() { key(ok); assertTrue(p.going) }
 
+    @Test fun `everyone's face is learnt early on, once the film can spare it`() {
+        recognising(); about = chapters; watching(); looper.idleFor(Duration.ofSeconds(9)); rest(); assertEquals("not while it's still getting going", 0, said("/catalog/items/e4").size)
+        p.ahead = 12_000; looper.idleFor(Duration.ofSeconds(2)); until("before the first quarter of a minute is out") { studied.size >= 7 }; assertEquals(1, said("/catalog/items/e4").size)
+        // Someone quicker than that still hears, as each of them is learnt.
+        c.pause().stop().destroy(); players.clear(); File(RuntimeEnvironment.getApplication().cacheDir, "faces").deleteRecursively(); showing = listOf(4); thinking = 60; watching(); stopIt(); key(up, 2); until("the one on the screen, first") { scene == listOf("5") && bill.face?.name == "Edie Lund" }
+    }
+
     @Test fun `nothing changes places under their thumb`() {
         recognising(); about = chapters; showing = listOf(4); watching(); key(up); until("somewhere to go") { strip.above == "Cast" }; until("studied") { studied.size >= 7 }; thinking = 700
         key(up); key(right, 2); assertEquals("Cleo Hart", bill.face!!.name); until("known") { scene == listOf("5") }; assertEquals("Cleo Hart", bill.face!!.name); assertEquals("shown where they are", "Edie Lund", run { key(right, 2); bill.face!!.name }); rest(); shot("player-scene-moved")

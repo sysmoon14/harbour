@@ -164,7 +164,7 @@ class Lookout(private val dir: File, private val video: SurfaceView, private val
                 if (first) { whose = mine; pictures = ArrayList() }
                 pictures += got
                 tell(mine, first)
-                Log.i("Harbour", "Who that is: ${said.size} known, from picture ${i + 1} of ${all.size}, after ${SystemClock.elapsedRealtime() - began} ms")
+                Log.i("Harbour", "Who that is: ${said.size} of ${got.size} known, from picture ${i + 1} of ${all.size}, after ${SystemClock.elapsedRealtime() - began} ms, with ${known.size} learnt")
             })
         }
         hand.prestartAllCoreThreads()

@@ -505,6 +505,7 @@ class PlayerActivity : Activity() {
         controls.quietly = false
         if (!opened || controls.up || paused) wake()
         main.postDelayed(ahead, 15_000)
+        if (lookout.on) { main.removeCallbacks(faces); main.postDelayed(faces, 4_000) }
     }
 
     private val watcher = object : Player.Listener {
@@ -604,7 +605,15 @@ class PlayerActivity : Activity() {
             val p = player ?: return
             if (p.bufferedPosition - p.currentPosition < 10_000 && !paused) { main.postDelayed(this, 5_000); return }
             frames.ready(place(), listOfNotNull(teaser) + n.parts.drop(maxOf(0, Parts.at(n.parts, place()) - 1)).take(6))
-            if (lookout.on) meet(n)
+        }
+    }
+
+    /** Everyone's face takes a few seconds to learn, the first time. So that's begun early, as soon as the film can spare it. */
+    private val faces = object : Runnable {
+        override fun run() {
+            val n = now ?: return
+            val p = player ?: return
+            if (p.bufferedPosition - p.currentPosition < 10_000 && !paused) main.postDelayed(this, 2_000) else meet(n)
         }
     }
 
@@ -646,6 +655,7 @@ class PlayerActivity : Activity() {
         main.removeCallbacks(tick)
         main.removeCallbacks(report)
         main.removeCallbacks(ahead)
+        main.removeCallbacks(faces)
         main.removeCallbacks(light)
         main.removeCallbacks(peek)
         main.removeCallbacks(who)
