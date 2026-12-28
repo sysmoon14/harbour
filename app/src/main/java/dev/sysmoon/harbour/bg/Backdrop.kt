@@ -327,6 +327,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         /** Told whether what's here hides everything under it: at once when it no longer will, and after it's been drawn when it does. */
         var settled: (Boolean) -> Unit = {}
         private val tell = Runnable { settled(hides()) }
+        private val along = Runnable { invalidate() }
         private fun bare() { hid = false; settled(false) }
         private fun hides(): Boolean {
             val new = now ?: return false
@@ -383,7 +384,9 @@ class Backdrop(context: Context) : FrameLayout(context) {
                 sheets.removeAll { it.gone }
             }
             // It moves less than a tenth of a point at a time, so half as often as the screen can is plenty.
-            if (held == 0L && drift?.moving(at) == true) postInvalidateDelayed(DRIFT_MS)
+            // Only ever one waiting: a fade draws every frame, and if each left its own behind they'd never slow down again.
+            removeCallbacks(along)
+            if (held == 0L && drift?.moving(at) == true) postDelayed(along, DRIFT_MS)
         }
 
         private fun draw(canvas: Canvas, b: Bitmap, alpha: Float, drift: Drift?, at: Long) {
