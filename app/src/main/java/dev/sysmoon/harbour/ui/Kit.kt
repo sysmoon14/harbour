@@ -147,7 +147,8 @@ object Prompts {
             if (p.key) { out += Bit(said, true, Prompt.PICTURED[said], if (out.isEmpty()) 0f else maxOf(after, if (out.last().key) .22f else 0f)); after = 0f; continue }
             val before = maxOf(after, gap(p.text.length - p.text.trimStart().length))
             if (said.isEmpty()) { after = before; continue }
-            out += Bit(said, false, null, if (out.isEmpty()) 0f else before)
+            // "Watch   Hold" is the end of one prompt and the start of the next.
+            said.split(Prompt.GAP).forEachIndexed { i, one -> out += Bit(one.trim(), false, null, if (i > 0) 1.5f else if (out.isEmpty()) 0f else before) }
             after = gap(p.text.length - p.text.trimEnd().length)
         }
         out

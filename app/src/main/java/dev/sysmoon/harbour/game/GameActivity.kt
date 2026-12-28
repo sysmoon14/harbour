@@ -517,7 +517,7 @@ class GameActivity : Activity() {
         if (!panel.open) s.pads.letGo()
         val n = s.pads.players().size
         val all = listOf(
-            Choice("play", "Carry on"),
+            Choice("play", "Resume"),
             Choice("pad", "Controllers", if (n == 0) "None" else "$n"),
             Choice("picture", "Picture", GameLook.size(look.tall).let { if (look.tall == 0) "Auto" else it }),
             Choice("facts", "Statistics", if (look.figures) "On" else "Off"),
@@ -570,7 +570,7 @@ class GameActivity : Activity() {
                 "picture" -> looks()
                 "facts" -> { look = look.copy(figures = !look.figures); PreferenceConfiguration.readPreferences(this).enablePerfOverlay = look.figures; if (!look.figures) figures.lines = emptyList(); val l = look; asks.execute { den.look = l }; menu("facts") }
                 "house" -> leave()
-                "power" -> panel.show("close", "Close $title?", listOf(Choice("stay", "Carry on playing"), Choice("close", "Close it")), about = "Anything not saved is lost.")
+                "power" -> panel.show("close", "Close $title?", listOf(Choice("stay", "Keep playing"), Choice("close", "Close it")), about = "Anything not saved is lost.")
             }
             "pads" -> { stream?.pads?.toggleMouse(c.id.toInt()); pads(c.id.toInt()) }
             "looks" -> when {

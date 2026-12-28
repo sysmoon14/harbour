@@ -139,7 +139,7 @@ object House {
 
     /** All that [chip] can do, as tiles: its temperature, then its menu. */
     fun options(chip: Chip): List<Chip> =
-        listOfNotNull(chip.dial?.let { Chip(chip.entity, "Temperature", "heat", "[OK] Change", false, null, it, chip.big, part = 1) }) + chip.menu
+        listOfNotNull(chip.dial?.let { Chip(chip.entity, "Temperature", "heat", "", false, null, it, chip.big, part = 1) }) + chip.menu
 
     /** Tiles as they are laid out: each part starts on a line of its own. */
     fun lines(tiles: List<Chip>, columns: Int): List<List<Chip>> = tiles.groupBy { it.part }.values.flatMap { it.chunked(columns) }

@@ -199,10 +199,10 @@ class DetailsTest {
         slow = 700
         onto(Hub.CARRY_ON); key(ok)
         assertTrue(page.open); nothing("OK is only to look")
-        assertEquals("up at once, with what the card knows", listOf("Carry on", "From the start"), names)
+        assertEquals("up at once, with what the card knows", listOf("Resume", "From the start"), names)
         assertFalse(page.now!!.told)
         slow = 0; told()
-        assertEquals(listOf("Carry on", "From the start", "Trailer", "Watchlist", "Mark as watched"), names)
+        assertEquals(listOf("Resume", "From the start", "Trailer", "Watchlist", "Mark as watched"), names)
         assertEquals("the highlight is where it was", "play", on)
         until("what's like it") { page.now!!.alike.size == 2 }
         assertFalse("not itself", page.now!!.alike.any { it.title == "The Lantern" })
@@ -298,7 +298,7 @@ class DetailsTest {
     @Test fun `a show starts at the episode they're on`() {
         onto(Hub.CARRY_ON, 1); key(ok); told()
         until("episodes") { page.now!!.episodes?.size == 8 }
-        assertEquals("Carry on episode 7", names.first()); assertEquals(listOf("From the start", "Watchlist", "more"), names.drop(1))
+        assertEquals("Resume episode 7", names.first()); assertEquals(listOf("From the start", "Watchlist", "more"), names.drop(1))
         assertEquals("Harbour Lights", page.now!!.about!!.title)
         shot("details-show")
         key(down); assertEquals("s2e7", (page.pick as Pick.Watch).episode.id); shot("details-episodes")
@@ -308,17 +308,17 @@ class DetailsTest {
         assertEquals(Details.SEASONS, chooser.kind); assertEquals("2", chooser.picked!!.id); shot("details-seasons"); key(up, ok)
         assertFalse(chooser.open)
         until("the first series") { page.now!!.season!!.number == 1 && page.now!!.episodes?.firstOrNull()?.id == "s1e1" }
-        assertEquals("the button doesn't change its mind, but says which series now", "Carry on series 2, episode 7", names.first())
+        assertEquals("the button doesn't change its mind, but says which series now", "Resume series 2, episode 7", names.first())
         key(down); assertTrue((page.pick as Pick.Watch).episode.id.startsWith("s1")); key(up, up); assertNull(page.now!!.focus)
         key(ok); assertEquals("s2e7", films().single().getStringExtra("film"))
         // They watched it to the end.
         c.pause().stop(); next = 8; Hub.askWho = false; Hub.errand = true; c.start().resume()
-        until("on to the next") { names.first() == "Carry on episode 8" }
+        until("on to the next") { names.first() == "Resume episode 8" }
     }
 
     @Test fun `a show from the library, and one from another title's page`() {
         onto(Hub.LIBRARY, 1); key(ok); told()
-        until("which episode") { names.first() == "Carry on episode 7" }
+        until("which episode") { names.first() == "Resume episode 7" }
         until("its series") { page.now!!.season?.number == 2 && page.now!!.episodes?.size == 8 }
         key(down); assertEquals("s2e7", (page.pick as Pick.Watch).episode.id)
         row(Kind.ALIKE); assertEquals("The Lantern", (page.pick as Pick.Title).card.title); key(ok); told()
@@ -389,7 +389,7 @@ class DetailsTest {
     }
 
     @Test fun `taking a show off Carry on goes by where it is now`() {
-        showPage(); c.pause(); next = 8; c.resume(); until("on to the next") { names.first() == "Carry on episode 8" }
+        showPage(); c.pause(); next = 8; c.resume(); until("on to the next") { names.first() == "Resume episode 8" }
         Hub.silo.javaClass.getDeclaredField("at").apply { isAccessible = true }.set(Hub.silo, 0L); Hub.silo.refresh()
         until("the row too") { Hub.shelves[Hub.CARRY_ON].single().cards.any { it.silo?.id == "s2e8" } }; rest(1_000)
         key(up); while (on != "more") key(right); key(ok); assertTrue(chooser.open); repeat(6) { key(down) }; assertEquals("drop", chooser.picked!!.id); key(ok)
@@ -423,12 +423,12 @@ class DetailsTest {
     @Test fun `when Silo doesn't answer, it can still be played`() {
         silent = true
         onto(Hub.CARRY_ON); key(ok); until("given up") { page.now!!.told }; rest()
-        assertEquals(listOf("Carry on", "From the start"), names); shot("details-silent")
+        assertEquals(listOf("Resume", "From the start"), names); shot("details-silent")
         key(down); assertNull("nothing down there", page.now!!.focus)
         key(ok); assertEquals("lantern", films().single().getStringExtra("film"))
         c.pause().resume(); rest(); key(back); rest()
         key(right, ok); until("given up on the show") { page.now!!.told && page.now!!.note.isNotEmpty() || page.now!!.told && page.now!!.episodes != null }; rest(); shot("details-show-silent")
-        assertEquals("Carry on episode 7", names.first()); key(ok); assertEquals("s2e7", films().single().getStringExtra("film"))
+        assertEquals("Resume episode 7", names.first()); key(ok); assertEquals("s2e7", films().single().getStringExtra("film"))
     }
 
     @Test fun `holding OK is the same page`() {
@@ -442,7 +442,7 @@ class DetailsTest {
         nell()
         onto(Hub.CARRY_ON); key(ok); assertTrue(page.open); nothing("OK is only to look")
         told(); until("and what's like it") { page.now!!.alike.isNotEmpty() }
-        assertEquals(listOf("Carry on", "From the start", "Trailer", "Watchlist"), names)
+        assertEquals(listOf("Resume", "From the start", "Trailer", "Watchlist"), names)
         shot("child-film")
         key(right, right); assertEquals("trailer", on); key(ok); films().single().let { assertEquals("Silo's own, as YouTube is another app", "x2", it.getStringExtra("film")); assertEquals("nell", it.getStringExtra("person")) }
         c.pause().resume(); rest()

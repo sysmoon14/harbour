@@ -2,7 +2,7 @@ name: Build
 
 # Every push is tested and built. When the version in app/build.gradle.kts is one that hasn't been
 # released yet, a push to main also publishes it as a pre-release: only TVs with "Get new versions
-# here first" turned on are offered it. When it has proved itself, edit the release on GitHub and
+# early" turned on are offered it. When it has proved itself, edit the release on GitHub and
 # untick "Set as a pre-release", and every other TV is offered the very same build.
 on:
   push:

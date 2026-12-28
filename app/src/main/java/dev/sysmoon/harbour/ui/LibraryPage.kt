@@ -397,7 +397,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         c.drawRoundRect(96f, PANEL, 1824f, foot + 98f, 36f, 36f, body)
         c.drawRoundRect(96.75f, PANEL + .75f, 1823.25f, foot + 97.25f, 36f, 36f, edge)
         val all = a.options
-        if (all.isNullOrEmpty()) c.drawText(if (a.lost) "Silo didn\u2019t answer   [OK] Try again" else if (all == null) "One moment" else "Nothing to choose from", 120f, PANEL + 62f, meta)
+        if (all.isNullOrEmpty()) Prompts.draw(c, if (a.lost) "Silo didn\u2019t answer   [OK] Try again" else if (all == null) "One moment" else "Nothing to choose from", 120f, PANEL + 62f, meta)
         else {
             val on = a.sift.picked(by)
             val down = turn.step() * 68f

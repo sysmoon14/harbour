@@ -230,7 +230,7 @@ class Details(private val context: Context, private val home: Home) {
         // Which series it's in goes without saying while that's the one along the bottom.
         val which = p?.silo?.takeIf { it.type == "episode" && it.episode >= 0 }?.let { f -> (if (f.season < 0 || s.season == null || s.season?.number == f.season) "" else " ${Series(f.season, f.season == 0).name.lowercase()},") + " episode ${f.episode}" }.orEmpty()
         page.buttons(s, listOfNotNull(
-            if (p != null || !s.told || s.show && s.episodes == null) Button("play", (if (started) "Carry on" else "Play") + which, DetailsPage.PLAY) else null,
+            if (p != null || !s.told || s.show && s.episodes == null) Button("play", (if (started) "Resume" else "Play") + which, DetailsPage.PLAY) else null,
             if (started) Button("start", "From the start", "again") else null,
             if (s.told && going != null) Button("keep", if (going.kept) "Kept" else "Keep it", if (going.kept) "tick" else "clock") else null,
             if (a?.extras?.any { it.trailer } == true) Button("trailer", "Trailer", "film") else null,

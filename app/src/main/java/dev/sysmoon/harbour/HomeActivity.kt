@@ -1190,7 +1190,7 @@ class HomeActivity : Activity() {
             return listOfNotNull(
                 if (f?.type == "episode" && !child) Choice("seen", "Mark episode ${f.episode} as ${if (f.seen) "not watched" else "watched"}") else null,
                 if (Hub.tags.able && !child) Choice("tag", "Put it on a card") else null,
-                if (from != null) Choice("drop", if (from.type == "episode") "Remove from Carry on" else "Remove from Carry on") else null)
+                if (from != null) Choice("drop", "Remove from Carry on") else null)
         }
     }
     /** Why it's on Carry on, if it can be taken off. */
@@ -1206,14 +1206,14 @@ class HomeActivity : Activity() {
         val show = f.type == "series" || f.type == "season"
         val going = card.leaves
         val all = listOfNotNull(
-            Choice("play", if (card.position > 0) "Carry on" else if (show) "Play the next episode" else "Play"),
+            Choice("play", if (card.position > 0) "Resume" else if (show) "Play the next episode" else "Play"),
             if (going == null) null else Choice("keep", if (going.kept) "Don't keep it" else if (f.type == "movie") "Keep it" else "Keep this show", going.note),
             if (card.position > 0) Choice("start", "Play from the beginning") else null,
             if (Hub.tags.able) Choice("tag", "Put it on a card") else null,
             if (f.type == "movie" || f.type == "series") Choice("want", if (f.listed) "Remove from your watchlist" else "Add to your watchlist") else null,
             if (show) null else Choice("seen", if (f.seen) "Mark as not watched" else "Mark as watched"),
             // Silo hides the whole show until you watch some of it again.
-            if (f.from == "next_up" && f.series.isNotEmpty() || f.from == "in_progress" && f.stamp.isNotEmpty()) Choice("drop", if (f.type == "episode") "Remove from Carry on" else "Remove from Carry on") else null)
+            if (f.from == "next_up" && f.series.isNotEmpty() || f.from == "in_progress" && f.stamp.isNotEmpty()) Choice("drop", "Remove from Carry on") else null)
         // Something that's leaving is held to keep it, so that's where it starts.
         chooser.show("title", card.title, card.meta, Chooser.Shape.LIST, all, all.indexOfFirst { it.id == "keep" }.coerceAtLeast(0))
     }
