@@ -198,6 +198,8 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     fun back(): Boolean = library.back().also { if (it) aim() }
 
     fun swap(card: Card) { if (open) { library.swap(card); invalidate() } }
+    /** Nobody can see it, and something else needs the room. */
+    fun trim() = posters.forget()
     fun mark(how: (List<Card>) -> List<Card>) { if (open) { library.mark(how); invalidate() } }
 
     private fun landed() { if (open) aim() }

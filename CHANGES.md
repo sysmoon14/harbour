@@ -43,7 +43,12 @@ This is for profiles marked as a child's in Silo. Put a PIN on every grown-up's 
 - When any child has only some channels, Live TV is hidden until somebody has entered a PIN.
 - It's in backups, and goes to a TV that follows this one.
 
-**The guide**
+**Easier on the TV**
+
+- Drifting photos on the screensaver draw about half as often as they had been, as they were always meant to. It's the same to look at, and less work for a TV left on all night.
+- Ten seconds after something else has the screen, the home screen gives up the pictures it was holding, so there's more room for a film. They come back as you come home.
+
+**Put right**
 
 - When a film is made longer in the guide, what used to follow it no longer shows as what's on instead.
 

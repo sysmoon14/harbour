@@ -421,7 +421,7 @@ class HomeActivity : Activity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_BACKGROUND) { Hub.art.trim(); Hub.house.pictures.clear(); details.trim() }
+        if (level >= TRIM_MEMORY_BACKGROUND) { Hub.art.trim(); Hub.house.pictures.clear(); details.trim(); stacks.trim() }
     }
 
     /**
@@ -429,7 +429,7 @@ class HomeActivity : Activity() {
      * ask for it: on a Shield this counts as being in front even while a film is, so it isn't told that memory is short. The cameras'
      * stay, as holding Home shows them over anything. With the TV asleep nothing else wants the room, and it wakes to them all.
      */
-    private val unseen = Runnable { if (getSystemService(PowerManager::class.java).isInteractive) { Hub.art.trim(); details.trim() } }
+    private val unseen = Runnable { if (getSystemService(PowerManager::class.java).isInteractive) { Hub.art.trim(); details.trim(); stacks.trim() } }
 
     // Presses.
 

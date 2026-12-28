@@ -36,6 +36,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
@@ -193,19 +194,33 @@ class LibraryScreensTest {
     }
 
     /** On Films & shows, on the card the highlight starts on. */
-    private fun start(then: () -> Unit) {
+    private fun start(then: (ActivityController<HomeActivity>) -> Unit) {
         val c = Robolectric.buildActivity(HomeActivity::class.java).setup(); home = c.get()
         // Closed even if it goes wrong, or it's still there, listening, for whatever is tested next.
         try {
             looper.idleFor(Duration.ofSeconds(1))
             key(up); press(right) { nav.tab == Hub.LIBRARY }; key(down)
-            then()
+            then(c)
         } finally { c.pause().stop().destroy() }
     }
     private fun go(vararg codes: Int) { key(*codes); looper.idleFor(Duration.ofMillis(300)) }
     /** Presses [code] until [there], and not for ever. */
     private fun press(code: Int, there: () -> Boolean) { repeat(40) { if (there()) return; go(code) }; throw AssertionError("never got there: ${nav.focus} on tab ${nav.tab}" + if (page.open) ", ${aisle.spot}" else "") }
     private fun at(part: Part, at: Int) = assertEquals(Aisle.Spot(part, at), aisle.spot)
+
+    @Test fun `a film gets the room the posters had, and they're there again after it`() = start { c ->
+        val drawn = LibraryPage::class.java.getDeclaredField("posters").apply { isAccessible = true }.get(page).let { p -> p.javaClass.getDeclaredField("faces").apply { isAccessible = true }.get(p) as Map<*, *> }
+        fun held() = drawn.values.count { f -> f!!.javaClass.getDeclaredField("bitmap").apply { isAccessible = true }.get(f) != null }
+        go(left, ok); until("films") { aisle.total == 62 }
+        shot("lib-before-a-film"); val all = held(); assertTrue("$all", all >= 16)
+        val title = seek(home.window.decorView, DetailsPage::class.java)!!
+        go(ok); until("its page") { title.open && title.now?.told == true }; go(ok)
+        assertEquals("it plays", dev.sysmoon.harbour.play.PlayerActivity::class.java.name, shadowOf(home).nextStartedActivity.component!!.className)
+        c.pause().stop(); looper.idleFor(Duration.ofSeconds(5)); assertEquals("not for a moment away", all, held())
+        looper.idleFor(Duration.ofSeconds(6)); assertEquals(0, held())
+        c.restart().start().resume(); looper.idleFor(Duration.ofSeconds(1)); assertTrue(title.open); go(back); assertTrue("just where they were", page.open)
+        shot("lib-after-a-film"); assertEquals(all, held())
+    }
 
     @Test fun `from the home screen, through the films, and back`() = start {
         val row = Hub.shelves[Hub.LIBRARY]
