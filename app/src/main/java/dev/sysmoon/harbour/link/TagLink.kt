@@ -15,6 +15,7 @@ import dev.sysmoon.harbour.core.Notice
 import dev.sysmoon.harbour.core.Reader
 import dev.sysmoon.harbour.core.SiloCards
 import dev.sysmoon.harbour.core.Tag
+import dev.sysmoon.harbour.game.Line
 import dev.sysmoon.harbour.play.PlayerActivity
 import org.json.JSONArray
 import java.io.File
@@ -137,11 +138,11 @@ class TagLink {
         if (!Hub.app.getSystemService(PowerManager::class.java).isInteractive) { pending = tag?.let { it to heard }; return }
         // If a tap is what turned the TV on, nobody was busy with it. Nor are they if what's on it is Harbour, whatever has been left running.
         val first = woke && heard - wokeAt < Reader.RECENT
-        if (busy && !first && !here()) {
+        if ((busy || Line.playing) && !first && !here()) {
             Log.i("Harbour", "A card didn't play: the TV is in use")
             if (again) return
             held[id] = heard
-            return Hub.say(Notice("That card didn't play", "${if (with.isEmpty()) "The TV is in use" else "Home Assistant says $with is on"}. Open Harbour, then tap it again.", "card", icon = "info"))
+            return Hub.say(Notice("That card didn't play", "${if (Line.playing) "Somebody is in a game" else if (with.isEmpty()) "The TV is in use" else "Home Assistant says $with is on"}. Open Harbour, then tap it again.", "card", icon = "info"))
         }
         held.clear()
         if (tag == null) return if (reader.isEmpty()) Unit else Hub.say(Notice("Nothing on this card yet", "Open a film or show, then choose Put it on a card from the three dots.", "card", icon = "info"))

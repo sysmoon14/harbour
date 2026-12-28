@@ -21,7 +21,7 @@ class Line : ContentProvider() {
         when (method) {
             // Whoever is playing may be gone without saying so.
             ON -> extras?.getBinder(WHO)?.let { b -> runCatching { b.linkToDeath({ if (who === b) who = null }, 0); who = b } }
-            OFF -> who = null
+            OFF -> if (extras?.getBinder(WHO) == who) who = null
             RUNNING -> Hub.main.post { Hub.games.running(game) }
         }
         return Bundle.EMPTY
@@ -43,6 +43,8 @@ class Line : ContentProvider() {
         const val GUIDE = 1
 
         @Volatile private var who: IBinder? = null
+        /** Somebody is in the middle of a game. */
+        val playing get() = who != null
 
         /** On the home screen's side. The TV took [pad]'s Guide button for its own Home, so a game that's on should have it back. False if there isn't one. */
         fun guide(pad: Int, down: Boolean): Boolean {
@@ -52,7 +54,8 @@ class Line : ContentProvider() {
 
         // On the game's side, and not on its main thread: the home screen may be starting up again to hear it.
         fun on(context: Context, to: Messenger) = tell(context, ON, null, Bundle().apply { putBinder(WHO, to.binder) })
-        fun off(context: Context) = tell(context, OFF, null, null)
+        /** Another may have started since, and that one is still on. */
+        fun off(context: Context, to: Messenger) = tell(context, OFF, null, Bundle().apply { putBinder(WHO, to.binder) })
         /** What the PC has running now, or nought. */
         fun running(context: Context, game: Int) = tell(context, RUNNING, "$game", null)
 

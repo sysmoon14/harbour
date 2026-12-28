@@ -145,12 +145,11 @@ class GameActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // The TV's own game mode, if it has one that Android can ask for.
         if (Build.VERSION.SDK_INT >= 30) window.setPreferMinimalPostProcessing(true)
-        panel.onOpen = { on -> curtain.bare = on; if (!on) main.removeCallbacks(freshen) }
+        panel.onOpen = { on -> curtain.bare = on; if (on) toast.hush() else main.removeCallbacks(freshen) }
         video.holder.addCallback(shown)
         wifi = runCatching {
             applicationContext.getSystemService(WifiManager::class.java).createWifiLock(if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Harbour game").apply { setReferenceCounted(false); acquire() }
         }.getOrNull()
-        tells.execute { Line.on(applicationContext, line) }
         asked(intent)
     }
 
@@ -182,6 +181,7 @@ class GameActivity : Activity() {
     /** From the beginning, whatever was going on. [instead] is once they've said that what's running can be closed. */
     private fun begin(instead: Boolean = false) {
         end()
+        lost = false
         val mine = turn
         panel.close()
         curtain.busy = true
@@ -273,11 +273,12 @@ class GameActivity : Activity() {
 
     private fun refused(e: Throwable) {
         val name = pc?.name ?: "The PC"
+        val mine = turn
         Log.w("Harbour", "Game: ${e.javaClass.simpleName} ${e.message}")
         when (e) {
             is Busy -> asks.execute {
                 val other = called(e.game)
-                main.post { if (!gone && stream == null) { curtain.busy = false; curtain.line = ""; panel.show("busy", "$other is running", listOf(Choice("other:${e.game}", "Go back to it"), Choice("instead", "Close it", "And play $title"), Choice("leave", "Not now")), lead = "On $name", about = "Anything in it that isn't saved is lost if it's closed.") } }
+                main.post { if (mine == turn && !gone) { curtain.busy = false; curtain.line = ""; panel.show("busy", "$other is running", listOf(Choice("other:${e.game}", "Go back to it"), Choice("instead", "Close it", "And play $title"), Choice("leave", "Not now")), lead = "On $name", about = "Anything in it that isn't saved is lost if it's closed.") } }
             }
             is Asleep -> stuck("$name isn't answering", "It may be switched off, or on another network. Sunshine has to be running on it.")
             is NotPaired -> stuck("$name doesn't know this TV", "Pair them again in Settings, under Gaming PC.", again = false)
@@ -295,10 +296,14 @@ class GameActivity : Activity() {
 
     // The stream.
 
+    /** Where it was being shown went while it was. */
+    private var lost = false
+
     private val shown = object : SurfaceHolder.Callback {
         override fun surfaceCreated(h: SurfaceHolder) = Unit
-        override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, t: Int) { surface = h; go() }
-        override fun surfaceDestroyed(h: SurfaceHolder) { surface = null; end() }
+        override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, t: Int) { surface = h; if (lost) begin() else go() }
+        // Usually because they've left. If not there'll be another, and what was still being arranged can wait for that.
+        override fun surfaceDestroyed(h: SurfaceHolder) { surface = null; if (stream != null) { end(); lost = true } }
     }
 
     /** Both halves are there: what was agreed, and somewhere to show it. */
@@ -474,7 +479,7 @@ class GameActivity : Activity() {
     private fun pads(at: Int = 0) {
         val all = stream?.pads?.players().orEmpty()
         panel.show("pads", "Controllers", all.map { Choice("${it.number}", "Player ${it.number + 1}", it.name + if (it.mouse) ". It's the mouse for now." else "") }, all.indexOfFirst { it.number == at }.coerceAtLeast(0),
-            lead = if (all.isEmpty()) "None yet" else "OK makes one the mouse, or a controller again", about = if (all.size > 1) "" else "Switch another on and it joins in as the next player.")
+            about = if (all.isEmpty()) "Switch one on and it joins in." else (if (all.size > 1) "" else "Switch another on and it joins in as the next player. ") + "OK makes a controller the mouse, and OK again changes it back.")
         main.removeCallbacks(freshen)
         main.postDelayed(freshen, 1_000)
     }
@@ -496,7 +501,7 @@ class GameActivity : Activity() {
             if (fast || look.fps > 60) Choice("fps", "Smoothness", GameLook.often(look.fps)) else null,
             if (Streaming.hdr(d)) Choice("hdr", "HDR", if (look.hdr) "On" else "Off") else null,
             Choice("sound", "Sound", GameLook.sound(look.speakers)))
-        panel.show("looks", "Picture", all, all.indexOfFirst { it.id == at || at.isEmpty() && it.on == true }.coerceAtLeast(0), lead = "The picture goes for a moment as it changes")
+        panel.show("looks", "Picture", all, all.indexOfFirst { it.id == at || at.isEmpty() && it.on == true }.coerceAtLeast(0), about = "The picture goes for a moment as it changes.")
     }
 
     /** From now on, and for every game. All but the figures need the stream to begin again. */
@@ -531,7 +536,7 @@ class GameActivity : Activity() {
             "busy" -> when {
                 c.id == "instead" -> begin(instead = true)
                 c.id == "leave" -> leave()
-                else -> { game = c.id.substringAfter(':').toInt(); panel.close(); asks.execute { val name = called(game); main.post { title = name; curtain.title = name } }; begin() }
+                else -> { game = c.id.substringAfter(':').toInt(); panel.close(); val mine = game; asks.execute { val name = called(mine); main.post { if (game == mine) { title = name; curtain.title = name } } }; begin() }
             }
             "stuck" -> if (c.id == "again") begin() else leave()
         }
@@ -640,6 +645,12 @@ class GameActivity : Activity() {
 
     // Coming and going.
 
+    /** Only while it can be seen: once it can't, a controller's own button is the TV's again. */
+    override fun onStart() {
+        super.onStart()
+        tells.execute { Line.on(applicationContext, line) }
+    }
+
     /** Coming back after something else came over it, such as the door. */
     override fun onResume() {
         super.onResume()
@@ -652,6 +663,8 @@ class GameActivity : Activity() {
 
     /** Home, usually. Nothing is left running here behind another app. The game waits on the PC. */
     override fun onStop() {
+        lost = false
+        tells.execute { Line.off(applicationContext, line) }
         if (!isFinishing) { left = SystemClock.elapsedRealtime(); asleep = !getSystemService(PowerManager::class.java).isInteractive }
         end()
         super.onStop()
@@ -662,7 +675,6 @@ class GameActivity : Activity() {
         end()
         main.removeCallbacksAndMessages(null)
         runCatching { wifi?.release() }
-        tells.execute { Line.off(applicationContext) }
         asks.shutdown()
         tells.shutdown()
         super.onDestroy()

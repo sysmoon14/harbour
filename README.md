@@ -1,6 +1,6 @@
 # Harbour
 
-A small home screen for Android TV. It brings together what's next in Silo and its collections, live TV, your apps, and this room's lights, heating and cameras from Home Assistant. Live TV, films and shows all play in Harbour itself.
+A small home screen for Android TV. It brings together what's next in Silo and its collections, live TV, the games on your PC, your apps, and this room's lights, heating and cameras from Home Assistant. Live TV, films, shows and games all play in Harbour itself.
 
 This is a test version. It works on Android 9 and later.
 
@@ -63,8 +63,9 @@ Put a PIN on every grown-up's profile in Silo. Without one a child can simply ch
 * **Channels** can be limited to the ones you choose, and they have their own favourites: see [Children's channels](#childrens-channels).
 * **Apps** are the ones on their row. Moving one is up to them, but **Choose apps** asks for a grown-up's PIN, and once the row is their own, anything installed later stays off it until you add it. Silo's own tile is worth taking off, as it opens as whoever used Silo last.
 * **Heating** isn't among their controls. The lights and the rest still are.
+* **Games** aren't there, unless you turn on **Show games on a child's profile** under Gaming PC on the phone page.
 
-The phone page can also give a child's profile only Silo: no Live TV, no Apps, and neither in search.
+The phone page can also give a child's profile only Silo: no Live TV, no Games and no Apps, there or in search.
 
 If Silo can't be reached, nobody's PIN can be checked. The settings open without one until it's back, so that you can put things right.
 
@@ -323,6 +324,47 @@ harbour://football          the football, or with /<id> one match
 adb shell am start -a android.intent.action.VIEW -d "harbour://tvg/BBCOne.uk"
 ```
 
+## Games from your PC
+
+Harbour plays the games on a gaming PC in the house, on this TV. The PC needs [Sunshine](https://github.com/LizardByte/Sunshine), and the games are whatever is in Sunshine's own list of applications. The streaming is [Moonlight](https://moonlight-stream.org)'s, built in, so there's nothing else to install on the TV. Moonlight on your other devices carries on as it was.
+
+### Setting it up
+
+With the PC awake, press the gear, then **Gaming PC**, or open **Gaming PC** on the phone page.
+
+1. Harbour looks for PCs with Sunshine. If yours isn't found, type its address on the phone page.
+2. Choose it, and Harbour shows a PIN.
+3. Type that into Sunshine: in the Decky Sunshine panel, or on Sunshine's own page under **PIN**.
+
+There's then a **Games** tab. What you played last comes first, and at the end is the PC itself, with how games look.
+
+If the PC is asleep, OK wakes it. That needs the PC to allow waking over the network, and works best if its address never changes: reserve one for it on your router.
+
+### Controllers
+
+Pair them with the TV in its own settings, under Remotes and accessories.
+
+* Each one is a player of its own, so games for two or more on one sofa work as they would at the PC.
+* Whoever presses OK on the game is player 1. The others follow in the order the TV has them.
+* Another can be switched on at any time and joins as the next player. If one drops out, its place is kept for it.
+* Rumble goes to the controller it was meant for.
+
+### While you play
+
+Hold Guide on any controller, or press Back on the remote, for the menu. Start, Select and both bumpers together bring it too, for a controller whose Guide button the TV keeps for itself.
+
+* **Controllers** says who is which player. OK on one makes it a mouse, for a launcher that needs one, and OK again changes it back.
+* **Picture** changes the resolution, how much data it uses, and the sound.
+* **Statistics** says in the corner how well the picture is getting through.
+* **Leave it running** goes home with the game still open. Its card then says so, and OK goes back to it.
+* **Close the game** closes it on the PC. Anything not saved is lost.
+
+The Home button goes home and leaves the game running too. Cards for a reader don't play over a game.
+
+### How games look
+
+Under **Gaming PC**: resolution, 60 or 120 frames a second, data, HDR, and stereo or surround. It starts with what suits the TV, at 60 frames a second in stereo, with HDR off. If games stutter, a network cable to the PC helps more than any of these.
+
 ## Your apps
 
 * Hold OK on an app to move it, take it off the row, change its picture, or see its Android settings.
@@ -455,13 +497,14 @@ Fonts: Outfit and Inter, and Fredoka and Nunito on a child's screen, under the S
 
 ## Build
 
-Needs JDK 17 or later, Gradle 8.14 and the Android SDK (platform 35).
+Needs JDK 17 or later, Gradle 8.14 and the Android SDK (platform 35), with its NDK 27.2.12479018 for the game streaming.
 
 ```sh
 gradle :core:test :app:testDebugUnitTest :app:assembleRelease
 ```
 
 * `core`: everything that can be tested without a TV, including navigation, rotation, and Home Assistant and Silo messages.
+* `moonlight`: the game streaming, from Moonlight for Android. See [moonlight/README.md](moonlight/README.md).
 * `app`: the screens and the parts that talk to Android. Tests leave pictures of each screen in `app/build/screens`; set `HARBOUR_SCENE` to a picture to see one behind them.
 
 ### Releases

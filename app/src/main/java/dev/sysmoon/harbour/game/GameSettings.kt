@@ -34,7 +34,6 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
             Choice("mbps", "Data", GameLook.much(l.mbps), turns = true),
             Choice("hdr", "HDR, where the game has it", if (l.hdr) "On" else "Off", turns = true),
             Choice("speakers", "Sound", GameLook.sound(l.speakers), turns = true),
-            Choice("figures", "Statistics in the corner", if (l.figures) "On" else "Off", turns = true),
             Choice("pads", "Controllers", if (pads == 0) "None connected" else "$pads connected"),
             if (Hub.silo.profiles.any { it.child }) Choice("child", "Games on a child's profile", if (g.forChild) "Yes" else "No", turns = true) else null,
             Choice("else", "Use a different PC"),
@@ -95,7 +94,6 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
             "mbps" -> g.change(l.copy(mbps = next(GameLook.MBPS, l.mbps)))
             "hdr" -> g.change(l.copy(hdr = !l.hdr))
             "speakers" -> g.change(l.copy(speakers = next(GameLook.SPEAKERS, l.speakers)))
-            "figures" -> g.change(l.copy(figures = !l.figures))
             "child" -> g.forChild = !g.forChild
             "pads" -> return pads()
             "pair" -> return pair(g.pc!!)

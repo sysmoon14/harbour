@@ -436,7 +436,7 @@ class Panel(context: Context) : Layer(context) {
     /** Said under the title, before anything there is to choose. */
     private var lead = ""
     private var about = emptyList<String>()
-    private val start get() = if (first) 24f else if (lead.isEmpty()) 112f else 150f + if (about.isEmpty()) 0f else about.size * LINE + 10f
+    private val start get() = if (first) 24f else (if (lead.isEmpty()) 112f else 150f) + if (about.isEmpty()) 0f else about.size * LINE + 10f
 
     private val shown = Glide(this, 0f, 160)
     private val spot = Glide(this, 0f, 120)
@@ -454,7 +454,7 @@ class Panel(context: Context) : Layer(context) {
 
     override fun dress() { gold.color = Kit.gold; key.color = Kit.gold; invalidate() }
 
-    /** With a [lead] it says something before asking: that, and then what it's [about]. There may be nothing to choose. */
+    /** It can say something before asking: a [lead], and then what it's [about]. There may be nothing to choose. */
     fun show(kind: String, title: String, choices: List<Choice>, from: Int = 0, lead: String = "", about: String = "") {
         val new = !open
         this.lead = lead
@@ -493,8 +493,8 @@ class Panel(context: Context) : Layer(context) {
         val tall = start + minOf(choices.size, ROOM) * row + 14f
         Glass.pane(c, 0f, 0f, W, tall, 32f, lone = true)
         if (!first) c.drawText(Kit.cut(title, head, W - 96f), 48f, 74f, head)
-        if (lead.isNotEmpty()) c.drawText(lead, 48f, 116f, key)
-        about.forEachIndexed { i, s -> c.drawText(s, 48f, 163f + i * LINE, words) }
+        if (lead.isNotEmpty()) c.drawText(Kit.cut(lead, key, W - 96f), 48f, 116f, key)
+        about.forEachIndexed { i, s -> c.drawText(s, 48f, (if (lead.isEmpty()) 125f else 163f) + i * LINE, words) }
         val under = c.save()
         // More than there's room for goes on under the edge.
         c.clipRect(0f, if (first) 0f else start - 16f, W, tall - 4f)

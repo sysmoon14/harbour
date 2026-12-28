@@ -468,7 +468,7 @@ class NightTest {
         fun tabs(): List<Int> { a.key(back, back); if (nav.focus.zone == dev.sysmoon.harbour.core.Zone.RAIL) a.key(up); return List(5) { nav.tab.also { a.key(right) } }.distinct() }
         assertFalse(actions.route("/api/state", JSONObject()).getJSONObject("silo").getBoolean("only"))
         Hub.silo.choose("kids"); looper.idle(); channels(); looper.idle()
-        assertEquals("nothing changes until you ask", listOf(0, 1, 2, 3), tabs())
+        assertEquals("nothing changes until you ask", listOf(Hub.CARRY_ON, Hub.LIVE, Hub.LIBRARY, Hub.APPS), tabs())
         assertTrue(actions.route("/api/people", JSONObject().put("only", true)).getJSONObject("silo").getBoolean("only")); looper.idle()
         assertTrue("the other choice is left alone", actions.route("/api/state", JSONObject()).getJSONObject("silo").getBoolean("ask"))
         assertEquals("on Apps when it changed", Hub.CARRY_ON, nav.tab)
@@ -480,7 +480,7 @@ class NightTest {
         a.key(right, right, right, right, right, right, right); assertEquals("no channels", null, browse(a).picked)
         browse(a).close()
         Hub.silo.choose("ana"); looper.idle(); channels(); looper.idle()
-        assertEquals("grown-ups have everything", listOf(0, 1, 2, 3), tabs())
+        assertEquals("grown-ups have everything there is here", listOf(Hub.CARRY_ON, Hub.LIVE, Hub.LIBRARY, Hub.APPS), tabs())
         a.key(KeyEvent.KEYCODE_SEARCH); type("br"); looper.idleFor(Duration.ofSeconds(1))
         until("the channel") { a.key(right, right, right, right, right, right, right); browse(a).picked?.title == "Bravo" }
         c.pause().stop().destroy()
@@ -492,11 +492,11 @@ class NightTest {
         Hub.prefs.edit().putBoolean("child.only", true).commit()
         letMumIn()
         val c = home(); val a = c.get()
-        assertEquals("hers is all there", emptySet<Int>(), Hub.gone)
+        assertEquals("hers is all there, but for games, as there's no PC", setOf(Hub.GAMES), Hub.gone)
         // The TV is woken, and Back is pressed instead of choosing.
         c.pause().stop(); c.restart().start().resume(); looper.idle()
         assertEquals("who", chooser(a).kind); a.key(back)
-        assertTrue(Hub.silo.locked); assertEquals(setOf(Hub.LIVE, Hub.APPS), Hub.gone)
+        assertTrue(Hub.silo.locked); assertEquals(setOf(Hub.LIVE, Hub.GAMES, Hub.APPS), Hub.gone)
         a.key(right); assertEquals("one along from Carry on", Hub.LIBRARY, nav(a).tab)
         c.pause().stop().destroy()
     }
@@ -1096,7 +1096,7 @@ class NightTest {
         assertTrue(resting(a))
         a.key(back); a.key(back)
         // From the settings, and from a phone.
-        a.key(KeyEvent.KEYCODE_MENU, down, down, down, ok); shot(root, "p4-idle"); assertEquals("idle", chooser(a).kind)
+        a.key(KeyEvent.KEYCODE_MENU, down, down, down, down, ok); shot(root, "p4-idle"); assertEquals("idle", chooser(a).kind)
         a.key(down, ok); assertEquals(20, dev.sysmoon.harbour.bg.Habits.aside); a.key(down, ok); assertEquals(5, dev.sysmoon.harbour.bg.Habits.away)
         a.key(left, left); assertEquals("and back again", 2, dev.sysmoon.harbour.bg.Habits.away); a.key(right); assertEquals(3, dev.sysmoon.harbour.bg.Habits.away); assertEquals("without going anywhere", "away", chooser(a).picked!!.id)
         val since = android.os.SystemClock.uptimeMillis(); for (i in 0..9) a.dispatchKeyEvent(KeyEvent(since, since + i * 60, KeyEvent.ACTION_DOWN, right, i)); a.dispatchKeyEvent(KeyEvent(since, since + 600, KeyEvent.ACTION_UP, right, 0)); assertEquals("one press, however long", 5, dev.sysmoon.harbour.bg.Habits.away)

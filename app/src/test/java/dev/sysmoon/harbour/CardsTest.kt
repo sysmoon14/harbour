@@ -2,13 +2,16 @@ package dev.sysmoon.harbour
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Handler
 import android.os.Looper
+import android.os.Messenger
 import android.os.PowerManager
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import dev.sysmoon.harbour.core.Post
 import dev.sysmoon.harbour.core.Tag
+import dev.sysmoon.harbour.game.Line
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.setup.SetupActions
@@ -252,6 +255,19 @@ class CardsTest {
         Hub.tags.woke(); Hub.house.watch()
         assertEquals("the console was left on, but the TV wasn't", "series-1", next("the show").film().first)
         assertEquals("only what could be such a thing", "input_boolean.games", set("""{"unless":"not an entity"}""").getString("unless"))
+    }
+
+    @Test fun `nor do they play over a game from the PC`() {
+        house.scan("04-ZZ", ago = 90_000_000)
+        listening()
+        val game = Messenger(Handler(Looper.getMainLooper()))
+        Line.on(Hub.app, game)
+        house.scan("04-AA")
+        quiet("somebody is in the middle of it")
+        assertEquals(listOf("That card didn't play" to "Somebody is in a game. Open Harbour, then tap it again."), notes.zip(said))
+        Line.off(Hub.app, game)
+        house.scan("04-BB")
+        assertEquals("movie-2", next("done with that").film().first)
     }
 
     @Test fun `over Harbour itself a card always plays, whatever has been left running`() {

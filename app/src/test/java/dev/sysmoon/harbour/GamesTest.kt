@@ -153,7 +153,7 @@ abstract class GamesCase {
         view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
         view.layout(0, 0, 1920, 1080)
         val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
-        repeat(3) { view.draw(Canvas(b)); looper.idleFor(Duration.ofMillis(300)) }
+        repeat(4) { view.draw(Canvas(b)); looper.idleFor(Duration.ofMillis(600)) }
         b.eraseColor(0xFF000000.toInt())
         view.draw(Canvas(b))
         File("build/screens").mkdirs()
@@ -363,6 +363,11 @@ class GameScreenTest : GamesCase() {
         until("the game has said it's on") { Line.guide(11, true) }
         looper.idleFor(Duration.ofSeconds(1)); Line.guide(11, false); looper.idle()
         assertTrue(panel.open)
+        assertTrue(Line.playing)
+        // Out of sight, it's the TV's again.
+        at!!.pause(); surfaceGone(); at!!.stop()
+        until("the TV has its button back") { !Line.guide(11, true) }
+        assertFalse(Line.playing)
     }
 
     @Test fun `it can be left running, or closed`() {

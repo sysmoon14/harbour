@@ -56,6 +56,12 @@ jobs:
         with:
           gradle-version: 8.14.3
 
+      # The game streaming is the one part that isn't Kotlin or Java.
+      - name: NDK
+        run: |
+          v=$(sed -n 's/.*ndkVersion = "\(.*\)"$/\1/p' moonlight/build.gradle.kts)
+          test -d "$ANDROID_HOME/ndk/$v" || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$v" >/dev/null
+
       - name: Test
         run: gradle --console=plain :core:test :tv:testDebugUnitTest :app:testDebugUnitTest
 

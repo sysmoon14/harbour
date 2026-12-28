@@ -856,6 +856,9 @@ class Toast(context: Context) : Layer(context) {
         postDelayed(hide, (1_000L + 60L * message.length).coerceIn(3_400, 8_000))
     }
 
+    /** Something has come up where it is. */
+    fun hush() { if (text.isNotEmpty()) { removeCallbacks(hide); hide.run() } }
+
     override fun paint(c: Canvas) {
         if (text.isEmpty()) return
         val left = 1824f - 72f - lines.maxOf(words::measureText)

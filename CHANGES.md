@@ -1,5 +1,29 @@
 # Changes
 
+## 0.19.0: Games from your PC
+
+**Play your PC's games on the TV**
+
+- There's a new **Games** tab for a gaming PC with Sunshine on it. The streaming is Moonlight's, built in, so there's no other app to open. The tab isn't there until you've set up a PC.
+- To set it up, press the gear, then **Gaming PC**, or use the phone page. Harbour finds the PC and shows a PIN to type into Sunshine.
+- OK plays a game. If the PC is asleep, Harbour wakes it first. What you played last comes first.
+- You can leave a game running and go back to it. Its card says so, and holding OK on it closes it.
+- If another game is already running, it asks before closing that one.
+- Games come up in search. They aren't on a child's profile unless you say so on the phone page.
+- Moonlight on your other devices works as it did.
+
+**Everybody's controllers**
+
+- Every controller connected to the TV is a player of its own, so games for two or more on one sofa work.
+- Whoever presses OK on the game is player 1. Another can be switched on halfway through and joins as the next player.
+- Hold Guide on any of them, or press Back on the remote, for a menu: controllers, picture, statistics, leaving it running and closing it.
+- A controller can be the mouse for a while, for a launcher that needs one.
+
+**Also**
+
+- Cards for a reader don't play over a game.
+- Harbour is now under the GNU General Public License version 3, as Moonlight is.
+
 ## 0.18.1: Notifications, top and middle
 
 - Notifications now come down from the top of the screen, in the middle, level with the buttons and the time. They're clear of subtitles, the clock and a channel you've left playing on the home screen. Before, they were a large card on the right.
