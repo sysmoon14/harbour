@@ -57,8 +57,6 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
     private val soft = Kit.text(Kit.body, 25f, 0xFFD5DDE6.toInt())
     private val brief = Kit.text(Kit.strong, 26f, Kit.TEXT)
     private val does = Kit.text(Kit.strong, 25f, Kit.GOLD)
-    private val key = Kit.text(Kit.strong, 22f, Kit.GOLD)
-    private val cap = Kit.stroke(Kit.GOLD, 2f)
     private val rule = Kit.fill(0x2EFFFFFF)
     private val track = Kit.stroke(0x33FFFFFF, 5f)
     private val ring = Kit.stroke(Kit.GOLD, 5f)
@@ -70,7 +68,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
     private val box = RectF()
     private var head: StaticLayout? = null
     private var body: StaticLayout? = null
-    /** What holding Home does, after "Hold Home". */
+    /** What holding Home does. */
     private var hint = ""
     /** Beside the words, or under them if it won't fit. */
     private var beside = false
@@ -119,7 +117,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
     /** Measures it, once for each thing it says and whenever there's more room or less. */
     private fun lay(n: Notice) {
         room = room()
-        hint = if (!lone || n.full.isEmpty() && n.opens.isEmpty()) "" else if (n.does.isNotEmpty()) "to ${n.does}" else if (n.full.isNotEmpty()) "to look" else if (n.bell) "to watch" else "to open it"
+        hint = if (!lone || n.full.isEmpty() && n.opens.isEmpty()) "" else if (n.does.isNotEmpty()) "Hold [Home] to ${n.does}" else if (n.full.isNotEmpty()) "Hold [Home] to look" else if (n.bell) "Hold [Home] to watch" else "Hold [Home] to open it"
         val tip = if (hint.isEmpty()) 0f else hinted()
         if (n.pictured) {
             head = text(n.title, large, (PW - 2 * IN - lead(n)).toInt(), 2)
@@ -145,7 +143,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
     private fun words() = (head?.height ?: 0) + (body?.let { it.height + 4f } ?: 0f) + if (hint.isEmpty() || beside && last?.pictured == false) 0f else 48f
     /** Room before a title over a picture for the colour an automation gave it. */
     private fun lead(n: Notice) = if (n.colour == Notice.GOLD) 0f else 30f
-    private fun hinted() = does.measureText("Hold") + 10f + key.measureText("Home") + 24f + 10f + does.measureText(hint)
+    private fun hinted() = Prompts.width(hint, does)
 
     private fun text(s: String, p: android.text.TextPaint, wide: Int, lines: Int) = StaticLayout.Builder.obtain(s, 0, s.length, p, wide).setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build()
 
@@ -265,15 +263,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
         return y + l.height
     }
 
-    /** What the remote does about it, with the button drawn as one. */
-    private fun hint(c: Canvas, x: Float, y: Float) {
-        c.drawText("Hold", x, y, does)
-        val l = x + does.measureText("Hold") + 10f
-        val r = l + key.measureText("Home") + 24f
-        c.drawRoundRect(l, y - 27f, r, y + 9f, 9f, 9f, cap)
-        c.drawText("Home", l + 12f, y - 1f, key)
-        c.drawText(hint, r + 10f, y, does)
-    }
+    private fun hint(c: Canvas, x: Float, y: Float) = Prompts.draw(c, hint, x, y, does)
 
     /** What it's about. A reminder has a ring round it that runs down as it stays, so it can be left to go by itself. */
     private fun badge(c: Canvas, n: Notice, x: Float, y: Float, r: Float, icon: Float) {

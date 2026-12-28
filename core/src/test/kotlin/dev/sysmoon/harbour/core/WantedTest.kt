@@ -28,7 +28,7 @@ class WantedTest {
         val (a, b) = all.map { it.card(now) }
         assertEquals(CardKind.WISH, a.kind); assertEquals(Sign.WANT, a.mark); assertEquals("2024 \u00b7 Film", a.meta)
         assertEquals("https://image.tmdb.org/t/p/w780/b.jpg", a.art)
-        assertEquals(Sign.ASKED, b.mark); assertEquals("2021 \u00b7 Waiting its turn", b.meta)
+        assertEquals(Sign.ASKED, b.mark); assertEquals("2021 \u00b7 In the queue", b.meta)
         assertEquals("a poster will do", "https://image.tmdb.org/t/p/w780/f.jpg", b.art)
         assertEquals("", Wanted.picture("//elsewhere/x.jpg", "w780"))
         assertEquals("", Wanted.picture("https://elsewhere/x.jpg", "w780"))
@@ -51,24 +51,24 @@ class WantedTest {
 
     @Test fun `how it's going is said in a few plain words`() {
         fun going(state: String, load: String? = null) = Wanted.mine(JSONObject("""{"items":[{"id":"r","media_type":"movie","tmdb_id":1,"title":"X","state":"$state"${load?.let { ""","download":$it""" }.orEmpty()}}]}""")).single().let { it.going(now) to it.card(now, way = true) }
-        assertEquals("Waiting for a yes", going("pending").first)
-        assertEquals("Waiting its turn", going("approved").first)
+        assertEquals("Waiting for approval", going("pending").first)
+        assertEquals("In the queue", going("approved").first)
         assertEquals("On its way", going("processing").first)
         going("processing", """{"phase":"downloading","percent":43,"updated_at":"${iso(60_000)}"}""").let { (said, card) -> assertEquals("Downloading, 43%", said); assertEquals(said, card.now); assertEquals(.43f, card.progress, .001f); assertEquals(Sign.NONE, card.mark) }
         assertEquals("Downloading", going("processing", """{"phase":"something new","percent":null,"updated_at":"${iso(0)}"}""").first)
-        assertEquals("Nearly here", going("processing", """{"phase":"importing","updated_at":"${iso(0)}"}""").first)
+        assertEquals("Almost ready", going("processing", """{"phase":"importing","updated_at":"${iso(0)}"}""").first)
         going("processing", """{"phase":"downloading","percent":43,"updated_at":"${iso(Wanted.STALE_MS + 1)}"}""").let { (said, card) -> assertEquals("old figures aren't shown as if they were new", "On its way", said); assertEquals(-1f, card.progress, 0f) }
         for (over in listOf("available", "declined", "cancelled", "failed")) assertFalse(over, Wanted(false, 1, "X", state = over).coming)
         val some = Wanted(true, 1, "X", state = "approved", asked = listOf(3, 1), request = "r", mine = true)
-        assertEquals("Series 1, 3 \u00b7 Waiting its turn", some.card(now, way = true).now)
+        assertEquals("Series 1, 3 \u00b7 In the queue", some.card(now, way = true).now)
         assertTrue(some.withdrawable); assertFalse(some.copy(state = "processing").withdrawable); assertFalse(some.copy(mine = false).withdrawable)
     }
 
     @Test fun `why not, when it can't be`() {
         fun why(reason: String) = Wanted(false, 1, "X", reason = reason).refusal
-        assertEquals("You've asked for as many as you can for now", why("quota_exceeded"))
-        assertEquals("Asking is switched off in Silo", why("requests_disabled"))
-        assertEquals("This one can't be asked for now", why("something new"))
+        assertEquals("You've reached the request limit", why("quota_exceeded"))
+        assertEquals("Requests are switched off in Silo", why("requests_disabled"))
+        assertEquals("Can't be requested now", why("something new"))
     }
 
     @Test fun `what is on its way survives a restart`() {
@@ -122,7 +122,7 @@ class WantedTest {
         assertEquals("Tuesday at 21:00" to "Tue 21:00 \u00b7 BBC Two", said(at(29, 21)))
         assertEquals("yesterday at 21:00" to "Wed 21:00 \u00b7 BBC Two", said(at(23, 21)))
         assertEquals("Monday at 21:00" to "Mon 21:00 \u00b7 BBC Two", said(at(21, 21)))
-        found[1].copy(start = at(24, 18), stop = at(24, 19)).card(t, zone).let { assertEquals("OK plays it from the start", it.hint); assertEquals(Sign.NONE, it.mark); assertEquals(-1f, it.progress); assertEquals("BBC Two \u00b7 today at 18:00", it.meta) }
+        found[1].copy(start = at(24, 18), stop = at(24, 19)).card(t, zone).let { assertEquals("[OK] From the start", it.hint); assertEquals(Sign.NONE, it.mark); assertEquals(-1f, it.progress); assertEquals("BBC Two \u00b7 today at 18:00", it.meta) }
         assertEquals("Thursday 31 December at 21:00" to "31 Dec \u00b7 BBC Two", said(at(31, 21)))
         found[1].copy(start = at(24, 20), stop = at(24, 21)).card(t, zone).let { assertEquals("on now", "Top Gear" to "BBC Two", it.big to it.now) }
         found[0].copy(start = at(29, 21), stop = at(29, 22)).card(t, zone).let { assertEquals("the badge says which channel", "Dave" to "Tue 21:00 Top Gear", it.big to it.now) }
@@ -134,12 +134,12 @@ class WantedTest {
 
     @Test fun `a channel says when there's a reminder for it`() {
         val clock = { t: Long -> "T${(t - now) / 60_000}" }
-        val card = Card("live:1", CardKind.CHANNEL, "Sport One", LiveCards.SOURCE, meta = "The Build-up", hint = "OK tunes in")
+        val card = Card("live:1", CardKind.CHANNEL, "Sport One", LiveCards.SOURCE, meta = "The Build-up", hint = "[OK] Watch")
         val link = LiveCards.links[0]
         val bells = listOf(LiveCards.Bell("1", "Sport One", "Later still", now + 7_200_000, now + 9_000_000), LiveCards.Bell("1", "Sport One", "City v Rovers", now + 3_600_000, now + 7_200_000),
             LiveCards.Bell("", "Premier League", "A match", now + 60_000, now + 9_000_000, match = "77"))
         val (a, b, c) = LiveCards.ring(listOf(card, card.copy(id = "live:2"), link), bells, now, clock)
-        assertEquals(Sign.BELL, a.mark); assertEquals("The Build-up \u00b7 City v Rovers at T60", a.meta); assertTrue("Hold OK" in a.hint)
+        assertEquals(Sign.BELL, a.mark); assertEquals("The Build-up \u00b7 City v Rovers at T60", a.meta); assertTrue("Hold [OK]" in a.hint)
         assertEquals(Sign.NONE, b.mark); assertEquals("The Build-up", b.meta)
         assertEquals(link, c)
     }

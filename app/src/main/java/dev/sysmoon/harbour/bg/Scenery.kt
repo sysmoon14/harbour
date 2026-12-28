@@ -43,7 +43,7 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
     private var woken = 0
 
     /** Null for anything but a film, a show, or a game there's a picture for. The card's own picture is part of it, as that is the one to avoid. A game's is the very one, as there's no other. */
-    fun key(card: Card): String? = if (card.kind == CardKind.GAME) card.art.takeIf { "/hero/" in it }?.let { GAME + it } else card.silo?.takeIf { card.kind == CardKind.TITLE }?.let { "${title(card)} ${card.art.substringBefore('?')}" }
+    fun key(card: Card): String? = if (card.kind == CardKind.GAME) card.behind.takeIf { it.isNotEmpty() }?.let { GAME + it } else card.silo?.takeIf { card.kind == CardKind.TITLE }?.let { "${title(card)} ${card.art.substringBefore('?')}" }
     private fun title(card: Card) = checkNotNull(card.silo).let { it.series.ifEmpty { it.id } }
 
     class Found(val picture: Bitmap, val frosted: Bitmap?)
@@ -132,7 +132,7 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         dir.mkdirs()
         if (card.kind == CardKind.GAME) {
             val screen = Hub.app.resources.displayMetrics
-            keep(Art.decode(Hub.art.file(card.art), screen.widthPixels, screen.heightPixels, hardware = false), file, child)
+            keep(Art.decode(Hub.art.file(card.behind), screen.widthPixels, screen.heightPixels, hardware = false), file, child)
             prune()
             return true
         }

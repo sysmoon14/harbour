@@ -89,7 +89,7 @@ class RowsTest {
         assertEquals("the links are left alone", LiveCards.links.map { it.meta }, at(1500).drop(3).map { it.first })
         assertEquals(listOf("Drama \u00b7 t2000\u2013t4000 \u00b7 1 minute left" to .5f, "" to -1f), at(3000).take(2))
         assertEquals("" to -1f, at(5000)[0])
-        assertEquals("what's next is known until it's on", listOf("Next at t2000: Drama", "OK tunes in"), listOf(1500L, 3000L).map { LiveCards.on(cards, on, it) { t -> "t$t" }[0].hint })
+        assertEquals("what's next is known until it's on", listOf("Next at t2000: Drama", "[OK] Watch"), listOf(1500L, 3000L).map { LiveCards.on(cards, on, it) { t -> "t$t" }[0].hint })
         assertTrue(LiveCards.on(cards, mapOf("live:1" to LiveCards.Showing("News", 0, 49 * 60_000 + 1, "", 0)), 1) { "" }[0].meta.endsWith("49 minutes left"))
         assertEquals("a bell leaves that alone", "Next at t2000: Drama", LiveCards.ring(LiveCards.on(cards, on, 1500) { "t$it" }, emptyList(), 1500) { "" }[0].hint)
     }
@@ -99,7 +99,7 @@ class RowsTest {
         assertEquals(cards, LiveCards.shelf(LiveCards.Shelf("sky:Movies", "Movies", 2, cards), cards).cards)
         val long = LiveCards.shelf(LiveCards.Shelf("sky:Movies", "Movies", 1200, cards), cards)
         assertEquals("Movies" to 3, long.title to long.cards.size)
-        assertEquals(listOf("All Movies", "1,200 channels, in the TV guide", "sky:Movies"), long.cards.last().let { listOf(it.title, it.meta, LiveCards.list(it)) })
+        assertEquals(listOf("All Movies", "1,200 channels", "sky:Movies"), long.cards.last().let { listOf(it.title, it.meta, LiveCards.list(it)) })
         assertNull(LiveCards.list(LiveCards.links[1])); assertNull(LiveCards.list(cards[0]))
         assertEquals("its number is kept", 302, Card.list(Card.json(cards))[1].number)
         assertEquals(listOf("Kids", "UK | Children's", "CBeebies"), listOf("Kids", "Movies", "UK | Children's", "Skids Racing", "CBeebies", "News").filter(LiveCards::forChildren))

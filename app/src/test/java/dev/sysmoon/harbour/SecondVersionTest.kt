@@ -161,10 +161,10 @@ class SecondVersionTest {
         val c = Robolectric.buildActivity(HomeActivity::class.java).setup()
         val a = c.get()
         val root = a.window.decorView
-        val grinch = Card("m1", CardKind.TITLE, "The Grinch", "Silo", "2018 \u00b7 1 h 6 min left", "OK carries on where you stopped", art = web.url + "/still.png?sig=1", logo = web.url + "/grinch.png?sig=1", progress = .23f, target = "m1")
-        val bluey = Card("e1", CardKind.TITLE, "Bluey", "Silo", "Series 3, episode 22", "OK plays it", art = web.url + "/still.png", logo = web.url + "/bluey.png", target = "e1")
-        val none = Card("m2", CardKind.TITLE, "No lettering here", "Silo", "2020", "OK plays it", art = web.url + "/still.png", target = "m2")
-        val broken = Card("m3", CardKind.TITLE, "Lettering that never comes", "Silo", "2021", "OK plays it", art = web.url + "/still.png", logo = web.url + "/gone.png", target = "m3")
+        val grinch = Card("m1", CardKind.TITLE, "The Grinch", "Silo", "2018 \u00b7 1 h 6 min left", "[OK] Resume", art = web.url + "/still.png?sig=1", logo = web.url + "/grinch.png?sig=1", progress = .23f, target = "m1")
+        val bluey = Card("e1", CardKind.TITLE, "Bluey", "Silo", "Series 3, episode 22", "[OK] Play", art = web.url + "/still.png", logo = web.url + "/bluey.png", target = "e1")
+        val none = Card("m2", CardKind.TITLE, "No lettering here", "Silo", "2020", "[OK] Play", art = web.url + "/still.png", target = "m2")
+        val broken = Card("m3", CardKind.TITLE, "Lettering that never comes", "Silo", "2021", "[OK] Play", art = web.url + "/still.png", logo = web.url + "/gone.png", target = "m3")
         Hub.put(Hub.CARRY_ON, listOf(grinch, bluey, none, broken), save = false)
         Hub.put(Hub.LIVE, LiveCards.on(Wired.cards("""[{"id":"1","name":"BBC One","logo":"${web.url}/bbc.png"},{"id":"2","name":"Channel 4","logo":"${web.url}/moved.png"},{"id":"3","name":"Film4","logo":null},{"id":"4","name":"Gone TV","logo":"${web.url}/gone.png"}]"""), mapOf("live:1" to LiveCards.Showing("The evening news and a long title after it", 0, 100, "", 0), "live:2" to LiveCards.Showing("A quiz", 60, 100, "", 0)), 70) { "21:30" } + LiveCards.links, save = false)
         until("every picture") { listOf(grinch, bluey, none, broken).all { Hub.art.card(it) != null } && listOf(grinch, bluey).all { Hub.art.lettering(it) != null } && !Hub.art.coming(broken) }

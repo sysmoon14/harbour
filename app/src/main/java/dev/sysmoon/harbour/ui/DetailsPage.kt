@@ -570,7 +570,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
             x = place.right
         } else Kit.cut(s.about?.title ?: s.card.title, small, 900f).let { c.drawText(it, x, 107f, small); x += small.measureText(it) }
         s.about?.let { c.drawText(it.facts(brief = true), x + 28f, 101f, brief) }
-        if (!aside) c.drawText(BACK, 1824f - brief.measureText(BACK), 101f, brief)
+        if (!aside) Prompts.draw(c, BACK, 1824f - Prompts.width(BACK, brief), 101f, brief)
         c.restoreToCount(all)
     }
 
@@ -665,7 +665,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         val heat = b.heat.step()
         var x = 96f
         if (s.picks) {
-            c.drawText("Which copy to play", x, y + 52f, label)
+            c.drawText("Choose a version", x, y + 52f, label)
             s.copies.take(b.count).forEachIndexed { i, it -> copy(c, it.name, it.size, x, y + 74f + i * 118f, it === mine, heat > .5f && i == b.at) }
             x += 463f
         } else if (s.copies.size > 1) x += column(c, "Copies", s.copies.map { listOf(it.name, it.size).filter { p -> p.isNotEmpty() }.joinToString(", ") }, x, y, 330f)
@@ -696,7 +696,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
 
     companion object {
         const val PLAY = "play"
-        private const val BACK = "Back goes to the top"
+        private const val BACK = "[Back] Top"
         private const val SOFT = 0xFFD5DDE6.toInt()
         private const val WIDE = 1100f
         /** Where the name of the first row stands when the page opens, and where any row's does once it's the one they're on. */

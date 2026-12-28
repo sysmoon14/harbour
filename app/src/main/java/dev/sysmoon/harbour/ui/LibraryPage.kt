@@ -325,22 +325,21 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         val card = a.picked
         var left = 96f
         val does = when {
-            card != null -> card.leaves?.hint ?: if (a.wide) card.hint else "OK tells you more"
-            s.part == Part.LETTER -> "OK goes to the first"
+            card != null -> card.leaves?.hint ?: if (a.wide) card.hint else "[OK] Details"
+            s.part == Part.LETTER -> "[OK] Go   [Up][Down] Letter"
             else -> ""
         }
         hint.color = Kit.gold
-        c.drawText(does, 1824f, y, hint)
-        val room = 1824f - hint.measureText(does) - 40f
+        Prompts.draw(c, does, 1824f, y, hint)
+        val room = 1824f - Prompts.width(does, hint) - 40f
         val big = if (card != null) Kit.cut(card.title, title, minOf(900f, room - 96f)) else if (s.part == Part.LETTER) a.strip[s.at].name else ""
         if (big.isNotEmpty()) { c.drawText(big, left, y, title); left += title.measureText(big) + 28f }
         val good = card?.quality.orEmpty()
         val said = Kit.cut(when {
             card != null -> card.meta
-            s.part == Part.LETTER -> "Up and down go through the letters"
+            s.part == Part.LETTER -> ""
             s.part == Part.CHIP -> Sieve.entries[s.at].about
-            a.wide -> if (a.empty) "" else "Yours, and the ones made for everyone in Silo"
-            a.source.wing != null && !a.empty -> "Everything in ${a.source.wing!!.title} in Silo"
+            a.wide -> if (a.empty) "" else "Yours and shared ones"
             else -> ""
         }, meta, room - left - badges.width(good))
         c.drawText(said, left, y, meta)
@@ -382,9 +381,9 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     }
 
     private fun nothing(c: Canvas, a: Aisle, top: Float) {
-        c.drawText(if (a.failed) "Silo isn\u2019t answering" else if (a.sift.on) "Nothing here is all of that" else if (a.wide) "There are no collections yet" else "There\u2019s nothing here yet", 96f, top + 44f, sorry)
+        c.drawText(if (a.failed) "Silo isn\u2019t answering" else if (a.sift.on) "Nothing matches those filters" else if (a.wide) "No collections yet" else "Nothing here yet", 96f, top + 44f, sorry)
         if (!a.wipes) return
-        val s = if (a.failed) "Try again" else "Take the filters off"
+        val s = if (a.failed) "Try again" else "Clear the filters"
         button(c, s, 96f, top + 78f, 96f + 52f + word.measureText(s), top + 138f, 30f, false, a.spot.part == Part.WIPE)
     }
 
@@ -398,7 +397,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         c.drawRoundRect(96f, PANEL, 1824f, foot + 98f, 36f, 36f, body)
         c.drawRoundRect(96.75f, PANEL + .75f, 1823.25f, foot + 97.25f, 36f, 36f, edge)
         val all = a.options
-        if (all.isNullOrEmpty()) c.drawText(if (a.lost) "Silo didn\u2019t say. OK asks again." else if (all == null) "One moment" else "There\u2019s nothing to choose from", 120f, PANEL + 62f, meta)
+        if (all.isNullOrEmpty()) c.drawText(if (a.lost) "Silo didn\u2019t answer   [OK] Try again" else if (all == null) "One moment" else "Nothing to choose from", 120f, PANEL + 62f, meta)
         else {
             val on = a.sift.picked(by)
             val down = turn.step() * 68f
@@ -414,9 +413,9 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         val y = foot + 26f
         var x = 120f
         if (a.joins) joins().forEachIndexed { i, (l, r) -> button(c, JOINS[i], l, y, r, y + 52f, 26f, a.sift.every == (i == 1), a.spot == Spot(Part.JOIN, i)); x = r + 24f }
-        c.drawText((if (by == Sieve.SORT) "What comes first" else "Choose as many as you like") + if (a.lines > LINES && line + LINES < a.lines) " \u00b7 There are more below" else "", x, y + 35f, meta)
+        c.drawText((if (by == Sieve.SORT) "Sort by" else "Choose as many as you like") + if (a.lines > LINES && line + LINES < a.lines) " \u00b7 More below" else "", x, y + 35f, meta)
         hint.color = Kit.gold
-        c.drawText("Back closes this", 1800f, y + 35f, hint)
+        Prompts.draw(c, "[Back] Done", 1800f, y + 35f, hint)
         c.restoreToCount(layer)
     }
 

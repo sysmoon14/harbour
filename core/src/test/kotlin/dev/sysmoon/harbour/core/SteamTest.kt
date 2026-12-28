@@ -50,6 +50,8 @@ class SteamTest {
             val first = from.readLine() ?: return@use
             val more = generateSequence { from.readLine().takeIf { it.isNotEmpty() } }.associate { it.substringBefore(": ").lowercase() to it.substringAfter(": ") }
             val body = CharArray(more["content-length"]?.toInt() ?: 0).also { if (it.isNotEmpty()) from.read(it) }.concatToString()
+            // Made up before it answers, as whoever asked may change it as soon as they hear.
+            val last = hangUp
             val shown = runCatching { s.session.peerCertificates[0] }.getOrNull()
             assertTrue("x-harbour" in more)
             val (how, path) = first.split(' ')
@@ -60,7 +62,7 @@ class SteamTest {
             val out = answer.orEmpty().toByteArray().takeIf { code == 200 } ?: ByteArray(0)
             s.outputStream.write("HTTP/1.1 $code OK\r\nContent-Length: ${out.size}\r\nETag: \"abc\"\r\nConnection: keep-alive\r\n\r\n".toByteArray() + out)
             s.outputStream.flush()
-            if (hangUp) return@use
+            if (last) return@use
         }
     }
 

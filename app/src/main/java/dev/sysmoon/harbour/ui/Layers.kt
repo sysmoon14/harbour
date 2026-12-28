@@ -290,12 +290,11 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     private val turn = Glide(this, 1f, TURN, fades = true)
     private val art = Paint(Paint.FILTER_BITMAP_FLAG)
     private val place = RectF()
-    private val key = Kit.text(Kit.display, 23f, Kit.NAVY).apply { textAlign = Paint.Align.CENTER }
     private val shade = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(0xFF061454.toInt(), PorterDuff.Mode.SRC_IN) }
     private val sun = Kit.fill(Kit.SUN)
     private val badges = Badges()
     /** What's as solid as the words are. */
-    private val solid = listOf(source, title, meta, hint, key, art, sun)
+    private val solid = listOf(source, title, meta, hint, art, sun)
     private val quiet = Kit.text(Kit.body, 24f, 0xCCFFFFFF.toInt())
     private val muted = Kit.stroke(0xCCFFFFFF.toInt(), 1.9f)
     /** The channel this is about is playing behind it, without its sound. */
@@ -322,7 +321,6 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
         var size = 0f
         var about = ""
         var does = ""
-        var button = false
         val since = SystemClock.uptimeMillis()
         /** Whether it has been drawn, and with what: its lettering, or its name in words, or neither yet. */
         var drawn = false
@@ -339,8 +337,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             lines = wrap(card.title)
             size = title.textSize
             about = if (Kit.young) Small.about(card) else card.meta
-            does = if (Kit.young) Small.does(card) else card.does
-            button = Kit.young && Small.presses(card)
+            does = Prompts.cut(if (Kit.young) Small.hint(card) else card.does, hint, 1300f)
         }
     }
 
@@ -380,7 +377,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
         val old = was
         val new = now
         // Most say the same about what OK does, and that needn't go to come back.
-        val same = old != null && new != null && old.does == new.does && old.button == new.button
+        val same = old != null && new != null && old.does == new.does
         if (old != null) say(c, old, old.left * (1f - here), if (same) 0f else old.left * (1f - here), going = true)
         if (new != null) say(c, new, here, if (same) 1f else here, going = false)
     }
@@ -401,11 +398,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
         var y = if (young) 646f else 652f
         faint(press)
         if (does.isNotEmpty()) {
-            // The button itself, for someone who can't read what to press.
-            if (press > 0f) {
-                if (s.button) { c.drawCircle(120f, y - 10f, 24f, sun); c.drawText("OK", 120f, y - 2f, key) }
-                Kit.words(c, does, if (s.button) 156f else 96f, y, hint)
-            }
+            if (press > 0f) Prompts.draw(c, does, 96f, y, hint, over = true)
             y -= if (young) 58f else 48f
         }
         faint(solid)
@@ -455,7 +448,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
         Kit.words(c, it.tag, if (young) 134f else 122f, y, source)
     }
 
-    private companion object { const val WIDTH = 1080f; const val TURN = 200; const val SILENT = "Sound comes on with OK" }
+    private companion object { const val WIDTH = 1080f; const val TURN = 200; const val SILENT = "Muted preview" }
 }
 
 /** How good something looks and sounds, each in a small outline of its own. */
@@ -927,9 +920,9 @@ class Toast(context: Context) : Layer(context) {
 
     override fun paint(c: Canvas) {
         if (text.isEmpty()) return
-        val left = 1824f - 72f - lines.maxOf(words::measureText)
+        val left = 1824f - 72f - lines.maxOf { Prompts.width(it, words) }
         Glass.pane(c, left, 146f, 1824f, 186f + 38f * lines.size, 39f)
-        lines.forEachIndexed { i, s -> c.drawText(s, left + 36f, 195f + 38f * i, words) }
+        lines.forEachIndexed { i, s -> Prompts.draw(c, s, left + 36f, 195f + 38f * i, words) }
     }
 }
 

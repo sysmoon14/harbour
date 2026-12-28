@@ -84,8 +84,8 @@ class Details(private val context: Context, private val home: Home) {
     /** With none of ours, there's the one Silo has for it, once it has said where. */
     private fun sharpen(s: Sheet) {
         if (s.sharp || !s.searched || !s.told) return
-        // What's on a game's card has its name on, unless it's this one.
-        val url = if (s.game) s.card.art.takeIf { "/hero/" in it }.orEmpty() else s.about?.backdrop?.ifEmpty { null } ?: s.card.art
+        // What's on a game's card has its name on.
+        val url = if (s.game) s.card.behind else s.about?.backdrop?.ifEmpty { null } ?: s.card.art
         if (url.isEmpty()) return
         s.sharp = true
         Hub.art.wide(url, Art.WIDE, Art.WIDE * 9 / 16) { page.picture(s, it) }
@@ -159,16 +159,16 @@ class Details(private val context: Context, private val home: Home) {
         val ready = GameCards.id(c) != null
         s.going = if (taken) Hub.games.whose(c) else if (ready || on) "" else c.meta.substringBefore(" \u00b7 ")
         return listOfNotNull(
-            if (taken) Button("ask", "See if it's free now", "again") else null,
-            if (ready) Button("play", if (on) "Go back to it" else if (taken) "Try it anyway" else "Play", DetailsPage.PLAY) else if (Hub.games.shop != null) Button("shop", "Open Steam on ${Hub.games.pc?.name}", "pad") else null,
+            if (taken) Button("ask", "Check again", "again") else null,
+            if (ready) Button("play", if (on) "Resume" else if (taken) "Play anyway" else "Play", DetailsPage.PLAY) else if (Hub.games.shop != null) Button("shop", "Open Steam on ${Hub.games.pc?.name}", "pad") else null,
             if (on) Button("close", "Close it", "cross") else null,
-            if (ready) Button("looks", "How games look", "gear") else null)
+            if (ready) Button("looks", "Picture and sound", "gear") else null)
     }
 
     private fun begin(s: Sheet) {
         if (s.seasons.isNotEmpty()) return list(s, s.seasons.first().number, "")
         if (!s.counted && s.about != null) return
-        // There's nothing to choose from, so all it can do is say so.
+        // Nothing to choose from, so all it can do is say so.
         s.note = if (s.about == null) QUIET else BARE
         s.episodes = emptyList()
         page.lay(s)
@@ -320,7 +320,7 @@ class Details(private val context: Context, private val home: Home) {
             "start" -> if (p != null) home.play(p.copy(position = 0.0), fresh = true, file = file)
             "keep" -> home.keep(whole(s))
             "trailer" -> s.about?.extras?.firstOrNull { it.trailer }?.let { look(s, it) }
-            "want" -> mark(s, silo::want, { it.listed }, { a, on -> a.copy(listed = on) }, "On your watchlist", "Off your watchlist")
+            "want" -> mark(s, silo::want, { it.listed }, { a, on -> a.copy(listed = on) }, "Added to your watchlist", "Removed from your watchlist")
             "seen" -> mark(s, silo::seen, { it.seen }, { a, on -> a.copy(seen = on) }, "Marked as watched", "Marked as not watched")
             "more" -> home.more(p, whole(s))
         }
@@ -383,8 +383,8 @@ class Details(private val context: Context, private val home: Home) {
         /** What the list of a show's series is called, for whoever hears what was picked from it. */
         const val SEASONS = "seasons"
         private const val QUIET = "Silo isn't answering"
-        private const val BARE = "There's nothing here to watch in this one"
-        private const val NOTHING = "There's nothing else with them in your library"
+        private const val BARE = "Nothing to watch here"
+        private const val NOTHING = "Nothing else with them in your library"
         private const val TUBE = "com.google.android.youtube.tv"
     }
 }

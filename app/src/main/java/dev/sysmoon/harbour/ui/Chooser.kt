@@ -279,7 +279,7 @@ class Chooser(context: Context) : Layer(context) {
         label.textAlign = Paint.Align.RIGHT
         label.color = Kit.TEXT
         c.drawText(title, 92f, 130f, head)
-        c.drawText(hint, 96f, 184f, quiet)
+        Prompts.draw(c, hint, 96f, 184f, quiet)
         picked?.let { c.drawText(if (it.says.isEmpty()) it.label else Kit.cut(it.label, label, 860f - label.measureText(it.says)) + " " + it.says, 1824f, 184f, label) }
     }
 
@@ -293,7 +293,7 @@ class Chooser(context: Context) : Layer(context) {
         val right = if (timed) 1196f else 896f
         val x = if (timed) 256f else 128f
         c.drawText(Kit.cut(title, head, 1600f), 92f, top - if (hint.isEmpty()) 50f else 92f, head)
-        if (hint.isNotEmpty()) c.drawText(Kit.cut(hint, quiet, 1600f), 96f, top - 40f, quiet)
+        if (hint.isNotEmpty()) Prompts.draw(c, Prompts.cut(hint, quiet, 1600f), 96f, top - 40f, quiet)
         val at = spot.step()
         val rows = c.save()
         // One more than fits is there below, to say that it goes on, and nothing runs off the bottom of the screen.

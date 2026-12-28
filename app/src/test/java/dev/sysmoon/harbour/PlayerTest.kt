@@ -920,7 +920,7 @@ class PlayerTest {
         until("here") { bill.face != null }; key(ok); until("what they're in") { bill.film != null }
         key(ok); assertEquals("other", panel.kind); assertEquals("watch", panel.picked!!.id); shot("player-cast-ask"); assertEquals("it takes more than leaning on OK", 1, players.size)
         key(back); assertFalse(panel.open); assertTrue("still where they were", bill.film != null && bill.open); key(ok); key(left); assertFalse(panel.open); key(ok); key(down); key(ok)
-        until("said") { told == "On your watchlist" }; assertEquals("PUT", said("/watchlist/snow").single().method); assertTrue(bill.film!!.silo!!.listed); assertTrue(bill.open && p.going)
+        until("said") { told == "Added to your watchlist" }; assertEquals("PUT", said("/watchlist/snow").single().method); assertTrue(bill.film!!.silo!!.listed); assertTrue(bill.open && p.going)
         // A show, which is whichever episode comes next.
         key(right, 2); assertEquals("Harbour Lights", bill.film!!.title); key(ok, 2); until("the other one") { players.size == 2 && p.played.isNotEmpty() }
         assertTrue(players[0].released); assertFalse(bill.open || panel.open); assertEquals("its place is kept", 200.0, run { until("Silo knows") { said("/playback/s1", "DELETE").isNotEmpty() }; JSONObject(said("/playback/s1", "DELETE").first().body).getDouble("position") }, 1.0)
@@ -948,8 +948,8 @@ class PlayerTest {
 
     @Test fun `asking for what isn't here`() {
         knowing(); further = """{"media_type":"movie","tmdb_id":31,"title":"The Quiet Shore","year":2012,"request":{"requestable":true}}"""; about = chapters; watching(); ask(); until("what they're known for") { bill.role != null }
-        key(right); key(ok); assertEquals("lack", panel.kind); assertEquals("there at once", "Ask for it", panel.picked!!.label); until("looked into") { said("/requests/detail/movie/31").size == 1 }; rest(); shot("player-known-lacking"); assertEquals("Ask for it", panel.picked!!.label)
-        key(back); assertTrue(bill.open && !panel.open); key(ok); key(ok); assertFalse(panel.open); until("asked") { said("/requests").size == 1 }; until("said") { "Asked for" in told }
+        key(right); key(ok); assertEquals("lack", panel.kind); assertEquals("there at once", "Request it", panel.picked!!.label); until("looked into") { said("/requests/detail/movie/31").size == 1 }; rest(); shot("player-known-lacking"); assertEquals("Request it", panel.picked!!.label)
+        key(back); assertTrue(bill.open && !panel.open); key(ok); key(ok); assertFalse(panel.open); until("asked") { said("/requests").size == 1 }; until("said") { "Requested" in told }
         JSONObject(said("/requests").single().body).let { assertEquals(31, it.getInt("tmdb_id")); assertEquals("movie", it.getString("media_type")); assertEquals("The Quiet Shore", it.getString("title")); assertEquals("/31.jpg", it.getString("poster_path")); assertFalse(it.has("seasons")) }
         assertEquals("p1", said("/requests").single().headers["x-profile-id"]); until("waited for") { Hub.prefs.getStringSet("wish.waiting", null) == setOf("p1|r1") }; assertTrue(p.going)
         // Somebody already has.
@@ -961,10 +961,10 @@ class PlayerTest {
     @Test fun `asking for a show, a series at a time`() {
         fun parts(vararg got: String) = """{"media_type":"series","tmdb_id":71,"title":"Night Ferry","request":{"requestable":true},"seasons":[${got.mapIndexed { i, g -> """{"season_number":${i + 1},"episode_count":8,"availability":"$g","air_date":"2016-01-01"}""" }.joinToString(",")}]}"""
         knowing(); further = parts("missing", "missing", "missing"); about = chapters; watching(); ask(); until("what they're known for") { bill.role != null }; repeat(20) { if (bill.role!!.title != "Night Ferry") key(right) }
-        key(ok); assertNull("nothing to press until it's known what there is", panel.picked); until("its series") { panel.picked != null }; assertEquals("Ask for series 1", panel.picked!!.label); shot("player-known-show"); key(down); assertEquals("Ask for all 3", panel.picked!!.label); key(up); key(ok)
+        key(ok); assertNull("nothing to press until it's known what there is", panel.picked); until("its series") { panel.picked != null }; assertEquals("Request series 1", panel.picked!!.label); shot("player-known-show"); key(down); assertEquals("Request all 3", panel.picked!!.label); key(up); key(ok)
         until("asked") { said("/requests").size == 1 }; assertEquals("[1]", JSONObject(said("/requests").last().body).getJSONArray("seasons").toString())
-        further = parts("available", "missing", "missing"); key(ok); until("its series") { panel.picked != null }; key(down); assertEquals("Ask for the other 2", panel.picked!!.label); key(ok); until("asked") { said("/requests").size == 2 }; assertEquals("[2,3]", JSONObject(said("/requests").last().body).getJSONArray("seasons").toString())
-        taken = 429; further = parts("available", "available", "missing"); key(ok); until("its series") { panel.picked != null }; assertEquals("Ask for series 3", panel.picked!!.label); key(ok); until("why not") { "as many as you can" in told }
+        further = parts("available", "missing", "missing"); key(ok); until("its series") { panel.picked != null }; key(down); assertEquals("Request the other 2", panel.picked!!.label); key(ok); until("asked") { said("/requests").size == 2 }; assertEquals("[2,3]", JSONObject(said("/requests").last().body).getJSONArray("seasons").toString())
+        taken = 429; further = parts("available", "available", "missing"); key(ok); until("its series") { panel.picked != null }; assertEquals("Request series 3", panel.picked!!.label); key(ok); until("why not") { "request limit" in told }
     }
 
     @Test fun `asking is up to Silo, and TMDB may have nothing to say`() {

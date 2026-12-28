@@ -76,7 +76,7 @@ class Art(context: Context) : Pictures {
             }
             CardKind.MATCH -> once(card.picture) { Drawn(versus(card), named = true) }
             // Without a picture its name on a plain card does very well.
-            CardKind.GAME -> if (card.art.isEmpty()) null else if (card.logo.isEmpty()) once(card.picture) { game(card) } else once(card.picture, keep = { it.named }) { title(card) }
+            CardKind.GAME -> if (card.art.isEmpty()) null else if ("/wide/" in card.art || card.logo.isEmpty()) once(card.copy(logo = "").picture) { game(card) } else once(card.picture, keep = { it.named }) { title(card) }
             // Lettering that wouldn't come this time may come the next, so without it a card isn't finished.
             else -> once(card.picture, keep = { it.named || card.logo.isEmpty() }) { title(card) }
         }
@@ -236,9 +236,33 @@ class Art(context: Context) : Pictures {
         val high = (W.toFloat() * size.outHeight / size.outWidth).toInt().coerceIn(1, H)
         val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        c.drawBitmap(soft(file, .5f), null, RectF(0f, 0f, W.toFloat(), H.toFloat()), SMOOTH)
-        c.drawBitmap(decode(file, W, high, hardware = false), 0f, (H - high) / 2f, null)
+        val whole = decode(file, W, high, hardware = false)
+        c.drawBitmap(onward(whole), null, RectF(0f, 0f, W.toFloat(), H.toFloat()), SMOOTH)
+        c.drawBitmap(whole, 0f, (H - high) / 2f, null)
         return Drawn(fast(out), named = true)
+    }
+
+    /** [wide] isn't as tall as a card, and cutting its ends off could cut its name. So its own edges go on above and below it, turned over and softened. */
+    private fun onward(wide: Bitmap): Bitmap {
+        val w = W / 4
+        val h = H / 4
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val high = wide.height / 4f
+        val top = (h - high) / 2f
+        val to = RectF(0f, 0f, w.toFloat(), high)
+        for (n in -1..1) {
+            val was = c.save()
+            c.translate(0f, top + n * high)
+            if (n != 0) c.scale(1f, -1f, 0f, high / 2f)
+            c.drawBitmap(wide, null, to, SMOOTH)
+            c.restoreToCount(was)
+        }
+        val pixels = IntArray(w * h)
+        out.getPixels(pixels, 0, w, 0, 0, w, h)
+        Blur.soften(pixels, w, h, 2, .8f)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
     }
 
     private fun tall(file: File) = BitmapFactory.Options().apply { inJustDecodeBounds = true }.let { BitmapFactory.decodeFile(file.path, it); it.outHeight > it.outWidth }
@@ -542,7 +566,7 @@ class Apps(private val context: Context) {
                 .filter { it.packageName != context.packageName && seen.add(it.packageName) }
                 .map {
                     val name = it.loadLabel(pm).toString()
-                    Card("app:" + it.packageName, CardKind.APP, name, "App", hint = "OK opens it. Hold OK to move it or take it off.", big = name,
+                    Card("app:" + it.packageName, CardKind.APP, name, "App", hint = "[OK] Open   Hold [OK] Options", big = name,
                         target = android.content.ComponentName(it.packageName, it.name).flattenToShortString()).let { c -> if (worn.isEmpty()) c else c.copy(art = Hub.packs.face(worn, c)) }
                 }
             Hub.main.post { if (worn == pack) { found = cards; publish() } }
@@ -645,7 +669,7 @@ class Apps(private val context: Context) {
     companion object {
         private const val PLAIN = "own"
         /** Always last on the row. */
-        val CHOOSE = Card("apps:choose", CardKind.LINK, "Choose apps", "Apps", "Pick which apps are on this row", "OK opens the list", big = "Choose apps", colour = 0xFF1B2F4A.toInt(), target = "harbour:apps")
+        val CHOOSE = Card("apps:choose", CardKind.LINK, "Choose apps", "Apps", "For this row", "[OK] Choose", big = "Choose apps", colour = 0xFF1B2F4A.toInt(), target = "harbour:apps")
     }
 }
 

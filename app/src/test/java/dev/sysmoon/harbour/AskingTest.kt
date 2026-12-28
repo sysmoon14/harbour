@@ -440,7 +440,7 @@ class AskingTest {
         microphone(); repeat(7) { key(up) }; key(ok); val was = browse.text; repeat(7) { key(down) }
         key(ok); looper.idle(); ear.triggerOnReadyForSpeech(Bundle()); ear.triggerOnError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT); looper.idle()
         assertNull(lit); assertEquals(was, browse.text); assertTrue(told, told.startsWith("I didn't catch that"))
-        key(ok); looper.idle(); ear.triggerOnError(SpeechRecognizer.ERROR_CLIENT); looper.idle(); assertEquals("This TV's voice search isn't working", told)
+        key(ok); looper.idle(); ear.triggerOnError(SpeechRecognizer.ERROR_CLIENT); looper.idle(); assertEquals("Voice search isn't working", told)
         // Something that never answers doesn't leave it lit for good.
         key(ok); looper.idle(); assertEquals("One moment", lit); looper.idleFor(Duration.ofSeconds(7)); assertNull(lit); assertTrue(told, told.startsWith("The microphone didn't start"))
         // Still letting go of the last time: once more, by itself.
@@ -464,7 +464,7 @@ class AskingTest {
         key(ok); looper.idle(); assertTrue("not before it may", none === ShadowSpeechRecognizer.getLatestSpeechRecognizer())
         val ask = shadowOf(a).lastRequestedPermission; assertEquals(listOf(Manifest.permission.RECORD_AUDIO), ask.requestedPermissions.toList())
         a.onRequestPermissionsResult(ask.requestCode, ask.requestedPermissions, intArrayOf(PackageManager.PERMISSION_DENIED)); looper.idle()
-        assertNull(lit); assertTrue(told, "microphone is switched off" in told)
+        assertNull(lit); assertTrue(told, "microphone is off" in told)
         a.onRequestPermissionsResult(ask.requestCode, ask.requestedPermissions, intArrayOf(PackageManager.PERMISSION_GRANTED)); looper.idle(); assertEquals("One moment", lit)
     }
 
@@ -527,7 +527,7 @@ class AskingTest {
         assertTrue("the list stays", list.open)
         shot("b1-later")
         until("the card has a bell") { channel().mark == Sign.BELL }
-        key(back); assertTrue(channel().meta, "City v Rovers at " in channel().meta)
+        key(back); assertFalse("said once, as it's next", "City v Rovers" in channel().meta); assertTrue(channel().hint, channel().hint.endsWith(": City v Rovers"))
         looper.idleFor(Duration.ofSeconds(1)); shot("b2-afterwards")
         // The same again takes it off.
         key(ok, holdMs = 700); until("the rest") { list.count == 6 }; key(ok); until("taken off") { bells.isEmpty() }

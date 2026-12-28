@@ -225,7 +225,7 @@ class LibraryScreensTest {
     @Test fun `from the home screen, through the films, and back`() = start {
         val row = Hub.shelves[Hub.LIBRARY]
         assertEquals(listOf("New films", "Collections", "Crime"), row.map { it.title })
-        assertEquals("62 films, 17 shows and 3 collections", row[0].cards[0].meta); assertEquals("62 titles" to "See them all", row[0].cards.last().let { it.meta to it.title })
+        assertEquals("62 films, 17 shows and 3 collections", row[0].cards[0].meta); assertEquals("62 titles" to "See all", row[0].cards.last().let { it.meta to it.title })
         assertEquals("Rainy days", row[1].cards[0].title); assertEquals("nothing more to see", CardKind.TITLE, row[2].cards.last().kind)
         assertEquals("the first title, not the card before it", 1, nav.card); shot("lib-home-row")
         go(left); shot("lib-home-door"); go(ok); assertTrue(page.open)

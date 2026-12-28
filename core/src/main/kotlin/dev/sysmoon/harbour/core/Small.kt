@@ -38,8 +38,11 @@ object Small {
         CardKind.LINK, CardKind.INPUT, CardKind.WISH, CardKind.MATCH -> card.meta
     }
 
-    /** True when the card's hint is about the OK button, which is then drawn rather than written. */
-    fun presses(card: Card) = card.hint.startsWith("OK ")
+    /** True when the card's hint is about the OK button. */
+    fun presses(card: Card) = card.hint.startsWith("[OK] ")
+
+    /** The whole of it, with the button. */
+    fun hint(card: Card): String = if (presses(card)) "[OK] ${does(card)}" else card.hint
 
     fun does(card: Card): String = if (!presses(card)) card.hint else when (card.kind) {
         CardKind.TITLE -> if (card.silo?.type == "movie") "Have a look" else "See the episodes"
@@ -47,14 +50,7 @@ object Small {
         CardKind.COLLECTION -> "Look inside"
         CardKind.APP -> "Open"
         CardKind.GAME -> if (card.now.isEmpty()) "Play" else "Keep playing"
-        CardKind.LINK, CardKind.INPUT, CardKind.WISH, CardKind.MATCH -> plainly(card.hint.removePrefix("OK "))
-    }
-
-    /** "tells you more" is what OK does, so on the button it's "Tell me more". */
-    private fun plainly(does: String): String {
-        val verb = does.substringBefore(' ')
-        val bare = if (verb.endsWith("ches")) verb.dropLast(2) else verb.removeSuffix("s")
-        return (bare + does.removePrefix(verb)).replace(" you ", " me ").replaceFirstChar(Char::uppercase)
+        CardKind.LINK, CardKind.INPUT, CardKind.WISH, CardKind.MATCH -> card.hint.substringBefore(Prompt.GAP).removePrefix("[OK] ")
     }
 
     fun left(seconds: Double): String {

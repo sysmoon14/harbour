@@ -107,8 +107,8 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
                 "phone" -> { chooser.close(); phone() }
                 "matches" -> { Hub.live.matchRow = !Hub.live.matchRow; chooser.update(rows()) }
                 "behind" -> { Live.on = !Live.on; previews(); chooser.update(rows()) }
-                "bells" -> chooser.show(BELLS, "Reminders", "OK takes one off", Chooser.Shape.LIST, known?.bells.orEmpty().ifEmpty { NO_BELLS })
-                "hidden" -> chooser.show(HIDDEN, "Hidden channels", "OK brings one back", Chooser.Shape.LIST, known?.hidden.orEmpty())
+                "bells" -> chooser.show(BELLS, "Reminders", "[OK] Remove", Chooser.Shape.LIST, known?.bells.orEmpty().ifEmpty { NO_BELLS })
+                "hidden" -> chooser.show(HIDDEN, "Hidden channels", "[OK] Bring back", Chooser.Shape.LIST, known?.hidden.orEmpty())
                 "idle" -> known?.let { k ->
                     // It can have been set to something else from a phone.
                     val next = if (by > 0) HOURS.firstOrNull { it > k.idle } ?: 0 else if (k.idle == 0) HOURS.last() else HOURS.lastOrNull { it < k.idle } ?: 0
@@ -116,7 +116,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
                     chooser.update(rows())
                     work { askAfter(next) }
                 }
-                "again" -> { say("Downloading. It takes a minute or so."); work { again() } }
+                "again" -> { say("Downloading, about a minute"); work { again() } }
                 else -> choice.id.removePrefix("list:").toLongOrNull()?.let { id -> say("Downloading ${choice.label}"); work { again(id) } }
             }
             BELLS -> if (choice.id.isNotEmpty()) {
@@ -158,7 +158,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
         private val MINE = setOf(TOP, BELLS, HIDDEN)
         private const val RULE = "rule:"
         private val HOURS = listOf(1, 2, 3, 4, 6, 8)
-        private val NO_BELLS = listOf(Choice("", "No reminders are set", "Hold OK on a programme in the guide"))
+        private val NO_BELLS = listOf(Choice("", "No reminders are set", "Set them in the guide"))
         private val NONE_HIDDEN = listOf(Choice("", "Nothing is hidden"))
     }
 }

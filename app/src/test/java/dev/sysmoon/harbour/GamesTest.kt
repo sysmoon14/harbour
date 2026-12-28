@@ -274,7 +274,7 @@ class GamesTest : GamesCase() {
         home()
         assertEquals(false, Hub.games.awake)
         assertEquals(5, Hub.cards(Hub.GAMES).size)
-        assertEquals("OK wakes Apollo and plays it", Hub.cards(Hub.GAMES).first().hint)
+        assertEquals("[OK] Wake and play", Hub.cards(Hub.GAMES).first().hint)
         assertTrue(woken.isEmpty())
         key(above, above, down, right, right, right, down, right, right, right, right, ok)
         assertEquals(GameSettings.TOP, list.kind); shot("games-pc")
@@ -346,9 +346,9 @@ class GamesTest : GamesCase() {
     @Test fun `with the plugin on the PC there's everything in Steam, but nothing it hides`() {
         library()
         val rows = Hub.shelves[Hub.GAMES]
-        assertEquals(listOf("Played lately", "Ready to play", "Play together", "Also on Apollo"), rows.map { it.title })
-        assertEquals(listOf("All the games", "Dota 2", "Mario Kart World", "Apollo"), rows[0].cards.map { it.title })
-        assertEquals("25 games, 10 of them on Apollo", rows[0].cards[0].meta)
+        assertEquals(listOf("Recently played", "Ready to play", "Play together", "Also on Apollo"), rows.map { it.title })
+        assertEquals(listOf("All 25 games", "Dota 2", "Mario Kart World", "Apollo"), rows[0].cards.map { it.title })
+        assertEquals("10 installed on Apollo", rows[0].cards[0].meta)
         assertTrue(Hub.games.all.none { it.title == "Not For You" })
         toGames(); land("its pictures"); looper.idleFor(Duration.ofSeconds(3)); shot("games-library")
         // Its own hero is behind it, and its lettering is up as it opens.
@@ -368,7 +368,7 @@ class GamesTest : GamesCase() {
             listOf(GameSet("To finish", setOf("1942280", "570")), GameSet("Old ones", (5000 until 5030).map { "$it" }.toSet())))
         home(); until("Steam's games are here") { Hub.games.games.size == 55 }
         val rows = Hub.shelves[Hub.GAMES]
-        assertEquals(listOf("Played lately", "Ready to play", "Play together", "To finish", "Old ones", "Also on Apollo"), rows.map { it.title })
+        assertEquals(listOf("Recently played", "Ready to play", "Play together", "To finish", "Old ones", "Also on Apollo"), rows.map { it.title })
         assertEquals(listOf("Dota 2", "Brotato"), rows[3].cards.map { it.title })
         toGames(); key(down, down, down); looper.idleFor(Duration.ofSeconds(1)); shot("games-collection")
         key(down); repeat(24) { key(right) }; key(ok)
@@ -394,7 +394,7 @@ class GamesTest : GamesCase() {
         assertTrue(about.open)
         until("what it's about") { about.now!!.about?.overview?.isNotEmpty() == true }
         assertEquals("Brotato", about.now!!.card.title)
-        assertEquals(listOf("shop"), about.now!!.buttons.map { it.id }); assertEquals("Not on Apollo", about.now!!.going)
+        assertEquals(listOf("shop"), about.now!!.buttons.map { it.id }); assertEquals("Not installed", about.now!!.going)
         shot("games-about-gone")
         assertNull(sent())
         key(ok); assertEquals("Steam itself, to put it there", 9, sent()!!.getIntExtra("game", 0))
@@ -404,12 +404,12 @@ class GamesTest : GamesCase() {
         shelf(); steam.taken = mapOf("570" to "Alex"); home()
         until("Steam has said so") { Hub.cards(Hub.GAMES).any { it.now == "In use" } }
         val c = Hub.cards(Hub.GAMES).first { it.title == "Dota 2" }
-        assertTrue(c.meta, c.meta.startsWith("Alex is playing it"))
+        assertTrue(c.meta, c.meta.startsWith("Alex is playing"))
         toGames(); key(ok)
         val about = find(DetailsPage::class.java)
         assertTrue("it says why, rather than starting it", about.open); assertNull(sent())
         until("what it's about") { about.now!!.about?.overview?.isNotEmpty() == true }
-        assertEquals(listOf("ask", "play", "looks"), about.now!!.buttons.map { it.id }); assertEquals("Alex is playing it", about.now!!.going)
+        assertEquals(listOf("ask", "play", "looks"), about.now!!.buttons.map { it.id }); assertEquals("Alex is playing", about.now!!.going)
         looper.idleFor(Duration.ofSeconds(3)); shot("games-about-taken")
         // They've finished.
         steam.taken = emptyMap()
@@ -429,7 +429,7 @@ class GamesTest : GamesCase() {
         assertTrue("it isn't on any shelf", Hub.shelves[Hub.GAMES].none { r -> r.cards.any { it.title == "Terraria" } })
         a.javaClass.getDeclaredMethod("look", dev.sysmoon.harbour.core.Card::class.java).apply { isAccessible = true }.invoke(a, c)
         val about = find(DetailsPage::class.java)
-        until("its page") { about.open && about.now!!.going == "Somebody else in the family is playing it" }
+        until("its page") { about.open && about.now!!.going == "Somebody else in the family is playing" }
         steam.taken = emptyMap()
         Hub.games.refresh(now = true)
         until("it's free") { about.now!!.going == "" && about.now!!.buttons.first().id == "play" }
@@ -451,7 +451,7 @@ class GamesTest : GamesCase() {
         home(had = false); until("it's here") { Hub.games.games.size == 25 }
         until("it's asleep") { Hub.games.awake == false }
         assertTrue(steam.asked.isEmpty())
-        assertEquals("OK wakes Apollo and plays it", Hub.cards(Hub.GAMES).first { it.title == "Dota 2" }.hint)
+        assertEquals("[OK] Wake and play", Hub.cards(Hub.GAMES).first { it.title == "Dota 2" }.hint)
         pc.awake = true; steam.there = false
         repeat(6) { n -> Hub.games.refresh(now = true); until("it has answered") { !Hub.games.javaClass.getDeclaredField("asking").apply { isAccessible = true }.getBoolean(Hub.games) }; if (n == 0) assertEquals("it may only be starting", 25, Hub.games.games.size) }
         assertEquals(11, Hub.games.games.size)
@@ -521,7 +521,7 @@ class GameScreenTest : GamesCase() {
         assertEquals("the PC knows how many before the game does", 2, pc.wish!!.pads)
         assertEquals(1920 to 1080, pc.wish!!.width to pc.wish!!.height)
         assertEquals(listOf(0, 1), ShadowBridge.arrived.sorted())
-        until("it says how many there are") { toast.startsWith("2 controllers are playing.") }
+        until("it says how many there are") { toast.startsWith("2 controllers. ") }
         shot("game-starting")
         seen(); assertFalse(curtain.up)
         a.dispatchKeyEvent(Pads.key(12, KeyEvent.KEYCODE_BUTTON_A, true)); a.dispatchKeyEvent(Pads.key(11, KeyEvent.KEYCODE_BUTTON_B, true))
@@ -534,7 +534,7 @@ class GameScreenTest : GamesCase() {
         assertEquals(ControllerPacket.X_FLAG, last(2).buttons); assertEquals("Player 3 joined", toast)
         assertFalse(a.isFinishing)
         Pads.unplug(11)
-        assertEquals("Player 2's controller has gone", toast)
+        assertEquals("Player 2 left", toast)
     }
 
     @Test fun `the remote's Back is the menu, and nothing pressed in it reaches the game`() {
@@ -577,9 +577,31 @@ class GameScreenTest : GamesCase() {
         assertFalse(Line.playing)
     }
 
+    @Test fun `a Shield doesn't get to make Home of a controller's own button in a game`() {
+        Pads.plug(11); Pads.plug(12)
+        val service = Robolectric.setupService(RemoteService::class.java)
+        val hears = RemoteService::class.java.getDeclaredMethod("onKeyEvent", KeyEvent::class.java).apply { isAccessible = true }
+        fun press(pad: Int, down: Boolean, code: Int = KeyEvent.KEYCODE_BUTTON_MODE) = hears.invoke(service, Pads.key(pad, code, down)) as Boolean
+        // With nothing on, the TV can do as it likes with it.
+        assertFalse(press(11, true)); assertFalse(press(11, false))
+        play(); playing(); seen()
+        until("the game has said it's on") { press(11, true) }
+        looper.idleFor(Duration.ofMillis(100)); assertTrue(press(11, false)); looper.idle()
+        assertEquals("a tap is Steam's", ControllerPacket.SPECIAL_BUTTON_FLAG, last(0).buttons and ControllerPacket.SPECIAL_BUTTON_FLAG); assertFalse(panel.open)
+        looper.idleFor(Duration.ofMillis(300)); assertEquals(0, last(0).buttons)
+        assertFalse("every other button goes straight there", press(11, true, KeyEvent.KEYCODE_BUTTON_A))
+        assertTrue(press(12, true)); looper.idleFor(Duration.ofSeconds(1)); assertTrue("holding it is the menu", panel.open)
+        assertTrue(press(12, false)); looper.idle(); assertTrue(panel.open)
+        assertTrue(press(12, true)); looper.idle(); assertFalse(panel.open)
+        // The end of a press goes where the start of it did, whatever has happened since.
+        at!!.pause(); surfaceGone(); at!!.stop(); until("the game has gone") { !Line.playing }
+        assertTrue(press(12, false)); assertFalse(press(12, true)); assertFalse(press(12, false))
+        assertNull("nobody went home", shadowOf(service).peekNextStartedActivity())
+    }
+
     @Test fun `it can be left running, or closed`() {
         play(); playing(); seen()
-        until("it says there's nothing to play with") { toast == "No controller is connected yet. Switch one on and it joins in." }
+        until("it says there's nothing to play with") { toast == "No controller yet. Switch one on to join." }
         key(back); pick("house")
         assertTrue(a.isFinishing)
         until("the stream has stopped") { ShadowBridge.stops == 1 }
@@ -634,7 +656,7 @@ class GameScreenTest : GamesCase() {
         den.library = SteamLibrary(listOf(SteamGame("570", 570, "Dota 2", here = true, steam = true)), emptySet(), "one")
         play(title = "Dota 2")
         until("it says so") { panel.kind == "taken" }
-        assertEquals("Alex is playing it", panel.title()); shot("game-taken")
+        assertEquals("Alex is playing", panel.title()); shot("game-taken")
         assertTrue(pc.asked.none { it.startsWith("start") })
         pick("again"); until("it's still so") { panel.kind == "taken" && panel.open && steam.asked.count { it == "now" } == 2 }
         steam.taken = emptyMap()

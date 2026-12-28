@@ -68,7 +68,7 @@ class SetupActivity : Activity() {
     override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
         if (code !in OK) return super.onKeyUp(code, e)
         when (view.picked) {
-            Button.NETWORK -> open(Settings.ACTION_WIFI_SETTINGS, "Look for Network & Internet")
+            Button.NETWORK -> open(Settings.ACTION_WIFI_SETTINGS, "Under Network & Internet")
             Button.HOME -> open(Settings.ACTION_ACCESSIBILITY_SETTINGS, "Device Preferences, then Accessibility, then Harbour")
             Button.KEEP -> { SetupPage.keep(!SetupPage.kept); view.invalidate() }
         }
@@ -141,21 +141,20 @@ private class SetupView(context: Context) : Layer(context) {
         }
         if (lost) {
             c.drawText("This TV isn't on your network yet.", 96f, 270f, words)
-            c.drawText("Connect it, and the code for your phone appears here.", 96f, 318f, quiet)
+            c.drawText("Connect it to see the code for your phone.", 96f, 318f, quiet)
         } else if (address.isNotEmpty()) {
-            c.drawText("Point your phone's camera at this.", 576f, 270f, words)
-            c.drawText("It goes straight in. Your phone needs", 576f, 318f, quiet)
-            c.drawText("to be on the same Wi-Fi.", 576f, 356f, quiet)
-            c.drawText("Or type this in its browser", 576f, 462f, quiet)
+            c.drawText("Scan this with your phone", 576f, 270f, words)
+            c.drawText("On the same Wi-Fi as this TV", 576f, 318f, quiet)
+            c.drawText("Or go to", 576f, 462f, quiet)
             c.drawText(address, 576f, 516f, big)
-            c.drawText("and then this PIN", 576f, 586f, quiet)
+            c.drawText("PIN", 576f, 586f, quiet)
             c.drawText(pin, 576f, 640f, big)
         }
         val rows = listOf(
             Triple("Home Assistant", Hub.house.ready, if (Hub.house.ready) Hub.house.room else "Lights, heating and doors"),
             Triple("Silo", Hub.silo.ready, if (Hub.silo.ready) Hub.silo.profiles.joinToString(", ") { it.name } else "Films and shows"),
-            Triple("Live TV", Hub.live.here, if (Hub.live.here) Hub.live.mine.size.let { if (it == 1) "1 favourite" else "$it favourites" } else "Your channels, from a playlist"),
-            Triple("Immich", Hub.immich.ready, if (Hub.immich.ready) "${Hub.backdrops.ready.count { it.kind == SceneKind.OWN }} photos for the screensaver" else "Your photos as the screensaver"),
+            Triple("Live TV", Hub.live.here, if (Hub.live.here) Hub.live.mine.size.let { if (it == 1) "1 favourite" else "$it favourites" } else "Your channels"),
+            Triple("Immich", Hub.immich.ready, if (Hub.immich.ready) "${Hub.backdrops.ready.count { it.kind == SceneKind.OWN }} photos" else "Your photos"),
             Triple("Home button", RemoteService.running, if (RemoteService.running) "Tap for home, hold for the room" else "Not on yet"),
         )
         rows.forEachIndexed { i, (label, ready, note) ->
@@ -171,12 +170,12 @@ private class SetupView(context: Context) : Layer(context) {
             val y = from + i * 104f
             when (b) {
                 Button.NETWORK -> button(c, b, y, "Connect to your network", "In the TV's settings")
-                Button.KEEP -> button(c, b, y, "Keep the page on after you leave this screen", if (SetupPage.kept) "On" else "Off")
+                Button.KEEP -> button(c, b, y, "Keep the page on", if (SetupPage.kept) "On" else "Off")
                 Button.HOME -> button(c, b, y, "Turn on the Home button", "In the TV's accessibility settings")
             }
         }
         val y = from + all.size * 104f + 46f
-        c.drawText(if (SetupPage.kept) "Go back to the home screen and watch your changes appear. Turn this off when you've finished." else "The page closes when you leave this screen.", 96f, y, quiet)
+        c.drawText(if (SetupPage.kept) "Turn this off when you've finished." else "The page closes when you leave.", 96f, y, quiet)
     }
 
     private fun button(c: Canvas, which: Button, y: Float, label: String, note: String) {

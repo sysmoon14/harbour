@@ -47,9 +47,9 @@ data class GameLook(
         }.getOrDefault(GameLook())
 
         fun wide(lines: Int) = lines * 16 / 9
-        fun size(lines: Int) = when (lines) { 0 -> "Whatever suits the TV"; 2160 -> "4K"; else -> "${lines}p" }
+        fun size(lines: Int) = when (lines) { 0 -> "Match the TV"; 2160 -> "4K"; else -> "${lines}p" }
         fun often(fps: Int) = "$fps frames a second"
-        fun much(mbps: Int) = if (mbps == 0) "Whatever suits it" else "Up to $mbps Mbps"
+        fun much(mbps: Int) = if (mbps == 0) "Automatic" else "Up to $mbps Mbps"
         fun sound(speakers: Int) = when (speakers) { 6 -> "5.1"; 8 -> "7.1"; else -> "Stereo" }
     }
 }
@@ -91,9 +91,9 @@ class Game(val on: PcGame?, val steam: SteamGame?, val played: Long = 0) {
 
     /** How long it has been played for, and when, as far as anybody knows. */
     fun history(now: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String {
-        val long = when { minutes <= 0 -> ""; minutes == 1 -> "a minute"; minutes < 60 -> "$minutes minutes"; minutes < 90 -> "an hour"; else -> "${"%,d".format(Locale.UK, (minutes / 60f).roundToInt())} hours" }
+        val long = when { minutes <= 0 -> ""; minutes == 1 -> "1 minute"; minutes < 60 -> "$minutes minutes"; minutes < 90 -> "1 hour"; else -> "${"%,d".format(Locale.UK, (minutes / 60f).roundToInt())} hours" }
         val last = if (played <= 0) "" else ago(Instant.ofEpochSecond(played).atZone(zone).toLocalDate(), now)
-        return if (long.isEmpty()) if (last.isEmpty()) "" else "Last played $last" else "Played for $long" + if (last.isEmpty()) "" else ", last $last"
+        return listOf(long, if (last.isEmpty()) "" else "Played $last").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
     }
 
     companion object {
@@ -142,30 +142,36 @@ class GameCards(private val pc: GamingPc, private val now: GameState, private va
         val wide = g.steam?.picture(Shot.WIDE).orEmpty()
         val tall = g.steam?.picture(Shot.COVER)?.ifEmpty { null } ?: g.on?.let(box).orEmpty()
         return Card("game:${g.key}", CardKind.GAME, g.name, pc.name,
-            meta = if (on) "Left running on ${pc.name}" else listOf(if (gone) whose(g) else if (g.ready) "" else missing(g), g.history()).filter { it.isNotEmpty() }.joinToString(" \u00b7 ").ifEmpty { "On ${pc.name}" },
-            hint = if (on) "OK goes back to it. Hold OK to close it." else if (!g.ready || gone) "OK tells you more" else if (asleep) "OK wakes ${pc.name} and plays it" else "OK plays it",
-            // Its lettering over a picture from it is best, as that's how a film looks. The others have their names on already.
-            art = if (hero.isNotEmpty() && logo.isNotEmpty()) hero else wide.ifEmpty { tall.ifEmpty { hero } }, logo = logo, tall = tall,
+            meta = if (on) "Still running on ${pc.name}" else listOf(if (gone) whose(g) else if (g.ready) "" else missing(g), g.history()).filter { it.isNotEmpty() }.joinToString(" \u00b7 ").ifEmpty { "On ${pc.name}" },
+            hint = if (on) Prompt.line("[OK] Resume", "Hold [OK] Close") else if (!g.ready || gone) "[OK] Details" else if (asleep) "[OK] Wake and play" else "[OK] Play",
+            // The one Steam has for this shape, with the name on it already. The biggest is behind it, so on the card it would only be the same again.
+            art = wide.ifEmpty { if (hero.isNotEmpty() && logo.isNotEmpty()) hero else tall.ifEmpty { hero } }, logo = logo, tall = tall, behind = hero,
             big = g.name, colour = 0xFF1B2440.toInt(), target = if (g.ready) "${g.on!!.id}" else "", now = if (on) ON else if (gone) "In use" else "")
     }
 
     /** Why it can't be played. */
-    fun missing(g: Game) = if (g.steam?.here == true) "On ${pc.name}, but not ready to stream" else "Not on ${pc.name}"
+    fun missing(g: Game) = if (g.steam?.here == true) "Can't be streamed yet" else "Not installed"
 
     /** The last card, which is about the PC itself. */
     fun pc() = Card(PC, CardKind.LINK, pc.name, pc.name,
-        meta = if (!now.known) "It doesn't know this TV any more" else if (now.awake == null) "" else if (asleep) "Asleep" else "Awake",
-        hint = if (!now.known) "OK pairs them again" else if (asleep) "OK wakes it, or changes how games look" else "OK changes how games look",
+        meta = if (!now.known) "Not paired with this TV" else if (now.awake == null) "" else if (asleep) "Asleep" else "Awake",
+        hint = if (!now.known) "[OK] Pair again" else if (asleep) "[OK] Options" else "[OK] Settings",
         big = pc.name, colour = 0xFF1B2F4A.toInt(), target = "harbour:pc")
 
     /** How many there are, and how many of them can be played. */
     private fun held(some: List<Game>): String {
+        return listOf(many(some.size), here(some)).filter { it.isNotEmpty() }.joinToString(", ")
+    }
+
+    /** Nothing when it's all of them. */
+    private fun here(some: List<Game>): String {
         val ready = some.count { it.ready }
-        return many(some.size) + if (ready < some.size) ", ${if (ready == 0) "none" else "%,d".format(Locale.UK, ready)} of them on ${pc.name}" else ""
+        return if (ready == some.size) "" else "${if (ready == 0) "none" else "%,d".format(Locale.UK, ready)} installed on ${pc.name}"
     }
 
     private fun door(all: List<Game>): Card {
-        return Card(ALL, CardKind.LINK, "All the games", pc.name, held(all), "OK opens it", big = "All ${many(all.size)}", colour = 0xFF1B2F4A.toInt())
+        val name = "All ${many(all.size)}"
+        return Card(ALL, CardKind.LINK, name, pc.name, here(all).replaceFirstChar { it.uppercase() }, "[OK] Open", big = name, colour = 0xFF1B2F4A.toInt())
     }
 
     /**
@@ -182,15 +188,15 @@ class GameCards(private val pc: GamingPc, private val now: GameState, private va
         val first = lately.filter { it.ready }.take(LATELY)
         val rest = ready - first.toSet()
         val couch = ready.filter { it.steam?.couch == true }.sortedByDescending { it.played }
-        val more = Card(READY, CardKind.LINK, "See them all", pc.name, "${many(ready.size)} on ${pc.name}", "OK opens it", big = "See them all", colour = 0xFF1B2F4A.toInt())
+        val more = Card(READY, CardKind.LINK, "See all", pc.name, "${many(ready.size)} on ${pc.name}", "[OK] Open", big = "See all", colour = 0xFF1B2F4A.toInt())
         fun row(id: String, title: String, some: List<Card>) = if (some.isEmpty()) null else Row("games:$id", title, some)
         // What can be played comes first, in the order it was played, and then the rest from A to Z.
         val made = sets.mapNotNull { s ->
             val its = all.filter { it.key in s.games }.sortedWith(compareBy<Game> { !it.ready }.thenByDescending { if (it.ready) it.played else 0 })
-            row("in:${s.name}", s.name, its.take(ROWFUL).map(::card) + if (its.size > ROWFUL) listOf(Card("$IN${s.name}", CardKind.LINK, "See them all", pc.name, held(its), "OK opens it", big = s.name, colour = 0xFF1B2F4A.toInt(), target = s.name)) else emptyList())
+            row("in:${s.name}", s.name, its.take(ROWFUL).map(::card) + if (its.size > ROWFUL) listOf(Card("$IN${s.name}", CardKind.LINK, "See all", pc.name, held(its), "[OK] Open", big = s.name, colour = 0xFF1B2F4A.toInt(), target = s.name)) else emptyList())
         }
         return listOfNotNull(
-            Row("games:lately", if (first.isEmpty()) "" else "Played lately", listOf(door(all)) + first.map(::card) + pc()),
+            Row("games:lately", if (first.isEmpty()) "" else "Recently played", listOf(door(all)) + first.map(::card) + pc()),
             row("ready", "Ready to play", rest.take(ROWFUL).map(::card) + if (rest.size > ROWFUL) listOf(more) else emptyList()),
             row("couch", "Play together", if (couch.size < 2) emptyList() else couch.take(ROWFUL).map(::card)),
             *made.toTypedArray(),
@@ -206,7 +212,7 @@ class GameCards(private val pc: GamingPc, private val now: GameState, private va
         const val IN = "games:in:"
         const val ON = "Playing now"
         /** Why it can't be played, when [who] has the last copy. */
-        fun taken(who: String) = "${who.ifEmpty { "Somebody else in the family" }} is playing it"
+        fun taken(who: String) = "${who.ifEmpty { "Somebody else in the family" }} is playing"
         /** No more than this, and they're all in one row. */
         private const val FEW = 16
         private const val LATELY = 12

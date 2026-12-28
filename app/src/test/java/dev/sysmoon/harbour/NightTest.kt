@@ -506,7 +506,7 @@ class NightTest {
 
     @Test fun `there's no way into the settings from a child's profile`() {
         child()
-        Hub.put(Hub.APPS, listOf(Card("app:Silo", CardKind.APP, "Silo", "App", hint = "OK opens it", big = "Silo", target = "Silo/.Main")), save = false)
+        Hub.put(Hub.APPS, listOf(Card("app:Silo", CardKind.APP, "Silo", "App", hint = "[OK] Open", big = "Silo", target = "Silo/.Main")), save = false)
         val c = home(); val a = c.get(); val root = a.window.decorView
         val top = find(root, dev.sysmoon.harbour.ui.TopBar::class.java)
         fun tops(): Set<Int> { a.key(back, back); a.key(up, up, up); return List(6) { top.focused.also { a.key(right) } }.toSet() }
@@ -595,7 +595,7 @@ class NightTest {
         child()
         fun channels() = Hub.put(Hub.LIVE, listOf(Card("live:1", CardKind.CHANNEL, "Bravo", "Live TV", now = "The Big Garden", progress = .4f, big = "Bravo")), save = false)
         channels()
-        Hub.put(Hub.APPS, listOf("Silo", "iPlayer").map { Card("app:$it", CardKind.APP, it, "App", hint = "OK opens it", big = it, target = "$it/.Main") }, save = false)
+        Hub.put(Hub.APPS, listOf("Silo", "iPlayer").map { Card("app:$it", CardKind.APP, it, "App", hint = "[OK] Open", big = it, target = "$it/.Main") }, save = false)
         val c = home(); val a = c.get(); val root = a.window.decorView
         val behind = find(root, Backdrop::class.java)
         until("the house") { Hub.house.weather != null && Hub.chips.size == 2 && Hub.chips.none { it.value.isEmpty() } }
@@ -1136,7 +1136,7 @@ class NightTest {
         Hub.silo.choose("kids"); looper.idle()
         assertEquals("theirs is still the one everyone had", listOf("Netflix", "Plex", "Choose apps"), row())
         looper.idleFor(Duration.ofSeconds(1)); a.key(right, right, ok); shot(root, "p5-choose")
-        assertTrue(find(root, Chooser::class.java).let { ch -> Chooser::class.java.declaredFields.any { f -> f.isAccessible = true; (f.get(ch) as? String)?.contains("These are for Kids") == true } })
+        assertTrue(find(root, Chooser::class.java).let { ch -> Chooser::class.java.declaredFields.any { f -> f.isAccessible = true; (f.get(ch) as? String)?.contains("For Kids") == true } })
         a.key(right, ok); assertEquals(listOf("Netflix", "Choose apps"), row()); a.key(back)
         Hub.silo.choose("ana"); looper.idle(); assertEquals(listOf("Plex", "Choose apps"), row())
         Hub.silo.choose("kids"); looper.idle(); assertEquals(listOf("Netflix", "Choose apps"), row())
@@ -1162,7 +1162,7 @@ class NightTest {
         pack("a.pack", "zebra", "youtube", "never_made", "youtube_kids", "apple_tv", "bbc_iplayer")
         a.key(up, right, right, right, down); a.key(ok, holdMs = 700); a.key(down, down, ok); assertEquals("face", chooser(a).kind)
         val app = Hub.cards(Hub.APPS).first()
-        a.key(right); assertEquals("Every icon", chooser(a).picked!!.label); a.key(ok); assertTrue(browse.open); assertFalse(chooser(a).open)
+        a.key(right); assertEquals("All icons", chooser(a).picked!!.label); a.key(ok); assertTrue(browse.open); assertFalse(chooser(a).open)
         until("all of them, by name") { found() == listOf("apple tv", "bbc iplayer", "youtube", "youtube kids", "zebra") }
         shot(root, "p6-icons")
         for (l in "you") a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.keyCodeFromString("KEYCODE_" + l.uppercase())))

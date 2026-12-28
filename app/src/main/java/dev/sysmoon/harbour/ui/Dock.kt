@@ -16,6 +16,7 @@ import dev.sysmoon.harbour.core.Chip
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.House
 import dev.sysmoon.harbour.core.PanelNav
+import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Say
 import dev.sysmoon.harbour.core.railStart
 import dev.sysmoon.harbour.link.Stills
@@ -218,7 +219,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
             chip.menu.isNotEmpty() && (!long || chip.dial == null) -> { choosing = chip.entity; message = ""; nav.reset(); lay() }
             chip.dial != null && (long || call == null) -> turning = chip.entity
             call == null -> say("${chip.label}: ${chip.value}")
-            call.hold && !long -> say("Hold OK to ${if (call.service == "open_cover") "open" else "close"} it")
+            call.hold && !long -> say("Hold [OK] ${if (call.service == "open_cover") "Open" else "Close"}")
             else -> Hub.house.press(chip, ::noAnswer)
         }
         invalidate()
@@ -254,18 +255,18 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
 
     private fun help(): String {
         if (message.isNotEmpty()) return message
-        if (turning != null) return "Left and right change it. OK when you're done."
-        chosen?.let { return it.note.ifEmpty { if (chip()?.dial != null) "OK changes the temperature" else "OK chooses. Back leaves it as it is." } }
-        if (nav.camera >= 0) return "OK opens it full screen"
+        if (turning != null) return "[Left][Right] Change   [OK] Done"
+        chosen?.let { return it.note.ifEmpty { if (chip()?.dial != null) "[OK] Temperature" else "[OK] Choose   [Back] Cancel" } }
+        if (nav.camera >= 0) return "[OK] Full screen"
         val chip = chip() ?: return ""
         val call = chip.call
         return when {
-            call?.hold == true -> "Hold OK to ${if (call.service == "open_cover") "open" else "close"} it"
-            chip.dial != null && call != null -> "OK turns it ${if (chip.lit) "off" else "on"}. Hold OK to dim."
-            chip.menu.isNotEmpty() -> chip.note + (if (chip.note.isEmpty()) "" else "  \u00b7  ") + "OK for " + (if (chip.menu.any { "Boost" in it.label }) "boost and more" else "more") + if (chip.dial == null) "" else ". Hold OK for the temperature."
-            chip.dial != null -> "OK to change the temperature"
-            call?.domain == "scene" || call?.domain == "script" -> "OK runs it"
-            call != null -> "OK turns it ${if (chip.lit) "off" else "on"}"
+            call?.hold == true -> "Hold [OK] ${if (call.service == "open_cover") "Open" else "Close"}"
+            chip.dial != null && call != null -> "[OK] Turn ${if (chip.lit) "off" else "on"}   Hold [OK] Dim"
+            chip.menu.isNotEmpty() -> Prompt.line(chip.note, if (chip.menu.any { "Boost" in it.label }) "[OK] Boost" else "[OK] More", if (chip.dial == null) "" else "Hold [OK] Temperature")
+            chip.dial != null -> "[OK] Temperature"
+            call?.domain == "scene" || call?.domain == "script" -> "[OK] Run"
+            call != null -> "[OK] Turn ${if (chip.lit) "off" else "on"}"
             else -> ""
         }
     }
@@ -380,7 +381,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         c.drawText(heading, PAD, 60f, title)
         if (!there) { value.color = Kit.MUTED; c.drawText(note, PAD, 130f, value); return }
         hint.color = if (message.isNotEmpty() || turning != null) Kit.gold else Kit.MUTED
-        c.drawText(Kit.cut(help(), hint, RIGHT - LEFT - 2 * PAD - title.measureText(heading) - 40f), RIGHT - LEFT - PAD, 58f, hint)
+        Prompts.draw(c, Prompts.cut(help(), hint, RIGHT - LEFT - 2 * PAD - title.measureText(heading) - 40f), RIGHT - LEFT - PAD, 58f, hint)
         tiles.forEachIndexed { i, tile -> tile(c, i, tile) }
         if (showCameras) cameras(c)
     }
@@ -455,7 +456,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
                 // It only looks when asked, so the picture says how old it is.
                 below.textSize = 24f
                 below.color = 0xFFD5DDE6.toInt()
-                c.drawText(if (picture == null) "OK for a picture" else view.taken, W - 24f, VIEW - 24f, below)
+                Prompts.draw(c, if (picture == null) "[OK] Picture" else view.taken, W - 24f, VIEW - 24f, below)
                 below.textSize = 26f
                 below.color = Kit.MUTED
             }

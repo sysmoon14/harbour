@@ -102,16 +102,16 @@ class Corner(context: Context) : Layer(context) {
         val h = heat.step()
         Nook.HOME.draw(c, name, through, picture = true, lit = h)
         val n = note.step()
-        if (h > 0f) say(c, "OK for the whole screen. Back stops it.", h) else if (n > 0f) say(c, last, n)
+        if (h > 0f) say(c, "[OK] Full screen   [Back] Stop", h) else if (n > 0f) say(c, last, n)
     }
 
     /** On something dark, as there could be anything behind it. */
     private fun say(c: Canvas, what: String, seen: Float) {
         plate.color = 0xFF08101D.toInt()
         plate.alpha = (0xD9 * seen).toInt()
-        c.drawRoundRect(1344f, 432f, 1344f + soft.measureText(what) + 32f, 476f, 22f, 22f, plate)
+        c.drawRoundRect(1344f, 432f, 1344f + Prompts.width(what, soft) + 32f, 476f, 22f, 22f, plate)
         soft.alpha = (255 * seen).toInt()
-        c.drawText(what, 1360f, 462f, soft)
+        Prompts.draw(c, what, 1360f, 463f, soft)
     }
 }
 

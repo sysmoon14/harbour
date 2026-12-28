@@ -101,7 +101,7 @@ class FadesTest {
 
     /** Android draws again whatever is under a layer that changes, so those on the home screen keep to their own part of it, and are cut off at its edge. */
     @Test fun `a layer that keeps to its own part of the screen has room for everything it draws`() {
-        val long = Card("a", CardKind.TITLE, "The Extraordinarily Long and Winding Journey of the Lighthouse Keeper's Youngest Daughter", "Silo", "2021 \u00b7 1 h 36 min \u00b7 PG", "OK plays it. Hold OK for more.", progress = .4f, quality = listOf("4K", "Dolby Vision", "Atmos"))
+        val long = Card("a", CardKind.TITLE, "The Extraordinarily Long and Winding Journey of the Lighthouse Keeper's Youngest Daughter", "Silo", "2021 \u00b7 1 h 36 min \u00b7 PG", "[OK] Play   Hold [OK] More", progress = .4f, quality = listOf("4K", "Dolby Vision", "Atmos"))
         val short = long.copy(id = "b", title = "Bluey", now = "Bluey gets by", mark = Sign.ASKED)
         val rows = listOf(long, short, long.copy(id = "c", kind = CardKind.CHANNEL, big = "BBC One"), long.copy(id = "d", kind = CardKind.WISH, mark = Sign.WANT), long.copy(id = "e", kind = CardKind.INPUT))
         fun part(what: String, layer: Layer, part: IntRange) {
@@ -130,7 +130,7 @@ class FadesTest {
     }
 
     @Test fun `one title fades into the next, and one that only changes doesn't`() {
-        val one = Card("a", CardKind.TITLE, "One", "Silo", "2021", "OK plays it"); val two = one.copy(id = "b", title = "Another")
+        val one = Card("a", CardKind.TITLE, "One", "Silo", "2021", "[OK] Play"); val two = one.copy(id = "b", title = "Another")
         val words = Headline(a, Shown()).apply { layout(0, 200, 1920, 700); show(one) }
         fun now() = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).also { words.draw(Canvas(it).apply { translate(0f, 200f) }) }
         val first = now()

@@ -10,6 +10,7 @@ import dev.sysmoon.harbour.core.GuideWords
 import dev.sysmoon.harbour.core.Lead
 import dev.sysmoon.harbour.core.Line
 import dev.sysmoon.harbour.core.Match
+import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.link.Fixtures
 
 /** The football: matches by competition, and for each one the channels that have it. */
@@ -98,24 +99,25 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
         val here = nav.tabs.getOrNull(nav.tab)?.id
         return when {
             m != null && m.state == Match.State.OFF -> ""
-            m != null && nav.looking -> "Seeing which of your channels have it"
+            m != null && nav.looking -> "Checking your channels"
             m != null && m.state == Match.State.OVER -> "This match is over"
-            m != null && m.state == Match.State.ON -> "None of your channels say they have this match"
-            m != null -> "None of your channels say they have it yet. Many only do on the day."
-            !desk.here -> if (desk.waiting) "Getting the matches" else "No competitions are followed yet. Choose some in Harbour\u2019s settings on your phone, under Live TV."
-            here == FootballNav.CLUBS && nav.club == null -> if (desk.clubless) "The list of clubs won\u2019t come just now. Try again in a minute." else "Getting the clubs"
+            m != null && m.state == Match.State.ON -> "Not on your channels"
+            m != null -> "Not on your channels yet. Check on the day."
+            !desk.here -> if (desk.waiting) "Getting the matches" else "No competitions yet. Choose some on your phone, under Live TV."
+            here == FootballNav.CLUBS && nav.club == null -> if (desk.clubless) "Couldn\u2019t get the clubs. Try again." else "Getting the clubs"
             desk.waiting -> "Getting the matches"
-            nav.club != null -> "There are no matches coming up in the competitions you follow"
-            here == FootballNav.MINE -> "Your teams have no matches coming up"
-            here == FootballNav.TODAY -> "There are no matches today"
-            else -> "There are no matches coming up"
+            nav.club != null -> "No matches coming up"
+            here == FootballNav.MINE -> "No matches coming up"
+            here == FootballNav.TODAY -> "No matches today"
+            else -> "No matches coming up"
         }
     }
 
     /** What the highlight is on. */
     private fun say() {
         val t = clock()
-        val does = nav.does.hint
+        // The button it's on says the rest.
+        val does = nav.does.takeIf { !nav.choosing || Prompt.GAP in it.hint }?.hint.orEmpty()
         val m = nav.shown
         val lead = nav.lead
         val club = nav.pointed ?: nav.club.takeIf { m == null }
@@ -123,18 +125,18 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
             m != null -> Said(words.over(m, t), m.state == Match.State.ON, words.name(m), lead?.let { listOf(it.name, it.strength).joinToString(" \u00b7 ") } ?: words.under(m, t),
                 if (lead != null) Kit.wrap(lead.why, about, room, 1) else words.scorers(m).map { Kit.cut(it, about, room) }, does)
             club != null -> Said("Football", head = club.name, times = (nav.matches.filter { it.has(setOf(club.id)) && (it.state == Match.State.ON || it.state == Match.State.COMING && it.kickoff > t) }.minByOrNull { it.kickoff })
-                ?.let { n -> (if (n.state == Match.State.ON) "On now: " else "Next: ") + n.title + if (n.state == Match.State.ON) "" else ", " + words.whenIs(n.kickoff, t).replaceFirstChar(Char::lowercase) } ?: "No matches coming up in what you follow", does = does)
+                ?.let { n -> (if (n.state == Match.State.ON) "On now: " else "Next: ") + n.title + if (n.state == Match.State.ON) "" else ", " + words.whenIs(n.kickoff, t).replaceFirstChar(Char::lowercase) }.orEmpty(), does = does)
             else -> {
                 val games = nav.lines.filterIsInstance<Line.Game>()
                 val live = games.count { it.match.state == Match.State.ON }
                 val here = nav.tabs.getOrNull(nav.tab)
                 val old = desk.old
                 Said("Football", head = here?.name.orEmpty(), times = when {
-                        here?.id == FootballNav.CLUBS -> "Choose yours, and their matches come first"
+                        here?.id == FootballNav.CLUBS -> "Choose your teams"
                         else -> listOfNotNull(if (games.isEmpty()) null else if (games.size == 1) "1 match" else "${games.size} matches", if (live > 0) "$live on now" else null).joinToString(" \u00b7 ")
                     },
-                    about = if (old.isEmpty()) emptyList() else listOf(Kit.cut("Couldn\u2019t get the latest for ${if (old.size > 2) "${old.size} competitions" else old.joinToString(" or ") { it.name }}, so that\u2019s from earlier", about, room)),
-                    does = if (nav.lines.isEmpty()) "" else "Down to go in. Left and right for other lists.")
+                    about = if (old.isEmpty()) emptyList() else listOf(Kit.cut("Couldn\u2019t update ${if (old.size > 2) "${old.size} competitions" else old.joinToString(" or ") { it.name }}", about, room)),
+                    does = if (nav.lines.isEmpty()) "" else "[Left][Right] Change list   [Down] Matches")
             }
         })
     }

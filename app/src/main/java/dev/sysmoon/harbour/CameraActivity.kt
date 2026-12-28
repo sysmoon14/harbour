@@ -29,8 +29,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import dev.sysmoon.harbour.core.Camera
 import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.link.Stills
 import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Prompts
 import dev.sysmoon.harbour.ui.Layer
 import dev.sysmoon.harbour.ui.OK
 import dev.sysmoon.harbour.ui.direction
@@ -232,7 +234,7 @@ private class Words(context: Context) : Layer(context) {
         name = names.getOrNull(index).orEmpty()
         at = index
         of = names.size
-        hint = listOf(if (of > 1) "Left and right change camera" else "", if (live) "" else "Still pictures. OK asks for more.").filter { it.isNotEmpty() }.joinToString("  \u00b7  ")
+        hint = listOf(if (of > 1) "[Left][Right] Change camera" else "", if (live) "" else "[OK] New picture").filter { it.isNotEmpty() }.joinToString(Prompt.GAP)
         wake()
         invalidate()
     }
@@ -247,7 +249,7 @@ private class Words(context: Context) : Layer(context) {
     override fun paint(c: Canvas) {
         c.drawRect(0f, 800f, 1920f, 1080f, foot)
         c.drawText(name, 96f, if (hint.isEmpty()) 1016f else 972f, title)
-        c.drawText(hint, 96f, 1016f, small)
+        Prompts.draw(c, hint, 96f, 1016f, small)
         if (of > 1) for (i in 0 until of) {
             dot.alpha = if (i == at) 255 else 90
             c.drawCircle(1824f - (of - 1 - i) * 28f, 1007f, 7f, dot)

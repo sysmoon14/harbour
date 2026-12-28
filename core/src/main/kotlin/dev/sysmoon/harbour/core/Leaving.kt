@@ -17,16 +17,16 @@ data class Leaves(val day: LocalDate, val left: Int, val kept: Boolean) {
 
     /** A sentence about it. */
     val line: String get() = when {
-        kept -> "Kept, so it won't be deleted."
+        kept -> "Kept."
         // Scryer's next run takes it, some time in the next few hours.
         left < 0 -> "Leaves any time now."
         left == 0 -> "Leaves today."
         left == 1 -> "Leaves tomorrow."
-        else -> "Leaves in $left days, on ${Leaving.date(day)}."
+        else -> "Leaves in $left days."
     }
 
     /** The same, and what can be done about it from its card. */
-    val hint: String get() = "$line Hold OK to ${if (kept) "change your mind" else "keep it"}."
+    val hint: String get() = Prompt.line(line.removeSuffix("."), "Hold [OK] ${if (kept) "Don't keep" else "Keep"}")
 
     /** After its name, among all the others. */
     val fate: String get() = if (kept) "is staying" else "leaves ${Leaving.day(day, left)}"
@@ -91,7 +91,7 @@ object Leaving {
     }
 
     /** Over all of them at once. */
-    fun tally(all: List<Leaves>): String = all.count { it.kept }.let { "OK keeps one, and OK again lets it go. $it kept, ${all.size - it} leaving." }
+    fun tally(all: List<Leaves>): String = all.count { it.kept }.let { Prompt.line("[OK] Keep", "$it kept, ${all.size - it} leaving") }
 
     /** What there is to say at the top of the screen, if some go soon and nobody has been [told] about that day yet. The day comes with it, to be remembered. */
     fun notice(all: List<Leaver>, today: LocalDate, zone: ZoneId, told: String): Pair<Notice, String>? {
@@ -122,7 +122,7 @@ object Leaving {
      */
     fun row(all: List<Leaves>, cards: List<Card>, going: List<Card>): Row? {
         if (all.isEmpty()) return null
-        return Row(ROW, "Leaving soon", listOf(Card(ALL, CardKind.LINK, "Choose what to keep", "Scryer", summary(all), "OK shows them all, so you can tick the ones to keep.",
+        return Row(ROW, "Leaving soon", listOf(Card(ALL, CardKind.LINK, "Choose what to keep", "Scryer", summary(all), "[OK] Choose",
             big = "Go through them all", colour = 0xFF1B2F4A.toInt(), now = many(all.size))) + cards.filter { it.leaves != null }.map { card -> place(card, going) })
     }
 
@@ -166,7 +166,7 @@ object Leaving {
     fun waiting(o: JSONObject): Waiting {
         val gates = o.optJSONObject("lifecycleInstanceGates")
         if (gates != null && !gates.optBoolean("enabled", true)) return Waiting(emptyList(), "Scryer's clean-up rules are switched off")
-        if (gates?.optBoolean("actionsPaused") == true) return Waiting(emptyList(), "Scryer has paused its clean-up, so nothing is leaving")
+        if (gates?.optBoolean("actionsPaused") == true) return Waiting(emptyList(), "Scryer's clean-up is paused")
         // The same one can be waiting under two rules, and goes with the first.
         return Waiting(o.objects("lifecycleCandidates").filter { it.optString("subjectKind") == "title" && deletes(it) && ID.matches(it.optString("titleId")) }
             .mapNotNull { c -> time(c.optString("dueAt"))?.let { Due(c.getString("titleId"), c.optString("titleName"), it) } }.sortedBy { it.at }.distinctBy { it.id }, "")

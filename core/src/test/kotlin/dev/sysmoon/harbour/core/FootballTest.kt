@@ -93,7 +93,7 @@ class FootballTest {
         assertEquals(listOf("Looking for channels", "Remind me"), n.tabs.map { it.name }); assertEquals("remind", n.tabs[n.tab].id); assertEquals(FootballNav.Does.REMIND, n.does)
         n.found("another", listOf(lead("x", 90)), true); assertTrue(n.looking)
         n.found(later.id, listOf(lead("two", 60), lead("far", 95, Lead.Sort.OTHER)), false)
-        assertEquals("Watch \u00b7 far", n.tabs[0].name); assertEquals(listOf("Your UK channels", "two", "Channels from other countries", "far"), n.said())
+        assertEquals("Watch \u00b7 far", n.tabs[0].name); assertEquals(listOf("UK channels", "two", "Other countries", "far"), n.said())
         n.move(Dir.DOWN); assertEquals("two", n.lead?.id)
         n.found(later.id, listOf(lead("two", 60), lead("one", 96), lead("far", 95, Lead.Sort.OTHER)), true)
         n.found(later.id, listOf(lead("two", 60), lead("one", 91), lead("far", 95, Lead.Sort.OTHER)), true)

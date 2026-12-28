@@ -55,7 +55,7 @@ class TvTest {
     @Test fun sockets() {
         val c = Sockets.cards(listOf(Socket("hw/4", "HDMI 4", "Game Console", true), Socket("hw/1", "HDMI 1", "", false), Socket("hw/2", "HDMI 2", "hdmi 2", true)))
         assertEquals("in the TV's order", listOf("HDMI 1", "hdmi 2", "Game Console"), c.map { it.title })
-        assertEquals(listOf("Nothing on at the moment", "Switched on", "HDMI 4 \u00b7 Switched on"), c.map { it.meta })
+        assertEquals(listOf("No signal", "Switched on", "HDMI 4 \u00b7 Switched on"), c.map { it.meta })
         assertEquals("which one it is, on the card", listOf("", "On", "HDMI 4 \u00b7 On"), c.map { it.now })
         assertEquals("hw/4", c[2].target)
         assertEquals("kept for next time", c, Card.list(Card.json(c)))

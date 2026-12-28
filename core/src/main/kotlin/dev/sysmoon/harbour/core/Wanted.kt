@@ -51,23 +51,23 @@ data class Wanted(
 
     /** Where it has got to, in a few words. A percentage goes stale if the server stops hearing. */
     fun going(now: Long): String = when (state) {
-        "pending" -> "Waiting for a yes"
-        "approved" -> "Waiting its turn"
+        "pending" -> "Waiting for approval"
+        "approved" -> "In the queue"
         "processing" -> load?.takeIf { now - it.at < STALE_MS }.let {
             when (it?.phase) {
                 null -> "On its way"
-                "queued" -> "Waiting its turn"
+                "queued" -> "In the queue"
                 "paused" -> "Paused"
                 "stalled" -> "Stuck for now"
-                "importing" -> "Nearly here"
-                "import_blocked" -> "Needs a hand in Silo"
+                "importing" -> "Almost ready"
+                "import_blocked" -> "Needs attention in Silo"
                 else -> if (it.percent == null) "Downloading" else "Downloading, ${it.percent}%"
             }
         }
         "partially_available" -> "Some of it is here"
         "available" -> "Ready to watch"
-        "declined" -> "Turned down"
-        "cancelled" -> "Taken back"
+        "declined" -> "Declined"
+        "cancelled" -> "Cancelled"
         "failed" -> "It didn't work"
         else -> ""
     }
@@ -75,18 +75,18 @@ data class Wanted(
     /** Why it can't be asked for, when that isn't because somebody has. */
     val refusal: String get() = when {
         can || coming -> ""
-        reason == "quota_exceeded" -> "You've asked for as many as you can for now"
-        reason == "requests_disabled" -> "Asking is switched off in Silo"
-        reason == "already_available" -> "It's in Silo already"
-        reason == "blocked" -> "This one can't be asked for"
-        else -> "This one can't be asked for now"
+        reason == "quota_exceeded" -> "You've reached the request limit"
+        reason == "requests_disabled" -> "Requests are switched off in Silo"
+        reason == "already_available" -> "It's already in Silo"
+        reason == "blocked" -> "Can't be requested"
+        else -> "Can't be requested now"
     }
 
     /** How it looks among what a search found, or among what is on its [way]. */
     fun card(now: Long, way: Boolean = false): Card {
         val going = (if (way && series && asked.isNotEmpty() && asked.size < 4) "Series ${asked.sorted().joinToString(", ")} \u00b7 " else "") + going(now)
         return Card(id, CardKind.WISH, title, "Silo", meta = listOfNotNull(year.takeIf { it > 0 }?.toString(), going.ifEmpty { if (series) "Series" else "Film" }).joinToString(" \u00b7 "),
-            hint = "OK tells you more", art = picture(backdrop.ifEmpty { poster }, SMALL), big = title, colour = 0xFF1B2F4A.toInt(), target = "$type/$tmdb",
+            hint = "[OK] Details", art = picture(backdrop.ifEmpty { poster }, SMALL), big = title, colour = 0xFF1B2F4A.toInt(), target = "$type/$tmdb",
             progress = load?.takeIf { state == "processing" && now - it.at < STALE_MS }?.percent?.let { it / 100f } ?: -1f,
             now = if (way) going else "", mark = if (way) Sign.NONE else if (coming) Sign.ASKED else Sign.WANT)
     }

@@ -118,7 +118,7 @@ class HouseLink {
     }
 
     private fun begin() {
-        note = if (ready) "Connecting to Home Assistant" else "Lights, heating and doors go here. Connect Home Assistant in settings."
+        note = if (ready) "Connecting to Home Assistant" else "Connect Home Assistant for room controls"
         if (!ready) return Hub.changed()
         val mine = ++run
         running = true
@@ -129,7 +129,7 @@ class HouseLink {
                 val why = try { follow(mine); null } catch (e: Exception) { e }
                 if (run != mine) return@Thread
                 // Asking again with a refused token would only get this TV locked out.
-                if (why is Refused) return@Thread tell(mine, "Home Assistant refused the token. Connect it again in settings.", over = true)
+                if (why is Refused) return@Thread tell(mine, "Reconnect Home Assistant in settings", over = true)
                 tell(mine, "Home Assistant isn't answering")
                 if (System.nanoTime() - since > 60_000_000_000) pause = 1_000L
                 runCatching { Thread.sleep(pause) }
@@ -249,7 +249,7 @@ class HouseLink {
         real = chips
         known = cameras
         changed.forEach { if (ours[it]?.firm == false) ours.remove(it) }
-        note = if (chips.isEmpty() && ids.isNotEmpty()) "Home Assistant doesn't know these controls. Choose them again in settings." else ""
+        note = if (chips.isEmpty() && ids.isNotEmpty()) "Choose your controls again in settings" else ""
         show()
     }
 

@@ -134,7 +134,7 @@ class LiveLink {
 
     private fun lay(only: List<Card>) { Hub.lay(Hub.LIVE, listOf(Row("only", "", only)), save = null); keep(only) }
     /** What was on last night is no use this morning, so only your own are kept for next time, and nothing about what they're showing. */
-    private fun keep(mine: List<Card>) { val bare = mine.map { if (it.kind == CardKind.CHANNEL) it.copy(meta = "", now = "", progress = -1f, hint = "OK tunes in", mark = Sign.NONE) else it }; if (bare != saved) { saved = bare; Hub.keep(file(), listOf(Row("only", "", bare))) } }
+    private fun keep(mine: List<Card>) { val bare = mine.map { if (it.kind == CardKind.CHANNEL) it.copy(meta = "", now = "", progress = -1f, hint = "[OK] Watch", mark = Sign.NONE) else it }; if (bare != saved) { saved = bare; Hub.keep(file(), listOf(Row("only", "", bare))) } }
     /** Something has been said about the channels since they last changed hands. */
     private var heard = false
 
@@ -152,7 +152,7 @@ class LiveLink {
     /** There are channels to watch. */
     val here get() = pretend != null || own.ready
     /** What to say when there aren't. */
-    val why get() = if (own.stage == Stage.LOADING) "Your channels are downloading. It takes a minute or so." else "Live TV is starting. Try again in a moment."
+    val why get() = if (own.stage == Stage.LOADING) "Downloading your channels, about a minute" else "Live TV is starting"
     /** What's in the TV guide. */
     val guide = Listings({ telly })
     /** The football. */

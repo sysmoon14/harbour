@@ -244,7 +244,7 @@ class GameActivity : Activity() {
             h.quit()
             running = 0
         }
-        say(mine, if (running == game) "" else "Starting it on ${p.name}")
+        say(mine, if (running == game) "" else "Starting on ${p.name}")
         val wish = HowToPlay(prefs.width, prefs.height, prefs.fps, hdr, Streaming.sound(look.speakers).surroundAudioInfo, pads, plain = info.plain && !Streaming.plus(display))
         val agreed = begin(mine, h, running == game, wish, instead, patient = woken)
         tells.execute { den.played = den.played + ((den.games.firstOrNull { it.id == game }?.key ?: "$game") to System.currentTimeMillis()); Line.running(applicationContext, game) }
@@ -311,17 +311,17 @@ class GameActivity : Activity() {
         when (e) {
             is Busy -> asks.execute {
                 val other = called(e.game)
-                main.post { if (mine == turn && !gone) { curtain.busy = false; curtain.line = ""; panel.show("busy", if (e.game == 0) "Something else is running" else "$other is running", listOfNotNull(if (e.game == 0) null else Choice("other:${e.game}", "Go back to it"), Choice("instead", "Close it", "And play $title"), Choice("leave", "Not now")), lead = "On $name", about = if (e.game == 0) "Another device started it, and may still be playing it. Anything that isn't saved is lost if it's closed." else "Anything in it that isn't saved is lost if it's closed.") } }
+                main.post { if (mine == turn && !gone) { curtain.busy = false; curtain.line = ""; panel.show("busy", if (e.game == 0) "Something else is running" else "$other is running", listOfNotNull(if (e.game == 0) null else Choice("other:${e.game}", "Resume"), Choice("instead", "Close it", "And play $title"), Choice("leave", "Not now")), lead = "On $name", about = if (e.game == 0) "Another device started it. Closing it loses anything not saved." else "Closing it loses anything not saved.") } }
             }
             is Taken -> {
                 curtain.busy = false
                 curtain.line = ""
-                panel.show("taken", GameCards.taken(e.who), listOf(Choice("again", "See if it's free now"), Choice("anyway", "Try it anyway"), Choice("leave", "Not now")), about = "There isn't another copy of $title in your Steam Family. It can be played here once they've finished.")
+                panel.show("taken", GameCards.taken(e.who), listOf(Choice("again", "Check again"), Choice("anyway", "Play anyway"), Choice("leave", "Not now")), about = "Your Steam Family has no other copy.")
             }
-            is Asleep -> stuck("$name isn't answering", "It may be switched off, or on another network. Rubylight or Sunshine has to be running on it.")
-            is NotPaired -> stuck("$name doesn't know this TV", "Pair them again in Settings, under Gaming PC.", again = false)
+            is Asleep -> stuck("$name isn't answering", "Check it's on, and running Rubylight or Sunshine.")
+            is NotPaired -> stuck("$name doesn't know this TV", "Pair again in Settings, under Gaming PC.", again = false)
             is PcSaysNo -> stuck("$name wouldn't start it", e.message.orEmpty().ifEmpty { "It didn't say why." })
-            else -> stuck("That didn't work", e.message?.takeIf { it.isNotBlank() && e is IllegalStateException } ?: "$name stopped answering part way through.")
+            else -> stuck("That didn't work", e.message?.takeIf { it.isNotBlank() && e is IllegalStateException } ?: "$name stopped answering.")
         }
     }
 
@@ -433,7 +433,7 @@ class GameActivity : Activity() {
         asks.execute {
             val told = den.told
             if (told < 3) den.told = told + 1
-            main.post { if (stream === s) toast.say(if (n == 0) "No controller is connected yet. Switch one on and it joins in." else (if (n > 1) "$n controllers are playing. " else "") + if (told < 3) "Hold Guide, or press Back on the remote, for the menu." else if (n > 1) "" else return@post) }
+            main.post { if (stream === s) toast.say(if (n == 0) "No controller yet. Switch one on to join." else (if (n > 1) "$n controllers. " else "") + if (told < 3) "Hold [Home] or press [Back] for the menu" else if (n > 1) "" else return@post) }
         }
     }
     private var usb: ServiceConnection? = null
@@ -454,10 +454,10 @@ class GameActivity : Activity() {
         end()
         if (!curtain.up) curtain.show(emptyList(), solid = true)
         when (error) {
-            MoonBridge.ML_ERROR_NO_VIDEO_TRAFFIC -> stuck("No picture came", "$name answered, but nothing it sent got here. A firewall on it could be why.")
-            MoonBridge.ML_ERROR_NO_VIDEO_FRAME -> stuck("The picture never began", "The connection to $name may be too slow for it. A lower picture quality could help.")
-            MoonBridge.ML_ERROR_UNEXPECTED_EARLY_TERMINATION, MoonBridge.ML_ERROR_PROTECTED_CONTENT -> stuck("$name stopped it", "Something there couldn't show its screen. Starting it again often helps.")
-            else -> stuck("$name can't be reached", "It was there a moment ago. It may have gone to sleep.")
+            MoonBridge.ML_ERROR_NO_VIDEO_TRAFFIC -> stuck("No picture came", "Check $name\u2019s firewall.")
+            MoonBridge.ML_ERROR_NO_VIDEO_FRAME -> stuck("The picture never began", "Slow connection. Try a lower quality.")
+            MoonBridge.ML_ERROR_UNEXPECTED_EARLY_TERMINATION, MoonBridge.ML_ERROR_PROTECTED_CONTENT -> stuck("$name stopped it", "It couldn't show its screen. Try again.")
+            else -> stuck("$name can't be reached", "It may have gone to sleep.")
         }
     }
 
@@ -466,7 +466,7 @@ class GameActivity : Activity() {
         main.removeCallbacks(advise)
         if (on && !advised) main.postDelayed(advise, 4_000)
     }
-    private val advise = Runnable { advised = true; toast.say("The connection to ${pc?.name ?: "the PC"} is struggling. A lower picture quality may help.") }
+    private val advise = Runnable { advised = true; toast.say("Slow connection. Try a lower quality.") }
 
     /** Off the screen, and everything given back. The game goes on without it. */
     private fun end() {
@@ -497,7 +497,7 @@ class GameActivity : Activity() {
         override fun openMenu() { if (panel.open) panel.close() else menu() }
         override fun playerChanged(who: ControllerHandler.Player, here: Boolean) {
             if (panel.kind == "pads") main.post { if (panel.kind == "pads") pads(who.number) }
-            if (!quietly) toast.say(if (here) "Player ${who.number + 1} joined" else "Player ${who.number + 1}'s controller has gone")
+            if (!quietly) toast.say(if (here) "Player ${who.number + 1} joined" else "Player ${who.number + 1} left")
         }
         override fun menuIsOpen() = panel.open
         override fun menuKey(keyCode: Int) { press(keyCode) }
@@ -528,8 +528,8 @@ class GameActivity : Activity() {
 
     private fun pads(at: Int = 0) {
         val all = stream?.pads?.players().orEmpty()
-        panel.show("pads", "Controllers", all.map { Choice("${it.number}", "Player ${it.number + 1}", it.name + if (it.mouse) ". It's the mouse for now." else "") }, all.indexOfFirst { it.number == at }.coerceAtLeast(0),
-            about = if (all.isEmpty()) "Switch one on and it joins in." else (if (all.size > 1) "" else "Switch another on and it joins in as the next player. ") + "OK makes a controller the mouse, and OK again changes it back.")
+        panel.show("pads", "Controllers", all.map { Choice("${it.number}", "Player ${it.number + 1}", it.name + if (it.mouse) " \u00b7 Working as the mouse" else "") }, all.indexOfFirst { it.number == at }.coerceAtLeast(0),
+            about = if (all.isEmpty()) "Switch one on to join." else (if (all.size > 1) "" else "Switch another on to join. ") + "[OK] Mouse on or off")
         main.removeCallbacks(freshen)
         main.postDelayed(freshen, 1_000)
     }
@@ -551,7 +551,7 @@ class GameActivity : Activity() {
             if (fast || look.fps > 60) Choice("fps", "Smoothness", GameLook.often(look.fps)) else null,
             if (Streaming.hdr(d)) Choice("hdr", "HDR", if (look.hdr) "On" else "Off") else null,
             Choice("sound", "Sound", GameLook.sound(look.speakers)))
-        panel.show("looks", "Picture", all, all.indexOfFirst { it.id == at || at.isEmpty() && it.on == true }.coerceAtLeast(0), about = "The picture goes for a moment as it changes.")
+        panel.show("looks", "Picture", all, all.indexOfFirst { it.id == at || at.isEmpty() && it.on == true }.coerceAtLeast(0), about = "The picture stops for a moment.")
     }
 
     /** From now on, and for every game. All but the figures need the stream to begin again. */
@@ -570,12 +570,12 @@ class GameActivity : Activity() {
                 "picture" -> looks()
                 "facts" -> { look = look.copy(figures = !look.figures); PreferenceConfiguration.readPreferences(this).enablePerfOverlay = look.figures; if (!look.figures) figures.lines = emptyList(); val l = look; asks.execute { den.look = l }; menu("facts") }
                 "house" -> leave()
-                "power" -> panel.show("close", "Close $title?", listOf(Choice("stay", "Carry on playing"), Choice("close", "Close it")), about = "Anything in it that isn't saved is lost.")
+                "power" -> panel.show("close", "Close $title?", listOf(Choice("stay", "Carry on playing"), Choice("close", "Close it")), about = "Anything not saved is lost.")
             }
             "pads" -> { stream?.pads?.toggleMouse(c.id.toInt()); pads(c.id.toInt()) }
             "looks" -> when {
                 c.id.startsWith("tall:") -> change(look.copy(tall = c.id.substringAfter(':').toInt()))
-                c.id == "rate" -> panel.show("rate", "Data", GameLook.MBPS.map { Choice("$it", GameLook.much(it), on = it == look.mbps) }, GameLook.MBPS.indexOf(look.mbps), lead = "More looks better, if it gets here")
+                c.id == "rate" -> panel.show("rate", "Data", GameLook.MBPS.map { Choice("$it", GameLook.much(it), on = it == look.mbps) }, GameLook.MBPS.indexOf(look.mbps), lead = "Higher needs a faster connection")
                 c.id == "fps" -> change(look.copy(fps = if (look.fps > 60) 60 else 120))
                 c.id == "hdr" -> change(look.copy(hdr = !look.hdr))
                 c.id == "sound" -> panel.show("sound", "Sound", GameLook.SPEAKERS.map { Choice("$it", GameLook.sound(it), on = it == look.speakers) }, GameLook.SPEAKERS.indexOf(look.speakers))
@@ -617,7 +617,7 @@ class GameActivity : Activity() {
         asks.execute {
             val r = runCatching { Dial.to(den.passport(), p).also { host = it }.quit() }
             if (r.isSuccess) Line.running(applicationContext, 0)
-            main.post { if (mine == turn && !gone) if (r.isSuccess) leave() else stuck("It's still running", "${p.name} didn't close it. It can be closed over there.", again = false) }
+            main.post { if (mine == turn && !gone) if (r.isSuccess) leave() else stuck("It's still running", "${p.name} didn't close it. Close it there.", again = false) }
         }
     }
 

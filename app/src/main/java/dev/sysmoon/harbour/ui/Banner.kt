@@ -94,7 +94,7 @@ class Banner(context: Context, private val pictures: Pictures, private val clock
         val room = if (it.next.isEmpty()) 1420f else 1000f
         head = Kit.cut(it.title.ifEmpty { it.name }, title, room)
         follows = Kit.cut(it.next, strong, 420f)
-        foot = Kit.cut(said.ifEmpty { it.hint }, meta, 1400f)
+        foot = Prompts.cut(said.ifEmpty { it.hint }, meta, 1400f)
     }
 
     override fun paint(c: Canvas) {
@@ -139,7 +139,7 @@ class Banner(context: Context, private val pictures: Pictures, private val clock
         }
         if (foot.isEmpty()) return
         meta.textAlign = Paint.Align.CENTER
-        c.drawText(foot, 960f, 1000f, meta)
+        Prompts.draw(c, foot, 960f, 1000f, meta)
         meta.textAlign = Paint.Align.LEFT
     }
 

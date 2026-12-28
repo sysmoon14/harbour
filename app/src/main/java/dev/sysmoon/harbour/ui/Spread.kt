@@ -103,7 +103,7 @@ abstract class Spread(context: Context) : Layer(context) {
         c.drawText(w.head, 93f, 168f, head)
         c.drawText(w.times, 96f, 220f, times)
         w.about.forEachIndexed { i, s -> c.drawText(s, 96f, 264f + 34f * i, about) }
-        c.drawText(note.ifEmpty { w.does }, 96f, 350f, does)
+        Prompts.draw(c, Prompts.cut(note.ifEmpty { w.does }, does, room), 96f, 350f, does)
     }
 
     /** A line of things to choose between, under the words. It slides along to keep the chosen one on screen with some of the next. */

@@ -200,7 +200,7 @@ class ConnectionsTest {
         Hub.prefs.edit().putString("ha.url", url).putString("ha.token", "old").putString("ha.chips", "light.den_lamp").commit()
         Hub.house.restart()
         Hub.house.watch()
-        until("it says so") { "refused" in Hub.house.note }
+        until("it says so") { "Reconnect" in Hub.house.note }
         looper.idleFor(Duration.ofMinutes(5)); Thread.sleep(300)
         assertEquals(1, calls.count { "/api/websocket" in it })
         // From the phone page, and nothing more to press.

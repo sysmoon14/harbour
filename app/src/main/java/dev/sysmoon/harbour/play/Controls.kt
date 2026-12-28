@@ -21,6 +21,7 @@ import dev.sysmoon.harbour.ui.Glass
 import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Icons
 import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Prompts
 import dev.sysmoon.harbour.ui.Layer
 import dev.sysmoon.harbour.ui.Whose
 import java.text.SimpleDateFormat
@@ -391,7 +392,7 @@ class Controls(context: Context) : Layer(context) {
         this.called.forEachIndexed { i, l -> c.drawText(l, 1484f, if (one) 112f else 100f + i * 37f, if (one) big else lesser) }
         val two = this.called.size > 1
         if (e.name.isNotEmpty()) c.drawText(Kit.cut(e.number, note, 316f), 1484f, if (two) 172f else 154f, note)
-        c.drawText(if (nextIn >= 0) "Back to keep watching" else "OK plays it", 1484f, if (two) 208f else 200f, note)
+        Prompts.draw(c, if (nextIn >= 0) "[Back] Keep watching" else "[OK] Play", 1484f, if (two) 208f else 200f, note)
         c.restoreToCount(all)
     }
 
@@ -494,7 +495,7 @@ class Panel(context: Context) : Layer(context) {
         Glass.pane(c, 0f, 0f, W, tall, 32f, lone = true)
         if (!first) c.drawText(Kit.cut(title, head, W - 96f), 48f, 74f, head)
         if (lead.isNotEmpty()) c.drawText(Kit.cut(lead, key, W - 96f), 48f, 116f, key)
-        about.forEachIndexed { i, s -> c.drawText(s, 48f, (if (lead.isEmpty()) 125f else 163f) + i * LINE, words) }
+        about.forEachIndexed { i, s -> Prompts.draw(c, s, 48f, (if (lead.isEmpty()) 125f else 163f) + i * LINE, words) }
         val under = c.save()
         // More than there's room for goes on under the edge.
         c.clipRect(0f, if (first) 0f else start - 16f, W, tall - 4f)

@@ -181,9 +181,9 @@ class WishLink(private val silo: SiloLink) {
     }
 
     private fun why(e: Exception) = when ((e as? HttpFailure)?.code) {
-        429 -> "You've asked for as many as you can for now"
-        409 -> "It has already been asked for, or it's here"
-        403 -> "Silo won't take requests from this profile"
+        429 -> "You've reached the request limit"
+        409 -> "Already requested, or here"
+        403 -> "No requests from this profile"
         else -> "Silo isn't answering"
     }
 

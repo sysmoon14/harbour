@@ -17,13 +17,13 @@ enum class Order(val label: String, val field: String = "", val down: Boolean = 
     OWN("In order"), ADDED("Just added", "added_at", true), TITLE("A to Z", "title"), NEWEST("Newest", "release_date", true),
     RATED("Highest rated", "rating_imdb", true), SHORT("Shortest", "runtime"), MIXED("Shuffled", "title"),
     // For games.
-    LAST("Last played", "played", true), MOST("Most played", "minutes", true), LATEST("Newest", "released", true), LIKED("Best liked", "score", true)
+    LAST("Last played", "played", true), MOST("Most played", "minutes", true), LATEST("Newest", "released", true), LIKED("Best reviewed", "score", true)
 }
 
 /** The buttons above the titles, and what each says it does. */
 enum class Sieve(val label: String, val about: String) {
-    GENRE("Genre", "What kind"), YEAR("Year", "When it came out"), AGE("Age rating", "Who it\u2019s for"), UNSEEN("Not seen", "Leaves out what you\u2019ve finished"),
-    UHD("4K", "Only what\u2019s in 4K"), READY("Ready to play", "Only what\u2019s on the PC"), COUCH("Play together", "Only what several can play here at once"), CLEAR("Clear", "Takes all of these off"), SORT("", "What comes first");
+    GENRE("Genre", "Choose genres"), YEAR("Year", "Choose years"), AGE("Age rating", "Choose age ratings"), UNSEEN("Unwatched", "Hides what you\u2019ve finished"),
+    UHD("4K", "Only what\u2019s in 4K"), READY("Ready to play", "Installed on the PC"), COUCH("Play together", "Local multiplayer"), CLEAR("Clear", "Clears them all"), SORT("", "Sort by");
 
     /** It has a list to choose from. */
     val opens get() = this == GENRE || this == YEAR || this == AGE || this == SORT
@@ -518,8 +518,8 @@ class Library(private val stock: Stock, private val changed: () -> Unit) {
         const val SHELVES = MORE + "collections"
 
         /** [about] is what there is altogether, if that's known. */
-        fun door(about: String) = Card(DOOR, CardKind.LINK, "Browse everything", "Silo", about.ifEmpty { "Films, TV shows and collections" }, "OK opens it", big = "Browse everything", colour = 0xFF1B2F4A.toInt())
-        fun more(id: String, about: String) = Card(MORE + id, CardKind.LINK, "See them all", "Silo", about, "OK opens it", big = "See them all", colour = 0xFF1B2F4A.toInt(), target = id)
+        fun door(about: String) = Card(DOOR, CardKind.LINK, "Browse everything", "Silo", about.ifEmpty { "Films, TV shows and collections" }, "[OK] Open", big = "Browse everything", colour = 0xFF1B2F4A.toInt())
+        fun more(id: String, about: String) = Card(MORE + id, CardKind.LINK, "See all", "Silo", about, "[OK] Open", big = "See all", colour = 0xFF1B2F4A.toInt(), target = id)
 
         fun about(films: Int, shows: Int, collections: Int): String {
             fun many(n: Int, w: Wing) = if (n <= 0) null else "${"%,d".format(Locale.UK, n)} ${if (n == 1) w.one else w.many}"

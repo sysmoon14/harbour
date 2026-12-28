@@ -251,7 +251,7 @@ class GamesLink(private val context: Context) {
             Hub.main.post {
                 if (pin != mine || no == null) return@post
                 nodding = false
-                if (no == Refusal.NO) { stop(); trouble = "Somebody at ${with.name} said no"; done(trouble) }
+                if (no == Refusal.NO) { stop(); trouble = "Declined on ${with.name}"; done(trouble) }
                 Hub.changed()
             }
         }
@@ -262,7 +262,7 @@ class GamesLink(private val context: Context) {
     private fun empty() { streamed = emptyList(); library = SteamLibrary.NONE; games = emptyList(); found = emptyMap(); played = emptyMap(); art = emptyMap(); taken = emptyMap(); missed = 0 }
 
     private fun said(e: Throwable, name: String) = when (e) {
-        is dev.sysmoon.harbour.core.WrongPin -> "That wasn't the PIN. Try it again."
+        is dev.sysmoon.harbour.core.WrongPin -> "Wrong PIN. Try again."
         is dev.sysmoon.harbour.core.PcSaysNo -> e.message?.takeIf { it.isNotEmpty() } ?: "$name wouldn't pair"
         is java.net.SocketTimeoutException -> "Nobody typed it in on $name"
         else -> "$name stopped answering"
@@ -336,7 +336,7 @@ class GamesLink(private val context: Context) {
     private fun ahead() {
         if (fetching) return
         val rows = Hub.shelves[Hub.GAMES].flatMap { it.cards }
-        val first = rows.flatMap { listOf(it.art, it.logo) } + games.mapNotNull { it.steam?.picture(Shot.COVER) }
+        val first = rows.flatMap { listOf(it.art, it.behind, it.logo) } + games.mapNotNull { it.steam?.picture(Shot.COVER) }
         val left = ArrayDeque(first.filter { it.startsWith(dev.sysmoon.harbour.core.Steam.PICTURE) }.distinct())
         fun some() { Hub.slow.execute {
             var n = 0; var wrong = 0
@@ -368,7 +368,7 @@ class GamesLink(private val context: Context) {
         val out = s?.released?.takeIf { it > 0 }?.let { java.time.Instant.ofEpochSecond(it).atZone(java.time.ZoneOffset.UTC).toLocalDate() }
         return About(g.key, "game", g.name, year = out?.year ?: 0, kinds = said?.tags.orEmpty(), overview = said?.text.orEmpty(), score = s?.score?.takeIf { it > 0 }?.let { "$it%" }.orEmpty(), logo = s?.picture(Shot.LOGO).orEmpty(), played = g.history(),
             lines = listOf(out?.let { "Came out ${it.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK))}" }.orEmpty(), said?.by?.takeIf { it.isNotEmpty() }?.let { "Made by $it" }.orEmpty(),
-                if (s?.couch == true) "Several can play it here at once" else "", s?.score?.takeIf { it > 0 }?.let { "$it% of those who reviewed it on Steam like it" }.orEmpty(), said?.from?.takeIf { it.isNotEmpty() }?.let { "What it's about is from $it" }.orEmpty()).filter { it.isNotEmpty() })
+                if (s?.couch == true) "Local multiplayer" else "", s?.score?.takeIf { it > 0 }?.let { "$it% positive on Steam" }.orEmpty(), said?.from?.takeIf { it.isNotEmpty() }?.let { "What it's about is from $it" }.orEmpty()).filter { it.isNotEmpty() })
     }
 
     /** What to have up while [card] starts, if there's nothing better. */

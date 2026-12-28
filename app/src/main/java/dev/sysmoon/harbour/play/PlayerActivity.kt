@@ -831,7 +831,7 @@ class PlayerActivity : Activity() {
                 if (mine != turn || now !== n || gone) return@post
                 when {
                     d is Decision.Play -> { Log.i("Harbour", "Film: now ${d.plan.way}, ${d.plan.why}: ${d.plan.picture}"); show(d.plan) }
-                    d is Decision.No -> if (failure == null && player?.playbackState == Player.STATE_READY) { controls.waiting = false; toast.say("Silo can't do that with this one") } else giveUp(d.message.ifEmpty { d.reason })
+                    d is Decision.No -> if (failure == null && player?.playbackState == Player.STATE_READY) { controls.waiting = false; toast.say("Silo can't do that here") } else giveUp(d.message.ifEmpty { d.reason })
                     // The server has moved on from what we thought was so.
                     (result.exceptionOrNull() as? HttpFailure)?.code in listOf(404, 409, 410) -> again(n.film.id, at)
                     failure == null && player?.playbackState == Player.STATE_READY -> { controls.waiting = false; toast.say("Silo didn't answer") }
@@ -1069,26 +1069,26 @@ class PlayerActivity : Activity() {
         // Not behind anything else, as it goes further than Silo and may take a moment.
         if (known) Thread({
             val shown = runCatching { counter.known(of, n.film.id, n.film.series, n.person, n.proof) }.getOrNull()
-            main.post { if (now === n) bill.answer(of, shown, if (shown == null) "Silo isn't answering" else "There's nothing else with them in your library") }
+            main.post { if (now === n) bill.answer(of, shown, if (shown == null) "Silo isn't answering" else "Nothing else with them in your library") }
         }, "known for").start()
         else asks.execute {
             val all = runCatching { counter.others(of.id, n.person, n.proof) }.getOrNull()
-            main.post { if (now === n) bill.answer(of, Cast.others(all.orEmpty(), n.film.id, n.film.series), if (all == null) "Silo isn't answering" else "There's nothing else with them in your library") }
+            main.post { if (now === n) bill.answer(of, Cast.others(all.orEmpty(), n.film.id, n.film.series), if (all == null) "Silo isn't answering" else "Nothing else with them in your library") }
         }
     }
 
     private fun about(card: Card) {
         val f = card.silo ?: return
         panel.show("other", card.title, listOf(
-            Choice("watch", "Watch it now", if (card.position > 0) "Carries on from where you were" else "Your place in this one is kept"),
-            Choice("want", if (f.listed) "Take off your watchlist" else "Add to your watchlist")))
+            Choice("watch", "Watch it now", if (card.position > 0) "Resumes where you were" else "Your place here is kept"),
+            Choice("want", if (f.listed) "Remove from your watchlist" else "Add to your watchlist")))
     }
 
     /** Something that isn't here: what it is, and asking for it. Up at once with what's known already, and what Silo says arrives in place. */
     private fun lacking(n: Now, r: Role) {
         val year = if (r.year > 0) "${r.year} \u00b7 " else ""
         fun say(all: List<Choice>, lead: String = "Not in your library") = panel.show("lack", r.title, all, lead = year + lead, about = r.about)
-        val whole = Choice("ask", if (r.series) "Ask for all of it" else "Ask for it", WHEN)
+        val whole = Choice("ask", if (r.series) "Request all of it" else "Request it", WHEN)
         if (!bill.asks) return say(emptyList())
         // Which series of a show there are isn't known yet, and a button that changed under a thumb could ask for the wrong thing.
         say(if (r.series) emptyList() else listOf(whole))
@@ -1100,10 +1100,10 @@ class PlayerActivity : Activity() {
                 when {
                     w == null -> if (r.series) say(listOf(whole))
                     w.library.isNotEmpty() -> Card("silo:${w.library}", CardKind.TITLE, r.title, "Silo", if (r.year > 0) "${r.year}" else "", target = if (r.series) "" else w.library, silo = SiloFacts(w.library, w.type, if (r.series) w.library else "")).let { bill.found(r, it); about(it) }
-                    w.coming -> say(emptyList(), "Asked for \u00b7 ${w.going(System.currentTimeMillis())}")
+                    w.coming -> say(emptyList(), "Requested \u00b7 ${w.going(System.currentTimeMillis())}")
                     !w.can -> say(emptyList(), w.refusal)
-                    left.size == 1 -> say(listOf(Choice("ask:${left[0]}", "Ask for series ${left[0]}", WHEN)))
-                    left.size > 1 -> say(listOf(Choice("ask:${left[0]}", "Ask for series ${left[0]}", WHEN), Choice("ask:${left.joinToString(",")}", if (left.size < w.parts.size) "Ask for the other ${left.size}" else "Ask for all ${left.size}")))
+                    left.size == 1 -> say(listOf(Choice("ask:${left[0]}", "Request series ${left[0]}", WHEN)))
+                    left.size > 1 -> say(listOf(Choice("ask:${left[0]}", "Request series ${left[0]}", WHEN), Choice("ask:${left.joinToString(",")}", if (left.size < w.parts.size) "Request the other ${left.size}" else "Request all ${left.size}")))
                     r.series -> say(listOf(whole))
                 }
             }
@@ -1114,7 +1114,7 @@ class PlayerActivity : Activity() {
         toast.say("Asking for ${r.title}")
         tells.execute {
             val why = runCatching { counter.wish(r.wish().ask(series.split(',').mapNotNull(String::toIntOrNull)), n.person, n.proof) }.getOrDefault("Harbour isn't answering")
-            main.post { toast.say(why ?: "Asked for. Harbour says when it's here") }
+            main.post { toast.say(why ?: "Requested. You'll be told when it's here") }
         }
     }
 
@@ -1124,7 +1124,7 @@ class PlayerActivity : Activity() {
         bill.swap(card.copy(silo = f.copy(listed = on)))
         tells.execute {
             val ok = runCatching { counter.ask("/watchlist/${Uri.encode(f.id)}", if (on) "PUT" else "DELETE", null, n.person, n.proof) }.isSuccess
-            main.post { if (!ok) bill.swap(card); toast.say(if (!ok) "Silo didn't agree to that" else if (on) "On your watchlist" else "Off your watchlist") }
+            main.post { if (!ok) bill.swap(card); toast.say(if (!ok) "Silo didn't agree to that" else if (on) "Added to your watchlist" else "Removed from your watchlist") }
         }
     }
 
@@ -1416,7 +1416,7 @@ class PlayerActivity : Activity() {
         private const val FACES = "faces"
         /** Whether to say what people are known for, and not only what's here. */
         private const val KNOWN = "known"
-        private const val WHEN = "Harbour says when it's here"
+        private const val WHEN = "You'll be told when it's here"
         /** How long HDMI's sound may take to go, once the picture has changed, and then to come back. */
         private const val GOES = 2_000L
         private const val RETURNS = 4_000L

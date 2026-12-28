@@ -19,7 +19,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
 
     fun open(at: String = "") {
         if (Hub.games.pc == null) return find()
-        chooser.show(TOP, Hub.games.pc!!.name, "Left and right change how its games look", Chooser.Shape.LIST, rows(), rows().indexOfFirst { it.id == at }.coerceAtLeast(0))
+        chooser.show(TOP, Hub.games.pc!!.name, "[Left][Right] Change", Chooser.Shape.LIST, rows(), rows().indexOfFirst { it.id == at }.coerceAtLeast(0))
         Hub.games.refresh(now = true)
     }
 
@@ -32,12 +32,12 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
             Choice("tall", "Picture", GameLook.size(l.tall), turns = true),
             Choice("fps", "Smoothness", GameLook.often(l.fps), turns = true),
             Choice("mbps", "Data", GameLook.much(l.mbps), turns = true),
-            Choice("hdr", "HDR, where the game has it", if (l.hdr) "On" else "Off", turns = true),
+            Choice("hdr", "HDR", if (l.hdr) "On" else "Off", turns = true),
             Choice("speakers", "Sound", GameLook.sound(l.speakers), turns = true),
             Choice("pads", "Controllers", if (pads == 0) "None connected" else "$pads connected"),
             if (Hub.silo.profiles.any { it.child }) Choice("child", "Games on a child's profile", if (g.forChild) "Yes" else "No", turns = true) else null,
             Choice("else", "Use a different PC"),
-            Choice("forget", "Forget this PC"))
+            Choice("forget", "Remove this PC"))
     }
 
     // Finding one.
@@ -49,7 +49,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
         Hub.games.find { all ->
             looking = false
             found = all
-            if (chooser.open && chooser.kind == FIND) chooser.fill(finds(), if (all.isEmpty()) NOBODY else "Pick the one with your games on")
+            if (chooser.open && chooser.kind == FIND) chooser.fill(finds(), if (all.isEmpty()) NOBODY else "Choose yours")
         }
     }
     private fun finds() = if (looking) listOf(Choice("stop", "Stop looking")) else found.map { Choice("pc:${it.id}", it.name, it.address) } + Choice("again", "Look again") + Choice("phone", "Type its address on your phone")
@@ -59,8 +59,8 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
     private fun pair(pc: GamingPc, why: String = "") {
         with = pc
         val pin = Hub.games.pair(pc) { wrong ->
-            if (!chooser.open || chooser.kind != PAIR) { if (wrong == null) say("${pc.name} is ready. Its games are under Games.") }
-            else if (wrong == null) { chooser.close(); say("${pc.name} is ready. Its games are under Games.") }
+            if (!chooser.open || chooser.kind != PAIR) { if (wrong == null) say("${pc.name} is ready, under Games") }
+            else if (wrong == null) { chooser.close(); say("${pc.name} is ready, under Games") }
             else chooser.fill(listOf(Choice("again", "Try again with a new PIN"), Choice("later", "Not now")), "$wrong.".replace("..", "."))
         }
         chooser.show(PAIR, "PIN  ${pin.toList().joinToString(" ")}", why.ifEmpty { how(pc) }, Chooser.Shape.LIST, listOf(Choice("stop", "Stop")))
@@ -80,7 +80,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
             }
             PAIR -> if (choice.id == "again") with?.let(::pair) else { Hub.games.stop(); chooser.close() }
             PADS -> open("pads")
-            FORGET -> { chooser.close(); if (choice.id == "forget") { val name = Hub.games.pc?.name; Hub.games.forget(); say("$name is forgotten. Its games are still on it.") } }
+            FORGET -> { chooser.close(); if (choice.id == "forget") { val name = Hub.games.pc?.name; Hub.games.forget(); say("$name removed") } }
             else -> return false
         }
         return true
@@ -100,7 +100,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
             "pads" -> return pads()
             "pair" -> return pair(g.pc!!)
             "else" -> return find()
-            "forget" -> return chooser.show(FORGET, "Forget ${g.pc?.name}?", "Its games go from this TV. Nothing on it changes.", Chooser.Shape.LIST, listOf(Choice("stay", "Keep it"), Choice("forget", "Forget it")))
+            "forget" -> return chooser.show(FORGET, "Forget ${g.pc?.name}?", "Nothing changes on the PC.", Chooser.Shape.LIST, listOf(Choice("stay", "Keep it"), Choice("forget", "Forget it")))
             "wake" -> { say("Waking ${g.pc?.name}"); g.wake { up -> if (up) say("${g.pc?.name} is awake") else say("${g.pc?.name} isn't answering"); redraw() } }
         }
         redraw()
@@ -114,7 +114,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
 
     private fun pads() {
         val all = ControllerHandler.here()
-        chooser.show(PADS, "Controllers", if (all.isEmpty()) "Pair them in the TV's own settings, under Remotes and accessories" else "Whoever starts the game is player 1. More can join at any time.", Chooser.Shape.LIST, all.mapIndexed { i, name -> Choice("$i", name) }.ifEmpty { listOf(Choice("", "None are connected")) })
+        chooser.show(PADS, "Controllers", if (all.isEmpty()) "Pair them in the TV's settings, under Remotes and accessories" else "Whoever starts the game is player 1", Chooser.Shape.LIST, all.mapIndexed { i, name -> Choice("$i", name) }.ifEmpty { listOf(Choice("", "None are connected")) })
     }
 
     /** Back, from a list this opened. False when it's the settings that come next. */
@@ -136,7 +136,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
         private const val PADS = "gaming-pads"
         private const val FORGET = "gaming-forget"
         val MINE = setOf(TOP, FIND)
-        private const val LOOKING = "Looking for a PC with Rubylight or Sunshine on it"
-        private const val NOBODY = "None found. It has to be awake, with Rubylight or Sunshine running, on the same network as this TV."
+        private const val LOOKING = "Looking for your PC"
+        private const val NOBODY = "None found. Check it's awake, on this network, and running Rubylight or Sunshine."
     }
 }

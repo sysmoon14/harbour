@@ -222,7 +222,7 @@ class LeavingTest {
         assertEquals("Play", choices[0].label); rest(); shot("leaving-menu")
         slow = 700; key(ok); assertFalse(chooser.open)
         assertTrue("shown as done at once", card("The Quiet Shore").leaves!!.kept); assertTrue("before Scryer has said so", titles[0].tags.isEmpty())
-        until("Scryer has it") { "keep" in titles[0].tags }; until("and it says so") { told == "Kept. The Quiet Shore won't be deleted." }; slow = 0
+        until("Scryer has it") { "keep" in titles[0].tags }; until("and it says so") { told == "The Quiet Shore will be kept" }; slow = 0
         assertEquals("one tag on one title", """{"titleIds":["t-0"],"add":["keep"]}""".let { JSONObject(it).toString() }, asked.last { "titleIds" in it })
         assertTrue("on its other row as well", Hub.shelves[Hub.LIBRARY][1].cards[0].leaves!!.kept)
         rest(); shot("leaving-kept")
@@ -249,9 +249,9 @@ class LeavingTest {
     @Test fun `going through them all`() {
         home(); onto(Hub.LIBRARY); key(down, down, left)
         rest(); shot("leaving-first"); key(ok)
-        assertEquals("leaving", chooser.kind); assertEquals(names + "Only in Scryer", choices.map { it.label }); assertEquals("OK keeps one, and OK again lets it go. 0 kept, 13 leaving.", hint)
+        assertEquals("leaving", chooser.kind); assertEquals(names + "Only in Scryer", choices.map { it.label }); assertEquals("[OK] Keep   0 kept, 13 leaving", hint)
         slow = 300
-        key(ok, right, ok, down, ok); assertEquals("OK keeps one, and OK again lets it go. 3 kept, 10 leaving.", hint); assertTrue("they're ticked before any of them is sent", titles.count { "keep" in it.tags } < 3)
+        key(ok, right, ok, down, ok); assertEquals("[OK] Keep   3 kept, 10 leaving", hint); assertTrue("they're ticked before any of them is sent", titles.count { "keep" in it.tags } < 3)
         until("all three") { titles.filter { "keep" in it.tags }.map { it.id } == listOf("t-0", "t-1", "t-6") }
         assertEquals("is staying", chooser.picked!!.says)
         // Twice in a row ends up as it was last pressed.

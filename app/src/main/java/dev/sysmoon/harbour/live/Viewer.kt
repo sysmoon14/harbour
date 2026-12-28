@@ -260,7 +260,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         if (!fromMatch) {
             shrink()
             offered = true
-            views.corner.tip = "Back again stops it"
+            views.corner.tip = "[Back] Again to stop"
             Hub.main.postDelayed(offer, OFFER_MS)
             return
         }
@@ -360,8 +360,8 @@ class Viewer(private val home: Home, private val director: Director, private val
         val badges = if (mine && director.onAir) backdrop.clip?.signal?.badges.orEmpty() else emptyList()
         val mark = if (mine && live.paused) "Paused" else if (tape == null) "" else System.currentTimeMillis().let { t -> if (t < tape.show.stop) "Recording" else desk.nav.words.whenIs(tape.show, t).replaceFirstChar(Char::uppercase) }
         return Airing(c, station(c)?.number ?: c.number, now?.title.orEmpty(), now?.start ?: 0, now?.stop ?: 0, next?.title.orEmpty(), next?.start ?: 0, badges, at, mark,
-            if (c.id == aim?.id) "OK to watch \u00b7 Back stays on ${on?.let { it.big.ifEmpty { it.title } }}" else if (tape != null) "Left and right skip \u00b7 Down is what\u2019s on now \u00b7 Hold OK for everything else"
-            else "Up and down for other channels \u00b7 Right for what\u2019s on them \u00b7 Hold OK for everything else")
+            if (c.id == aim?.id) "[OK] Watch   [Back] Stay on ${on?.let { it.big.ifEmpty { it.title } }}" else if (tape != null) "[Left][Right] Skip   [Down] Back to live   Hold [OK] More"
+            else "[Up][Down] Channel   [Right] On now   Hold [OK] More")
     }
 
     /** Something has gone wrong with what's on, or is right again when there's nothing to say. */
@@ -435,7 +435,7 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     /** The one that was on before this. */
     private fun swap() {
-        val to = before ?: return banner.show(airing(), "There\u2019s no channel to go back to yet")
+        val to = before ?: return banner.show(airing(), "No last channel yet")
         dial?.let { l -> if (l.none { it.id == to.id }) dial = null }
         if (dial == null) desk.nav.find(LiveCards.channel(to))
         change(to)
@@ -455,12 +455,12 @@ class Viewer(private val home: Home, private val director: Director, private val
         type("")
         if (page.open) {
             if (desk.number(n)) { page.note = ""; return moved() }
-            page.note = "There\u2019s no channel $n in this list"
+            page.note = "No channel $n in this list"
             return
         }
         Hub.live.ask("Channel $n", { it.numbered(n) }) { s ->
             if (!full) return@ask
-            if (s == null) return@ask banner.show(airing(), "There\u2019s no channel $n")
+            if (s == null) return@ask banner.show(airing(), "No channel $n")
             dial = null
             if (!desk.nav.find(s.id)) desk.seek(s.id)
             change(desk.card(s))
@@ -552,21 +552,21 @@ class Viewer(private val home: Home, private val director: Director, private val
             nav.rows.subList(start, minOf(nav.rows.size, i + NEAR * 2)).map { desk.card(it) } to i - start
         }
         // Starting from the next one along, as that's what they're after.
-        if (all.size > 1) others.show(all, if (line != null) "On these channels now" else "On ${desk.nav.group?.name ?: "other channels"} now", at + 1) else banner.show(airing())
+        if (all.size > 1) others.show(all, if (line != null) "Also on now" else "On ${desk.nav.group?.name ?: "other channels"} now", at + 1) else banner.show(airing())
     }
 
     // Stopping it, and going back.
 
-    private fun pause() { live.pause(); banner.show(airing(), "OK carries on", stays = true) }
+    private fun pause() { live.pause(); banner.show(airing(), "[OK] Resume", stays = true) }
     private fun resume() { live.resume(on?.let(::again)); if (live.tape?.carried != true) banner.show(airing()) }
     private fun skip(by: Long) {
         val c = on ?: return
         if (live.skip(by, again(c))) banner.show(airing(), stays = live.going != null)
-        else banner.show(airing(), if (by > 0) "This is live, so there\u2019s nothing further on" else "This channel can\u2019t be wound back")
+        else banner.show(airing(), if (by > 0) "You\u2019re watching live" else "This channel can\u2019t be rewound")
     }
     private fun restart() {
         val c = on ?: return
-        val show = live.tape?.show ?: again(c) ?: return banner.show(airing(), "This channel can\u2019t be wound back")
+        val show = live.tape?.show ?: again(c) ?: return banner.show(airing(), "This channel can\u2019t be rewound")
         live.replay(c, show)
         banner.show(airing(), stays = true)
     }
@@ -587,7 +587,7 @@ class Viewer(private val home: Home, private val director: Director, private val
             Choice("picture", "Picture", backdrop.how.label),
             Choice("sleep", "Sleep timer", if (bedtime == 0L) "Off" else "${(bedtime - SystemClock.elapsedRealtime() + 59_999) / 60_000} min left"),
             if (child) null else Choice("streams", "Streams"),
-            station(c)?.let { Choice("star", if (it.star) "Take off your channels" else "Add to your channels") },
+            station(c)?.let { Choice("star", if (it.star) "Remove from your channels" else "Add to your channels") },
             if (child) null else Choice("facts", if (typed.facts.isEmpty()) "Picture details" else "Hide picture details"),
             Choice("stop", "Stop watching"))
     }
@@ -610,13 +610,13 @@ class Viewer(private val home: Home, private val director: Director, private val
             "words" -> { panel.close(); clip?.read(c.id.ifEmpty { null }) }
             "sound" -> { panel.close(); clip?.hear(c.id) }
             "picture" -> { panel.close(); backdrop.how = Filling.valueOf(c.id); Hub.prefs.edit().putString(HOW, c.id).apply() }
-            "sleep" -> { panel.close(); bed(c.id.toInt()); banner.show(airing(), if (bedtime == 0L) "The sleep timer is off" else "It goes off in ${c.id} minutes") }
+            "sleep" -> { panel.close(); bed(c.id.toInt()); banner.show(airing(), if (bedtime == 0L) "Sleep timer off" else "Off in ${c.id} minutes") }
             "streams" -> { panel.close(); on?.let { pick(it, c.id.ifEmpty { null }) } }
         }
     }
 
-    private fun words() { val all = backdrop.clip?.words.orEmpty(); if (all.isEmpty()) banner.show(airing(), "This channel has no subtitles") else panel.show("words", "Subtitles", listOf(Choice("", "Off", on = all.none { it.on })) + all.map { Choice(it.id, it.name, on = it.on) }, all.indexOfFirst { it.on } + 1) }
-    private fun sound() { val all = backdrop.clip?.sounds.orEmpty(); if (all.size < 2) banner.show(airing(), "This channel only has one sound") else panel.show("sound", "Sound", all.map { Choice(it.id, it.name, on = it.on) }, all.indexOfFirst { it.on }.coerceAtLeast(0)) }
+    private fun words() { val all = backdrop.clip?.words.orEmpty(); if (all.isEmpty()) banner.show(airing(), "No subtitles") else panel.show("words", "Subtitles", listOf(Choice("", "Off", on = all.none { it.on })) + all.map { Choice(it.id, it.name, on = it.on) }, all.indexOfFirst { it.on } + 1) }
+    private fun sound() { val all = backdrop.clip?.sounds.orEmpty(); if (all.size < 2) banner.show(airing(), "Only one audio track") else panel.show("sound", "Sound", all.map { Choice(it.id, it.name, on = it.on) }, all.indexOfFirst { it.on }.coerceAtLeast(0)) }
 
     private fun streams() {
         val c = on ?: return
@@ -629,13 +629,13 @@ class Viewer(private val home: Home, private val director: Director, private val
     }
 
     private fun feeds(all: List<Feed>, playing: String? = null) = (if (all.any { it.picked }) listOf(Choice("", "Let Harbour choose", "The best one that works")) else emptyList()) +
-        all.map { f -> Choice(f.id, f.name, listOfNotNull(f.quality, if (f.picked) "your pick" else if (f.best) "the best" else null, if (f.archive) "keeps what it has shown" else null).joinToString(" \u00b7 "), on = if (playing != null) f.id == playing else f.picked) }
+        all.map { f -> Choice(f.id, f.name, listOfNotNull(f.quality, if (f.picked) "your pick" else if (f.best) "the best" else null, if (f.archive) "has catch-up" else null).joinToString(" \u00b7 "), on = if (playing != null) f.id == playing else f.picked) }
 
     /** Has a channel start from [stream] from now on, and puts it on. Null is whichever is best. */
     private fun pick(card: Card, stream: String?) = Hub.live.ask("A channel's stream", { it.pick(LiveCards.channel(card), stream) }) { if (on?.id == card.id && !page.open) { Live.trust(card); live.stop(); director.watch(card); banner.show(airing(), stays = true) } }
 
     private fun star(s: Station) = Hub.live.altered("Your channels", { it.star(s.id, !s.star) }) {
-        val said = if (s.star) "${s.name} is off your channels" else "${s.name} is one of your channels"
+        val said = if (s.star) "${s.name} removed from your channels" else "${s.name} added to your channels"
         if (full) banner.show(airing(), said) else home.say(said)
     }
 
@@ -646,7 +646,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     // Going to sleep, and whether anybody is still there.
 
     private var bedtime = 0L
-    private val warn = Runnable { unaim(); if (full) banner.show(airing(), "Going off in a minute. Hold OK to change that.", stays = true) else home.say("This channel goes off in a minute") }
+    private val warn = Runnable { unaim(); if (full) banner.show(airing(), "Off in 1 minute   Hold [OK] Change", stays = true) else home.say("Off in 1 minute") }
     private val night = Runnable { bedtime = 0; Hub.live.happened.tryEmit(Payloads.event("sleep")); off() }
     private fun bed(minutes: Int) {
         Hub.main.removeCallbacks(warn)
@@ -680,7 +680,7 @@ class Viewer(private val home: Home, private val director: Director, private val
             "on" -> skip(STEP_MS)
             "back" -> skip(-STEP_MS)
             "stream" -> if (LiveCards.channel(c) == how) { Live.trust(c); live.stop(); director.watch(c); banner.show(airing(), stays = true) }
-            "sleep" -> { bed(how.toIntOrNull() ?: 0); if (full) banner.show(airing(), if (bedtime == 0L) "The sleep timer is off" else "It goes off in $how minutes") }
+            "sleep" -> { bed(how.toIntOrNull() ?: 0); if (full) banner.show(airing(), if (bedtime == 0L) "Sleep timer off" else "Off in $how minutes") }
         }
         return true
     }
@@ -886,15 +886,15 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     private fun station(): List<Choice> = subject?.let { s -> listOfNotNull(
         Choice("watch", "Watch it now"),
-        Choice("star", if (s.star) "Take off your channels" else "Add to your channels"),
+        Choice("star", if (s.star) "Remove from your channels" else "Add to your channels"),
         if (evenings.isEmpty()) null else Choice("evening", "Go to an evening"),
         if (found.size > 1) Choice("streams", "Choose its stream", found.firstOrNull { it.picked }?.let { "Your pick" } ?: "The best of ${found.size}") else null,
         // That's from everybody, so it's not a child's to do.
         if (child) null else Choice("hide", "Hide this channel")) }.orEmpty()
 
     private fun sources() {
-        home.choose("sources", Listings.SOURCES.name, "Exactly as they come from your provider", listOf(Choice("wait", "One moment")))
-        desk.sources { all -> theirs = all; home.choose("sources", Listings.SOURCES.name, "Exactly as they come from your provider", if (all.isEmpty()) listOf(Choice("wait", "There\u2019s nothing here yet")) else all.map { Choice(it.id, it.name, "${it.count}") }, -1) }
+        home.choose("sources", Listings.SOURCES.name, "As your provider lists them", listOf(Choice("wait", "One moment")))
+        desk.sources { all -> theirs = all; home.choose("sources", Listings.SOURCES.name, "As your provider lists them", if (all.isEmpty()) listOf(Choice("wait", "Nothing here yet")) else all.map { Choice(it.id, it.name, "${it.count}") }, -1) }
     }
 
     /** What was picked from a list of [kind]. False when it isn't one of these. */
@@ -905,8 +905,8 @@ class Viewer(private val home: Home, private val director: Director, private val
                 "watch" -> { home.chosen(); s?.let { if (football) put(it.id) else watch(desk.card(it)) } }
                 "star" -> { home.chosen(); s?.let(::star) }
                 "evening" -> home.choose("evening", "Go to", "", evenings.mapIndexed { i, (name, _) -> Choice("$i", name) })
-                "streams" -> home.choose("feed", "Choose its stream", "It starts from the one you choose, and tries the others if that won\u2019t play", feeds(found), found.indexOfFirst { it.picked }.let { if (it < 0) 0 else it + 1 })
-                "hide" -> home.choose("hide", "Hide ${s?.name}?", "It leaves every list. You can bring it back from Live TV in settings.", listOf(Choice("keep", "Keep it"), Choice("hide", "Hide it")))
+                "streams" -> home.choose("feed", "Choose its stream", "The others are tried if it won\u2019t play", feeds(found), found.indexOfFirst { it.picked }.let { if (it < 0) 0 else it + 1 })
+                "hide" -> home.choose("hide", "Hide ${s?.name}?", "Bring it back from Live TV in settings.", listOf(Choice("keep", "Keep it"), Choice("hide", "Hide it")))
             }
             "evening" -> { home.chosen(); evenings.getOrNull(id.toIntOrNull() ?: -1)?.let { desk.goTo(it.second); moved() } }
             "feed" -> { home.chosen(); s?.let { st -> pick(desk.card(st), id.ifEmpty { null }) } }
@@ -930,8 +930,8 @@ class Viewer(private val home: Home, private val director: Director, private val
         /** Asked for from elsewhere, these needn't disturb whoever is in the menus. */
         private val QUIET = setOf("sleep", "stop")
         private const val HOW = "live.picture"
-        private const val AGAIN = "That didn\u2019t work. Try it again in a moment."
-        private const val ASK = "Still watching? Press any button to carry on."
+        private const val AGAIN = "That didn\u2019t work. Try again."
+        private const val ASK = "Still watching? Press any button."
         /** To answer whether anybody is still watching. */
         const val ANSWER_MS = 120_000L
         /** Up and down tune once the presses stop for this long. */

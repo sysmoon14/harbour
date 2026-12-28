@@ -458,7 +458,7 @@ class DetailsTest {
         nell(); showPage(); shot("child-show")
         assertTrue("$names", names.none { "watched" in it })
         repeat(6) { if (on != "more") key(right) }; key(ok); assertTrue(chooser.open)
-        assertEquals("only what's done here", listOf("Take this show off Carry on"), offered); shot("child-show-more"); key(back)
+        assertEquals("only what's done here", listOf("Remove from Carry on"), offered); shot("child-show-more"); key(back)
         row(Kind.EPISODES); key(right); key(ok); val i = films().single()
         assertEquals("nell", i.getStringExtra("person")); assertTrue(i.getStringExtra("film")!!.startsWith("s2e")); assertNotEquals("s2e$next", i.getStringExtra("film"))
         c.pause().resume(); rest()

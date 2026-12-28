@@ -7,8 +7,8 @@
 <main>
 <a class="back" href="/">&#8249; All settings</a>
 <h1 id="title">Live TV</h1>
-<div id="gone" role="alert" hidden>The TV has closed this page. On the TV, open Settings, then Set up from your phone, and scan the code again.</div>
-<form id="lock" hidden><p>Scan the code on the TV to come straight in, or enter the PIN next to it.</p><label>PIN<input id="pin" inputmode="numeric" autocomplete="off" maxlength="4" required></label><button>Continue</button><p class="err" role="alert"></p></form>
+<div id="gone" role="alert" hidden>The TV has closed this page. Open Set up from your phone on the TV and scan the code again.</div>
+<form id="lock" hidden><p>Scan the code on the TV, or enter its PIN.</p><label>PIN<input id="pin" inputmode="numeric" autocomplete="off" maxlength="4" required></label><button>Continue</button><p class="err" role="alert"></p></form>
 <div id="all" hidden>
 <p id="how"></p>
 
@@ -36,7 +36,7 @@
 <div id="mine" class="first"></div></div></details>
 
 <details id="d-child" hidden><summary><h2>Children&#8217;s channels</h2><span class="tag" id="t-child"></span></summary><div>
-<p>What a child&#8217;s profile has under Live TV. They never see any other channel: it isn&#8217;t in a list or a search, and typing its number does nothing.</p>
+<p>What a child&#8217;s profile has under Live TV. They can&#8217;t see or reach any other channel.</p>
 <label id="child-l">Whose channels<select id="child"></select></label>
 <label>They can watch<select id="child-how"><option value="all">Every channel</option><option value="some">Only the lists I tick</option></select></label>
 <div id="child-some"><div class="pair"><button id="child-all" class="plain" type="button">Tick all</button><button id="child-none" class="plain" type="button">Untick all</button></div>
@@ -53,66 +53,66 @@
 <div id="groups" class="first"></div><p id="groups-note"></p><button id="groups-go" type="button" disabled>Save groups</button></div></details>
 
 <details id="d-sky"><summary><h2>Sky numbers</h2><span class="tag" id="t-sky"></span></summary><div>
-<p>Puts your channels in the order a Sky box has them, with the same numbers and sections: 101 for BBC One, 401 for Sky Sports Main Event.</p>
+<p>Sky&#8217;s order, numbers and sections: 101 for BBC One, 401 for Sky Sports Main Event.</p>
 <label class="pick first"><input type="checkbox" id="sky"><span>Number and group channels like Sky</span></label>
 <label>Your region<select id="sky-region"></select></label>
 <p id="sky-note"></p>
 <div id="sky-lost"></div><div id="sky-found"></div></div></details>
 
 <details id="d-guide"><summary><h2>TV guide</h2><span class="tag" id="t-guide"></span></summary><div>
-<p>Where your provider&#8217;s guide has nothing for a channel, Harbour looks elsewhere: Sky&#8217;s own listings first, if you use Sky numbers, and then anything here.</p>
-<label class="pick first"><input type="checkbox" id="sports"><span>Look in other countries&#8217; guides for their sports channels</span></label>
+<p>For channels your provider&#8217;s guide leaves out. Sky&#8217;s own listings come first, if you use Sky numbers.</p>
+<label class="pick first"><input type="checkbox" id="sports"><span>Other countries&#8217; sports guides</span></label>
 <form id="feeds"><label>Other guide links, one on each line<textarea id="feeds-t" rows="3" autocapitalize="none" autocomplete="off"></textarea></label><button>Save links</button><p class="err" role="alert"></p></form>
 <p id="gaps-note"></p><button id="gaps" class="plain" type="button">Fill the gaps now</button>
-<h3>Channels that are there twice</h3>
-<label class="pick"><input type="checkbox" id="merge"><span>Show one row for each channel, and play its best stream</span></label>
-<p>If that stream won&#8217;t play, the others are tried. On the TV, hold OK on a channel to choose one yourself. Changing this downloads your playlists again.</p></div></details>
+<h3>Duplicates</h3>
+<label class="pick"><input type="checkbox" id="merge"><span>One row for each channel</span></label>
+<p>If one won&#8217;t play, the others are tried. Hold <kbd>OK</kbd> on a channel to choose one yourself. Changing this downloads your playlists again.</p></div></details>
 
 <details id="d-football"><summary><h2>Football</h2><span class="tag" id="t-football"></span></summary><div>
-<label class="pick first"><input type="checkbox" id="matches"><span>Show matches in a row of their own on the home screen</span></label>
-<label class="pick"><input type="checkbox" id="goals"><span>Say when there&#8217;s a goal in one of my teams&#8217; matches</span></label>
-<p>Only while you&#8217;re watching something else, and never about a match you&#8217;re watching or may be.</p>
+<label class="pick first"><input type="checkbox" id="matches"><span>Matches on the home screen</span></label>
+<label class="pick"><input type="checkbox" id="goals"><span>Goal alerts for my teams</span></label>
+<p>Never about a match you&#8217;re watching.</p>
 <h3>My teams</h3><div id="teams"></div>
 <label>Find a club<input id="team-q" type="search" autocomplete="off"></label><div id="clubs" class="first"></div>
 <h3>Competitions</h3><div id="competitions"></div></div></details>
 
 <details id="d-bells"><summary><h2>Reminders</h2><span class="tag" id="t-bells"></span></summary><div>
-<p>To set one, hold OK on a programme in the TV guide.</p><div id="bells" class="first"></div></div></details>
+<p>To set one, hold <kbd>OK</kbd> on a programme in the TV guide.</p><div id="bells" class="first"></div></div></details>
 
 <details id="d-raw"><summary><h2>Everything your provider sends</h2></summary><div>
-<p>Every stream under your provider&#8217;s own headings, with spare and hidden ones too. Play puts exactly that one on the TV.</p>
+<p>Every stream your provider has, spare and hidden ones too. Play puts that one on the TV.</p>
 <label>Find a stream<input id="raw-q" type="search" autocapitalize="none" autocomplete="off"></label>
 <label>Or look in<select id="raw-list"></select></label><div id="raw" class="first"></div><p id="raw-note"></p></div></details>
 
 <details id="d-watching"><summary><h2>Watching</h2></summary><div>
-<label class="pick first"><input type="checkbox" id="behind"><span>Play channels as you browse, before you press OK</span></label>
-<label>With no button pressed, ask if anyone&#8217;s still watching after<select id="idle"></select></label></div></details>
+<label class="pick first"><input type="checkbox" id="behind"><span>Play channels as you browse</span></label>
+<label>Ask if youAsk if anyone&#8217;s still watching after#8217;re still watching after<select id="idle"></select></label></div></details>
 
 <details id="d-home"><summary><h2>Home Assistant</h2><span class="tag" id="t-home"></span></summary><div>
 <p id="home-note"></p>
 <form id="home"><label class="pick first"><input type="checkbox" id="h-on"><span>Show live TV in Home Assistant</span></label>
-<p>What&#8217;s on, your channels, the sleep timer and buttons for all of it appear there by themselves. Home Assistant needs its MQTT integration for this.</p>
+<p>What&#8217;s on, your channels and the sleep timer appear there. Home Assistant needs its MQTT integration.</p>
 <label>Broker address<input id="h-host" type="text" inputmode="url" autocapitalize="none" autocomplete="off" placeholder="192.168.1.10"></label>
 <label>Port<input id="h-port" type="number" inputmode="numeric" min="1" max="65535" required></label>
 <label>Username<input id="h-user" autocapitalize="none" autocomplete="off"></label>
 <label>Password<input id="h-pass" type="password" autocomplete="off"></label>
 <label class="pick"><input type="checkbox" id="h-tls"><span>Use a secure connection (TLS)</span></label>
 <details><summary><h3 style="margin:0 auto 0 0">Topics</h3></summary><div>
-<label>Where Home Assistant looks for new things<input id="h-prefix" autocapitalize="none" autocomplete="off"></label>
-<label>What this TV&#8217;s own begin with<input id="h-base" autocapitalize="none" autocomplete="off"></label></div></details>
+<label>Discovery prefix<input id="h-prefix" autocapitalize="none" autocomplete="off"></label>
+<label>Topic prefix<input id="h-base" autocapitalize="none" autocomplete="off"></label></div></details>
 <button>Save</button> <button id="h-test" class="plain" type="button">Try it</button><p class="err" role="alert"></p></form></div></details>
 
 <details id="d-follow"><summary><h2>Another TV</h2><span class="tag" id="t-follow"></span></summary><div>
-<p>Keep live TV the same on two TVs. This one follows the other: every quarter of an hour it picks up whatever has changed there.</p>
+<p>This TV copies another one&#8217;s live TV, and checks every quarter of an hour.</p>
 <div id="following" hidden><p id="following-note"></p><div class="pair"><button id="follow-now" type="button">Look now</button><button id="follow-stop" class="plain" type="button">Stop following</button></div></div>
-<form id="follow"><p>On the other TV, open Settings, then Set up from your phone, and leave it there. It shows an address and a PIN.</p><label>Its address<input id="follow-url" placeholder="192.168.1.20:8770" inputmode="url" autocapitalize="none" autocomplete="off" required></label><label>Its PIN<input id="follow-pin" inputmode="numeric" autocomplete="off" maxlength="4" required></label><button>Follow it</button><p class="err" role="alert"></p></form>
+<form id="follow"><p>On the other TV, open Set up from your phone in Settings. It shows an address and a PIN.</p><label>Its address<input id="follow-url" placeholder="192.168.1.20:8770" inputmode="url" autocapitalize="none" autocomplete="off" required></label><label>Its PIN<input id="follow-pin" inputmode="numeric" autocomplete="off" maxlength="4" required></label><button>Follow it</button><p class="err" role="alert"></p></form>
 <div id="followers"></div></div></details>
 
 <details id="d-backup"><summary><h2>Backup</h2></summary><div>
 <label class="pick first"><input type="checkbox" id="logins"><span>Put my provider logins in it</span></label>
-<p>Without them, you type them in again after putting it back. With them, keep the file somewhere safe: anyone who has it can use your account.</p>
+<p>Without them, you type them in again after putting it back. With them, keep the file safe: anyone who has it can use your account.</p>
 <button id="backup" type="button">Save a backup to this phone</button>
-<h3>Put one back</h3><p>Everything set up for live TV on this TV becomes as it is in the backup.</p>
+<h3>Put one back</h3><p>Replaces everything set up for live TV here.</p>
 <label class="button plain" style="display:block;text-align:center" for="restore">Choose a backup</label><input id="restore" type="file" accept=".json,application/json" hidden>
 <p class="err" id="restore-x" role="alert"></p>
 <div id="undone" hidden><h3>Go back</h3><p id="undo-note"></p><button id="undo" class="plain" type="button">Put it back as it was</button></div></div></details>
@@ -137,7 +137,7 @@ function show(s) {
   state = s; $('gone').hidden = true;
   $('title').textContent = 'Live TV on ' + s.tv;
   const ready = s.stage === 'READY', none = !s.sources.length, led = s.follow.name;
-  $('how').textContent = led ? 'This TV follows ' + led + ', so change things there. What you change here lasts until something changes on ' + led + '.' : none ? 'Add a playlist and your channels appear on the TV within a minute or so.' : 'Changes are saved as you make them and show on the TV straight away.';
+  $('how').textContent = led ? 'This TV follows ' + led + ', so change things there. What you change here lasts until something changes on ' + led + '.' : none ? 'Add a playlist and your channels appear on the TV within a minute or so.' : 'Changes show on the TV straight away.';
 
   const total = s.sources.reduce((a, x) => a + x.count, 0), wrong = s.sources.some(x => x.error || x.needs);
   tag('t-lists', !none && !wrong, many(s.sources.length, 'playlist'), none ? 'None yet' : 'Needs a look');

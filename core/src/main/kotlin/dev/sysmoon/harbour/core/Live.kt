@@ -27,9 +27,9 @@ data class Signal(val width: Int = 0, val height: Int = 0, val frames: Float = 0
 
 /** How a picture that isn't the shape of the screen fills it. */
 enum class Filling(val label: String, val about: String) {
-    FIT("As it is", "The whole picture, with bars if it isn\u2019t widescreen"),
+    FIT("As it is", "The whole picture"),
     FILL("Stretched", "Stretched to fill the screen"),
-    ZOOM("Enlarged", "Enlarged to fill the screen; the edges are lost"),
+    ZOOM("Enlarged", "Fills the screen, edges lost"),
 }
 
 /** Why a channel isn't playing behind its card, as the phone page says it. */
@@ -119,7 +119,7 @@ class Keeping {
     }.let { if (it.isEmpty()) "" else "Switched to a backup stream because $it" }
 
     /** What to say when it's given up on. */
-    fun sorry(channel: String, snag: Snag): String = if (snag == Snag.FULL) "Your TV account is in use, probably on another TV" else "$channel isn't playing just now"
+    fun sorry(channel: String, snag: Snag): String = if (snag == Snag.FULL) "Your TV account is in use elsewhere" else "$channel isn't playing just now"
 
     private companion object { val PAUSES = longArrayOf(400, 1_200) }
 }

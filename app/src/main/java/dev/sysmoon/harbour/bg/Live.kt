@@ -175,7 +175,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         Hub.live.replay(next, show, base, still = { mine == turn }) { found ->
             if (mine != turn) return@replay
             stream = found
-            if (found == null) back("There\u2019s no recording of that, so this is what\u2019s on now") else tune(found)
+            if (found == null) back("No recording. This is live.") else tune(found)
         }
     }
 
@@ -193,7 +193,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         // It has been playing, and there's more of it to come, so it's the provider that has tripped up. It's asked again, a couple of times.
         val left = minOf(t.show.stop, System.currentTimeMillis()) - t.show.start - at
         if (t.show == seen && left > END_MS) {
-            if (stumbles++ >= 2) return back("That recording keeps stopping, so this is what\u2019s on now")
+            if (stumbles++ >= 2) return back("The recording kept stopping. This is live.")
             val mine = ++turn
             Hub.main.postDelayed({ if (mine == turn) replay(c, t.show, at, t.carried) }, STUMBLE_MS)
             return
@@ -202,7 +202,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         when (if (gone) AfterRecording.LIVE else afterRecording(at, t.show.stop - t.show.start, played, stillOn = t.show.stop > System.currentTimeMillis())) {
             AfterRecording.RESUME -> replay(c, t.show, at)
             AfterRecording.NEXT -> follow(c, t.show)
-            AfterRecording.LIVE -> back(if (gone) "It couldn\u2019t go back to where you paused, so this is live" else if (played < WORKING_MS) "There\u2019s no recording of that, so this is what\u2019s on now" else "Back to live")
+            AfterRecording.LIVE -> back(if (gone) "Couldn\u2019t resume. This is live." else if (played < WORKING_MS) "No recording. This is live." else "Back to live")
         }
     }
 
@@ -236,7 +236,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         val t = tape
         if (t != null) return if (lost || clip == null) replay(c, t.show, kept) else clip.hold(false)
         val over = lost || clip == null || carryOnFromArchive(away, clip.coming)
-        if (over && show != null && heldAt in show.start until show.stop) return replay(c, show, heldAt - show.start, carried = true, say = "Carrying on from where you paused")
+        if (over && show != null && heldAt in show.start until show.stop) return replay(c, show, heldAt - show.start, carried = true, say = "Resuming")
         if (lost || clip == null) return back()
         clip.hold(false)
     }
@@ -422,7 +422,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         /** Long enough for the provider to have noticed that the last one has been let go. */
         private const val STUMBLE_MS = 700L
         private const val LET_GO_MS = 300L
-        private const val SWITCHED = "Switched to a backup stream due to buffering"
+        private const val SWITCHED = "Switched to a backup stream"
         private val rules = LiveRules { SystemClock.elapsedRealtime() }
 
         /** Channels whose 4K couldn't be kept up with, and until when it isn't worth another go. */

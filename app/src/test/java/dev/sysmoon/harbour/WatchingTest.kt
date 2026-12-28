@@ -136,7 +136,7 @@ class WatchingTest {
     private lateinit var c: ActivityController<HomeActivity>
     private val a get() = c.get()
 
-    private fun channel(id: String, name: String, now: String = "") = Card("live:$id", CardKind.CHANNEL, name, LiveCards.SOURCE, if (now.isEmpty()) "" else "$now \u00b7 until 21:00", "OK tunes in", big = name, now = now, progress = if (now.isEmpty()) -1f else .4f)
+    private fun channel(id: String, name: String, now: String = "") = Card("live:$id", CardKind.CHANNEL, name, LiveCards.SOURCE, if (now.isEmpty()) "" else "$now \u00b7 until 21:00", "[OK] Watch", big = name, now = now, progress = if (now.isEmpty()) -1f else .4f)
     private val channels = LiveCards.row(listOf(channel("bbc1", "BBC One", "The Repair Shop"), channel("itv1", "ITV1", "Coronation Street"), channel("c4", "Channel 4")))
 
     @Before fun start() {
@@ -228,7 +228,7 @@ class WatchingTest {
         watching()
         out(); pass(500)
         assertTrue("it goes on in the corner, with its sound", Hub.watching && corner.up && played[0].loud && !played[0].gone)
-        assertEquals("Back again stops it", corner.tip); shot("corner-back")
+        assertEquals("[Back] Again to stop", corner.tip); shot("corner-back")
         assertEquals(View.VISIBLE, menus.visibility); assertEquals(1f, menus.alpha)
         key(back); pass(1_000)
         assertTrue(played[0].gone && !Hub.watching && !corner.up && !awake)
@@ -970,7 +970,7 @@ class WatchingTest {
         until("the HD one, not the next 4K one", 50) { played.size == 3 }
         assertEquals("bbc1-hd", played[2].stream.id)
         assertTrue(best.gone && played[2].loud && Hub.watching)
-        played[2].picture(); pass(200); assertTrue(banner.up); assertEquals("Switched to a backup stream due to buffering", banner.note); shot("fourk-to-hd")
+        played[2].picture(); pass(200); assertTrue(banner.up); assertEquals("Switched to a backup stream", banner.note); shot("fourk-to-hd")
         pass(20_000); assertFalse(banner.up)
         assertTrue("it isn't held against the stream", turnedDown.isEmpty())
         key(KeyEvent.KEYCODE_MEDIA_STOP); pass(1_000); val had = played.size

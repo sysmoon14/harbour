@@ -1,5 +1,20 @@
 # Changes
 
+## 0.21.0: Buttons that look like buttons
+
+**Wording**
+
+- Buttons in prompts are now drawn as buttons: OK, Back, Home, the arrows and the microphone. The phone page does the same.
+- There's a lot less to read, on the TV and on the phone page. **Hold OK for everything else** is **Hold OK, More**, and most notes are down to a few words.
+- Some things have plainer names. **Take off your watchlist** is **Remove from your watchlist**, **Ask for it** is **Request it**, **How games look** is **Picture and sound**, and **Give the sound a head start** is **Wait for the sound system**.
+- If there isn't room for every prompt, the last one goes, rather than all of them being cut short.
+
+**Games**
+
+- Game cards use Steam's own wide picture, so it's no longer the same one as behind the menus.
+- On an NVIDIA Shield, a controller's Home button now opens Steam's menu, and holding it opens Harbour's. Before, it left the game. This needs **Home button** turned on, on the phone page.
+- The card for all your games says how many there are once, not twice.
+
 ## 0.20.0: Your Steam collections, and quicker games
 
 **Games from your PC**

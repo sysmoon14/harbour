@@ -60,7 +60,7 @@ fun goalTag(match: String) = "goal:$match"
 
 /** A channel that may have a match, and what says so. The nearer to 100, the surer. */
 data class Lead(val id: String, val name: String, val number: Int, val logo: String, val why: String, val sure: Int, val quality: String = "", val country: String = "", val sort: Sort = Sort.OTHER) {
-    enum class Sort(val said: String) { UK("Your UK channels"), OTHER("Channels from other countries"), EVENT("Club and event channels") }
+    enum class Sort(val said: String) { UK("UK channels"), OTHER("Other countries"), EVENT("Clubs and events") }
     val strength get() = if (sure >= CERTAIN) "Best match" else if (sure >= 60) "Likely" else "Possible"
     companion object { const val CERTAIN = 85 }
 }
@@ -110,7 +110,7 @@ class MatchWords(private val zone: ZoneId = ZoneId.systemDefault()) {
         Match.State.ON -> "Kicked off at ${clock(m.kickoff)}"
         Match.State.COMING -> (m.kickoff - now + 59_999).div(60_000).let { if (it <= 0) "About to start" else if (it == 1L) "Kicks off in a minute" else if (it <= 90) "Kicks off in $it minutes" else "" }
         Match.State.OVER -> m.outcome
-        Match.State.OFF -> "It\u2019s listed again here once it has a new date"
+        Match.State.OFF -> "Waiting for a new date"
     }
 
     /** Who scored, a line for each side that has. */
@@ -159,7 +159,7 @@ object MatchCards {
     fun match(card: Card) = card.id.takeIf { it.startsWith(ID) }?.removePrefix(ID)
 
     /** The way to all of it. */
-    val link = Card(ALL, CardKind.LINK, "Football", LiveCards.SOURCE, "Every match, and the channels that have it", "OK opens it", big = "Football", colour = 0xFF14402F.toInt())
+    val link = Card(ALL, CardKind.LINK, "Football", LiveCards.SOURCE, "Matches and where to watch", "[OK] Open", big = "Football", colour = 0xFF14402F.toInt())
 
     /** The ones worth a card, and then the way to the rest: what's on, yours first, then today's, then the next for your own clubs. Null on a day with none. */
     fun row(all: List<Match>, clubs: Set<String>, belled: Set<String>, now: Long, words: MatchWords): Row? {
@@ -176,7 +176,7 @@ object MatchCards {
     }
 
     private fun card(m: Match, bell: Boolean, now: Long, words: MatchWords) = Card(ID + m.id, CardKind.MATCH, words.name(m), words.over(m, now), words.under(m, now),
-        "OK shows where it\u2019s on", big = m.title, colour = 0xFF14402F.toInt(), logo = m.home.badge + AND + m.away.badge, now = words.card(m, now), mark = if (bell && m.state == Match.State.COMING) Sign.BELL else Sign.NONE)
+        "[OK] Where to watch", big = m.title, colour = 0xFF14402F.toInt(), logo = m.home.badge + AND + m.away.badge, now = words.card(m, now), mark = if (bell && m.state == Match.State.COMING) Sign.BELL else Sign.NONE)
 
     private const val MOST = 10
 }
@@ -331,7 +331,7 @@ class FootballNav(zone: ZoneId = ZoneId.systemDefault(), private val clock: () -
         tabs = when {
             m != null && !m.ahead && leads.isEmpty() -> emptyList()
             m != null -> listOfNotNull(Tab(WATCH, best?.let { "Watch \u00b7 ${it.name}" } ?: if (looking) "Looking for channels" else "No channel found yet"), if (m.state == Match.State.COMING) Tab(REMIND, reminder(m)) else null)
-            c != null -> listOf(Tab(SUPPORT, if (c.id in mine) "Take off your teams" else "Add to your teams"))
+            c != null -> listOf(Tab(SUPPORT, if (c.id in mine) "Remove from your teams" else "Add to your teams"))
             else -> listOfNotNull(if (mine.isEmpty()) null else Tab(MINE, "My teams"), Tab(TODAY, "Today")) + cups.map { Tab(it.id, it.name) } + Tab(CLUBS, "Clubs")
         }
         val id = tabs.getOrNull(tab)?.id
@@ -430,16 +430,16 @@ class FootballNav(zone: ZoneId = ZoneId.systemDefault(), private val clock: () -
     }
 
     enum class Does(val hint: String) {
-        LOOK("OK shows where it\u2019s on"),
-        WATCH("OK to watch"),
-        REMIND("OK to be reminded 5 minutes before it starts"),
-        ALWAYS("You\u2019ll be reminded. OK again for every match your teams play."),
-        FORGET("You\u2019ll be reminded 5 minutes before. OK again to stop."),
-        NEVER("You\u2019ll be reminded of every match your teams play. OK again to stop."),
-        SUPPORT("Its matches come first, and you can be told when it scores"),
-        DROP("One of your teams. OK to take it off."),
-        CLUB("OK shows its matches"),
-        BACK("Back to the matches"),
+        LOOK("[OK] Where to watch"),
+        WATCH("[OK] Watch"),
+        REMIND("[OK] Remind me"),
+        ALWAYS("Reminder set   [OK] All their matches"),
+        FORGET("Reminder set   [OK] Remove"),
+        NEVER("Reminders on   [OK] Stop"),
+        SUPPORT("[OK] Follow"),
+        DROP("Your team   [OK] Remove"),
+        CLUB("[OK] See its matches"),
+        BACK("[OK] Back to the matches"),
         NOTHING(""),
     }
 

@@ -239,7 +239,7 @@ class FootballPageTest {
         key(down, right); assertEquals("Aston Villa", nav.pointed?.name); shot("football-clubs")
         key(ok); assertEquals("Aston Villa", nav.club?.name); shot("football-club")
         key(ok); until("it's one of yours") { "support 2 true" in asked && "2" in nav.mine }
-        assertEquals("Take off your teams", nav.tabs.single().name)
+        assertEquals("Remove from your teams", nav.tabs.single().name)
         key(back, back); pass(500); assertFalse(page.open)
     }
 

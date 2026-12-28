@@ -170,7 +170,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
             c.drawText(said, left, line, meta)
             badges.draw(c, good, if (said.isEmpty()) left else left + meta.measureText(said) + 20f, line)
             hint.textAlign = Paint.Align.RIGHT
-            c.drawText(if (Kit.young && Small.presses(card)) "OK  \u00b7  ${Small.does(card)}" else card.does, 1824f, if (search) top else 118f, hint)
+            Prompts.draw(c, if (Kit.young) Small.hint(card) else card.does, 1824f, if (search) top else 118f, hint)
         }
         results(c, x0)
         c.restoreToCount(all)

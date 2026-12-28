@@ -51,9 +51,9 @@ class RemoteService : AccessibilityService() {
     private val home = Runnable { goHome() }
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
+        if (e.keyCode != KeyEvent.KEYCODE_HOME && e.keyCode != KeyEvent.KEYCODE_BUTTON_MODE) return false
+        if (e.device?.let(ControllerHandler::isPad) == true && guide(e)) return true
         if (e.keyCode != KeyEvent.KEYCODE_HOME) return false
-        // The TV makes Home of a controller's own button. In a game that button belongs to the game, and the remote still has one.
-        if (e.device?.let(ControllerHandler::isPad) == true && Line.guide(e.deviceId, e.action == KeyEvent.ACTION_DOWN)) return true
         when {
             e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 -> { holding = false; Hub.main.postDelayed(raise, HOLD_MS) }
             e.action == KeyEvent.ACTION_UP -> {
@@ -61,6 +61,21 @@ class RemoteService : AccessibilityService() {
                 if (!holding) Hub.main.postAtFrontOfQueue(home)
             }
         }
+        return true
+    }
+
+    /** Whose controller has its own button down, for a game. */
+    private var guiding: Int? = null
+
+    /**
+     * Some TVs make Home of a controller's own button. A Shield does it to every one, just after this, and tells no game. While there's a
+     * game on it's the game's, and the remote still has a Home button. Whoever got the press gets the end of it.
+     */
+    private fun guide(e: KeyEvent): Boolean {
+        val down = e.action == KeyEvent.ACTION_DOWN
+        if (guiding == e.deviceId) { if (!down) { guiding = null; Line.guide(e.deviceId, false) }; return true }
+        if (!down || !Line.guide(e.deviceId, true)) return false
+        guiding = e.deviceId
         return true
     }
 

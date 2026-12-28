@@ -299,7 +299,7 @@ class OwnTv(private val context: Context) : Telly {
     // Asked for exactly, it's that very stream.
     override fun channel(id: String) = ask { channel(id) }?.let { c -> card(0, c).let { if (id.startsWith(Tv.EXACTLY)) LiveCards.channel(0, id, c.name, c.logo, 0) else it } }
     override fun wanted(said: List<String>) = ask { said.firstNotNullOfOrNull { s -> wanted(s)?.let { if (s.startsWith("id:" + Tv.EXACTLY)) Tv.EXACTLY + it.id else it.id } } }?.let(::channel)
-    override fun remind(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on) }) { "That programme isn't in the guide any more" }
+    override fun remind(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on) }) { "That programme has left the guide" }
     override fun take() = tv.reminders.take().map { LiveCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty()) }
 
     override fun lists() = ask { lists() }.map { Group(it.id, it.name, it.count) }
@@ -316,7 +316,7 @@ class OwnTv(private val context: Context) : Telly {
     override fun numbered(number: Int) = ask { numbered(number) }?.let(::station)
     override fun replay(id: String, show: Show, from: Long) = ask { replay(id, show.start, show.stop, show.start + from) }?.let { Stream(it.id, it.url, ChannelRepository.USER_AGENT) }
     override fun follows(id: String, stop: Long) = ask { follows(id, stop) }?.let { Show(it.title, it.start, it.stop, it.description.orEmpty()) }
-    override fun every(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on, every = true) }) { "That programme isn't in the guide any more" }
+    override fun every(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on, every = true) }) { "That programme has left the guide" }
     override fun star(id: String, on: Boolean) = ask { star(id, on) }
     override fun hide(id: String, on: Boolean) = ask { hide(id, on) }
     override fun feeds(id: String) = ask { feeds(id) }

@@ -145,7 +145,7 @@ class TagLink {
             return Hub.say(Notice("That card didn't play", "${if (Line.playing) "Somebody is in a game" else if (with.isEmpty()) "The TV is in use" else "Home Assistant says $with is on"}. Open Harbour, then tap it again.", "card", icon = "info"))
         }
         held.clear()
-        if (tag == null) return if (reader.isEmpty()) Unit else Hub.say(Notice("Nothing on this card yet", "Open a film or show, then choose Put it on a card from the three dots.", "card", icon = "info"))
+        if (tag == null) return if (reader.isEmpty()) Unit else Hub.say(Notice("Nothing on this card yet", "Open a film or show, then its three dots, then Put it on a card.", "card", icon = "info"))
         play(tag, heard, first)
     }
 

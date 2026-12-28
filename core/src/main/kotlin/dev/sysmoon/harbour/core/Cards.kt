@@ -51,6 +51,8 @@ data class Card(
     val leaves: Leaves? = null,
     /** Address of its poster, where it's drawn as one: see [Library]. Not kept, because nothing on the home screen is. */
     val tall: String = "",
+    /** Address of a picture for the whole screen behind it. Only a game says so: a title's are looked for. */
+    val behind: String = "",
 ) {
     /** The same for as long as the picture is the same. Signed addresses change their query every time they are read. */
     val picture: String get() = if (kind == CardKind.APP) "app:$target" + (if (art.isEmpty()) "" else " $art") else if (kind == CardKind.MATCH) "match:$logo" else art.substringBefore('?') + "|" + logo.substringBefore('?')
@@ -63,12 +65,12 @@ data class Card(
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("k", kind.name).put("t", title).put("s", source).put("m", meta).put("h", hint)
         .put("a", art).put("b", big).put("c", colour).put("p", progress.toDouble()).put("g", target).put("o", position).put("l", logo).put("n", now).put("f", silo?.toJson())
-        .also { if (quality.isNotEmpty()) it.put("q", JSONArray(quality)); if (number > 0) it.put("#", number) }
+        .also { if (quality.isNotEmpty()) it.put("q", JSONArray(quality)); if (number > 0) it.put("#", number); if (behind.isNotEmpty()) it.put("v", behind) }
 
     companion object {
         fun of(o: JSONObject) = Card(o.getString("id"), CardKind.valueOf(o.getString("k")), o.getString("t"), o.getString("s"), o.getString("m"),
             o.getString("h"), o.getString("a"), o.getString("b"), o.getInt("c"), o.getDouble("p").toFloat(), o.getString("g"), o.getDouble("o"), o.optString("l"), o.optString("n"), o.optJSONObject("f")?.let(SiloFacts::of),
-            o.optJSONArray("q")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), number = o.optInt("#"))
+            o.optJSONArray("q")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), number = o.optInt("#"), behind = o.optString("v"))
         fun list(json: String): List<Card> = JSONArray(json).let { a -> List(a.length()) { of(a.getJSONObject(it)) } }
         fun json(cards: List<Card>): String = JSONArray().apply { cards.forEach { put(it.toJson()) } }.toString()
     }
@@ -126,7 +128,7 @@ object SiloCards {
         val count = o.optInt("item_count")
         val name = o.optString("title").ifEmpty { "Collection" }
         val user = o.optString("source") == "user"
-        Card("silo:collection:" + o.getString("id"), CardKind.COLLECTION, name, "Silo", if (count == 1) "1 title" else if (count > 1) "$count titles" else "Collection", "OK opens it",
+        Card("silo:collection:" + o.getString("id"), CardKind.COLLECTION, name, "Silo", if (count == 1) "1 title" else if (count > 1) "$count titles" else "Collection", "[OK] Open",
             art = address(base, o.text("backdrop_url").ifEmpty { o.text("poster_url") }), big = name, colour = 0xFF1B2F4A.toInt(),
             target = "source=${if (user) "user" else "library"}_collection&collection_id=${URLEncoder.encode(o.getString("id"), "UTF-8")}" + o.text("library_id").let { if (it.isEmpty() || user) "" else "&library_id=" + URLEncoder.encode(it, "UTF-8") })
     }
@@ -158,7 +160,7 @@ object SiloCards {
             title = title,
             source = "Silo",
             meta = meta.joinToString(" \u00b7 "),
-            hint = "OK tells you more." + if (play.isEmpty() && (type == "series" || type == "season")) "" else if (started) " OK again carries on." else " OK again plays it.",
+            hint = Prompt.line("[OK] Details", if (play.isEmpty() && (type == "series" || type == "season")) "" else if (started) "[OK][OK] Resume" else "[OK][OK] Play"),
             art = address(base, art.orEmpty()),
             progress = if (started) (at / length).toFloat() else -1f,
             // A series that doesn't say what's next has it looked up when it's wanted.
@@ -191,7 +193,7 @@ object LiveCards {
     /** What a card of its own says it is from. It goes without saying, so it's never shown: see [Card.tag]. */
     const val SOURCE = "Live TV"
 
-    fun channel(i: Int, id: String, name: String, logo: String?, number: Int = 0) = Card("live:$id", CardKind.CHANNEL, name, SOURCE, hint = "OK tunes in", big = name, colour = COLOURS[Math.floorMod(i, COLOURS.size)],
+    fun channel(i: Int, id: String, name: String, logo: String?, number: Int = 0) = Card("live:$id", CardKind.CHANNEL, name, SOURCE, hint = "[OK] Watch", big = name, colour = COLOURS[Math.floorMod(i, COLOURS.size)],
         number = number,
         logo = logo.orEmpty().takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty())
 
@@ -254,7 +256,7 @@ object LiveCards {
                 progress = if (on) ((now - start).toFloat() / (stop - start).coerceAtLeast(1)).coerceIn(0f, 1f) else -1f,
                 meta = "${channel.title} \u00b7 " + when { on -> "until ${Instant.ofEpochMilli(stop).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))}"; days == 0L -> "today at $clock"; days == 1L -> "tomorrow at $clock"; days == -1L -> "yesterday at $clock"; days < 7 -> "${say("EEEE")} at $clock"; else -> "${say("EEEE d MMMM")} at $clock" },
                 now = listOf(at, if (plain) channel.title else title).filter { it.isNotEmpty() }.joinToString(if (plain) " \u00b7 " else " "),
-                hint = if (over) "OK plays it from the start" else if (on) "OK tunes in" else if (bell) "Reminder set. OK takes it off." else "OK reminds you")
+                hint = if (over) "[OK] From the start" else if (on) "[OK] Watch" else if (bell) Prompt.line("Reminder set", "[OK] Remove it") else "[OK] Remind me")
         }
     }
 
@@ -281,8 +283,9 @@ object LiveCards {
     fun ring(cards: List<Card>, bells: List<Bell>, now: Long, clock: (Long) -> String): List<Card> = cards.map { card ->
         if (card.kind != CardKind.CHANNEL) return@map card
         val next = bells.filter { "live:" + it.id == card.id && it.stop > now }.minByOrNull { it.start }
-        card.copy(hint = if (card.hint.startsWith(NEXT)) card.hint else "OK tunes in. Hold OK for what's on later.", mark = if (next == null) Sign.NONE else Sign.BELL,
-            meta = if (next == null) card.meta else listOf(card.meta, "${next.title} at ${clock(next.start)}").filter { it.isNotEmpty() }.joinToString(" \u00b7 "))
+        card.copy(hint = if (card.hint.startsWith(NEXT)) card.hint else Prompt.line("[OK] Watch", "Hold [OK] Later"), mark = if (next == null) Sign.NONE else Sign.BELL,
+            // Said already, if it's the very next thing.
+            meta = if (next == null || card.hint.startsWith(NEXT) && card.hint.endsWith(": ${next.title}")) card.meta else listOf(card.meta, "${next.title} at ${clock(next.start)}").filter { it.isNotEmpty() }.joinToString(" \u00b7 "))
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
@@ -296,7 +299,7 @@ object LiveCards {
 
     /** A list as a row. If it's a long one, the rest of it is in the guide. */
     fun shelf(s: Shelf, cards: List<Card>) = Row(LIST + s.id, s.name, if (s.count <= cards.size) cards else cards +
-        Card(LIST + s.id, CardKind.LINK, "All ${s.name}", SOURCE, "${"%,d".format(Locale.UK, s.count)} channels, in the TV guide", "OK opens it", big = "All ${s.name}", colour = 0xFF1B2F4A.toInt()))
+        Card(LIST + s.id, CardKind.LINK, "All ${s.name}", SOURCE, "${"%,d".format(Locale.UK, s.count)} channels", "[OK] Open", big = "All ${s.name}", colour = 0xFF1B2F4A.toInt()))
     /** The list a card opens the guide at, if it does. */
     fun list(card: Card) = card.id.takeIf { it.startsWith(LIST) }?.removePrefix(LIST)
     private const val LIST = "live:list:"
@@ -316,10 +319,10 @@ object LiveCards {
 
     /** Always there. */
     val links = listOf(
-        Card(LAST, CardKind.LINK, "Last channel", SOURCE, "Back to what was on", "OK tunes in", big = "Last channel", colour = 0xFF1B2F4A.toInt()),
-        Card(GUIDE, CardKind.LINK, "TV guide", SOURCE, "Every channel, now and later", "OK opens it", big = "TV guide", colour = 0xFF1B2F4A.toInt()),
+        Card(LAST, CardKind.LINK, "Last channel", SOURCE, "Whatever was on last", "[OK] Watch", big = "Last channel", colour = 0xFF1B2F4A.toInt()),
+        Card(GUIDE, CardKind.LINK, "TV guide", SOURCE, "Every channel, now and later", "[OK] Open", big = "TV guide", colour = 0xFF1B2F4A.toInt()),
     )
 
     /** All there is before there's a playlist. */
-    val empty = listOf(Card(SETUP, CardKind.LINK, "Set up live TV", SOURCE, "Add your channels from your phone", "OK shows you how", big = "Set up live TV", colour = 0xFF1B2F4A.toInt()))
+    val empty = listOf(Card(SETUP, CardKind.LINK, "Set up live TV", SOURCE, "Add your channels from your phone", "[OK] Set up", big = "Set up live TV", colour = 0xFF1B2F4A.toInt()))
 }

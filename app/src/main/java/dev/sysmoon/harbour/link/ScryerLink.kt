@@ -156,7 +156,7 @@ class ScryerLink(private val silo: SiloLink) {
         e is HttpFailure && e.code == 401 -> "Scryer doesn't know that key"
         e is HttpFailure && e.code in 300..399 -> "that address sends you somewhere else. Use the one it sends you to"
         e is HttpFailure -> "Scryer answered ${e.code}"
-        e is Leaving.Refused && e.code in setOf("UNAUTHORIZED", "FORBIDDEN") -> "Scryer won't show that key its clean-up rules. The key has to belong to someone who can change Scryer's settings"
+        e is Leaving.Refused && e.code in setOf("UNAUTHORIZED", "FORBIDDEN") -> "That key can't see Scryer's clean-up rules. It has to be from someone who can change its settings"
         e is Leaving.Refused -> "Scryer said: ${e.message}"
         e is JSONException -> "that isn't Scryer"
         else -> "Scryer isn't answering"

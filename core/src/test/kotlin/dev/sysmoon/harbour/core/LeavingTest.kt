@@ -91,11 +91,11 @@ class LeavingTest {
 
     @Test fun `days are the calendar's, here`() {
         fun on(due: String, kept: Boolean = false) = leaver("a", due, kept = kept).leaves(today, zone)
-        on("2027-01-04T17:57:00Z").let { assertEquals("8 days", it.pill); assertEquals("Leaves in 8 days, on Monday 4 January. Hold OK to keep it.", it.hint); assertEquals("leaves Monday 4 January", it.fate); assertEquals("Leaves Mon 4 Jan", it.note) }
+        on("2027-01-04T17:57:00Z").let { assertEquals("8 days", it.pill); assertEquals("Leaves in 8 days   Hold [OK] Keep", it.hint); assertEquals("leaves Monday 4 January", it.fate); assertEquals("Leaves Mon 4 Jan", it.note) }
         on("2026-12-28T00:10:00Z").let { assertEquals("Tomorrow", it.pill); assertEquals("Leaves tomorrow.", it.line); assertEquals("leaves tomorrow", it.fate) }
         on("2026-12-27T23:59:00Z").let { assertEquals("Today", it.pill); assertEquals("Leaves today.", it.line) }
         on("2026-12-26T09:00:00Z").let { assertEquals("Today", it.pill); assertEquals("Leaves any time now.", it.line) }
-        on("2027-01-04T17:57:00Z", kept = true).let { assertEquals("Kept, so it won't be deleted. Hold OK to change your mind.", it.hint); assertEquals("is staying", it.fate); assertEquals("Would leave Mon 4 Jan", it.note) }
+        on("2027-01-04T17:57:00Z", kept = true).let { assertEquals("Kept   Hold [OK] Don't keep", it.hint); assertEquals("is staying", it.fate); assertEquals("Would leave Mon 4 Jan", it.note) }
         assertEquals("the summer's clock counts", LocalDate.of(2027, 7, 2), leaver("a", "2027-07-01T23:30:00Z").leaves(today, zone).day)
     }
 
@@ -106,7 +106,7 @@ class LeavingTest {
         assertEquals("1 title leaves on Monday 4 January", Leaving.summary(some("2027-01-04" to false)))
         assertEquals("2 titles leave tomorrow", Leaving.summary(some("2026-12-28" to false, "2026-12-28" to false)))
         assertEquals("You've kept them all", Leaving.summary(some("2027-01-04" to true)))
-        assertEquals("OK keeps one, and OK again lets it go. 1 kept, 2 leaving.", Leaving.tally(some("2027-01-04" to true, "2027-01-04" to false, "2027-01-05" to false)))
+        assertEquals("[OK] Keep   1 kept, 2 leaving", Leaving.tally(some("2027-01-04" to true, "2027-01-04" to false, "2027-01-05" to false)))
     }
 
     @Test fun `it says so once, three days before`() {
@@ -121,14 +121,14 @@ class LeavingTest {
         assertNull("once they're kept there's nothing to say", Leaving.notice(all.map { it.copy(kept = true) }, LocalDate.parse("2027-01-03"), zone, ""))
     }
 
-    private fun card(id: String, show: String = "", on: Float = -1f) = Card("silo:$id", CardKind.TITLE, id, "Silo", hint = "OK tells you more.", target = id, progress = on, position = if (on > 0) 60.0 else 0.0, silo = SiloFacts(id, if (id.startsWith("movie")) "movie" else "episode", show))
+    private fun card(id: String, show: String = "", on: Float = -1f) = Card("silo:$id", CardKind.TITLE, id, "Silo", hint = "[OK] Details", target = id, progress = on, position = if (on > 0) 60.0 else 0.0, silo = SiloFacts(id, if (id.startsWith("movie")) "movie" else "episode", show))
 
     @Test fun `cards say when they go, wherever they are`() {
         val by = Leaving.by(listOf(leaver("a", "2027-01-04T17:57:00Z", "movie-tmdb-1", "movie-imdb-tt1"), leaver("b", "2027-01-05T17:57:00Z", "series-tvdb-9", kept = true)))
         val cards = listOf(card("movie-tmdb-1"), card("movie-tmdb-2"), card("episode-1", "series-tvdb-9"), Card("live:1", CardKind.CHANNEL, "One", "Live TV"))
         val marked = Leaving.mark(cards, by, today, zone)
         assertEquals(listOf("8 days", null, "9 days", null), marked.map { it.leaves?.pill }); assertTrue(marked[2].leaves!!.kept)
-        assertEquals(listOf("Leaves in 8 days, on Monday 4 January. Hold OK to keep it.", "OK tells you more."), marked.take(2).map { it.does })
+        assertEquals(listOf("Leaves in 8 days   Hold [OK] Keep", "[OK] Details"), marked.take(2).map { it.does })
         assertEquals("what it says otherwise is left alone", cards.map { it.hint }, marked.map { it.hint })
         assertEquals("twice is the same as once", marked, Leaving.mark(marked, by, today, zone))
         assertSame(cards[1], marked[1]); assertEquals("and it comes off again", cards, Leaving.mark(marked, emptyMap(), today, zone))

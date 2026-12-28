@@ -66,8 +66,8 @@ class ScreensTest {
 
     private fun fill() {
         Hub.put(Hub.CARRY_ON, listOf(
-            Card("movie:1", CardKind.TITLE, "The Grinch", "Silo", "2018 \u00b7 1 h 6 min left", "OK carries on", progress = .23f, target = "movie:1", position = 1199.4),
-            Card("ep:1", CardKind.TITLE, "Bluey", "Silo", "Series 3, episode 22 \u00b7 Whale Watching", "OK carries on", progress = .6f, target = "ep:1"),
+            Card("movie:1", CardKind.TITLE, "The Grinch", "Silo", "2018 \u00b7 1 h 6 min left", "[OK] Resume", progress = .23f, target = "movie:1", position = 1199.4),
+            Card("ep:1", CardKind.TITLE, "Bluey", "Silo", "Series 3, episode 22 \u00b7 Whale Watching", "[OK] Resume", progress = .6f, target = "ep:1"),
             Card("ep:2", CardKind.TITLE, "A title long enough that it has to be cut short somewhere near the edge", "Silo", "Series 1, episode 1", target = "ep:2")))
         Hub.put(Hub.LIVE, LiveCards.on(Wired.cards("""[{"id":"1","name":"BBC One","tvgId":"BBCOne.uk"},{"id":"2","name":"Channel 4","tvgId":"C4.uk"}]"""), mapOf("live:1" to LiveCards.Showing("The evening news", 0, 100, "", 0), "live:2" to LiveCards.Showing("A quiz", 40, 100, "", 0)), 70) { "21:30" } + LiveCards.links)
         Hub.prefs.edit().putString("ha.room", "Den").commit()
@@ -125,7 +125,7 @@ class ScreensTest {
         a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
         assertEquals("a release without a press does nothing", "", said(root))
         a.key(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals("the TV has only just come on", "Live TV is starting. Try again in a moment.", said(root))
+        assertEquals("the TV has only just come on", "Live TV is starting", said(root))
         assertNull(shadowOf(a).nextStartedActivity)
         looper.idleFor(Duration.ofMinutes(5))
         shot(root, "rest")

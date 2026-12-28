@@ -15,6 +15,7 @@ import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Pen
+import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Strokes
 import java.util.Collections
 import java.util.WeakHashMap
@@ -102,12 +103,12 @@ object Kit {
         return s.take(n).trimEnd() + "\u2026"
     }
 
-    /** [s] in lines that fit [width], [most] of them, the last cut short if it must be. */
+    /** [s] in lines that fit [width], [most] of them, the last cut short if it must be. A [Prompt] is measured with its buttons. */
     fun wrap(s: String, p: Paint, width: Float, most: Int): List<String> {
         if (s.isEmpty()) return emptyList()
         val out = arrayListOf("")
-        for (w in s.split(' ')) { val next = if (out.last().isEmpty()) w else out.last() + " " + w; if (out.last().isNotEmpty() && p.measureText(next) > width) out += w else out[out.lastIndex] = next }
-        return (if (out.size > most) out.take(most - 1) + out.drop(most - 1).joinToString(" ") else out).map { cut(it, p, width) }
+        for (w in s.split(' ')) { val next = if (out.last().isEmpty()) w else out.last() + " " + w; if (out.last().isNotEmpty() && Prompts.width(next, p) > width) out += w else out[out.lastIndex] = next }
+        return (if (out.size > most) out.take(most - 1) + out.drop(most - 1).joinToString(" ") else out).map { Prompts.cut(it, p, width) }
     }
 
     fun fill(colour: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour }
@@ -119,6 +120,95 @@ object Kit {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+}
+
+/**
+ * Draws a [Prompt], with each button in it drawn as one: a box with its name or its arrow in, the same wherever it is. The button is
+ * what's gold, so the words by it are white; with no button in it, it's only words and they're drawn as they come. Main thread.
+ */
+object Prompts {
+    /** Words or a button, and how far it is from what's before it, in the size of the words. */
+    private class Bit(val text: String, val key: Boolean, val icon: String?, val gap: Float)
+    private val laid = object : LinkedHashMap<String, List<Bit>>(64, .75f, true) { override fun removeEldestEntry(old: Map.Entry<String, List<Bit>>) = size > 64 }
+
+    private val name = Kit.text(Kit.strong, 22f, Kit.GOLD).apply { textAlign = Paint.Align.CENTER }
+    private val rim = Kit.stroke(Kit.GOLD, 2f)
+    private val face = Kit.fill(Kit.GOLD)
+    private val arrow = Kit.stroke(Kit.GOLD, 2.6f)
+    private const val WHITE = 0xFFE6EBF2.toInt()
+
+    private fun bits(s: String) = laid.getOrPut(s) {
+        val out = ArrayList<Bit>()
+        var after = 0f
+        for (p in Prompt.parts(s)) {
+            val said = p.text.trim()
+            // One space is by the button it's about, and three are between one prompt and the next.
+            fun gap(spaces: Int) = if (spaces >= Prompt.GAP.length) 1.5f else if (spaces > 0) .42f else 0f
+            if (p.key) { out += Bit(said, true, Prompt.PICTURED[said], if (out.isEmpty()) 0f else maxOf(after, if (out.last().key) .22f else 0f)); after = 0f; continue }
+            val before = maxOf(after, gap(p.text.length - p.text.trimStart().length))
+            if (said.isEmpty()) { after = before; continue }
+            out += Bit(said, false, null, if (out.isEmpty()) 0f else before)
+            after = gap(p.text.length - p.text.trimEnd().length)
+        }
+        out
+    }
+
+    private fun wide(b: Bit, p: Paint): Float {
+        if (!b.key) return p.measureText(b.text)
+        val t = p.textSize
+        if (b.icon != null) return t * HIGH
+        name.textSize = t * NAME
+        return maxOf(t * HIGH, name.measureText(b.text) + t * .92f)
+    }
+
+    fun width(s: String, p: Paint): Float = if (!Prompt.has(s)) p.measureText(s) else bits(s).fold(0f) { x, b -> x + b.gap * p.textSize + wide(b, p) }
+
+    /** As much of [s] as fits in [room]: whole prompts while there's more than one, as half of one says nothing. */
+    fun cut(s: String, p: Paint, room: Float): String = if (!Prompt.has(s)) Kit.cut(s, p, room) else Prompt.fit(s, room) { width(it, p) }
+
+    /** On the line [y], from [x] or up to it or about it, as [p] is aligned. [over]: straight on a picture, so a child's has an edge to it. */
+    fun draw(c: Canvas, s: String, x: Float, y: Float, p: Paint, over: Boolean = false) {
+        if (!Prompt.has(s)) { if (over) Kit.words(c, s, x, y, p) else c.drawText(s, x, y, p); return }
+        val align = p.textAlign
+        val own = p.color
+        val seen = own ushr 24
+        var at = when (align) { Paint.Align.RIGHT -> x - width(s, p); Paint.Align.CENTER -> x - width(s, p) / 2f; else -> x }
+        val t = p.textSize
+        p.textAlign = Paint.Align.LEFT
+        if (own and 0xFFFFFF == Kit.gold and 0xFFFFFF) p.color = WHITE and 0xFFFFFF or (seen shl 24)
+        // Level with the middle of a capital letter.
+        val middle = y - t * .364f
+        val half = t * HIGH / 2f
+        val round = t * .36f
+        for (b in bits(s)) {
+            at += b.gap * t
+            val w = wide(b, p)
+            if (!b.key) { if (over) Kit.words(c, b.text, at, y, p) else c.drawText(b.text, at, y, p); at += w; continue }
+            val ink = if (Kit.young) Kit.NAVY else Kit.GOLD
+            face.color = if (Kit.young) Kit.SUN else Kit.GOLD
+            face.alpha = if (Kit.young) seen else seen * 0x24 / 255
+            c.drawRoundRect(at, middle - half, at + w, middle + half, round, round, face)
+            if (!Kit.young) { rim.strokeWidth = t * .076f; rim.alpha = seen; c.drawRoundRect(at, middle - half, at + w, middle + half, round, round, rim) }
+            if (b.icon != null) {
+                arrow.color = ink
+                arrow.alpha = seen
+                val size = t * .86f
+                Icons.draw(c, b.icon, at + (w - size) / 2f, middle - size / 2f, size, arrow)
+            } else {
+                name.color = ink
+                name.alpha = seen
+                name.textSize = t * NAME
+                c.drawText(b.text, at + w / 2f, middle + t * NAME * .364f, name)
+            }
+            at += w
+        }
+        p.textAlign = align
+        p.color = own
+    }
+
+    /** How tall a button is, and its lettering, to the size of the words. */
+    private const val HIGH = 1.4f
+    private const val NAME = .82f
 }
 
 /** The remote's arrows and its OK, whatever this remote calls them. */

@@ -43,7 +43,7 @@ The gear at the top, or the remote's menu button (a Shield keeps that one for it
 
 Harbour looks for a new version when it opens, a few times a day at most. A gold dot on the gear means there is one, and **Update** is then first in the list. OK fetches it and Android asks before putting it on. The first time, it opens the switch in Android's settings that lets Harbour install apps: turn it on, press Back, and the update carries on. Nothing is fetched until you choose it, and Android refuses any build that isn't signed with the same key.
 
-A TV can be the one that tries new versions: turn on **Get new versions here first** under Updates on the phone page.
+A TV can be the one that tries new versions: turn on **Get new versions early on this TV** under Updates on the phone page.
 
 ## Who's watching
 
@@ -73,7 +73,7 @@ If Silo can't be reached, nobody's PIN can be checked. The settings open without
 
 * **Carry on** is what each person is part way through.
 * **Films & shows** has the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. If Silo doesn't put your collections there, Harbour adds a row of them, second.
-* **See them all**, at the end of a row, has the rest of it, where Silo has more than it shows there.
+* **See all**, at the end of a row, has the rest of it, where Silo has more than it shows there.
 * OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row.
 
 ### Going through everything
@@ -128,8 +128,8 @@ Under those, **On TV** is what the guide has by that name, on now, coming up, or
 They play in Harbour's own player, always on the profile you chose. Silo decides what may be watched and how it is sent, and keeps your place, so you can carry on from any other TV or phone. If something won't play, the TV says why and goes back to where you were, and the phone page has the reason too.
 
 * OK brings up the controls, and OK again pauses. Left and right skip, with a picture of where you'll land.
-* A soundbar or amplifier often takes a moment to wake, and misses the first words. So before a film, and after a pause, it's sent silence for 2 seconds while the picture waits, and then they start together. **Give the sound a head start**, under the gear, changes how long for each TV. It's off to begin with on a TV using its own speakers.
-* It works with Dolby Digital, Dolby TrueHD, Atmos and DTS, and with sound the box decodes itself. With anything else, or with it off, a film goes back 3 seconds after a pause instead. **After a pause, go back** changes that.
+* A soundbar or amplifier often takes a moment to wake, and misses the first words. So before a film, and after a pause, it's sent silence for 2 seconds while the picture waits, and then they start together. **Wait for the sound system**, under the gear, changes how long for each TV. It's off to begin with on a TV using its own speakers.
+* It works with Dolby Digital, Dolby TrueHD, Atmos and DTS, and with sound the box decodes itself. With anything else, or with it off, a film goes back 3 seconds after a pause instead. **Rewind after a pause** changes that.
 * Up opens the chapters, or even scenes where a film has no good ones.
 * Up again shows who's in it, with their faces. OK on someone shows what else you have with them in it, starting with what you've seen, which has a tick. OK on one of those plays it instead, or puts it on your watchlist. For a series it's the main cast, as Silo doesn't say who is in each episode.
 * With a free key from TMDB, OK on someone shows what they're best known for first, whether or not you have it. [Setting that up](#what-you-know-them-from) takes a minute.
@@ -275,7 +275,7 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 ### Guide, reminders and football
 
 * The guide shows one group at a time, with what you're watching in its corner. Hold OK on a programme to be reminded, of that one or of every episode. A note comes up two minutes before, whatever is on, and holding Home tunes in.
-* Channels that are there more than once share a row, which plays the best stream that works. Hold OK on the channel to choose one yourself. **Exactly as they come from your provider** has your provider's own lists, with nothing joined or renamed.
+* Channels that are there more than once share a row, which plays the best stream that works. Hold OK on the channel to choose one yourself. **As your provider lists them** has your provider's own lists, with nothing joined or renamed.
 * With **Sky numbers** the guide has Sky's channels, numbers and sections for your region.
 * **Football** has matches by competition, with scores and who's showing them. Choose **My teams** and Harbour can remind you of all their matches five minutes before kick-off, and say when there's a goal.
 * The guide is downloaded and sorted by two low-priority threads, and only while nothing is playing on the TV and nobody is pressing buttons.
@@ -336,7 +336,7 @@ With the PC awake, press the gear, then **Gaming PC**, or open **Gaming PC** on 
 2. Choose it, and Harbour shows a PIN.
 3. Type that in on the PC, on the page Harbour gives the address of. With the plugin below and Rubylight, somebody at the PC can press **Let it in** instead, once **Pair a new TV with one press** is on in its panel.
 
-There's then a **Games** tab. What you played last comes first, and at the end is the PC itself, with how games look.
+There's then a **Games** tab. What you played last comes first, and at the end is the PC itself, with its settings.
 
 ### Everything in Steam
 
@@ -344,9 +344,9 @@ If the PC runs SteamOS or anything else with Decky on it, [decky-ha-mqtt-plugin]
 
 * The tab then has every game in your library and the ones you've added to Steam yourself, with Steam's pictures or the ones you've chosen there. Games you've hidden in Steam are left out.
 * Collections you've made in Steam, and your favourites, each have a row, with what's on the PC first.
-* **All the games** has every one as covers, to go through by name, by when you played them, or by what's ready.
+* The first card has every one as covers, to go through by name, by when you played them, or by what's ready.
 * OK on a cover opens the game's page. A game that isn't on the PC is dimmed, and its page opens Steam there so you can put it on.
-* A Steam Family game that others are playing every copy of says so. **See if it's free now** asks again, and **Try it anyway** starts it all the same.
+* A Steam Family game that others are playing every copy of says so. **Check again** asks again, and **Play anyway** starts it all the same.
 
 A game also has to be in the list of Rubylight or Sunshine to be played from here. Rubylight puts Steam's games in it by itself. For the ones that aren't Steam's, turn on **Stream my non-Steam games** in the plugin's panel. It keeps the ones that are on the PC in Rubylight's list, and leaves out those Unifideck shows but hasn't installed.
 
@@ -367,7 +367,7 @@ Pair them with the TV in its own settings, under Remotes and accessories.
 
 ### While you play
 
-Hold Guide on any controller, or press Back on the remote, for the menu. Start, Select and both bumpers together bring it too, for a controller whose Guide button the TV keeps for itself.
+Tap the Home button on any controller for Steam's own menu. Hold it, or press Back on the remote, for Harbour's. Start, Select and both bumpers together bring it too, for a controller whose Home button the TV keeps for itself.
 
 * **Controllers** says who is which player. OK on one makes it a mouse, for a launcher that needs one, and OK again changes it back.
 * **Picture** changes the resolution, how much data it uses, and the sound.
@@ -375,15 +375,15 @@ Hold Guide on any controller, or press Back on the remote, for the menu. Start, 
 * **Leave it running** goes home with the game still open. Its card then says so, and OK goes back to it.
 * **Close the game** closes it on the PC. Anything not saved is lost.
 
-The Home button goes home and leaves the game running too. Cards for a reader don't play over a game.
+The Home button on the remote goes home and leaves the game running too. Cards for a reader don't play over a game.
 
-### How games look
+### Picture and sound
 
 Under **Gaming PC**: resolution, 60 or 120 frames a second, data, HDR, and stereo or surround. It starts with what suits the TV, at 60 frames a second in stereo, with HDR off. If games stutter, a network cable to the PC helps more than any of these.
 
 ## Your apps
 
-* Hold OK on an app to move it, take it off the row, change its picture, or see its Android settings.
+* Hold OK on an app to move it, remove it from the row, change its picture, or see its Android settings.
 * **Choose apps**, at the end of the row, lists everything installed. Tick the ones you want.
 
 Each person has their own row, and choosing apps for one changes nobody else's. Until someone changes theirs, it is the row the TV had before. The most used come first until you change something. After that the order is yours, and an app you install later joins the end, except on a child's.
@@ -392,7 +392,7 @@ Each person has their own row, and choosing apps for one changes nobody else's. 
 
 Harbour can use an icon pack: any app that shares its icons the way other launchers expect, such as Projectivy's. Choose one under **App pictures** on the phone page and every app it knows changes. An app it doesn't know keeps its own picture.
 
-For a single app, choose any picture from the pack, or send one of your own from the phone. On the TV, hold OK on the app, then **Change its picture**. The likeliest come first, and **Every icon** finds any of them by name, so an app the pack has never heard of can wear another's. That app then keeps it whichever pack you use. Pictures are for the whole TV, not for one person.
+For a single app, choose any picture from the pack, or send one of your own from the phone. On the TV, hold OK on the app, then **Change its picture**. The likeliest come first, and **All icons** finds any of them by name, so an app the pack has never heard of can wear another's. That app then keeps it whichever pack you use. Pictures are for the whole TV, not for one person.
 
 ## The TV's inputs
 
@@ -451,7 +451,7 @@ You recognise a voice, but what you know it from isn't in your library. Press OK
 1. Make a free account at [themoviedb.org](https://www.themoviedb.org), then look under **Settings**, **API**. It gives you a short API Key and a long API Read Access Token. Either one works.
 2. On the phone page, under **Silo**, type it under **What people are known for**. It's tried there and then, so a mistake shows at once.
 
-* A white play badge means it's in your library, and a gold tick that you've seen it. No badge means you don't have it: OK says what it's about, and you can ask for it if Silo lets you.
+* A white play badge means it's in your library, and a gold tick that you've seen it. No badge means you don't have it: OK says what it's about, and you can request it if Silo lets you.
 * A series of films takes one place, and OK opens it. TMDB doesn't say which films belong together, so Harbour goes by their titles and by who the person was in them.
 * TMDB doesn't say what people are known for either. Harbour goes by how many people have rated each thing, and how high on the bill they were. Being in a show for years counts for a lot, and so does a whole series of films. Being on something as themselves doesn't count.
 * TMDB is only asked when you press OK on someone, and only told who. The posters of what you don't have come from TMDB too. What it says is kept on the TV for a month, so the next time is immediate.

@@ -64,7 +64,7 @@ class LiveBehindTest {
     private lateinit var c: ActivityController<HomeActivity>
     private val a get() = c.get()
 
-    private fun channel(id: String, name: String, now: String = "") = Card("live:$id", CardKind.CHANNEL, name, LiveCards.SOURCE, if (now.isEmpty()) "" else "$now \u00b7 until 21:00", "OK tunes in. Hold OK for what's on later.", big = name, now = now)
+    private fun channel(id: String, name: String, now: String = "") = Card("live:$id", CardKind.CHANNEL, name, LiveCards.SOURCE, if (now.isEmpty()) "" else "$now \u00b7 until 21:00", "[OK] Watch   Hold [OK] Later", big = name, now = now)
     private val channels = listOf(channel("bbc1", "BBC One", "The Repair Shop"), channel("itv1", "ITV1"), channel("c4", "Channel 4")) + LiveCards.links
 
     @Before fun start() {

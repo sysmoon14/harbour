@@ -7,6 +7,7 @@ import android.graphics.RectF
 import dev.sysmoon.harbour.core.Block
 import dev.sysmoon.harbour.core.GuideNav
 import dev.sysmoon.harbour.core.GuideWords
+import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Station
 import dev.sysmoon.harbour.core.blocks
@@ -109,8 +110,8 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         val g = nav.group
         say(if (nav.choosing || nav.dial == null) {
             val n = g?.count ?: 0
-            Said(top = "TV guide", head = g?.name.orEmpty(), times = if (g == Listings.SOURCES) "Every category just as it comes from your provider" else if (n == 1) "1 channel" else if (n > 0) "$n channels" else "",
-                does = if (g == null) "" else if (g == Listings.SOURCES) "OK to choose one" else if (nav.rows.isEmpty()) "" else "Left and right for other groups. Down to go in.")
+            Said(top = "TV guide", head = g?.name.orEmpty(), times = if (g == Listings.SOURCES) "As your provider lists them" else if (n == 1) "1 channel" else if (n > 0) "$n channels" else "",
+                does = if (g == null) "" else if (g == Listings.SOURCES) "[OK] Choose" else if (nav.rows.isEmpty()) "" else "[Left][Right] Change list   [Down] Channels")
         } else {
             val s = nav.dial!!
             val p = nav.show
@@ -121,7 +122,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
                 head = p?.title ?: if (nav.shows.containsKey(s.key)) "No listings" else s.name,
                 times = p?.let { words.times(it, t) }.orEmpty(),
                 about = p?.about?.let { Kit.wrap(it.replace(SPACES, " ").trim(), about, room, 2) }.orEmpty(),
-                does = what.hint + if (nav.lists.size > 1) " Back for other groups." else "")
+                does = Prompt.line(what.hint, if (nav.lists.size > 1) "[Back] Lists" else ""))
         })
     }
 
@@ -134,7 +135,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         val l = left.step()
         val d = down.step()
         if (nav.rows.isEmpty()) {
-            val said = if (nav.group == Listings.SOURCES) "" else if (desk.waiting) "Getting your channels" else if (nav.lists.isEmpty()) "There are no channels here yet" else ""
+            val said = if (nav.group == Listings.SOURCES) "" else if (desk.waiting) "Getting your channels" else if (nav.lists.isEmpty()) "No channels yet" else ""
             if (said.isNotEmpty()) c.drawText(said, 960f, 760f, quiet)
             return
         }

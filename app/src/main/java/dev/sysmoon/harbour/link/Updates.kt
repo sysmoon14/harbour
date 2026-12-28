@@ -14,6 +14,7 @@ import android.util.Log
 import android.widget.Toast
 import dev.sysmoon.harbour.BuildConfig
 import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Release
 import dev.sysmoon.harbour.core.Releases
 import java.io.File
@@ -65,7 +66,7 @@ class Updates(private val context: Context) {
         val r = ready ?: return null
         if (Hub.prefs.getString("update.told", "") == r.version) return null
         Hub.prefs.edit().putString("update.told", r.version).apply()
-        return "Harbour ${r.version} is ready. It's in settings, at the top."
+        return "Harbour ${r.version} is ready, in settings"
     }
     private var welcomed = false
     /** Whether this is the first run of this version. */
@@ -80,7 +81,7 @@ class Updates(private val context: Context) {
         say("Fetching Harbour ${r.version}")
         Thread({
             val sent = runCatching { fetch(r).let { hand(it, wants(it)) } }.onFailure { Log.w("Harbour", "Update: ${it.message}") }.isSuccess
-            Hub.main.post { if (!sent) { busy = false; say("The update couldn't be fetched. Try again later.") } }
+            Hub.main.post { if (!sent) { busy = false; say("Couldn't fetch the update. Try again later.") } }
         }, "update").start()
     }
 
@@ -97,7 +98,7 @@ class Updates(private val context: Context) {
         }
         asking = true
         Hub.prefs.edit().putLong(ASKED, System.currentTimeMillis()).apply()
-        Toast.makeText(context, "Turn on Harbour, then press Back", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, Prompt.plain("Turn on Harbour, then press [Back]"), Toast.LENGTH_LONG).show()
         return true
     }
     private var asking = false
@@ -111,7 +112,7 @@ class Updates(private val context: Context) {
         asking = false
         if (System.currentTimeMillis() - asked !in 0..PATIENCE || !may()) return false
         if (ready != null) install(say)
-        else look(now = true) { ok -> if (ready != null) install(say) else if (!ok) say("GitHub isn't answering. The update is still in settings.") }
+        else look(now = true) { ok -> if (ready != null) install(say) else if (!ok) say("GitHub isn't answering. Try again later.") }
         return closed
     }
 

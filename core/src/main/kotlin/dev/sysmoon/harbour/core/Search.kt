@@ -94,11 +94,11 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
 
 /** What was said to the search page, or why nothing was. The numbers are Android's. */
 object Heard {
-    const val NOTHING = "I didn't catch that. Press the microphone to try again."
-    const val SILENT = "The microphone didn't start. Press it to try again."
-    const val BROKEN = "This TV's voice search isn't working"
+    val NOTHING = Prompt.line("I didn't catch that", "[Mic] Try again")
+    val SILENT = Prompt.line("The microphone didn't start", "[Mic] Try again")
+    const val BROKEN = "Voice search isn't working"
     const val REFUSED = "This TV didn't let Harbour listen"
-    const val DENIED = "The microphone is switched off for Harbour in Android's settings"
+    const val DENIED = "Harbour's microphone is off in Android's settings"
 
     fun why(error: Int): String = when (error) {
         1, 2, 4 -> "Voice search can't get through to Google"

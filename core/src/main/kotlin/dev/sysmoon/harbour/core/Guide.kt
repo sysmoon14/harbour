@@ -290,12 +290,12 @@ class GuideWords(private val zone: ZoneId = ZoneId.systemDefault()) {
     enum class Bell { NONE, ONCE, ALWAYS }
 
     enum class Does(val hint: String) {
-        WATCH("OK to watch. Hold it for more."),
-        REPLAY("OK to watch it from the start."),
-        REMIND("OK to be reminded when it starts."),
-        ALWAYS("You\u2019ll be reminded. OK again for every time it\u2019s on."),
-        FORGET("You\u2019ll be reminded every time it\u2019s on. OK again to stop."),
-        NOTHING("This channel doesn\u2019t keep what it has shown."),
+        WATCH("[OK] Watch   Hold [OK] More"),
+        REPLAY("[OK] From the start"),
+        REMIND("[OK] Remind me when it starts"),
+        ALWAYS("Reminder set   [OK] Every episode"),
+        FORGET("Reminders on   [OK] Stop"),
+        NOTHING("This channel has no catch-up"),
     }
 
     private companion object {

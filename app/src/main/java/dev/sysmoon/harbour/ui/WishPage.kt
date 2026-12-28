@@ -139,13 +139,13 @@ class WishPage(context: Context) : Layer(context) {
             val some = wanted
             val all = if (left.size < w.parts.count { it.aired }) "the other ${left.size}" else "all ${left.size}"
             when {
-                left.size == 1 -> listOf(Button(Does.ALL, "Ask for series ${left[0]}", "plus"), Button(Does.LEAVE, "Not now"))
-                some.size == left.size || some.isEmpty() -> listOf(Button(Does.ALL, "Ask for $all", "plus"), Button(Does.LEAVE, "Not now"))
-                else -> listOf(Button(Does.ASK, "Ask for " + when (some.size) { 1 -> "series ${some[0]}"; 2 -> "series ${some[0]} and ${some[1]}"; else -> "${some.size} series" }, "plus"), Button(Does.ALL, "Ask for $all"))
+                left.size == 1 -> listOf(Button(Does.ALL, "Request series ${left[0]}", "plus"), Button(Does.LEAVE, "Not now"))
+                some.size == left.size || some.isEmpty() -> listOf(Button(Does.ALL, "Request $all", "plus"), Button(Does.LEAVE, "Not now"))
+                else -> listOf(Button(Does.ASK, "Request " + when (some.size) { 1 -> "series ${some[0]}"; 2 -> "series ${some[0]} and ${some[1]}"; else -> "${some.size} series" }, "plus"), Button(Does.ALL, "Request $all"))
             }
         }
-        w.can -> listOf(Button(Does.ALL, if (w.series) "Ask for all of it" else "Ask for it", "plus"), Button(Does.LEAVE, "Not now"))
-        w.withdrawable -> listOf(Button(Does.LEAVE, "Close"), Button(Does.UNDO, "Take it back"))
+        w.can -> listOf(Button(Does.ALL, if (w.series) "Request all of it" else "Request it", "plus"), Button(Does.LEAVE, "Not now"))
+        w.withdrawable -> listOf(Button(Does.LEAVE, "Close"), Button(Does.UNDO, "Cancel the request"))
         else -> listOf(Button(Does.LEAVE, "Close"))
     }
 
@@ -191,7 +191,7 @@ class WishPage(context: Context) : Layer(context) {
         // Everything hangs from the top line, which only moves up when there is a lot below it.
         val tall = (name.size - 1) * title.textSize * 1.02f + (if (about.isEmpty()) 0f else 30f + about.size * 43f) + (if (lines > 0) 45f + lines * 88f - 16f else 0f) + 44f + 80f
         var y = 400f - maxOf(0f, 566f + tall - 990f)
-        c.drawText(if (w.state.isEmpty()) "Not in your library" else listOf("Asked for", w.going(System.currentTimeMillis())).filter { it.isNotEmpty() }.joinToString(" \u00b7 "), 96f, y, label)
+        c.drawText(if (w.state.isEmpty()) "Not in your library" else listOf("Requested", w.going(System.currentTimeMillis())).filter { it.isNotEmpty() }.joinToString(" \u00b7 "), 96f, y, label)
         y += 108f
         name.forEachIndexed { i, s -> c.drawText(s, 92f, y + i * title.textSize * 1.02f, title) }
         y += (name.size - 1) * title.textSize * 1.02f + 58f

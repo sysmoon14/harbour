@@ -11,7 +11,7 @@ object Sockets {
     fun cards(sockets: List<Socket>): List<Card> = sockets.sortedWith(compareBy({ it.port.filter(Char::isDigit).toIntOrNull() ?: 99 }, { it.id })).map { s ->
         val name = s.name.replace(ICON, "").trim().ifEmpty { s.port }
         val named = !name.equals(s.port, ignoreCase = true)
-        Card("input:" + s.id, CardKind.INPUT, name, "Input", listOfNotNull(if (named) s.port else null, if (s.on) "Switched on" else "Nothing on at the moment").joinToString(" \u00b7 "),
-            "OK switches to it", big = name, colour = 0xFF1B2F4A.toInt(), target = s.id, now = listOfNotNull(if (named) s.port else null, if (s.on) "On" else null).joinToString(" \u00b7 "))
+        Card("input:" + s.id, CardKind.INPUT, name, "Input", listOfNotNull(if (named) s.port else null, if (s.on) "Switched on" else "No signal").joinToString(" \u00b7 "),
+            "[OK] Switch", big = name, colour = 0xFF1B2F4A.toInt(), target = s.id, now = listOfNotNull(if (named) s.port else null, if (s.on) "On" else null).joinToString(" \u00b7 "))
     }
 }
