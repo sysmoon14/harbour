@@ -285,8 +285,6 @@ harbour://football          the football, or with /<id> one match
 adb shell am start -a android.intent.action.VIEW -d "harbour://tvg/BBCOne.uk"
 ```
 
-Links that begin `ferry://` do the same. Live TV used to be an app of its own by that name.
-
 ## Your apps
 
 * Hold OK on an app to move it, take it off the row, change its picture, or see its Android settings.

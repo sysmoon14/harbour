@@ -9,7 +9,6 @@ class CalledTest {
 
     @Test fun `every address leads somewhere`() {
         assertEquals(channel("tvg:BBCOne.uk"), Called.of("harbour://tvg/BBCOne.uk"))
-        assertEquals("Ferry's too", channel("tvg:BBCOne.uk"), Called.of("ferry://tvg/BBCOne.uk"))
         assertEquals(channel("name:BBC One"), Called.of("harbour://name/BBC%20One"))
         assertEquals(channel("name:BBC One"), Called.of("harbour://name/BBC One"))
         assertEquals(channel("name:Film4+1"), Called.of("harbour://name/Film4+1"))
@@ -18,7 +17,7 @@ class CalledTest {
         assertEquals(channel("id:3fa2", "tvg:BBCOne.uk"), Called.of("harbour://channel/3fa2?tvg=BBCOne.uk"))
         assertEquals(channel("id:=3fa2"), Called.of("harbour://stream/3fa2"))
         assertEquals(Called.Last, Called.of("harbour://last")); assertEquals(Called.Guide, Called.of("harbour://guide/"))
-        assertEquals(Called.Football(null), Called.of("ferry://sports")); assertEquals(Called.Football("740123"), Called.of("harbour://football/740123"))
+        assertEquals(Called.Football(null), Called.of("harbour://sports")); assertEquals(Called.Football("740123"), Called.of("harbour://football/740123"))
     }
 
     @Test fun `and nothing else does`() {

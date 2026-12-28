@@ -21,11 +21,12 @@ import java.security.MessageDigest
 
 /**
  * Everything set up for live TV: playlists, options, the Sky layout, which groups are used, My teams, and each channel's star, place,
- * and picked stream. The guide isn't in it, as each TV downloads its own. The first word in it is from when this was an app called Ferry, and says which version of the file it is.
+ * and picked stream. The guide isn't in it, as each TV downloads its own.
  */
 @Serializable
 data class LiveSetup(
-    val ferryExport: Int = 1,
+    /** Which kind of file this is. One that doesn't say is of the first. */
+    val version: Int = 1,
     /** False when the logins were left out. */
     val includesPasswords: Boolean = true,
     val exportedAt: Long = 0,
@@ -122,7 +123,7 @@ object Backup {
 
     /** Throws, saying why, unless [e] can be taken on by a TV that has [here] playlists. */
     fun check(e: LiveSetup, here: Int) {
-        require(e.ferryExport in 1..LOGINS_LEFT_OUT) { "that file is from a newer version than this one" }
+        require(e.version in 1..LOGINS_LEFT_OUT) { "that file is from a newer version than this one" }
         require(e.sources.isNotEmpty() || here == 0) { "that set-up has no playlists, so it would remove ${if (here == 1) "the one" else "all $here"} on this TV. Nothing was changed" }
     }
 
@@ -158,7 +159,7 @@ object Backup {
         if (mqtt != null && (mqtt.username.isNotEmpty() || mqtt.password.isNotEmpty())) leftOut += "MQTT username and password"
         return e.copy(
             // A version of its own, which anything too old to know it turns down. That would take a source without its link for a different one, and delete its own.
-            ferryExport = LOGINS_LEFT_OUT,
+            version = LOGINS_LEFT_OUT,
             includesPasswords = false,
             sources = sources,
             settings = e.settings.copy(backupEpgUrls = feeds, mqtt = mqtt?.copy(username = "", password = ""), skyOverrides = overrides),

@@ -645,7 +645,7 @@ class ChannelRepository(
         /** Other countries' sports guides (epgshare01). */
         const val SPORTS_GUIDE_SOURCE = -3L
         private const val MAX_COUNTRY_FEEDS = 14
-        const val USER_AGENT = "Ferry/0.1 (Android TV)"
+        const val USER_AGENT = "Harbour/0.1 (Android TV)"
 
         fun resolveUrls(src: SourceEntity): Pair<String, String?> = when (src.type) {
             SourceType.M3U -> src.url to src.epgUrl?.takeIf { it.isNotBlank() }

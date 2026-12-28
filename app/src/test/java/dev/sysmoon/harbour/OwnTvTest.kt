@@ -75,7 +75,7 @@ ${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop=
         } + "]}"
     }
     private val clubs = """{"sports":[{"leagues":[{"teams":[${listOf("357" to "Leeds United", "368" to "Everton", "359" to "Arsenal", "363" to "Chelsea").joinToString { (id, n) -> """{"team":{"id":"$id","displayName":"$n","shortDisplayName":"${n.substringBefore(' ')}"}}""" }}]}]}]}"""
-    private val setup get() = """{"ferryExport":1,"includesPasswords":true,"from":"Snug","sources":[{"ref":7,"name":"Mine","type":"M3U","url":"${provider.url}/list.m3u","epgUrl":"${provider.url}/guide.xml"}],
+    private val setup get() = """{"version":1,"includesPasswords":true,"from":"Snug","sources":[{"ref":7,"name":"Mine","type":"M3U","url":"${provider.url}/list.m3u","epgUrl":"${provider.url}/guide.xml"}],
 "settings":{${if (home.isEmpty()) "" else "\"mqtt\":$home,"}"mergeDuplicates":true,"idleStopHours":3,"competitions":[]},"channels":[
 {"source":7,"name":"ITV1","tvgId":"itv1.uk","streamUrl":"http://tv/live/a/b/2.ts","favourite":true,"sortOrder":0},
 {"source":7,"name":"BBC One","tvgId":"bbc1.uk","streamUrl":"http://tv/live/a/b/1.ts","favourite":true,"sortOrder":1}]}"""
@@ -111,31 +111,30 @@ ${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop=
         return tv
     }
 
-    @Test fun `it's in Home Assistant, as the TV it always was there`() {
+    @Test fun `it's in Home Assistant, as the same TV each time`() {
         val broker = dev.sysmoon.harbour.tv.home.Broker("sesame")
-        // As it's kept: the topics aren't written down when they're the ones there have been from the start.
         home = """{"enabled":true,"host":"127.0.0.1","port":${broker.port},"username":"tv","password":"sesame"}"""
         try {
             Hub.live.own.also { it.start() }.ask { keep(Known("aaaa1111", "Snug")) }
             val tv = begin()
-            until("Home Assistant has it") { broker.kept["ferry/aaaa1111/availability"] == "online" && "BBC One" in broker.kept["homeassistant/select/ferry_aaaa1111/channel/config"].orEmpty() }
-            assertEquals("under the name it had", listOf("ferry-aaaa1111"), broker.clients)
+            until("Home Assistant has it") { broker.kept["harbour/aaaa1111/availability"] == "online" && "BBC One" in broker.kept["homeassistant/select/harbour_aaaa1111/channel/config"].orEmpty() }
+            assertEquals("under the name it had", listOf("harbour-aaaa1111"), broker.clients)
             // Asked for by name, with Harbour nowhere to be seen.
             val app = org.robolectric.Shadows.shadowOf(Hub.app as android.app.Application); while (app.nextStartedActivity != null) Unit
-            fun opened(payload: String, command: String = "play"): String? { broker.tell("house", "ferry/aaaa1111/cmd/$command", payload, false); var i: android.content.Intent? = null; until("it opens on $payload") { i = app.nextStartedActivity; i != null }; return i!!.getStringExtra(HomeActivity.CHANNEL) }
+            fun opened(payload: String, command: String = "play"): String? { broker.tell("house", "harbour/aaaa1111/cmd/$command", payload, false); var i: android.content.Intent? = null; until("it opens on $payload") { i = app.nextStartedActivity; i != null }; return i!!.getStringExtra(HomeActivity.CHANNEL) }
             val bbc = Hub.live.own.favourites().first { it.title == "BBC One" }.let(LiveCards::channel); val itv = Hub.live.own.favourites().first { it.title == "ITV1" }.let(LiveCards::channel)
             assertEquals(bbc, opened("BBC One", "channel")); assertEquals(itv, opened("tvg:itv1.uk")); assertEquals(bbc, opened("id:$bbc")); assertEquals(itv, opened("itv1"))
             assertEquals("that stream and no other", "live:=$itv", Hub.live.own.wanted(listOf("id:=$itv"))?.id); assertEquals("live:$bbc", Hub.live.own.wanted(listOf("id:gone", "name:bbc one"))?.id)
             Hub.live.onScreen(bbc, null, dev.sysmoon.harbour.tv.play.PlaybackState.PLAYING, null)
-            until("what's on") { JSONObject(broker.kept.getValue("ferry/aaaa1111/state")).let { it.optString("channel") == "BBC One" && it.optString("programme") == "The Repair Shop" && it.optString("state") == "playing" } }
+            until("what's on") { JSONObject(broker.kept.getValue("harbour/aaaa1111/state")).let { it.optString("channel") == "BBC One" && it.optString("programme") == "The Repair Shop" && it.optString("state") == "playing" } }
             Hub.live.onScreen(null, null, dev.sysmoon.harbour.tv.play.PlaybackState.IDLE, null)
-            until("nothing on") { JSONObject(broker.kept.getValue("ferry/aaaa1111/state")).optString("state") == "idle" }
+            until("nothing on") { JSONObject(broker.kept.getValue("harbour/aaaa1111/state")).optString("state") == "idle" }
             tv.remind(bbc, began + hour, true)
-            until("its reminder") { "The News" in broker.kept["ferry/aaaa1111/reminders"].orEmpty() }
+            until("its reminder") { "The News" in broker.kept["harbour/aaaa1111/reminders"].orEmpty() }
             // What's kept outlasts a test, so it's put back as it was.
             tv.bells().forEach { tv.remind(it.id, it.start, false) }
             tv.ask { setHome(dev.sysmoon.harbour.tv.data.MqttConfig()) }
-            until("and says so when it goes") { broker.kept["ferry/aaaa1111/availability"] == "offline" }
+            until("and says so when it goes") { broker.kept["harbour/aaaa1111/availability"] == "offline" }
         } finally { broker.close() }
     }
 

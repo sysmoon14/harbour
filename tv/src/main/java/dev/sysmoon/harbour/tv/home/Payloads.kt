@@ -31,15 +31,15 @@ data class Version(val here: String, val newer: String? = null, val page: String
 data class Crash(val at: Long, val error: String, val version: String, val where: String)
 
 /**
- * What is said to Home Assistant, word for word as Ferry said it, so that whatever was made there for this TV goes on working: the
- * topics are ferry/<id>/…, and what's asked for comes on ferry/<id>/cmd/….
+ * What is said to Home Assistant: the topics are harbour/<id>/…, and what's asked for comes on harbour/<id>/cmd/…. Anything in here that's
+ * called something else is made again there, beside the old one.
  */
 class Payloads internal constructor(private val me: Known, private val prefix: String, private val base: String, version: String, page: String?) {
     /** A topic, and what's kept there. */
     class Said(val topic: String, val text: String)
 
     private val device = buildJsonObject {
-        putJsonArray("identifiers") { add(JsonPrimitive("ferry_${me.id}")) }
+        putJsonArray("identifiers") { add(JsonPrimitive("harbour_${me.id}")) }
         put("name", me.name)
         put("manufacturer", "Harbour")
         put("model", "Android TV")
@@ -47,8 +47,8 @@ class Payloads internal constructor(private val me: Known, private val prefix: S
         if (page != null) put("configuration_url", page)
     }
 
-    private fun entity(domain: String, key: String, label: String, vararg more: Pair<String, Any?>, place: String = key) = Said("$prefix/$domain/ferry_${me.id}/$place/config", json(mapOf(
-        "name" to label, "unique_id" to "ferry_${me.id}_$key",
+    private fun entity(domain: String, key: String, label: String, vararg more: Pair<String, Any?>) = Said("$prefix/$domain/harbour_${me.id}/$key/config", json(mapOf(
+        "name" to label, "unique_id" to "harbour_${me.id}_$key",
         // Only for when Home Assistant first makes it. One that's there keeps the name it has.
         "default_entity_id" to "$domain.${slug(me.name)}_${slug(label)}",
         "availability_topic" to "$base/availability", "device" to device) + more.filter { it.second != null }))
@@ -70,7 +70,7 @@ class Payloads internal constructor(private val me: Known, private val prefix: S
             "min" to 0, "max" to 180, "step" to 15, "unit_of_measurement" to "min", "mode" to "slider", "icon" to "mdi:sleep"),
         entity("sensor", "next_reminder", "Next reminder", "state_topic" to "$base/reminders", "value_template" to "{{ value_json.next or 'None' }}", "json_attributes_topic" to "$base/reminders", "icon" to "mdi:bell-ring-outline"),
         moment("next_match", "Next match", "kickoff", "mdi:soccer"),
-        entity("update", "ferry_update", "Harbour", "state_topic" to "$base/update", "command_topic" to "$base/cmd/update", "payload_install" to "install", "entity_category" to "config", "icon" to "mdi:update", place = "ferry"),
+        entity("update", "update", "Harbour", "state_topic" to "$base/update", "command_topic" to "$base/cmd/update", "payload_install" to "install", "entity_category" to "config", "icon" to "mdi:update"),
         moment("last_crash", "Last crash", "at", "mdi:alert-octagon-outline", "diagnostic", "$base/crash"),
         entity("event", "events", "Events", "state_topic" to "$base/event", "event_types" to JsonArray(EVENTS.map(::JsonPrimitive)), "icon" to "mdi:bell"),
     )

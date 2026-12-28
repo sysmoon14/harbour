@@ -294,13 +294,13 @@ class WatchingTest {
         open("harbour://nowhere"); assertFalse(Hub.watching)
         open("harbour://channel/old?tvg=Film4.uk"); until("Film4", 50) { Hub.watching && banner.about == "live:film4" }
         open("harbour://guide"); assertTrue(page.open); key(back); pass(500)
-        open(android.content.Intent("dev.sysmoon.ferry.action.PLAY").putExtra("tvg_id", "Film4.uk")); until("Film4 again", 50) { Hub.watching && banner.about == "live:film4" }
+        open("harbour://tvg/Film4.uk"); until("Film4 again", 50) { Hub.watching && banner.about == "live:film4" }
         out(); key(back); pass(500); assertFalse(Hub.watching)
-        open("ferry://last"); until("the last one", 50) { Hub.watching && banner.about == "live:film4" }
+        open("harbour://last"); until("the last one", 50) { Hub.watching && banner.about == "live:film4" }
 
         // And Android knows to bring them here.
-        for (i in listOf("harbour://last", "ferry://last").map { android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)) } + android.content.Intent("dev.sysmoon.ferry.action.PLAY"))
-            assertEquals("$i", dev.sysmoon.harbour.link.Caller::class.java.name, Hub.app.packageManager.resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.name)
+        val said = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("harbour://last"))
+        assertEquals(dev.sysmoon.harbour.link.Caller::class.java.name, Hub.app.packageManager.resolveActivity(said, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.name)
     }
 
     @Test fun `what Home Assistant asks for is done to what's on, wherever that is`() {

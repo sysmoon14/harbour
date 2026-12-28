@@ -50,7 +50,7 @@ class RemindersTest {
         assertEquals(now + 2 * minute, goneBy(start = now, firstShown = now - 2 * minute, after = 2 * minute))
         // The banner over the picture: 45 seconds after.
         assertEquals(now + 45_000, goneBy(start = now, firstShown = now - 2 * minute, after = 45_000))
-        // Ferry opened twenty minutes in: it used to vanish as it appeared.
+        // Switched on twenty minutes in: it used to vanish as it appeared.
         assertEquals(now + 22 * minute, goneBy(start = now, firstShown = now + 20 * minute, after = 2 * minute))
         assertEquals(now + 22 * minute, goneBy(start = now, firstShown = now + 20 * minute, after = 45_000))
         val q = DueQueue()

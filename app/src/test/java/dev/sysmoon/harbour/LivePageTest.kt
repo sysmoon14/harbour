@@ -136,6 +136,7 @@ class LivePageTest {
         tv("/restore", of("setup" to full))
         until("back, with its star") { cards() == listOf("Channel 4") }
         tv().let { assertEquals(6, it.getJSONObject("options").getInt("idle")); assertEquals("359", it.getJSONObject("football").getJSONArray("teams").getString(0)) }
+        assertTrue("one from before it said which kind it is", "One playlist is set up here" in tv("/restore", of("setup" to JSONObject(full.toString()).apply { remove("version") })).getString("did"))
         assertEquals("That isn\u2019t a backup of live TV", wrong("/restore", of("setup" to of("a" to 1))))
     }
 
