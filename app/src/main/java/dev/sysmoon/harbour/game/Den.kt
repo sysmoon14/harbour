@@ -1,12 +1,16 @@
 package dev.sysmoon.harbour.game
 
 import android.content.Context
+import dev.sysmoon.harbour.core.GameAbout
 import dev.sysmoon.harbour.core.GameCards
 import dev.sysmoon.harbour.core.GameHost
 import dev.sysmoon.harbour.core.GameLook
 import dev.sysmoon.harbour.core.GamingPc
 import dev.sysmoon.harbour.core.Passport
 import dev.sysmoon.harbour.core.PcGame
+import dev.sysmoon.harbour.core.Steam
+import dev.sysmoon.harbour.core.SteamHost
+import dev.sysmoon.harbour.core.SteamLibrary
 import dev.sysmoon.harbour.core.Sunshine
 import dev.sysmoon.harbour.core.Waking
 import org.json.JSONObject
@@ -33,10 +37,19 @@ class Den(context: Context) {
         get() = GameCards.load(read("games.json").orEmpty())
         set(v) = write("games.json", GameCards.save(v))
 
-    /** When each was last played here. */
-    var played: Map<Int, Long>
-        get() = runCatching { JSONObject(read("played.json").orEmpty()).let { o -> o.keys().asSequence().associate { it.toInt() to o.getLong(it) } } }.getOrDefault(emptyMap())
-        set(v) = write("played.json", JSONObject(v.mapKeys { "${it.key}" }).toString())
+    /** Everything in the PC's Steam library, as it was the last time it said. */
+    var library: SteamLibrary
+        get() = runCatching { SteamLibrary.load(checkNotNull(read("library.json"))) }.getOrDefault(SteamLibrary.NONE)
+        set(v) { if (v.games.isEmpty()) File(dir, "library.json").delete() else write("library.json", v.save()) }
+
+    /** What a game is about, once it has been asked for: see [SteamHost.about]. */
+    fun about(id: String): GameAbout? = runCatching { GameAbout.load(checkNotNull(read("about/$id"))) }.getOrNull()
+    fun about(id: String, said: GameAbout) = write("about/$id", said.save())
+
+    /** When each was last played here, by [PcGame.key], in milliseconds. */
+    var played: Map<String, Long>
+        get() = runCatching { JSONObject(read("played.json").orEmpty()).let { o -> o.keys().asSequence().associateWith { o.getLong(it) } } }.getOrDefault(emptyMap())
+        set(v) = write("played.json", JSONObject(v).toString())
 
     /** What this TV shows to be let in. Made the first time it's wanted, and only here: whoever has it can use the PC as this TV can. */
     fun passport(): Passport = synchronized(MAKING) { read("passport")?.let(Passport::load) ?: Passport.make().also { write("passport", it.save()) } }
@@ -47,11 +60,11 @@ class Den(context: Context) {
         set(v) = write("told", "$v")
 
     /** Forgets the PC and all that was on it. The passport stays: it's this TV's. */
-    fun forget() { for (f in listOf("pc.json", "games.json", "played.json")) File(dir, f).delete(); pictures.deleteRecursively() }
+    fun forget() { for (f in listOf("pc.json", "games.json", "library.json", "played.json")) File(dir, f).delete(); pictures.deleteRecursively(); File(dir, "about").deleteRecursively() }
 
     private fun read(name: String) = runCatching { File(dir, name).readText() }.getOrNull()
     private fun write(name: String, what: String) {
-        dir.mkdirs()
+        File(dir, name).parentFile!!.mkdirs()
         val part = File.createTempFile("part", null, dir)
         part.writeText(what)
         if (!part.renameTo(File(dir, name))) part.delete()
@@ -63,6 +76,8 @@ class Den(context: Context) {
 /** How a PC is got hold of. A test has its own. */
 object Dial {
     var to: (Passport, GamingPc) -> GameHost = ::Sunshine
+    /** The plugin on it that knows its Steam library, if there is one. */
+    var steam: (Passport, GamingPc) -> SteamHost = { me, pc -> Steam(me, pc) }
     var wake: (GamingPc) -> Unit = Waking::wake
     /** Everything in the house, or only that one, wherever it is now. */
     var look: (Passport, GamingPc?) -> List<GamingPc> = { me, known -> Waking.look(me, known) }

@@ -3,11 +3,14 @@ package dev.sysmoon.harbour.core
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.math.BigInteger
+import java.net.Socket
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
+import java.security.Principal
 import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.Signature
+import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.spec.PKCS8EncodedKeySpec
@@ -16,6 +19,9 @@ import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509ExtendedKeyManager
+import javax.net.ssl.X509TrustManager
 
 /**
  * What this TV shows a gaming PC to be let in: a key only it has, and a certificate it signed itself. The PC remembers the
@@ -28,6 +34,30 @@ class Passport(val key: PrivateKey, val cert: X509Certificate) {
     fun sign(what: ByteArray): ByteArray = Signature.getInstance("SHA256withRSA").run { initSign(key); update(what); sign() }
 
     fun save(): String = Base64.getEncoder().encodeToString(key.encoded) + "\n" + Base64.getEncoder().encodeToString(cert.encoded)
+
+    /**
+     * Shows this to a gaming PC, and takes no other certificate than [only] from it, or with [anyone] whatever it has. New each
+     * time: one that remembers the last visit tries to pick up from it, and Sunshine won't have that.
+     */
+    internal fun tls(only: X509Certificate?, anyone: Boolean = false): SSLContext {
+        val ours = object : X509ExtendedKeyManager() {
+            override fun chooseClientAlias(types: Array<out String>?, issuers: Array<out Principal>?, s: Socket?) = "tv"
+            override fun getClientAliases(type: String?, issuers: Array<out Principal>?) = arrayOf("tv")
+            override fun getCertificateChain(alias: String?) = arrayOf(cert)
+            override fun getPrivateKey(alias: String?): PrivateKey = key
+            override fun getServerAliases(type: String?, issuers: Array<out Principal>?): Array<String>? = null
+            override fun chooseServerAlias(type: String?, issuers: Array<out Principal>?, s: Socket?): String? = null
+        }
+        val them = object : X509TrustManager {
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, type: String?) = throw CertificateException()
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, type: String?) {
+                if (!anyone && (only == null || chain?.firstOrNull() != only)) throw CertificateException("A different certificate")
+            }
+        }
+        // One it doesn't know is worse than none: before the two are paired there's nothing to show.
+        return SSLContext.getInstance("TLS").apply { init(if (anyone) null else arrayOf(ours), arrayOf(them), SecureRandom()) }
+    }
 
     companion object {
         fun load(saved: String): Passport? = runCatching {

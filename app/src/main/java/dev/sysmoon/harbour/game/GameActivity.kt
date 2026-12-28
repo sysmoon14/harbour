@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.graphics.ImageDecoder
 import android.hardware.display.DisplayManager
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -42,6 +43,7 @@ import com.limelight.preferences.PreferenceConfiguration
 import dev.sysmoon.harbour.HomeActivity
 import dev.sysmoon.harbour.core.Agreed
 import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.GameCards
 import dev.sysmoon.harbour.core.GameHost
 import dev.sysmoon.harbour.core.GameLook
 import dev.sysmoon.harbour.core.GamingPc
@@ -62,6 +64,8 @@ import dev.sysmoon.harbour.ui.direction
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /**
  * A game that's running on a PC in the house, full screen, in a process of its own.
@@ -82,6 +86,8 @@ class GameActivity : Activity() {
     /** Something else is running on it. */
     private class Busy(val game: Int) : IOException()
     private class Asleep : IOException()
+    /** Others in the family have every copy of it. */
+    private class Taken(val who: String) : IOException()
 
     private val main = Handler(Looper.getMainLooper())
     /** What the PC is asked for, one thing after another. */
@@ -170,6 +176,7 @@ class GameActivity : Activity() {
         retried = false
         advised = false
         curtain.title = title
+        curtain.logo = i.getStringExtra(LOGO)?.takeIf { it.isNotEmpty() }?.let { runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(it))) }.getOrNull() }
         curtain.show(listOfNotNull(i.getStringExtra(BEHIND)?.takeIf { it.isNotEmpty() }?.let(::File)), solid = true)
         begin()
     }
@@ -179,8 +186,8 @@ class GameActivity : Activity() {
 
     // Getting to the game.
 
-    /** From the beginning, whatever was going on. [instead] is once they've said that what's running can be closed. */
-    private fun begin(instead: Boolean = false) {
+    /** From the beginning, whatever was going on. [instead] is once they've said that what's running can be closed, and [anyway] that it's to be tried though somebody else has it. */
+    private fun begin(instead: Boolean = false, anyway: Boolean = false) {
         end()
         lost = false
         val mine = turn
@@ -191,12 +198,12 @@ class GameActivity : Activity() {
         val pads = ControllerHandler.count()
         val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
         asks.execute {
-            val r = runCatching { arrange(mine, instead, pads, display) }
+            val r = runCatching { arrange(mine, instead, anyway, pads, display) }
             main.post { if (mine == turn && !gone) r.fold({ ready = it; go() }, ::refused) }
         }
     }
 
-    private fun arrange(mine: Int, instead: Boolean, pads: Int, display: Display?): Ready {
+    private fun arrange(mine: Int, instead: Boolean, anyway: Boolean, pads: Int, display: Display?): Ready {
         val look = den.look
         // How this TV would show it comes first, as the PC has to be told.
         MediaCodecHelper.initialize(applicationContext, chip)
@@ -217,6 +224,8 @@ class GameActivity : Activity() {
         val p = checkNotNull(pc)
         if (!info.paired) throw NotPaired()
         var running = info.game
+        // Steam would only say so on a screen that's in another room, and nobody should close one game for another they can't have.
+        if (running != game && !anyway) taken(p)?.let { throw Taken(it) }
         if (running != 0 && running != game) {
             if (!instead) throw Busy(running)
             say(mine, "Closing ${called(running)}")
@@ -225,8 +234,8 @@ class GameActivity : Activity() {
         }
         say(mine, if (running == game) "" else "Starting it on ${p.name}")
         val wish = HowToPlay(prefs.width, prefs.height, prefs.fps, hdr, Streaming.sound(look.speakers).surroundAudioInfo, pads)
-        val agreed = begin(mine, h, running == game, wish, patient = woken)
-        tells.execute { den.played = den.played + (game to System.currentTimeMillis()); Line.running(applicationContext, game) }
+        val agreed = begin(mine, h, running == game, wish, instead, patient = woken)
+        tells.execute { den.played = den.played + ((den.games.firstOrNull { it.id == game }?.key ?: "$game") to System.currentTimeMillis()); Line.running(applicationContext, game) }
         var formats = MoonBridge.VIDEO_FORMAT_H264
         if (decoder.isHevcSupported) formats = formats or MoonBridge.VIDEO_FORMAT_H265 or if (hdr && decoder.isHevcMain10Hdr10Supported) MoonBridge.VIDEO_FORMAT_H265_MAIN10 else 0
         if (decoder.isAv1Supported) formats = formats or MoonBridge.VIDEO_FORMAT_AV1_MAIN8 or if (hdr && decoder.isAv1Main10Supported) MoonBridge.VIDEO_FORMAT_AV1_MAIN10 else 0
@@ -259,12 +268,23 @@ class GameActivity : Activity() {
         throw Asleep()
     }
 
+    /** Who has the last copy of it, or null if there's one to play or nobody can say. It isn't worth waiting long to hear. */
+    private fun taken(p: GamingPc): String? {
+        val app = den.games.firstOrNull { it.id == game }?.from?.removePrefix("steam:")?.toLongOrNull() ?: return null
+        val id = den.library.games.firstOrNull { it.app == app }?.id ?: return null
+        val said = FutureTask { Dial.steam(den.passport(), p).now().taken }
+        Thread(said, "taken").apply { isDaemon = true }.start()
+        return runCatching { said.get(WORTH, TimeUnit.MILLISECONDS)[id] }.getOrNull()
+    }
+
     /** One that has only just woken may not have found its screen yet, so then it's asked a few times. */
-    private fun begin(mine: Int, h: GameHost, running: Boolean, wish: HowToPlay, patient: Boolean): Agreed {
+    private fun begin(mine: Int, h: GameHost, running: Boolean, wish: HowToPlay, instead: Boolean, patient: Boolean): Agreed {
         var tries = if (patient) 5 else 2
         while (true) try {
-            return h.start(den.games.firstOrNull { it.id == game } ?: PcGame(game, title), running, wish, MoonBridge.getLaunchUrlQueryParameters().orEmpty())
+            // Rubylight only says what another device has running once something else is asked for, and this is how it's told that that can go.
+            return h.start(den.games.firstOrNull { it.id == game } ?: PcGame(game, title), running, wish, MoonBridge.getLaunchUrlQueryParameters().orEmpty() + if (instead) "&rlConfirmReplace=1" else "")
         } catch (e: PcSaysNo) {
+            if (e.code == 410 && !instead) throw Busy(0)
             if (e.code != 503 || --tries == 0 || mine != turn) throw e
             Thread.sleep(PAUSE * 2)
         }
@@ -279,7 +299,12 @@ class GameActivity : Activity() {
         when (e) {
             is Busy -> asks.execute {
                 val other = called(e.game)
-                main.post { if (mine == turn && !gone) { curtain.busy = false; curtain.line = ""; panel.show("busy", "$other is running", listOf(Choice("other:${e.game}", "Go back to it"), Choice("instead", "Close it", "And play $title"), Choice("leave", "Not now")), lead = "On $name", about = "Anything in it that isn't saved is lost if it's closed.") } }
+                main.post { if (mine == turn && !gone) { curtain.busy = false; curtain.line = ""; panel.show("busy", if (e.game == 0) "Something else is running" else "$other is running", listOfNotNull(if (e.game == 0) null else Choice("other:${e.game}", "Go back to it"), Choice("instead", "Close it", "And play $title"), Choice("leave", "Not now")), lead = "On $name", about = if (e.game == 0) "Another device started it, and may still be playing it. Anything that isn't saved is lost if it's closed." else "Anything in it that isn't saved is lost if it's closed.") } }
+            }
+            is Taken -> {
+                curtain.busy = false
+                curtain.line = ""
+                panel.show("taken", GameCards.taken(e.who), listOf(Choice("again", "See if it's free now"), Choice("anyway", "Try it anyway"), Choice("leave", "Not now")), about = "There isn't another copy of $title in your Steam Family. It can be played here once they've finished.")
             }
             is Asleep -> stuck("$name isn't answering", "It may be switched off, or on another network. Rubylight or Sunshine has to be running on it.")
             is NotPaired -> stuck("$name doesn't know this TV", "Pair them again in Settings, under Gaming PC.", again = false)
@@ -535,10 +560,11 @@ class GameActivity : Activity() {
             "sound" -> change(look.copy(speakers = c.id.toInt()))
             "close" -> if (c.id == "close") close() else panel.close()
             "busy" -> when {
-                c.id == "instead" -> begin(instead = true)
+                c.id == "instead" -> begin(instead = true, anyway = true)
                 c.id == "leave" -> leave()
-                else -> { game = c.id.substringAfter(':').toInt(); panel.close(); val mine = game; asks.execute { val name = called(mine); main.post { if (game == mine) { title = name; curtain.title = name } } }; begin() }
+                else -> { game = c.id.substringAfter(':').toInt(); panel.close(); val mine = game; asks.execute { val name = called(mine); main.post { if (game == mine) { title = name; curtain.title = name; curtain.logo = null } } }; begin() }
             }
+            "taken" -> when (c.id) { "again" -> begin(); "anyway" -> begin(anyway = true); else -> leave() }
             "stuck" -> if (c.id == "again") begin() else leave()
         }
     }
@@ -687,6 +713,9 @@ class GameActivity : Activity() {
         private const val BEHIND = "behind"
         private const val PAD = "pad"
         private const val CHILD = "child"
+        private const val LOGO = "logo"
+        /** As long as it's worth waiting to hear whether somebody else has it, in milliseconds. */
+        private const val WORTH = 5_000L
         /** How long a PC has to wake up. */
         private const val PATIENCE = 60_000L
         internal var PAUSE = 1_000L
@@ -697,8 +726,8 @@ class GameActivity : Activity() {
         private val THE_TVS = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_SLEEP, KeyEvent.KEYCODE_TV_INPUT, KeyEvent.KEYCODE_ASSIST)
         private val chip by lazy(Streaming::chip)
 
-        /** [behind] is a picture to have up meanwhile, and [pad] is the controller that chose it, or -1. */
-        fun of(context: Context, game: Int, title: String, behind: String, pad: Int, child: Boolean): Intent =
-            Intent(context, GameActivity::class.java).putExtra(GAME, game).putExtra(TITLE, title).putExtra(BEHIND, behind).putExtra(PAD, pad).putExtra(CHILD, child)
+        /** [behind] is a picture to have up meanwhile, [logo] its own lettering, and [pad] is the controller that chose it, or -1. */
+        fun of(context: Context, game: Int, title: String, behind: String, pad: Int, child: Boolean, logo: String = ""): Intent =
+            Intent(context, GameActivity::class.java).putExtra(GAME, game).putExtra(TITLE, title).putExtra(BEHIND, behind).putExtra(PAD, pad).putExtra(CHILD, child).putExtra(LOGO, logo)
     }
 }

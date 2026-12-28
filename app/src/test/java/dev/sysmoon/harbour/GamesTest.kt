@@ -28,6 +28,15 @@ import dev.sysmoon.harbour.core.HowToPlay
 import dev.sysmoon.harbour.core.PcGame
 import dev.sysmoon.harbour.core.PcInfo
 import dev.sysmoon.harbour.core.PcSaysNo
+import dev.sysmoon.harbour.core.Finding
+import dev.sysmoon.harbour.core.GameAbout
+import dev.sysmoon.harbour.core.Refusal
+import dev.sysmoon.harbour.core.SteamGame
+import dev.sysmoon.harbour.core.SteamHost
+import dev.sysmoon.harbour.core.SteamLibrary
+import dev.sysmoon.harbour.core.SteamNow
+import dev.sysmoon.harbour.ui.DetailsPage
+import dev.sysmoon.harbour.ui.LibraryPage
 import dev.sysmoon.harbour.core.WrongPin
 import dev.sysmoon.harbour.game.Den
 import dev.sysmoon.harbour.game.Dial
@@ -79,14 +88,48 @@ internal class FakePc(var pc: GamingPc) : GameHost {
     override fun info(wait: Int): PcInfo { up(); return PcInfo(pc.id, pc.name, pc.mac, paired, running, "7.1.431.-1", "3.23.0.74", 0x301, pc.secure) }
     override fun games(knows: Boolean): List<PcGame> { up(); return all }
     override fun poster(id: Int): ByteArray? { up(); return if (id == 2) box(0xFF7A1F2B.toInt(), 0xFFE58A3C.toInt()) else if (id == 3) box(0xFF1E5E8C.toInt(), 0xFFF2C14E.toInt()) else box(0xFF808080.toInt(), 0xFF808080.toInt()) }
-    override fun start(game: PcGame, running: Boolean, wish: HowToPlay, extra: String): Agreed { up(); asked += (if (running) "back to " else "start ") + game.id; no?.let { throw it }; this.running = game.id; this.wish = wish; return Agreed(ByteArray(16), 1, "rtsp://x") }
+    /** Another device has something running, which only comes out when it's asked for something else. */
+    @Volatile var busy = false
+    override fun start(game: PcGame, running: Boolean, wish: HowToPlay, extra: String): Agreed { up(); asked += (if (running) "back to " else "start ") + game.id; no?.let { throw it }; if (busy && "rlConfirmReplace=1" !in extra) throw PcSaysNo(410, "An app is already running"); busy = false; this.running = game.id; this.wish = wish; return Agreed(ByteArray(16), 1, "rtsp://x") }
     override fun quit() { up(); asked += "quit"; running = 0 }
-    override fun pair(pin: String, name: String): GamingPc { asked += "pair"; val end = SystemClock.elapsedRealtime(); while (typed.isEmpty()) { Thread.sleep(10); if (end < 0) break }; val t = typed; typed = ""; if (t != pin) throw WrongPin(); return pc.copy(cert = "cert") }
-    override fun hangUp() { asked += "hung up" }
+    override fun pair(pin: String, name: String): GamingPc { asked += "pair"; val end = SystemClock.elapsedRealtime(); val mine = lines; while (typed.isEmpty()) { Thread.sleep(10); if (end < 0) break; if (lines != mine) throw IOException("hung up") }; val t = typed; typed = ""; if (t != pin) throw WrongPin(); return pc.copy(cert = "cert") }
+    @Volatile private var lines = 0
+    override fun hangUp() { asked += "hung up"; lines++ }
 
     private fun box(top: Int, low: Int): ByteArray {
         val b = Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888)
         Canvas(b).drawRect(0f, 0f, 300f, 400f, android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 120f, 400f, top, low, android.graphics.Shader.TileMode.CLAMP) })
+        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+}
+
+/** The plugin on it, which isn't there unless a test says so. */
+internal class FakeSteam(private val pc: FakePc) : SteamHost {
+    @Volatile var there = false
+    @Volatile var nods: Refusal? = Refusal.NOBODY
+    @Volatile var asks = false
+    @Volatile var taken = emptyMap<String, String>()
+    @Volatile var library = SteamLibrary.NONE
+    val asked = CopyOnWriteArrayList<String>()
+    private fun up() { if (!there || !pc.awake) throw IOException("nobody") }
+    override fun asks(): Boolean { up(); return asks }
+    override fun library(): SteamLibrary { up(); asked += "library"; return library }
+    override fun now(): SteamNow { up(); asked += "now"; return SteamNow(library.mark, taken) }
+    override fun about(id: String): GameAbout { up(); asked += "about $id"; return GameAbout("Two teams of five fight over a map, and every match is another story. ".repeat(3), "Valve", listOf("MOBA", "Strategy", "Multiplayer")) }
+    override fun ask(pin: String, name: String): Refusal? { up(); asked += "ask"; if (nods == null) pc.typed = pin; return nods }
+    override fun picture(address: String): ByteArray {
+        up(); asked += address
+        val kind = address.split('/')[1]
+        val (w, h) = when (kind) { "cover" -> 300 to 450; "wide" -> 920 to 430; "hero" -> 1920 to 1080; else -> 800 to 200 }
+        val hue = (address.hashCode() and 0xFFFF) % 360f
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b); val p = android.graphics.Paint(1)
+        if (kind == "logo") { p.textSize = 150f; p.color = -1; p.typeface = android.graphics.Typeface.DEFAULT_BOLD; c.drawText("LOGO", 40f, 160f, p) }
+        else {
+            p.shader = android.graphics.LinearGradient(0f, 0f, w * .4f, h.toFloat(), android.graphics.Color.HSVToColor(floatArrayOf(hue, .7f, .75f)), android.graphics.Color.HSVToColor(floatArrayOf((hue + 50) % 360, .8f, .25f)), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p); p.shader = null; p.color = 0x55FFFFFF; c.drawCircle(w * .7f, h * .35f, h * .22f, p)
+            if (kind != "hero") { p.color = -1; p.textSize = h * .11f; c.drawText(kind, w * .08f, h * .9f, p) }
+        }
         return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 }
@@ -100,6 +143,7 @@ abstract class GamesCase {
     protected val app get() = RuntimeEnvironment.getApplication()
     protected val apollo = GamingPc("apollo", "Apollo", "192.168.1.20", "02:11:22:33:44:55", "cert")
     internal lateinit var pc: FakePc
+    internal lateinit var steam: FakeSteam
     protected lateinit var den: Den
     protected var at: ActivityController<out Activity>? = null
     protected val woken = CopyOnWriteArrayList<String>()
@@ -114,6 +158,8 @@ abstract class GamesCase {
             ShadowMediaCodecList.addCodec(MediaCodecInfoBuilder.newBuilder().setName(name).setIsHardwareAccelerated(true).setCapabilities(MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder().setMediaFormat(MediaFormat.createVideoFormat(type, 1920, 1080)).setProfileLevels(arrayOf(MediaCodecInfo.CodecProfileLevel())).setColorFormats(intArrayOf(1)).build()).build())
         pc = FakePc(apollo)
         Dial.to = { _, p -> pc.also { if (p.cert.isNotEmpty()) it.pc = p } }
+        steam = FakeSteam(pc)
+        Dial.steam = { _, _ -> steam }
         Dial.wake = { woken += it.name; pc.awake = true }
         Dial.look = { _, _ -> if (pc.awake) listOf(apollo.copy(cert = "")) else emptyList() }
         Dial.at = { _, address -> listOf(apollo.copy(cert = "")).filter { address == it.address } }
@@ -166,7 +212,7 @@ abstract class GamesCase {
 class GamesTest : GamesCase() {
     /** Harbour as it starts on a TV that already has a PC, or hasn't. */
     private fun home(had: Boolean = true) {
-        if (had) { den.pc = apollo; den.games = pc.all; den.played = mapOf(3 to 5L) }
+        if (had) { den.pc = apollo; den.games = pc.all; den.played = mapOf("3" to 5_000L) }
         Hub.javaClass.getDeclaredField("games").apply { isAccessible = true }.set(null, GamesLink(app))
         at = Robolectric.buildActivity(HomeActivity::class.java).setup()
         Hub.games.restore()
@@ -254,6 +300,109 @@ class GamesTest : GamesCase() {
         choose("forget"); choose("forget")
         assertTrue(Hub.GAMES in Hub.gone)
         until("it's forgotten") { den.pc == null }
+    }
+
+    @Test fun `with the plugin on the PC, one press there lets this TV in`() {
+        steam.there = true; steam.asks = true; steam.nods = Refusal.NO
+        home(had = false)
+        key(KeyEvent.KEYCODE_MENU); choose(GameSettings.TOP)
+        until("it's found") { list.picked?.id == "pc:apollo" }
+        key(ok)
+        until("somebody said no") { list.picked?.id == "again" }
+        assertEquals("", Hub.games.pin); assertNull(Hub.games.pc)
+        steam.nods = null
+        key(ok)
+        until("it's in") { Hub.games.pc != null }
+        assertEquals(2, steam.asked.count { it == "ask" })
+    }
+
+    // With the plugin on it, there's the whole of Steam.
+
+    private val dota = SteamGame("570", 570, "Dota 2", here = true, steam = true, played = 1_788_025_000, minutes = 5412, released = 1_373_328_000, score = 81, art = "chwl-1")
+    private val kart = SteamGame("15013955706812366848", 3495708971, "Mario Kart World", here = true, played = 1_788_000_000, art = "cw-2")
+    private val gone = SteamGame("1942280", 1942280, "Brotato", steam = true, released = 1_687_478_400, score = 96, couch = true, art = "chwl-3")
+    /** A couple of games on the PC, plenty that could be, and one that Steam has been told to hide. */
+    private fun shelf() {
+        steam.there = true
+        val names = listOf("Celeste", "Hades", "Hollow Knight", "Portal 2", "Stardew Valley", "Terraria", "Unravel Two", "Vampire Survivors", "Balatro", "Cuphead", "Dead Cells", "Factorio", "Inside", "Limbo", "Outer Wilds", "Rocket League", "Slay the Spire", "Subnautica", "Tunic", "Yakuza 0")
+        steam.library = SteamLibrary(listOf(dota, kart, gone) + names.mapIndexed { i, n -> SteamGame("${1000 + i}", 1000L + i, n, here = i < 6, steam = true, minutes = i * 37, released = 1_400_000_000L + i * 20_000_000, couch = i % 4 == 0, art = "chwl-$i") }, setOf(400L), "one")
+        pc.all = listOf(PcGame(1, "Desktop", uuid = "a"), PcGame(9, "Steam Big Picture", uuid = "b"), PcGame(7, "Dota 2", uuid = "c", from = "steam:570"), PcGame(8, "Mario Kart World", uuid = "d", from = "steam:3495708971"), PcGame(5, "Not For You", uuid = "e", from = "steam:400")) +
+            names.take(6).mapIndexed { i, n -> PcGame(100 + i, n, uuid = "g$i", from = "steam:${1000 + i}") }
+    }
+    private fun library() { shelf(); home(); until("Steam's games are here") { Hub.games.games.size == 25 } }
+    private fun toGames() { key(above, above, down, right, right, right, down); looper.idleFor(Duration.ofSeconds(1)) }
+    private fun land(what: String) = until(what) { a.window.decorView.draw(Canvas(Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888))); steam.asked.any { it.startsWith("steam:570/logo") } }
+
+    @Test fun `with the plugin on the PC there's everything in Steam, but nothing it hides`() {
+        library()
+        val rows = Hub.shelves[Hub.GAMES]
+        assertEquals(listOf("Played lately", "Ready to play", "Play together", "Also on Apollo"), rows.map { it.title })
+        assertEquals(listOf("All the games", "Dota 2", "Mario Kart World", "Apollo"), rows[0].cards.map { it.title })
+        assertEquals("25 games, 10 of them on Apollo", rows[0].cards[0].meta)
+        assertTrue(Hub.games.all.none { it.title == "Not For You" })
+        toGames(); land("its pictures"); looper.idleFor(Duration.ofSeconds(3)); shot("games-library")
+        // Its own hero is behind it, and its lettering is up as it opens.
+        key(ok)
+        val i = sent()!!
+        assertEquals(7, i.getIntExtra("game", 0))
+        assertTrue("its lettering", File(i.getStringExtra("logo")!!).exists())
+        shot("games-library-opening")
+        // It's all still there with the PC asleep and Harbour started again.
+        assertEquals(25, dev.sysmoon.harbour.core.Game.all(den.games, den.library, den.played).size)
+    }
+
+    @Test fun `going through them all, and one that isn't on the PC`() {
+        library(); toGames()
+        key(left, ok)
+        val page = find(LibraryPage::class.java)
+        assertTrue(page.open); assertEquals("Balatro", page.picked!!.title)
+        until("the covers") { a.window.decorView.draw(Canvas(Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888))); steam.asked.count { "/cover/" in it } > 15 }
+        shot("games-all")
+        key(right, ok)
+        val about = find(DetailsPage::class.java)
+        assertTrue(about.open)
+        until("what it's about") { about.now!!.about?.overview?.isNotEmpty() == true }
+        assertEquals("Brotato", about.now!!.card.title)
+        assertEquals(listOf("shop"), about.now!!.buttons.map { it.id }); assertEquals("Not on Apollo", about.now!!.going)
+        shot("games-about-gone")
+        assertNull(sent())
+        key(ok); assertEquals("Steam itself, to put it there", 9, sent()!!.getIntExtra("game", 0))
+    }
+
+    @Test fun `one that somebody else in the family is playing says so`() {
+        shelf(); steam.taken = mapOf("570" to "Alex"); home()
+        until("Steam has said so") { Hub.cards(Hub.GAMES).any { it.now == "In use" } }
+        val c = Hub.cards(Hub.GAMES).first { it.title == "Dota 2" }
+        assertTrue(c.meta, c.meta.startsWith("Alex is playing it"))
+        toGames(); key(ok)
+        val about = find(DetailsPage::class.java)
+        assertTrue("it says why, rather than starting it", about.open); assertNull(sent())
+        until("what it's about") { about.now!!.about?.overview?.isNotEmpty() == true }
+        assertEquals(listOf("ask", "play", "looks"), about.now!!.buttons.map { it.id }); assertEquals("Alex is playing it", about.now!!.going)
+        looper.idleFor(Duration.ofSeconds(3)); shot("games-about-taken")
+        // They've finished.
+        steam.taken = emptyMap()
+        key(ok)
+        until("it's free") { about.now!!.buttons.map { it.id } == listOf("play", "looks") }
+        assertEquals("", about.now!!.going); shot("games-about")
+        key(ok); assertEquals(7, sent()!!.getIntExtra("game", 0))
+    }
+
+    @Test fun `asleep it's all still there, and without the plugin it goes back to what there was`() {
+        shelf(); den.library = steam.library; den.games = pc.all; den.pc = apollo; pc.awake = false
+        home(had = false); until("it's here") { Hub.games.games.size == 25 }
+        until("it's asleep") { Hub.games.awake == false }
+        assertTrue(steam.asked.isEmpty())
+        assertEquals("OK wakes Apollo and plays it", Hub.cards(Hub.GAMES).first { it.title == "Dota 2" }.hint)
+        pc.awake = true; steam.there = false
+        repeat(6) { n -> Hub.games.refresh(now = true); until("it has answered") { !Hub.games.javaClass.getDeclaredField("asking").apply { isAccessible = true }.getBoolean(Hub.games) }; if (n == 0) assertEquals("it may only be starting", 25, Hub.games.games.size) }
+        assertEquals(11, Hub.games.games.size)
+    }
+
+    @Test fun `searching finds them wherever they are`() {
+        library()
+        key(above, above); a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SEARCH)); a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SEARCH))
+        assertEquals(listOf("Brotato"), Finding.here("brot", Hub.games.all.toList()).map { it.title })
     }
 
     @Test fun `a phone can do all of that too`() {
@@ -410,6 +559,29 @@ class GameScreenTest : GamesCase() {
         play(); until("it asks") { panel.kind == "busy" }
         pick("other:2"); playing()
         assertEquals(listOf("back to 2"), pc.asked.filter { it != "hung up" })
+    }
+
+    @Test fun `what another device is playing isn't closed without asking either`() {
+        pc.busy = true
+        play()
+        until("it asks") { panel.kind == "busy" }
+        assertEquals("Something else is running", panel.title()); shot("game-busy-other")
+        pick("instead"); playing()
+        assertEquals(listOf("start 3", "start 3"), pc.asked.filter { it != "hung up" })
+    }
+
+    @Test fun `somebody else in the family has the last copy`() {
+        steam.there = true; steam.taken = mapOf("570" to "Alex")
+        pc.all = listOf(PcGame(3, "Dota 2", uuid = "x", from = "steam:570"))
+        den.library = SteamLibrary(listOf(SteamGame("570", 570, "Dota 2", here = true, steam = true)), emptySet(), "one")
+        play(title = "Dota 2")
+        until("it says so") { panel.kind == "taken" }
+        assertEquals("Alex is playing it", panel.title()); shot("game-taken")
+        assertTrue(pc.asked.none { it.startsWith("start") })
+        pick("again"); until("it's still so") { panel.kind == "taken" && panel.open && steam.asked.count { it == "now" } == 2 }
+        steam.taken = emptyMap()
+        pick("again"); playing()
+        until("it's remembered by what doesn't change") { den.played.keys == setOf("x") }
     }
 
     @Test fun `what's wrong is said, and can be tried again`() {

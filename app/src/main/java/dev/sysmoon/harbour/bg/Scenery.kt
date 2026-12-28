@@ -40,9 +40,10 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
     private val seen = HashSet<String>()
     private val failed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var busy = false
+    private var woken = 0
 
-    /** Null for anything but a film or show. The card's own picture is part of it, as that is the one to avoid. */
-    fun key(card: Card): String? = card.silo?.takeIf { card.kind == CardKind.TITLE }?.let { "${title(card)} ${card.art.substringBefore('?')}" }
+    /** Null for anything but a film, a show, or a game there's a picture for. The card's own picture is part of it, as that is the one to avoid. A game's is the very one, as there's no other. */
+    fun key(card: Card): String? = if (card.kind == CardKind.GAME) card.art.takeIf { "/hero/" in it }?.let { GAME + it } else card.silo?.takeIf { card.kind == CardKind.TITLE }?.let { "${title(card)} ${card.art.substringBefore('?')}" }
     private fun title(card: Card) = checkNotNull(card.silo).let { it.series.ifEmpty { it.id } }
 
     class Found(val picture: Bitmap, val frosted: Bitmap?)
@@ -50,7 +51,7 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
     /** On a worker. What there is for [key], [none] if there is nothing to be had, or null if that isn't known yet. */
     fun open(key: String, none: Found): Found? {
         val file = file(key, young)
-        if (!file.exists()) return if (refused || key in failed || missing(key).exists()) none else null
+        if (!file.exists()) return if (refused && !key.startsWith(GAME) || key in failed || missing(key).exists()) none else null
         return try {
             file.setLastModified(System.currentTimeMillis())
             Found(ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)), runCatching { BitmapFactory.decodeFile(glass(file).path) ?: again(file) }.getOrNull())
@@ -73,10 +74,12 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
 
     /** Main thread. Fetches what isn't here yet for [cards], the first ones first. Replaces whatever was asked for before. */
     fun want(cards: List<Card>) {
-        if (refused || !running) return
+        if (!running) return
         synchronized(queue) {
+            // The PC has woken, so what it couldn't be asked for before can be had now.
+            if (woken != Hub.games.wakes) { woken = Hub.games.wakes; failed.removeAll { it.startsWith(GAME) }; seen.removeAll { it.startsWith(GAME) } }
             queue.clear()
-            for (c in cards) key(c)?.let { if (it !in seen) queue.putIfAbsent(it, c) }
+            for (c in cards) key(c)?.let { if (it !in seen && !(refused && c.kind == CardKind.TITLE)) queue.putIfAbsent(it, c) }
             if (busy || queue.isEmpty()) return
             busy = true
         }
@@ -88,10 +91,11 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         while (true) {
             val (key, card) = synchronized(queue) {
                 val first = queue.entries.firstOrNull()
-                if (first == null || !running || refused) { busy = false; return }
+                if (first == null || !running) { busy = false; return }
                 queue.remove(first.key); seen += first.key
                 first.key to first.value
             }
+            if (refused && card.kind == CardKind.TITLE) continue
             val child = young
             val file = file(key, child)
             if (file.exists() || missing(key).let { it.exists() && System.currentTimeMillis() - it.lastModified() < AGAIN_MS }) continue
@@ -126,6 +130,12 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         val stop = { !running }
         if (!gate.awaitQuiet(stop)) return false
         dir.mkdirs()
+        if (card.kind == CardKind.GAME) {
+            val screen = Hub.app.resources.displayMetrics
+            keep(Art.decode(Hub.art.file(card.art), screen.widthPixels, screen.heightPixels, hardware = false), file, child)
+            prune()
+            return true
+        }
         val images = try { Hub.silo.others(title(card)) } catch (e: HttpFailure) { if (e.code == 404) org.json.JSONArray() else throw e }
         checkNotNull(images) { "the main profile is locked" }
         val own = if (card.art.isEmpty()) null else look(Hub.art.small(card.art, SMALL_W, SMALL_H))
@@ -155,9 +165,11 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         check(picture != null || lost == 0) { "$lost pictures couldn't be fetched" }
         if (picture == null) { missing(key).writeBytes(ByteArray(0)); missing(key).setLastModified(System.currentTimeMillis()); return true }
         keep(picture, file, child)
-        dir.listFiles { f -> f.extension == "jpg" }?.let { l -> if (l.size > MOST) l.sortedBy { it.lastModified() }.take(MOST / 4).forEach { it.delete(); glass(it).delete() } }
+        prune()
         return true
     }
+
+    private fun prune() { dir.listFiles { f -> f.extension == "jpg" }?.let { l -> if (l.size > MOST) l.sortedBy { it.lastModified() }.take(MOST / 4).forEach { it.delete(); glass(it).delete() } } }
 
     /** The picture itself at the size of the screen, or null if it is smaller than it was said to be. */
     private fun fetch(url: String, stop: () -> Boolean): Bitmap? {
@@ -199,6 +211,7 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
     private companion object {
         /** Goes up when the choosing changes, so that every title is chosen for again. */
         const val CHOSEN = "2-"
+        const val GAME = "game "
         const val SMALL_W = 240
         const val SMALL_H = 135
         /** How many previews to look at for one title, and how many pictures to fetch before giving up on it. */

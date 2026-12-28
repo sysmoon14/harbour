@@ -375,7 +375,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
         } else {
             // Lettering already on this TV is here within a few frames, so don't flash the words first.
             val wait = 350 - (SystemClock.uptimeMillis() - shownAt)
-            if (it.kind == CardKind.TITLE && pictures.coming(it) && wait > 0) postInvalidateDelayed(wait)
+            if ((it.kind == CardKind.TITLE || it.kind == CardKind.GAME) && pictures.coming(it) && wait > 0) postInvalidateDelayed(wait)
             else lines.asReversed().forEachIndexed { up, line -> Kit.words(c, line, if (young) 94f else 92f, y - up * title.textSize * 1.02f, title, 7f) }
             y -= lines.size * title.textSize * 1.02f - title.textSize * .2f + 14f
         }

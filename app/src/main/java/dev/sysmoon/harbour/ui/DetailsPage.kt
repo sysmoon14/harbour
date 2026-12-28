@@ -15,6 +15,7 @@ import android.os.SystemClock
 import dev.sysmoon.harbour.core.About
 import dev.sysmoon.harbour.core.Actor
 import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Episode
 import dev.sysmoon.harbour.core.Extra
@@ -55,7 +56,9 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
 
     /** One title's page, and where they are on it. */
     inner class Sheet internal constructor(val card: Card) {
-        val show = card.silo?.type != "movie"
+        /** It's on the gaming PC rather than in Silo. */
+        val game = card.kind == CardKind.GAME
+        val show = !game && card.silo?.type != "movie"
         /** What Silo said about it. Null until it has, or if it didn't. */
         var about: About? = null
         /** Silo has answered, or isn't going to. */
@@ -325,7 +328,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
             when (b.kind) {
                 Kind.EPISODES -> s.show && (s.episodes?.isNotEmpty() ?: true || s.note.isNotEmpty() || s.seasons.size > 1)
                 // There nearly always are some, so there are places for them until it's known.
-                Kind.PEOPLE -> s.people.isNotEmpty() || !s.told && !s.show
+                Kind.PEOPLE -> s.people.isNotEmpty() || !s.told && !s.show && !s.game
                 // How it was made and sent isn't what a child came to see.
                 Kind.DETAILS -> a != null && !Kit.young && (s.copies.isNotEmpty() || a.lines.isNotEmpty())
                 else -> b.count > 0
@@ -517,7 +520,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
             s.name.asReversed().forEachIndexed { up, it -> c.drawText(it, 92f, NAME - up * s.size * 1.02f, title) }
         }
         val a = s.about
-        val said = Kit.cut(a?.facts() ?: s.card.meta, meta, 1200f)
+        val said = Kit.cut(a?.facts()?.ifEmpty { null } ?: s.card.meta, meta, 1200f)
         var x = 96f
         if (said.isNotEmpty()) { c.drawText(said, x, 540f, meta); x += meta.measureText(said) + 22f }
         val score = a?.score.orEmpty()

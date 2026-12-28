@@ -15,25 +15,27 @@ enum class Wing(val title: String, val one: String, val many: String) {
 /** What comes first. [OWN] is however whoever made the collection has it, and [MIXED] is done here, because Silo won't. */
 enum class Order(val label: String, val field: String = "", val down: Boolean = false) {
     OWN("In order"), ADDED("Just added", "added_at", true), TITLE("A to Z", "title"), NEWEST("Newest", "release_date", true),
-    RATED("Highest rated", "rating_imdb", true), SHORT("Shortest", "runtime"), MIXED("Shuffled", "title")
+    RATED("Highest rated", "rating_imdb", true), SHORT("Shortest", "runtime"), MIXED("Shuffled", "title"),
+    // For games.
+    LAST("Last played", "played", true), MOST("Most played", "minutes", true), LATEST("Newest", "released", true), LIKED("Best liked", "score", true)
 }
 
 /** The buttons above the titles, and what each says it does. */
 enum class Sieve(val label: String, val about: String) {
     GENRE("Genre", "What kind"), YEAR("Year", "When it came out"), AGE("Age rating", "Who it\u2019s for"), UNSEEN("Not seen", "Leaves out what you\u2019ve finished"),
-    UHD("4K", "Only what\u2019s in 4K"), CLEAR("Clear", "Takes all of these off"), SORT("", "What comes first");
+    UHD("4K", "Only what\u2019s in 4K"), READY("Ready to play", "Only what\u2019s on the PC"), COUCH("Play together", "Only what several can play here at once"), CLEAR("Clear", "Takes all of these off"), SORT("", "What comes first");
 
     /** It has a list to choose from. */
     val opens get() = this == GENRE || this == YEAR || this == AGE || this == SORT
 }
 
 /** What has been chosen. [every] is for genres: all of them at once, rather than any. */
-data class Sift(val order: Order, val picks: Map<Sieve, List<String>> = emptyMap(), val every: Boolean = false, val unseen: Boolean = false, val uhd: Boolean = false) {
+data class Sift(val order: Order, val picks: Map<Sieve, List<String>> = emptyMap(), val every: Boolean = false, val unseen: Boolean = false, val uhd: Boolean = false, val ready: Boolean = false, val couch: Boolean = false) {
     fun picked(by: Sieve): List<String> = if (by == Sieve.SORT) listOf(order.label) else picks[by].orEmpty()
 
     /** Anything at all is being left out. */
-    val on get() = unseen || uhd || picks.values.any { it.isNotEmpty() }
-    fun lit(by: Sieve) = when (by) { Sieve.UNSEEN -> unseen; Sieve.UHD -> uhd; Sieve.SORT, Sieve.CLEAR -> false; else -> picked(by).isNotEmpty() }
+    val on get() = unseen || uhd || ready || couch || picks.values.any { it.isNotEmpty() }
+    fun lit(by: Sieve) = when (by) { Sieve.UNSEEN -> unseen; Sieve.UHD -> uhd; Sieve.READY -> ready; Sieve.COUCH -> couch; Sieve.SORT, Sieve.CLEAR -> false; else -> picked(by).isNotEmpty() }
     fun off() = Sift(order)
 
     /** [what] put on, or taken off again. */
@@ -55,18 +57,24 @@ data class Sift(val order: Order, val picks: Map<Sieve, List<String>> = emptyMap
         group(picked(Sieve.AGE).map { rule("content_rating", "is", it) })
         if (unseen) group(listOf(rule("watched", "is", false)))
         if (uhd) group(listOf(rule("resolution", "is", "2160p")))
+        if (ready) group(listOf(rule("ready", "is", true)))
+        if (couch) group(listOf(rule("couch", "is", true)))
         return out
     }
 }
 
 /**
  * Where titles come from: everything there is of one kind, what's in a collection, or all of one of the rows on the home screen.
- * [fields] are how Silo is told which. [sifts] is whether there is enough there to be worth choosing from.
+ * [fields] are how Silo is told which. [sifts] is whether there is enough there to be worth choosing from, [sieves] what there is to choose
+ * by, and [first] what has been chosen to begin with. [one] and [many] are what they're called.
  */
-class Source(val title: String, val wing: Wing?, val fields: Map<String, String>, val orders: List<Order>, val sifts: Boolean, val id: String = "") {
+class Source(val title: String, val wing: Wing?, val fields: Map<String, String>, val orders: List<Order>, val sifts: Boolean, val id: String = "",
+    val sieves: List<Sieve> = SILO, val first: Sift = Sift(orders.first()), val one: String = wing?.one ?: "title", val many: String = wing?.many ?: "titles") {
     val across get() = if (wing == Wing.COLLECTIONS) 5 else 8
     /** Silo only knows where the letters come in a whole library. */
-    val lettered get() = fields["source"] == "query"
+    val lettered get() = fields["source"] == "query" || games
+    /** Not Silo's at all, but what's on the gaming PC. */
+    val games get() = fields["source"] == GAMES
 
     /** [most] titles from [from] on. */
     fun ask(sift: Sift, from: Int, most: Int, total: Boolean) = body(sift).put("limit", most).also { o ->
@@ -75,13 +83,20 @@ class Source(val title: String, val wing: Wing?, val fields: Map<String, String>
         if (!total) o.put("skip_total", true)
     }
 
-    fun letters(sift: Sift) = body(sift).also { it.remove("source") }.put("order", "asc")
+    fun letters(sift: Sift) = body(sift).also { if (!games) it.remove("source") }.put("order", "asc")
     private fun body(sift: Sift) = JSONObject(fields).also { if (sift.on) it.put("match", "all").put("groups", sift.groups()) }
 
     companion object {
         /** With no more than this in it, it can all be seen at once. */
         private const val FEW = 5
-        private val SORTED = Order.entries - Order.OWN
+        private val SORTED = listOf(Order.ADDED, Order.TITLE, Order.NEWEST, Order.RATED, Order.SHORT, Order.MIXED)
+        private val SILO = listOf(Sieve.GENRE, Sieve.YEAR, Sieve.AGE, Sieve.UNSEEN, Sieve.UHD, Sieve.CLEAR, Sieve.SORT)
+        const val GAMES = "games"
+
+        /** Every game there is on [pc], or that could be. [ready] is only those that are there now, to begin with. */
+        fun games(ready: Boolean) = listOf(Order.TITLE, Order.LAST, Order.MOST, Order.LATEST, Order.LIKED, Order.MIXED).let { orders ->
+            Source("Games", null, mapOf("source" to GAMES), orders, true, GAMES, listOf(Sieve.READY, Sieve.COUCH, Sieve.YEAR, Sieve.CLEAR, Sieve.SORT), Sift(orders.first(), ready = ready), "game", "games")
+        }
 
         fun of(wing: Wing) = Source(wing.title, wing, if (wing == Wing.COLLECTIONS) emptyMap() else mapOf("source" to "query", "type" to if (wing == Wing.FILMS) "movie" else "series"),
             // How long a show is, Silo mostly doesn't know.
@@ -89,7 +104,7 @@ class Source(val title: String, val wing: Wing?, val fields: Map<String, String>
 
         /** Its card says which it is: see [SiloCards]. */
         fun inside(card: Card) = Source(card.title, null, card.target.split('&').associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8") } + ("type" to "video"),
-            Order.entries, (card.meta.substringBefore(' ').replace(",", "").toIntOrNull() ?: Int.MAX_VALUE) > FEW, card.id)
+            listOf(Order.OWN) + SORTED, (card.meta.substringBefore(' ').replace(",", "").toIntOrNull() ?: Int.MAX_VALUE) > FEW, card.id)
 
         /** Silo doesn't sort or sift a row: it's whatever Silo made it of. */
         fun row(id: String, title: String) = Source(title, null, mapOf("source" to "section", "scope" to "home", "section_id" to id), listOf(Order.OWN), false, id)
@@ -122,6 +137,15 @@ interface Stock {
     fun letters(ask: JSONObject, got: (List<Letter>?) -> Unit)
     fun choices(query: Map<String, String>, got: (Choices?) -> Unit)
     fun collections(got: (List<Row>?) -> Unit)
+}
+
+/** What's in Silo from [silo], and the games from [games]: see [Source.games]. */
+class Both(private val silo: Stock, private val games: Stock) : Stock {
+    private fun of(source: String?) = if (source == Source.GAMES) games else silo
+    override fun titles(ask: JSONObject, got: (Titles?) -> Unit) = of(ask.optString("source")).titles(ask, got)
+    override fun letters(ask: JSONObject, got: (List<Letter>?) -> Unit) = of(ask.optString("source")).letters(ask, got)
+    override fun choices(query: Map<String, String>, got: (Choices?) -> Unit) = of(query["source"]).choices(query, got)
+    override fun collections(got: (List<Row>?) -> Unit) = silo.collections(got)
 }
 
 /** Cards in rows of [across]. Each of the [groups] starts a row of its own. */
@@ -186,7 +210,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
 
     var spot = Spot(Part.CARD)
         private set
-    var sift = Sift(source.orders.first())
+    var sift = source.first
         private set
     /** Whose list is open. */
     var panel: Sieve? = null
@@ -219,7 +243,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
 
     fun card(i: Int): Card? = cards.getOrNull(i)
     val picked: Card? get() = if (spot.part == Part.CARD) card(spot.at) else null
-    val chips: List<Sieve> get() = if (!source.sifts) emptyList() else Sieve.entries.filter { it != Sieve.CLEAR || sift.on }
+    val chips: List<Sieve> get() = if (!source.sifts) emptyList() else source.sieves.filter { it != Sieve.CLEAR || sift.on }
     /** What the open list has in it. Null until it's known. */
     val options: List<String>? get() = panel?.let { p ->
         when (p) {
@@ -243,7 +267,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
     /** How many, in words, out of how many. */
     val count: String get() {
         fun n(i: Int) = "%,d".format(Locale.UK, i)
-        fun many(i: Int) = "${n(i)} ${if (source.wing == null) if (i == 1) "title" else "titles" else if (i == 1) source.wing.one else source.wing.many}"
+        fun many(i: Int) = "${n(i)} ${if (i == 1) source.one else source.many}"
         if (failed || total < 0) return ""
         if (sift.on && whole > 0) return "${n(total)} of ${many(whole)}"
         val seen = if (source.wing == null && cards.none { it == null }) cards.count { it?.silo?.seen == true } else 0
@@ -364,7 +388,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
     private val lines get() = (options.orEmpty().size + OPTIONS - 1) / OPTIONS
     private fun line(r: Int): Spot? = options.orEmpty().let { o -> if (r !in 0 until lines) null else if (spot.part == Part.OPTION) Spot(Part.OPTION, minOf(r * OPTIONS + spot.at % OPTIONS, o.size - 1)) else near((r * OPTIONS until minOf(o.size, (r + 1) * OPTIONS)).map { Spot(Part.OPTION, it) }) }
     private fun join(): Spot? = if (joins) near(listOf(Spot(Part.JOIN, 0), Spot(Part.JOIN, 1))) else null
-    private fun button() = Spot(Part.CHIP, (panel ?: Sieve.GENRE).ordinal)
+    private fun button() = Spot(Part.CHIP, (panel ?: source.sieves.first()).ordinal)
     private fun head() = if (source.wing == null) spot else Spot(Part.HEAD, source.wing.ordinal)
     private fun above(): Spot = (if (panel != null) join() ?: line(lines - 1) ?: button() else near(chips.map { Spot(Part.CHIP, it.ordinal) })) ?: head()
     private fun below(): Spot = if (empty) if (wipes) Spot(Part.WIPE) else spot else if (racks.count == 0) Spot(Part.CARD) else near((0..racks.at(0, source.across - 1)).map { Spot(Part.CARD, it) }) ?: spot
@@ -377,7 +401,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
         spot = when (spot.part) {
             Part.CARD -> if (empty) if (wipes) Spot(Part.WIPE) else if (source.wing != null) head() else spot else spot.copy(at = spot.at.coerceIn(0, maxOf(0, racks.count - 1)))
             Part.LETTER -> if (spot.at in strip.indices) spot else Spot(Part.CARD)
-            Part.CHIP -> if (Sieve.entries[spot.at] in chips) spot else Spot(Part.CHIP, Sieve.GENRE.ordinal)
+            Part.CHIP -> if (Sieve.entries[spot.at] in chips) spot else button()
             else -> spot
         }
     }
@@ -386,7 +410,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
     fun back(): Boolean {
         if (panel != null) { spot = button(); panel = null; return true }
         if (spot.part != Part.LETTER && !(spot.part == Part.CARD && racks.count > 0 && racks.row(spot.at) > 0)) return false
-        spot = if (chips.isEmpty()) Spot(Part.CARD) else Spot(Part.CHIP, Sieve.GENRE.ordinal)
+        spot = if (chips.isEmpty()) Spot(Part.CARD) else button()
         return true
     }
 
@@ -402,6 +426,8 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
             Part.CHIP -> when (val by = Sieve.entries[spot.at]) {
                 Sieve.UNSEEN -> sift(sift.copy(unseen = !sift.unseen))
                 Sieve.UHD -> sift(sift.copy(uhd = !sift.uhd))
+                Sieve.READY -> sift(sift.copy(ready = !sift.ready))
+                Sieve.COUCH -> sift(sift.copy(couch = !sift.couch))
                 Sieve.CLEAR -> clear()
                 else -> if (panel == by) panel = null else { panel = by; if (unknown) choose(); enter() }
             }
@@ -410,7 +436,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
     }
 
     private fun sift(to: Sift) { sift = to; load() }
-    private fun clear() { panel = null; spot = Spot(Part.CHIP, Sieve.GENRE.ordinal); sift(sift.off()) }
+    private fun clear() { panel = null; spot = button(); sift(sift.off()) }
 
     /** Into the open list, on what's chosen in it already. */
     private fun enter() {

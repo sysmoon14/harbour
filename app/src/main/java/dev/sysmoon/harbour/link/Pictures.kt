@@ -31,6 +31,7 @@ import dev.sysmoon.harbour.core.Fit
 import dev.sysmoon.harbour.core.Marks
 import dev.sysmoon.harbour.core.MatchCards
 import dev.sysmoon.harbour.core.Row
+import dev.sysmoon.harbour.core.Steam
 import dev.sysmoon.harbour.core.Timings
 import dev.sysmoon.harbour.ui.Drawn
 import dev.sysmoon.harbour.ui.Kit
@@ -74,16 +75,19 @@ class Art(context: Context) : Pictures {
                 null
             }
             CardKind.MATCH -> once(card.picture) { Drawn(versus(card), named = true) }
-            // The front of its box, which is on this TV already. Without one its name on a plain card does very well.
-            CardKind.GAME -> if (card.art.isEmpty()) null else once(card.picture) { File(card.art).let { f -> if (tall(f)) Drawn(poster(card, f, named = true), named = true) else Drawn(decode(f, W, H), named = false) } }
+            // Without a picture its name on a plain card does very well.
+            CardKind.GAME -> if (card.art.isEmpty()) null else if (card.logo.isEmpty()) once(card.picture) { game(card) } else once(card.picture, keep = { it.named }) { title(card) }
             // Lettering that wouldn't come this time may come the next, so without it a card isn't finished.
             else -> once(card.picture, keep = { it.named || card.logo.isEmpty() }) { title(card) }
         }
     }
 
     override fun lettering(card: Card): Bitmap? =
-        if (card.kind != CardKind.TITLE || card.logo.isEmpty()) null
+        if (card.kind != CardKind.TITLE && card.kind != CardKind.GAME || card.logo.isEmpty()) null
         else ("logo:" + card.logo.substringBefore('?')).let { key -> load(key) { once(key, clear = true) { Drawn(logo(card.logo, LOGO_W, LOGO_H), named = true) } } }?.bitmap
+
+    /** Main thread. Where [lettering] is kept, if it has been here before. */
+    fun lettered(card: Card): File? = card.logo.takeIf { it.isNotEmpty() }?.let { File(ready, name("$MAKE logo:" + it.substringBefore('?')) + ".named") }?.takeIf(File::exists)
 
     override fun coming(card: Card) = card.logo.isNotEmpty() && ("logo:" + card.logo.substringBefore('?')) !in failed
 
@@ -97,7 +101,7 @@ class Art(context: Context) : Pictures {
         val key = "poster " + address.substringBefore('?')
         tall.get(key)?.let { return it }
         if (asked.add(key)) Hub.pictures.execute {
-            val b = runCatching { decode(save(key, address, posters, POSTERS), POSTER_W, POSTER_H) }.getOrNull()
+            val b = runCatching { decode(if (address.startsWith(Steam.PICTURE) || address.startsWith("/")) save(address) else save(key, address, posters, POSTERS), POSTER_W, POSTER_H) }.getOrNull()
             Hub.main.post { if (b != null) { tall.put(key, b); asked.remove(key); landed() } else failed.add(key) }
         }
         return null
@@ -180,13 +184,26 @@ class Art(context: Context) : Pictures {
     /** A card and its lettering often want the same file at the same moment. One fetches it and the other waits. */
     private val doors = Array(16) { Any() }
 
-    private fun save(key: String, url: String, where: File = dir, most: Int = 500): File {
+    /** What only the gaming PC has is asked of it, and the boxes are kept apart: it's mostly asleep, and there can be a great many. What's on this TV already is a file. */
+    private fun save(key: String, url: String): File = when {
+        url.startsWith("/") -> File(url).also { check(it.exists()) { "it has gone" } }
+        !url.startsWith(Steam.PICTURE) -> save(key, url, dir, 500)
+        "/cover/" in url -> save(url, url, covers, COVERS)
+        else -> save(url, url, dir, 500)
+    }
+    private val covers = File(context.cacheDir, "covers")
+    /** On a worker. */
+    fun here(url: String) = File(if ("/cover/" in url) covers else dir, name(url)).exists()
+    fun file(url: String): File = save(url)
+
+    private fun save(key: String, url: String, where: File, most: Int): File {
         val file = File(where, name(key))
         synchronized(doors[key.hashCode().mod(doors.size)]) {
             if (file.exists()) wanted(file)
             else {
                 where.mkdirs()
-                if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
+                if (url.startsWith(Steam.PICTURE)) File.createTempFile("part", null, where).let { part -> try { part.writeBytes(Hub.games.picture(url)); check(part.renameTo(file)) } finally { part.delete() } }
+                else if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
                 prune(where, most)
             }
         }
@@ -207,6 +224,20 @@ class Art(context: Context) : Pictures {
         if (still != null) c.drawBitmap(decode(still, W, H, hardware = false), 0f, 0f, null) else c.drawColor(card.colour)
         c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, H * .3f, 0f, H.toFloat(), 0x0004080F, 0xEB04080F.toInt(), Shader.TileMode.CLAMP) })
         if (still != null) c.drawBitmap(words, 20f, H - 26f - words.height, null) else c.drawBitmap(words, (W - words.width) / 2f, (H - words.height) / 2f, null)
+        return Drawn(fast(out), named = true)
+    }
+
+    /** One from Steam to go on a card has the name on it and is a little too wide, so it's shown whole over a soft copy of itself. */
+    private fun game(card: Card): Drawn {
+        val file = save(card.art)
+        if (tall(file)) return Drawn(poster(card, file, named = true), named = true)
+        if ("/wide/" !in card.art) return Drawn(decode(file, W, H), named = false)
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeFile(file.path, this) }
+        val high = (W.toFloat() * size.outHeight / size.outWidth).toInt().coerceIn(1, H)
+        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.drawBitmap(soft(file, .5f), null, RectF(0f, 0f, W.toFloat(), H.toFloat()), SMOOTH)
+        c.drawBitmap(decode(file, W, high, hardware = false), 0f, (H - high) / 2f, null)
         return Drawn(fast(out), named = true)
     }
 
@@ -355,6 +386,8 @@ class Art(context: Context) : Pictures {
         val POSTER_H = (Posters.H * 1.06f).toInt()
         /** How many are kept on disk. They are small: this is about a dozen megabytes. */
         private const val POSTERS = 700
+        /** The same for games, which should all be there. */
+        private const val COVERS = 2_500
         const val LOGO_W = 640
         /** A picture for behind everything. */
         const val WIDE = 1280

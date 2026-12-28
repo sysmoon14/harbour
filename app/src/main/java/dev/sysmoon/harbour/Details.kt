@@ -10,6 +10,7 @@ import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.Cast
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Extra
+import dev.sysmoon.harbour.core.GameCards
 import dev.sysmoon.harbour.core.Series
 import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Wanted
@@ -42,6 +43,8 @@ class Details(private val context: Context, private val home: Home) {
         /** Keeps it, or lets it go again, if it's about to be deleted. */
         fun keep(card: Card)
         fun say(what: String)
+        /** For a game: closes it on the PC, or opens how they all look. */
+        fun game(what: String, card: Card)
         /** The same title, with something changed about it. */
         fun changed(card: Card)
     }
@@ -67,7 +70,7 @@ class Details(private val context: Context, private val home: Home) {
         s.sharp = up != null
         buttons(s)
         load(s)
-        silo.alike(id(s)) { all -> if (page.has(s) && !all.isNullOrEmpty()) { s.alike = all; page.lay(s) } }
+        if (s.game) Hub.games.refresh(now = true) else silo.alike(id(s)) { all -> if (page.has(s) && !all.isNullOrEmpty()) { s.alike = all; page.lay(s) } }
         if (up == null) picture(s, file)
     }
 
@@ -81,7 +84,8 @@ class Details(private val context: Context, private val home: Home) {
     /** With none of ours, there's the one Silo has for it, once it has said where. */
     private fun sharpen(s: Sheet) {
         if (s.sharp || !s.searched || !s.told) return
-        val url = s.about?.backdrop?.ifEmpty { null } ?: s.card.art
+        // What's on a game's card has its name on, unless it's this one.
+        val url = if (s.game) s.card.art.takeIf { "/hero/" in it }.orEmpty() else s.about?.backdrop?.ifEmpty { null } ?: s.card.art
         if (url.isEmpty()) return
         s.sharp = true
         Hub.art.wide(url, Art.WIDE, Art.WIDE * 9 / 16) { page.picture(s, it) }
@@ -99,6 +103,7 @@ class Details(private val context: Context, private val home: Home) {
 
     /** [again] when something may have changed since: it has been watched, or marked. */
     private fun load(s: Sheet, again: Boolean = false) {
+        if (s.game) return game(s)
         val f = s.card.silo ?: return
         val load = ++s.loads
         if (s.show) {
@@ -137,6 +142,27 @@ class Details(private val context: Context, private val home: Home) {
                 if (next.isNotEmpty()) next(s, next, again) else if (s.season == null) begin(s) else if (again) list(s, s.season!!.number, s.play?.target.orEmpty())
             }
         }
+    }
+
+    /** A game's is mostly here already, and how it is with the PC changes by the minute. */
+    private fun game(s: Sheet) {
+        s.play = Hub.games.card(s.card)
+        val g = Hub.games.game(s.card) ?: return
+        Hub.games.about(g) { a -> if (page.has(s)) { s.about = a; s.told = true; page.lay(s); sharpen(s); buttons(s) } }
+    }
+
+    /** What can be done with a game. One that somebody else is playing can be tried all the same: they may have just finished. */
+    private fun plays(s: Sheet): List<Button> {
+        val c = s.play ?: s.card
+        val on = GameCards.on(c)
+        val taken = Hub.games.taken(c)
+        val ready = GameCards.id(c) != null
+        s.going = if (taken) Hub.games.whose(c) else if (ready || on) "" else c.meta.substringBefore(" \u00b7 ")
+        return listOfNotNull(
+            if (taken) Button("ask", "See if it's free now", "again") else null,
+            if (ready) Button("play", if (on) "Go back to it" else if (taken) "Try it anyway" else "Play", DetailsPage.PLAY) else if (Hub.games.shop != null) Button("shop", "Open Steam on ${Hub.games.pc?.name}", "pad") else null,
+            if (on) Button("close", "Close it", "cross") else null,
+            if (ready) Button("looks", "How games look", "gear") else null)
     }
 
     private fun begin(s: Sheet) {
@@ -195,6 +221,7 @@ class Details(private val context: Context, private val home: Home) {
     fun marked() { page.now?.takeIf { open }?.let(::buttons) }
 
     private fun buttons(s: Sheet) {
+        if (s.game) return page.buttons(s, plays(s))
         val p = s.play
         val going = Hub.leaving.of(whole(s))
         s.going = going?.takeIf { !it.kept }?.let { Hub.leaving.leaves(it).note }.orEmpty()
@@ -281,6 +308,13 @@ class Details(private val context: Context, private val home: Home) {
     private fun act(s: Sheet, what: String) {
         val p = s.play
         val file = if (s.took) s.file else ""
+        if (s.game) return when (what) {
+            // From the remote's own button it could be one that isn't there to be played.
+            "play" -> if (p != null && GameCards.id(p) != null) home.play(p) else Unit
+            "shop" -> Hub.games.shop?.let { home.play(it) } ?: Unit
+            "ask" -> { home.say("Asking Steam"); Hub.games.refresh(now = true) }
+            else -> home.game(what, p ?: s.card)
+        }
         when (what) {
             "play" -> if (p != null) home.play(p, file = file)
             "start" -> if (p != null) home.play(p.copy(position = 0.0), fresh = true, file = file)

@@ -84,6 +84,8 @@ data class About(
     /** For a show, the episode to play next. Empty when there isn't one. */
     val plays: String = "",
     val listed: Boolean = false, val seen: Boolean = false,
+    /** For a game, how long it has been played for, and when. */
+    val played: String = "",
 ) {
     val show get() = type == "series" || type == "season"
 
@@ -91,7 +93,7 @@ data class About(
     fun facts(brief: Boolean = false): String = listOf(
         if (year > 0) "$year" else "",
         if (show) (if (series > 0) "$series series" else "Series") else if (at > 0) "${SiloCards.span(length - at)} left" else if (length > 0) SiloCards.span(length) else "",
-        rating, if (brief) "" else kinds.take(3).joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+        rating, played, if (brief) "" else kinds.take(3).joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
 
     /** The same thing as a card. [had] is one there was already, which may know why it's on Carry on. */
     fun card(had: Card? = null): Card {

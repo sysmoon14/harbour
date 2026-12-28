@@ -10,21 +10,15 @@ import java.net.Socket
 import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.security.MessageDigest
-import java.security.Principal
-import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.Signature
 import java.security.cert.CertificateException
-import java.security.cert.X509Certificate
 import java.util.Base64
 import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
-import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
-import javax.net.ssl.X509ExtendedKeyManager
-import javax.net.ssl.X509TrustManager
 
 /** A gaming PC, as Harbour remembers it. [cert] is empty until the two are paired. */
 data class GamingPc(val id: String, val name: String, val address: String, val mac: String = "", val cert: String = "", val port: Int = 47989, val secure: Int = 47984) {
@@ -47,7 +41,10 @@ data class PcInfo(val id: String, val name: String, val mac: String, val paired:
  * ("steam:570"), a mark that changes when its box does (null when it has none), when it was last played, in seconds, and for
  * how many minutes in all. [here] is false for one that has been taken off the PC.
  */
-data class PcGame(val id: Int, val name: String, val hdr: Boolean = false, val uuid: String = "", val from: String = "", val box: String? = "", val played: Long = 0, val minutes: Int = 0, val here: Boolean = true)
+data class PcGame(val id: Int, val name: String, val hdr: Boolean = false, val uuid: String = "", val from: String = "", val box: String? = "", val played: Long = 0, val minutes: Int = 0, val here: Boolean = true) {
+    /** What it's remembered by. Rubylight gives a game another [id] along with another box. */
+    val key get() = uuid.ifEmpty { "$id" }
+}
 
 /** How a game is to look and sound here. [sound] is Moonlight's: which speakers, and how many. [pads] is how many controllers there are to begin with. */
 data class HowToPlay(val width: Int, val height: Int, val fps: Int, val hdr: Boolean, val sound: Int, val pads: Int)
@@ -64,6 +61,30 @@ class PcSaysNo(val code: Int, message: String) : IOException(message)
 class NotPaired : IOException("Not paired")
 
 class WrongPin : IOException("Wrong PIN")
+
+/** What came back over the line: [tag] is the mark it was given, so that it can be asked whether it's still that. */
+internal class Answer(val code: Int, val body: ByteArray, val tag: String, val stays: Boolean) {
+    companion object {
+        /** Without a length it's over when they hang up. */
+        fun hear(from: InputStream, most: Int): Answer {
+            val code = line(from).split(' ').getOrNull(1)?.toIntOrNull() ?: throw IOException("No answer")
+            var size = -1; var tag = ""; var stays = true
+            while (true) {
+                val l = line(from)
+                if (l.isEmpty()) break
+                val said = l.substringAfter(':').trim()
+                when (l.substringBefore(':').lowercase()) { "content-length" -> size = said.toIntOrNull() ?: -1; "etag" -> tag = said.trim('"'); "connection" -> stays = !said.equals("close", true) }
+            }
+            if (size > most) throw IOException("Too much")
+            return Answer(code, if (code == 304) ByteArray(0) else if (size < 0) from.readBytes() else ByteArray(size).also { DataInputStream(from).readFully(it) }, tag, stays && (size >= 0 || code == 304))
+        }
+
+        private fun line(from: InputStream): String {
+            val b = StringBuilder()
+            while (true) when (val c = from.read()) { -1 -> throw IOException("Hung up"); 10 -> return b.trimEnd().toString(); else -> if (b.length < 8000) b.append(c.toChar()) }
+        }
+    }
+}
 
 /** What can be asked of a gaming PC once it knows this TV. [Sunshine] is what does it, and in a test something can stand in for it. */
 interface GameHost {
@@ -188,54 +209,19 @@ class Sunshine(private val me: Passport, val pc: GamingPc) : GameHost {
         try {
             plain.soTimeout = wait
             plain.connect(InetSocketAddress(pc.address, if (secure) pc.secure else pc.port), minOf(wait, 5000))
-            val s = if (!secure) plain else (sockets(theirs).socketFactory.createSocket(plain, pc.address, pc.secure, true) as SSLSocket).apply { startHandshake() }
+            val s = if (!secure) plain else (me.tls(theirs).socketFactory.createSocket(plain, pc.address, pc.secure, true) as SSLSocket).apply { startHandshake() }
             // Its own few lines rather than Android's, which asks again by itself when it isn't answered. Some of these can only be asked once.
             s.getOutputStream().run { write("GET /$what?$query HTTP/1.1\r\nHost: ${if (':' in pc.address) "[${pc.address}]" else pc.address}\r\nAccept: */*\r\n\r\n".toByteArray()); flush() }
-            val from = s.getInputStream().buffered()
-            val code = line(from).split(' ').getOrNull(1)?.toIntOrNull() ?: throw IOException("No answer")
-            var size = -1
-            while (true) {
-                val l = line(from)
-                if (l.isEmpty()) break
-                if (l.startsWith("content-length:", true)) size = l.substringAfter(':').trim().toIntOrNull() ?: -1
-            }
-            if (code == 401) throw NotPaired()
-            if (code != 200) throw PcSaysNo(code, "")
-            if (size > MOST) throw IOException("Too much")
-            if (size < 0) return from.readBytes()
-            return ByteArray(size).also { DataInputStream(from).readFully(it) }
+            val a = Answer.hear(s.getInputStream().buffered(), MOST)
+            if (a.code == 401) throw NotPaired()
+            if (a.code != 200) throw PcSaysNo(a.code, "")
+            return a.body
         } catch (e: SSLException) {
-            // Its certificate isn't the one it had, or ours isn't one it knows.
-            throw if (generateSequence<Throwable>(e) { it.cause }.any { it is CertificateException || it.message.orEmpty().let { m -> "certificate" in m || "unknown_ca" in m } }) NotPaired() else e
+            throw if (stranger(e)) NotPaired() else e
         } finally {
             open = null
             runCatching { plain.close() }
         }
-    }
-
-    private fun line(from: InputStream): String {
-        val b = StringBuilder()
-        while (true) when (val c = from.read()) { -1 -> throw IOException("Hung up"); 10 -> return b.trimEnd().toString(); else -> if (b.length < 8000) b.append(c.toChar()) }
-    }
-
-    /** Shows our certificate, and takes no other than [only] from them. New each time: one that remembers the last visit tries to pick up from it, and Sunshine won't have that. */
-    private fun sockets(only: X509Certificate?): SSLContext {
-        val ours = object : X509ExtendedKeyManager() {
-            override fun chooseClientAlias(types: Array<out String>?, issuers: Array<out Principal>?, s: Socket?) = "tv"
-            override fun getClientAliases(type: String?, issuers: Array<out Principal>?) = arrayOf("tv")
-            override fun getCertificateChain(alias: String?) = arrayOf(me.cert)
-            override fun getPrivateKey(alias: String?): PrivateKey = me.key
-            override fun getServerAliases(type: String?, issuers: Array<out Principal>?): Array<String>? = null
-            override fun chooseServerAlias(type: String?, issuers: Array<out Principal>?, s: Socket?): String? = null
-        }
-        val them = object : X509TrustManager {
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, type: String?) = throw CertificateException()
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, type: String?) {
-                if (only == null || chain?.firstOrNull() != only) throw CertificateException("A different certificate")
-            }
-        }
-        return SSLContext.getInstance("TLS").apply { init(arrayOf(ours), arrayOf(them), SecureRandom()) }
     }
 
     companion object {
@@ -249,6 +235,9 @@ class Sunshine(private val me: Passport, val pc: GamingPc) : GameHost {
         private const val SLOW = 60_000
         /** Finding the PC's screen, and somewhere to type. */
         private const val A_WHILE = 180_000
+
+        /** Its certificate isn't the one it had, or ours isn't one it knows. Android and Java don't put that the same way. */
+        internal fun stranger(e: SSLException) = generateSequence<Throwable>(e) { it.cause }.any { it is CertificateException || it.message.orEmpty().let { m -> m.contains("certificate", true) || m.contains("unknown_ca", true) } }
 
         fun random(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) }
         internal fun sha(b: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(b)

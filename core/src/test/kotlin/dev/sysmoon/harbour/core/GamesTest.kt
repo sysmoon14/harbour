@@ -1,7 +1,9 @@
 package dev.sysmoon.harbour.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GamesTest {
@@ -42,21 +44,120 @@ class GamesTest {
         assertEquals("nothing better to go to", hd60, ScreenMode.best(hd60, listOf(hd60, hd50), 1080, 120))
     }
 
+    private fun row(played: Map<String, Long>, now: GameState) = GameCards(pc, now).rows(Game.all(games, SteamLibrary.NONE, played)).single().cards
+
     @Test fun `what's running comes first, then what was played last`() {
-        val row = GameCards.row(pc, games, mapOf(3 to 100L, 2 to 50L), 0, true)
+        val row = row(mapOf("3" to 100_000L, "2" to 50_000L), GameState(awake = true))
         assertEquals(listOf("It Takes Two", "Hades", "Desktop", "Apollo"), row.map { it.title })
         assertEquals("Awake", row.last().meta)
-        val on = GameCards.row(pc, games, mapOf(3 to 100L), 2, true)
+        val on = row(mapOf("3" to 100_000L), GameState(running = 2, awake = true))
         assertEquals(listOf("Hades", "It Takes Two", "Desktop"), on.map { it.title }.dropLast(1))
-        assertEquals("Playing now", on[0].now)
+        assertEquals("Playing now", on[0].now); assertTrue(GameCards.on(on[0]))
         assertEquals("OK goes back to it. Hold OK to close it.", on[0].hint)
-        assertEquals("OK wakes Apollo and plays it", GameCards.row(pc, games, emptyMap(), 0, false)[0].hint)
-        assertEquals("OK pairs them again", GameCards.row(pc, games, emptyMap(), 0, true, known = false).last().hint)
+        assertEquals("OK wakes Apollo and plays it", row(emptyMap(), GameState(awake = false))[0].hint)
+        assertEquals("OK pairs them again", row(emptyMap(), GameState(awake = true, known = false)).last().hint)
         assertEquals(2, GameCards.id(on[0]))
         assertNull(GameCards.id(on.last()))
         assertEquals(on, Card.list(Card.json(on)))
         assertEquals(games, GameCards.load(GameCards.save(games)))
         assertEquals(emptyList<PcGame>(), GameCards.load("what"))
+    }
+
+    private val kart = SteamGame("15013955706812366848", 3495708971, "Mario Kart World", here = true, art = "chl-1a2b")
+    private val dota = SteamGame("570", 570, "Dota 2", here = true, steam = true, played = 1_788_025_000, minutes = 5412, released = 1_373_328_000, score = 81, art = "cw-9")
+    private val gone = SteamGame("1942280", 1942280, "Brotato", steam = true, released = 1_687_478_400, score = 96, couch = true, art = "c-7")
+    private val hills = SteamGame("2929250", 2929250, "The Hills", sort = "Hills", here = true, steam = true, couch = true)
+    private val streamed = listOf(PcGame(1, "Desktop", uuid = "a"), PcGame(-5, "Mario Kart World", uuid = "b", from = "steam:3495708971"), PcGame(7, "Dota 2", uuid = "c", from = "steam:570", played = 1_788_025_796),
+        PcGame(8, "the hills", uuid = "d"), PcGame(9, "Not For You", uuid = "e", from = "steam:400"))
+    private val library = SteamLibrary(listOf(dota, kart, gone, hills), setOf(400L))
+    private val all = Game.all(streamed, library)
+
+    @Test fun `what's streamed and what's in Steam are one list, without what's hidden`() {
+        assertEquals(listOf("Brotato", "Desktop", "Dota 2", "The Hills", "Mario Kart World"), all.map { it.name })
+        assertEquals(listOf(false, true, true, true, true), all.map { it.ready })
+        assertEquals("only one Steam hasn't heard of", listOf("Desktop"), all.filter { it.loose }.map { it.name })
+        assertEquals("whichever is later", 1_788_025_796, all[2].played)
+        assertEquals("d", all[3].on!!.uuid)
+        assertEquals("another box doesn't make it another game", all.map { it.key }, Game.all(streamed.map { it.copy(id = it.id + 100) }, library).map { it.key })
+        // The names are all there is to go by when it's Sunshine.
+        assertEquals(listOf(null, 1, 3, 2, 4), Game.all(listOf(PcGame(1, "Desktop"), PcGame(2, "The hills"), PcGame(3, "Dota 2"), PcGame(4, "Mario Kart World")), library).map { it.on?.id })
+        assertEquals(listOf("The", "Hades"), listOf(Game(null, dota.copy(name = "The")), Game(PcGame(2, "Hades"), null)).map { it.name })
+    }
+
+    @Test fun `a card has the best pictures there are, and says what OK does`() {
+        val cards = GameCards(pc, GameState(running = 7, awake = true)) { "/box/${it.id}" }
+        val (brotato, desktop, d, h, k) = all.map(cards::card)
+        assertEquals(listOf("steam:15013955706812366848/hero/1a2b", "steam:15013955706812366848/logo/1a2b", "steam:15013955706812366848/cover/1a2b"), listOf(k.art, k.logo, k.tall))
+        assertEquals("steam:570/wide/9" to "", d.art to d.logo)
+        assertEquals("steam:1942280/cover/7", brotato.art); assertEquals("", brotato.target); assertNull(GameCards.id(brotato))
+        assertEquals("/box/1" to "/box/1", desktop.art to desktop.tall); assertEquals("/box/8", h.tall)
+        assertEquals("Not on Apollo", brotato.meta); assertEquals("OK tells you more", brotato.hint)
+        assertEquals("Left running on Apollo", d.meta); assertEquals(-5, GameCards.id(k)); assertEquals("On Apollo", k.meta)
+        assertEquals("On Apollo, but not ready to stream", cards.card(Game(null, hills)).meta)
+    }
+
+    @Test fun `one that others in the family have every copy of can't be played`() {
+        val cards = GameCards(pc, GameState(awake = true, taken = mapOf("570" to "", "2929250" to "Alex")))
+        val d = cards.card(all[2])
+        assertEquals("In use", d.now); assertFalse(GameCards.on(d))
+        assertTrue(d.meta, d.meta.startsWith("Somebody else in the family is playing it \u00b7 Played for 90 hours"))
+        assertEquals("OK tells you more", d.hint)
+        assertTrue(cards.taken(all[3]))
+        assertEquals("Alex is playing it", cards.card(all[3]).meta)
+        assertFalse("it's this TV that's playing it", GameCards(pc, GameState(running = 7, taken = mapOf("570" to ""))).taken(all[2]))
+    }
+
+    @Test fun `a whole library is behind a door, with what can be played in rows`() {
+        val more = all + (1..40).map { Game(PcGame(100 + it, "Zelda $it", uuid = "z$it", from = "steam:${9000 + it}"), SteamGame("${9000 + it}", 9000L + it, "Zelda $it", here = true)) }
+        val rows = GameCards(pc, GameState(awake = true)).rows(more)
+        assertEquals(listOf("Played lately", "Ready to play", "Also on Apollo"), rows.map { it.title })
+        assertEquals(listOf("All the games", "Dota 2", "Apollo"), rows[0].cards.map { it.title })
+        assertEquals("45 games, 44 of them on Apollo", rows[0].cards[0].meta)
+        assertEquals("The Hills", rows[1].cards[0].title); assertEquals(25, rows[1].cards.size); assertEquals("43 games on Apollo", rows[1].cards.last().meta)
+        assertEquals(listOf("Desktop"), rows[2].cards.map { it.title })
+        val both = GameCards(pc, GameState()).rows(more + Game(PcGame(3, "It Takes Two", from = "steam:3"), SteamGame("3", 3, "It Takes Two", couch = true)))
+        assertEquals(listOf("The Hills", "It Takes Two"), both.first { it.title == "Play together" }.cards.map { it.title })
+        // The highlight starts past the door.
+        val nav = HomeNav(1, 0).apply { setRows(0, rows) }
+        assertEquals(1, nav.card)
+    }
+
+    @Test fun `when it was played, in words`() {
+        val day = java.time.LocalDate.of(2026, 12, 28); val utc = java.time.ZoneId.of("UTC")
+        fun said(minutes: Int, last: String) = Game(null, dota.copy(minutes = minutes), if (last.isEmpty()) 0 else java.time.Instant.parse("${last}T20:00:00Z").epochSecond).history(day, utc)
+        assertEquals("Played for 90 hours, last today", said(5412, "2026-12-28"))
+        assertEquals("Played for 25 minutes, last yesterday", said(25, "2026-12-27"))
+        assertEquals("Played for an hour, last 3 days ago", said(61, "2026-12-25"))
+        assertEquals("Last played 3 weeks ago", said(0, "2026-12-05"))
+        assertEquals("Last played in March", said(0, "2026-03-05")); assertEquals("Last played in 2023", said(0, "2023-03-05"))
+        assertEquals("", said(0, "")); assertEquals("Played for a minute", said(1, ""))
+    }
+
+    @Test fun `going through them all`() {
+        val many = all + Game(null, SteamGame("9", 9, "428 Shibuya Scramble", steam = true, released = 1_536_000_000))
+        val cards = GameCards(pc, GameState(awake = true))
+        val a = Aisle(Source.games(ready = false), GameStock({ many }, cards::card), year = { 2026 }) {}
+        a.middle = { s -> if (s.part == Aisle.Part.CHIP) a.chips.indexOf(Sieve.entries[s.at]).toFloat() else s.at.toFloat() }
+        a.start()
+        assertEquals(listOf("428 Shibuya Scramble", "Brotato", "Desktop", "Dota 2", "The Hills", "Mario Kart World"), (0 until a.total).map { a.card(it)!!.title })
+        assertEquals("6 games", a.count)
+        assertEquals(listOf(Sieve.READY, Sieve.COUCH, Sieve.YEAR, Sieve.SORT), a.chips)
+        assertEquals(listOf("#", "B", "D", "H", "M"), GameStock({ many }, cards::card).let { s -> var l = emptyList<Letter>(); s.letters(org.json.JSONObject()) { l = it!! }; l.map { it.name } })
+        // Up to the buttons, and only what's there to play.
+        a.move(Dir.UP); assertEquals(Aisle.Spot(Aisle.Part.CHIP, Sieve.READY.ordinal), a.spot)
+        a.act(); assertEquals("4 of 6 games", a.count); assertEquals("Desktop", a.card(0)!!.title)
+        a.move(Dir.RIGHT); a.act(); assertEquals("1 of 6 games", a.count); assertEquals("The Hills", a.card(0)!!.title)
+        a.act(); a.move(Dir.LEFT); a.act()
+        a.move(Dir.RIGHT); a.move(Dir.RIGHT); a.act()
+        assertEquals(listOf("2020s", "2010s"), a.options)
+        a.act(); assertEquals("Brotato", a.card(0)!!.title); assertEquals(1, a.total)
+        // Sorted, those nobody knows it of come last.
+        val s = GameStock({ many }, cards::card)
+        fun by(o: Order): List<String> { var t = emptyList<String>(); s.titles(Source.games(false).ask(Sift(o), 0, 10, true)) { t = it!!.cards.map { c -> c!!.title } }; return t }
+        assertEquals(listOf("Brotato", "Dota 2", "428 Shibuya Scramble"), by(Order.LIKED).take(3))
+        assertEquals(listOf("Brotato", "428 Shibuya Scramble", "Dota 2"), by(Order.LATEST).take(3))
+        assertEquals("Dota 2", by(Order.LAST)[0]); assertEquals("Dota 2", by(Order.MOST)[0])
+        assertEquals(4, Aisle(Source.games(ready = true), GameStock({ many }, cards::card)) {}.apply { start() }.total)
     }
 
     @Test fun `what Rubylight says about its games`() {

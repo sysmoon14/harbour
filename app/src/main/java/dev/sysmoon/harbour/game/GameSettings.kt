@@ -63,8 +63,10 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
             else if (wrong == null) { chooser.close(); say("${pc.name} is ready. Its games are under Games.") }
             else chooser.fill(listOf(Choice("again", "Try again with a new PIN"), Choice("later", "Not now")), "$wrong.".replace("..", "."))
         }
-        chooser.show(PAIR, "PIN  ${pin.toList().joinToString(" ")}", why.ifEmpty { "Type it in on ${pc.name}, at https://${pc.address}:${pc.port + 1}" }, Chooser.Shape.LIST, listOf(Choice("stop", "Stop")))
+        chooser.show(PAIR, "PIN  ${pin.toList().joinToString(" ")}", why.ifEmpty { how(pc) }, Chooser.Shape.LIST, listOf(Choice("stop", "Stop")))
     }
+
+    private fun how(pc: GamingPc) = (if (Hub.games.nodding) "Say yes on ${pc.name}, or type it in" else "Type it in on ${pc.name},") + " at https://${pc.address}:${pc.port + 1}"
 
     /** What was picked, or how far along to go in what it can be. False if it isn't one of these lists. */
     fun chose(kind: String, choice: Choice, by: Int = 1): Boolean {
@@ -105,7 +107,10 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
     }
 
     /** What the PC has said since the list was opened. */
-    fun redraw() { if (chooser.open && chooser.kind == TOP) chooser.update(rows()) }
+    fun redraw() {
+        if (chooser.open && chooser.kind == TOP) chooser.update(rows())
+        if (chooser.open && chooser.kind == PAIR && Hub.games.pin.isNotEmpty()) with?.let { chooser.fill(listOf(Choice("stop", "Stop")), how(it)) }
+    }
 
     private fun pads() {
         val all = ControllerHandler.here()

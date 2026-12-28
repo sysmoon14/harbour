@@ -227,7 +227,7 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         }
     }
 
-    private companion object { val DOORS = setOf(LiveCards.GUIDE, Leaving.ALL, Library.DOOR) }
+    private companion object { val DOORS = setOf(LiveCards.GUIDE, Leaving.ALL, Library.DOOR, GameCards.ALL) }
 }
 
 /** First card in view, moved only as far as needed to keep the highlighted one on screen. */

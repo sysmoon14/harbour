@@ -31,6 +31,7 @@ import dev.sysmoon.harbour.bg.Live
 import dev.sysmoon.harbour.bg.Mode
 import dev.sysmoon.harbour.bg.NightJob
 import dev.sysmoon.harbour.core.AerialGuard
+import dev.sysmoon.harbour.core.Both
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dir
@@ -94,6 +95,7 @@ import dev.sysmoon.harbour.ui.Typed
 import dev.sysmoon.harbour.ui.Veil
 import dev.sysmoon.harbour.ui.WishPage
 import dev.sysmoon.harbour.ui.direction
+import java.io.File
 import java.text.SimpleDateFormat
 import java.time.ZoneId
 import java.util.Date
@@ -180,7 +182,7 @@ class HomeActivity : Activity() {
         rest = Rest(this).apply { alpha = 0f; visibility = View.INVISIBLE }
         toast = Toast(this)
         browse = Browse(this, Hub.art)
-        stacks = LibraryPage(this, Hub.art, Hub.silo.stock) { Hub.art.shelved() }
+        stacks = LibraryPage(this, Hub.art, Both(Hub.silo.stock, Hub.games.stock)) { Hub.art.shelved() }
         chooser = Chooser(this)
         // Whatever is under a screenful of glass needn't be drawn.
         browse.covering = { cover(browsing = it) }
@@ -582,7 +584,7 @@ class HomeActivity : Activity() {
             return
         }
         // Holding OK is only for titles. Anywhere else it's a press like any other.
-        if (stacks.open) return if (long && stacks.picked?.kind == CardKind.TITLE) more(stacks.picked!!) else stacks.act()?.let(::look) ?: Unit
+        if (stacks.open) return if (long && stacks.picked?.kind.let { it == CardKind.TITLE || it == CardKind.GAME }) more(stacks.picked!!) else stacks.act()?.let(::look) ?: Unit
         if (moving) { if (!long) settle(); return }
         val f = nav.focus
         when (f.zone) {
@@ -821,8 +823,9 @@ class HomeActivity : Activity() {
         val channels = if (Hub.LIVE in gone) emptyList() else Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL }.distinctBy { it.id to it.title }
         // A child finds the apps that were chosen for them, and not the rest of what's on the TV.
         val apps = if (Hub.APPS in gone) emptyList() else if (Hub.silo.young) Hub.cards(Hub.APPS).filter { it.kind == CardKind.APP } else Hub.apps.everything()
-        val games = if (Hub.GAMES in gone) emptyList() else Hub.cards(Hub.GAMES).filter { it.kind == CardKind.GAME }
-        val here = Finding.here(text, channels + games + apps + if (Hub.APPS in gone) emptyList() else Hub.apps.inputs)
+        val games = if (Hub.GAMES in gone) emptyList() else Hub.games.all.toList()
+        // There can be hundreds, so they don't crowd out the rest.
+        val here = Finding.here(text, channels + apps + if (Hub.APPS in gone) emptyList() else Hub.apps.inputs) + Finding.here(text, games)
         if (text.length < 2) return browse.show(here, "Another letter or two")
         var ready = false
         Hub.live.find(text, still = { mine == asked && browse.open }) { found ->
@@ -1062,7 +1065,7 @@ class HomeActivity : Activity() {
                 chooser.close()
                 takeData(now = true)
                 val card = game ?: return
-                when (choice.id) { "play" -> open(card); "close" -> closeGame(card); "looks" -> games() }
+                when (choice.id) { "play" -> open(card); "close" -> closeGame(card); "more" -> details.open(card); "looks" -> games() }
             }
             "face" -> {
                 val app = facing ?: return
@@ -1139,7 +1142,12 @@ class HomeActivity : Activity() {
     }
 
     /** OK on a card. A film or a show says more about itself first, and anything else just does what it does. */
-    private fun look(card: Card) = if (card.kind == CardKind.TITLE && card.silo != null && !Hub.silo.locked) details.open(card) else open(card)
+    private fun look(card: Card) = when {
+        card.kind == CardKind.TITLE && card.silo != null && !Hub.silo.locked -> details.open(card)
+        // A game that can be played is, from the home screen. Among all of them it says what it is first.
+        card.kind == CardKind.GAME && (stacks.open || GameCards.id(card) == null || Hub.games.taken(card)) -> details.open(card)
+        else -> open(card)
+    }
 
     private val looking = object : Details.Home {
         override fun play(card: Card, fresh: Boolean, file: String) = open(card, fresh, file)
@@ -1153,6 +1161,7 @@ class HomeActivity : Activity() {
         }
         override fun choose(kind: String, title: String, choices: List<Choice>, start: Int) = chooser.show(kind, title, "", Chooser.Shape.LIST, choices, start)
         override fun say(what: String) = toast.say(what)
+        override fun game(what: String, card: Card) { if (what == "close") closeGame(card) else games() }
         override fun changed(card: Card) { Hub.leaving.mark(listOf(card)).first().let { browse.swap(it); stacks.swap(it) }; Hub.leaving.marked(card) }
         override fun keep(card: Card) = this@HomeActivity.keep(card)
 
@@ -1327,6 +1336,7 @@ class HomeActivity : Activity() {
         if (card.id.startsWith(Library.MORE)) return stacks.open(Source.row(card.target, row()?.title.orEmpty()))
         if (card.kind == CardKind.COLLECTION) return lookInside(card)
         if (card.id == GameCards.PC) return games()
+        if (card.id == GameCards.ALL || card.id == GameCards.READY) return stacks.open(Source.games(ready = card.id == GameCards.READY))
         if (card.kind == CardKind.WISH) return wish(card)
         if (Hub.live.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) if (card.id == LAST) return lastWatched() else return watch(card)
         if (Hub.live.here) (LiveCards.list(card) ?: "".takeIf { card.id == LiveCards.GUIDE })?.let { return guide(it.ifEmpty { null }) }
@@ -1428,14 +1438,15 @@ class HomeActivity : Activity() {
     /** A game. It takes a moment to start, and longer if the PC is asleep, so its name is up meanwhile. */
     private fun play(card: Card) {
         Hub.errand = true
-        startActivity(Hub.games.open(card, hand))
+        val (files, up) = if ("/hero/" in card.art) director.behind(card) else listOfNotNull(Hub.games.behind(card)) to null
+        startActivity(Hub.games.open(card, hand, files.firstOrNull(File::exists), Hub.art.lettered(card)))
         nav.held = card.id
         curtain.title = card.title
-        curtain.logo = null
-        curtain.hold = false
+        curtain.logo = Hub.art.lettering(card)
+        curtain.hold = curtain.logo == null && Hub.art.coming(card)
         curtain.who = null
         curtain.face = null
-        curtain.show(listOfNotNull(Hub.games.behind(card)), null)
+        curtain.show(files, up)
         for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
     }
 
@@ -1449,8 +1460,9 @@ class HomeActivity : Activity() {
 
     private fun aboutGame(card: Card) {
         game = card
-        val on = card.now.isNotEmpty()
-        chooser.show("game", card.title, card.meta, Chooser.Shape.LIST, listOfNotNull(Choice("play", if (on) "Go back to it" else "Play"), if (on) Choice("close", "Close it", "Anything not saved is lost") else null, Choice("looks", "How games look", "Picture, sound")))
+        val on = GameCards.on(card)
+        if (GameCards.id(card) == null || stacks.open) return details.open(card)
+        chooser.show("game", card.title, card.meta, Chooser.Shape.LIST, listOfNotNull(Choice("play", if (on) "Go back to it" else "Play"), if (on) Choice("close", "Close it", "Anything not saved is lost") else null, Choice("more", "More about it"), Choice("looks", "How games look", "Picture, sound")))
     }
 
     private fun closeGame(card: Card) = Hub.games.close { ok -> toast.say(if (ok) "${card.title} is closed" else "${Hub.games.pc?.name ?: "The PC"} didn\u2019t close it") }
@@ -1489,7 +1501,7 @@ class HomeActivity : Activity() {
             return
         }
         // Something has been watched or marked, and whatever is open may say so.
-        if (Hub.shelves[Hub.CARRY_ON] !== shown[Hub.CARRY_ON]) details.again()
+        if (Hub.shelves[Hub.CARRY_ON] !== shown[Hub.CARRY_ON] || Hub.shelves[Hub.GAMES] !== shown[Hub.GAMES] && details.page.now?.game == true) details.again()
         for (tab in shown.indices) {
             val next = Hub.shelves[tab]
             if (next === shown[tab]) continue

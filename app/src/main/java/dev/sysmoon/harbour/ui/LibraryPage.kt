@@ -14,7 +14,9 @@ import dev.sysmoon.harbour.core.Aisle
 import dev.sysmoon.harbour.core.Aisle.Part
 import dev.sysmoon.harbour.core.Aisle.Spot
 import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.GameCards
 import dev.sysmoon.harbour.core.Library
 import dev.sysmoon.harbour.core.Sieve
 import dev.sysmoon.harbour.core.Source
@@ -42,6 +44,7 @@ class Posters(private val view: View, private val pictures: Pictures) {
     private val name = Kit.text(Kit.display, 27f, Kit.TEXT)
     private val foot = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, H * .7f, 0f, H, 0x0004080F, 0xB304080F.toInt(), Shader.TileMode.CLAMP) }
     private val track = Kit.fill(0x66FFFFFF)
+    private val away = Kit.fill(0x9E060B14.toInt())
     private val bar = Kit.fill(Kit.GOLD)
     private val ring = Kit.stroke(Kit.GOLD, 5f)
     private val white = Kit.stroke(0xEBF3F6FA.toInt(), 4f)
@@ -107,6 +110,9 @@ class Posters(private val view: View, private val pictures: Pictures) {
             c.drawRoundRect(14f, H - 20f, W - 14f, H - 13f, 3.5f, 3.5f, track)
             c.drawRoundRect(14f, H - 20f, 14f + maxOf(7f, (W - 28f) * card.progress), H - 13f, 3.5f, 3.5f, bar)
         }
+        // It's there to be read about, but not to be played now.
+        if (card.kind == CardKind.GAME && (card.target.isEmpty() || card.now.isNotEmpty() && !GameCards.on(card))) c.drawRoundRect(box, R, R, away)
+        if (card.kind == CardKind.GAME && card.now.isNotEmpty()) days.draw(c, card.now, 0f, H - 58f, from = 12f)
         card.leaves?.let { if (!it.kept) days.draw(c, it.pill, 0f, H - if (card.progress >= 0f) 80f else 58f, from = 12f) }
     }
 
@@ -120,7 +126,7 @@ class Posters(private val view: View, private val pictures: Pictures) {
 }
 
 /**
- * Everything in Silo, on frosted glass: films, shows and collections, with what narrows them down above and, from A to Z, the
+ * Everything in Silo, or every game, on frosted glass: films, shows and collections, with what narrows them down above and, from A to Z, the
  * letters beside. [Library] knows what's on it and where the highlight goes, and this only draws it.
  */
 class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private val shelved: () -> Unit = {}) : Layer(context) {
@@ -234,7 +240,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         var x = 96f
         return a.chips.map { by ->
             val words = a.sift.words(by).let { if (by == Sieve.SORT) a.sift.order.label else Kit.cut(it, word, 420f) }
-            val sign = when (by) { Sieve.SORT -> "sort"; Sieve.CLEAR -> "cross"; Sieve.UNSEEN, Sieve.UHD -> if (a.sift.lit(by)) "tick" else ""; else -> "down" }
+            val sign = when (by) { Sieve.SORT -> "sort"; Sieve.CLEAR -> "cross"; Sieve.UNSEEN, Sieve.UHD, Sieve.READY, Sieve.COUCH -> if (a.sift.lit(by)) "tick" else ""; else -> "down" }
             val w = 52f + word.measureText(words) + if (sign.isEmpty()) 0f else 28f
             if (by == Sieve.SORT) Button(by, words, sign, 1824f - w, 1824f) else Button(by, words, sign, x, x + w).also { x += w + 14f }
         }
