@@ -1,6 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-// Live TV itself: the providers' channels, the guide, and what to play. It came from Ferry, and knows nothing about Harbour's screens.
+// Live TV itself: the providers' channels, the guide, and what to play. It knows nothing about Harbour's screens.
 plugins {
     id("com.android.library")
     kotlin("android")

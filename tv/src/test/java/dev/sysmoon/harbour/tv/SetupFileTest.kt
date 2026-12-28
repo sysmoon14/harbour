@@ -202,7 +202,7 @@ class SetupFileTest {
     fun aFileFromBeforeTheseWereIncludedLeavesThemAlone() {
         val old = json.decodeFromString(
             LiveSetup.serializer(),
-            """{"ferryExport":1,"includesPasswords":false,"from":"Old box","sources":[{"ref":1,"name":"P","type":"M3U","url":"http://tv.example/list.m3u"}],
+            """{"version":1,"includesPasswords":false,"from":"Old box","sources":[{"ref":1,"name":"P","type":"M3U","url":"http://tv.example/list.m3u"}],
                "settings":{"hiddenGroups":["Shopping"],"mergeDuplicates":true},"channels":[{"source":1,"name":"One","streamUrl":"http://tv.example/1","favourite":true}]}""",
         )
         assertNull(old.picks)

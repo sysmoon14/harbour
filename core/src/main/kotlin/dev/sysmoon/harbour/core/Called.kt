@@ -13,8 +13,6 @@ import java.net.URLDecoder
  *     harbour://last               whatever was on last
  *     harbour://guide              the TV guide
  *     harbour://football           the football, or with /<id> one match
- *
- * Those that begin ferry:// do the same. Live TV was once an app of that name, and whatever was made to open it still works.
  */
 sealed class Called {
     /** One of these, the first there is. */
@@ -26,7 +24,7 @@ sealed class Called {
     companion object {
         fun of(address: String): Called? {
             val (kind, rest) = address.split("://", limit = 2).takeIf { it.size == 2 } ?: return null
-            if (kind.lowercase() !in KINDS) return null
+            if (kind.lowercase() != "harbour") return null
             val path = rest.substringBefore('#').substringBefore('?').split('/', limit = 2)
             val what = path.getOrNull(1)?.trim('/')?.let(::plain)?.takeIf { it.isNotEmpty() }
             val also = rest.substringAfter('?', "").split('&').firstOrNull { it.startsWith("tvg=") }?.removePrefix("tvg=")?.let(::plain)?.takeIf { it.isNotEmpty() }
@@ -46,6 +44,5 @@ sealed class Called {
 
         // A plus is only ever a plus here: Film4+1.
         private fun plain(s: String) = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s).trim()
-        private val KINDS = setOf("harbour", "ferry")
     }
 }

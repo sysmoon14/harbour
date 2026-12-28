@@ -62,8 +62,9 @@ class BackupTest {
     }
 
     @Test fun anOldFileIsReadEvenWhenItSaysMore() {
-        val old = Backup.read("""{"ferryExport":1,"leftOut":[],"from":"Old box","sources":[{"ref":1,"name":"P","type":"M3U","url":"http://tv.example/list.m3u"}],
+        val old = Backup.read("""{"somethingElse":1,"leftOut":[],"from":"Old box","sources":[{"ref":1,"name":"P","type":"M3U","url":"http://tv.example/list.m3u"}],
             "settings":{"hiddenGroups":["Shopping"],"mqtt":{"enabled":true}},"channels":[{"source":1,"name":"One","streamUrl":"http://tv.example/1","favourite":true}]}""")
+        assertEquals(1, old.version)
         assertNull(old.picks)
         assertNull(old.settings.myTeams)
         assertEquals(listOf("Shopping"), old.settings.hiddenGroups)

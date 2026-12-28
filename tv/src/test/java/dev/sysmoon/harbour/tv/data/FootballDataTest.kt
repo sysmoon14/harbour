@@ -18,7 +18,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 
-/** The scores service, its copy on disk, and what happens when one of them lets Ferry down. */
+/** The scores service, its copy on disk, and what happens when one of them lets it down. */
 class FootballDataTest {
     @get:Rule val dir = TemporaryFolder()
 

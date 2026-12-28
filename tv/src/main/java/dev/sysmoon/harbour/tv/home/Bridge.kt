@@ -92,7 +92,7 @@ class Bridge(private val self: Self, private val facts: Facts, private val netwo
             var link: MqttLink? = null
             val why = try {
                 val me = who()
-                link = MqttLink(cfg, "ferry-${me.id}")
+                link = MqttLink(cfg, "harbour-${me.id}")
                 talk(link, cfg, me, nets) { retry.connected(); _link.value = Link(true, System.currentTimeMillis()) }
             } catch (e: Throwable) {
                 currentCoroutineContext().ensureActive()

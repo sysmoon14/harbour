@@ -595,7 +595,7 @@ class NightTest {
         child()
         fun channels() = Hub.put(Hub.LIVE, listOf(Card("live:1", CardKind.CHANNEL, "Bravo", "Live TV", now = "The Big Garden", progress = .4f, big = "Bravo")), save = false)
         channels()
-        Hub.put(Hub.APPS, listOf("Silo", "Ferry").map { Card("app:$it", CardKind.APP, it, "App", hint = "OK opens it", big = it, target = "$it/.Main") }, save = false)
+        Hub.put(Hub.APPS, listOf("Silo", "iPlayer").map { Card("app:$it", CardKind.APP, it, "App", hint = "OK opens it", big = it, target = "$it/.Main") }, save = false)
         val c = home(); val a = c.get(); val root = a.window.decorView
         val behind = find(root, Backdrop::class.java)
         until("the house") { Hub.house.weather != null && Hub.chips.size == 2 && Hub.chips.none { it.value.isEmpty() } }

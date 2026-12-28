@@ -136,7 +136,7 @@ class MatchLookupTest {
             friendly to "News at Ten: England and Ireland agree", friendly to "Rugby: England v Ireland", friendly to "England v Northern Ireland U21",
         )
         check(MatchFinder.ONE_TEAM, dundee to "Scottish Premiership: Dundee")
-        // Not Dundee, but the only game then: perhaps ours by names Ferry doesn't know, so it goes at the bottom.
+        // Not Dundee, but the only game then: perhaps ours by names that aren't known here, so it goes at the bottom.
         check(MatchFinder.COMPETITION_ONLY, dundee to "Scottish Premiership: Dundee United v Hibs")
         // Every one has its own code, and its own tab.
         assertEquals(Competition.entries.size, Competition.entries.map { it.espn }.toSet().size)

@@ -52,11 +52,11 @@ This is for profiles marked as a child's in Silo. Put a PIN on every grown-up's 
 
 - When a film is made longer in the guide, what used to follow it no longer shows as what's on instead.
 
-**Ferry**
+**Live TV under its own name**
 
-- Harbour no longer looks for the Ferry app or brings anything across from it, as every TV that had it has moved. Its part of the live TV page has gone.
-- What came from Ferry stays as it is: your channels and reminders, everything in Home Assistant with its name and history, and `ferry://` links. Backups work as before, and so do old ones.
-- If Ferry is still on a TV, uninstall it. Otherwise both will answer `ferry://` links, and a reminder set in Ferry won't show in Harbour.
+- Harbour no longer brings anything across from the separate live TV app it once had, as every TV that used it has moved. That part of the live TV page has gone, and only `harbour://` links open Harbour.
+- **In Home Assistant, each TV's live TV is made again under Harbour's name.** The old one stays there, unavailable, until you delete it. Automations, dashboards and anything that sends to the old topics need changing: they now begin `harbour`, unless you've chosen your own under **Topics**.
+- Backups saved before this still work. One from a TV that was in Home Assistant puts its old topics back too, so change those under **Topics** afterwards.
 
 ## 0.17.2: A head start for every film
 
@@ -142,15 +142,15 @@ This is for profiles marked as a child's in Silo. Put a PIN on every grown-up's 
 - When Harbour does switch to a backup stream, it says why.
 - Choosing a stream yourself, by holding OK on the channel, always gives that one another go.
 
-## 0.16.4: Without Ferry
+## 0.16.4: On its own
 
-- Switching Ferry off in Android's settings now counts the same as uninstalling it: Harbour answers its old links straight away.
+- Switching the old live TV app off in Android's settings now counts the same as uninstalling it: Harbour answers its old links straight away.
 - The TV guide's hints read properly when there's more than one of them.
 
 ## 0.16.3: Clearer logos
 
 - Channel logos with dark lettering, such as Sky Sports, go on a light card so they can be read.
-- A channel that runs dry for a moment gets a little longer to come back by itself before it's fetched again, as it did in Ferry.
+- A channel that runs dry for a moment gets a little longer to come back by itself before it's fetched again.
 
 ## 0.16.2: Recordings that keep going
 
@@ -172,14 +172,14 @@ This is for profiles marked as a child's in Silo. Put a PIN on every grown-up's 
 
 ## 0.16.0: Live TV in Harbour
 
-Everything Ferry did, Harbour now does itself. Channels, the TV guide, football, reminders and Home Assistant's controls are all part of the home screen, so there's no other app to open and wait for.
+Everything the separate live TV app did, Harbour now does itself. Channels, the TV guide, football, reminders and Home Assistant's controls are all part of the home screen, so there's no other app to open and wait for.
 
 **Moving over**
 
-- If Ferry is on this TV and paired, Harbour brings your playlists, logins, favourites and their order, picked streams, teams and reminders across by itself, once. After that you change them in Harbour. Ferry's own copy isn't touched.
-- Without Ferry, **Live TV** has a card for setting it up from your phone.
-- Ferry doesn't say which reminders were for every episode, or for every match your teams play. Harbour works it out from the ones it has, so look through **Reminders** once.
-- If Ferry was connected to Home Assistant, Harbour takes its place there as the same TV, and turns that connection off in Ferry so there's only ever one.
+- If that app is on this TV and paired, Harbour brings your playlists, logins, favourites and their order, picked streams, teams and reminders across by itself, once. After that you change them in Harbour. The app's own copy isn't touched.
+- Without it, **Live TV** has a card for setting it up from your phone.
+- The app doesn't say which reminders were for every episode, or for every match your teams play. Harbour works it out from the ones it has, so look through **Reminders** once.
+- If the app was connected to Home Assistant, Harbour takes its place there as the same TV, and turns that connection off in the app so there's only ever one.
 
 **Watching**
 
@@ -200,7 +200,7 @@ Everything Ferry did, Harbour now does itself. Channels, the TV guide, football,
 
 - Everything about live TV is set up from the phone page: playlists, channels and their order, groups, Sky numbers, football, reminders, Home Assistant and backups. One TV can also follow another, so you only do it once.
 - The guide is only refreshed while nothing is playing, here or in another app, and nobody is pressing buttons.
-- Links that used to open Ferry open Harbour once Ferry has gone. Harbour has its own too: `harbour://tvg/BBCOne.uk`, `harbour://guide` and more, in the README.
+- Links that used to open the app open Harbour once it has gone. Harbour has its own too: `harbour://tvg/BBCOne.uk`, `harbour://guide` and more, in the README.
 
 Also in this version: posters and photos in the player's cast lists are fetched three at a time, and no longer wait for the film's own pictures.
 
@@ -223,16 +223,16 @@ The first time you opened someone under Cast, Harbour could take so long to work
 
 ## 0.15.0: Channels as you browse
 
-Stop on a channel and it plays behind the menus, silently. Press OK and Ferry opens it with sound, as before.
+Stop on a channel and it plays behind the menus, silently. Press OK and the live TV app opens it with sound, as before.
 
 - It's a trial, so it's off until you turn on **Play channels as you browse (trial)** from the gear at the top.
-- It needs Ferry 0.10.0 on the same TV. Settings say so if yours is older.
+- It needs version 0.10.0 of the live TV app on the same TV. Settings say so if yours is older.
 - What's on is now the headline, with the channel above it.
 - Only one channel plays at a time. It stops as soon as you move on, before anything else opens, when the screensaver starts, and after three minutes without a press.
 - If your TV account's streams are all in use, the background stays as it was. While a channel plays here it does count as one of them.
 - 4K and HDR streams are left alone, so the TV doesn't switch modes as you browse. It isn't on a child's screen.
-- Button presses come first. Moving on never waits for the channel, for Ferry or for your provider, and nothing behind the cards changes until you've stopped.
-- If Ferry is slow or has frozen, it no longer holds up your lights or a search of your library.
+- Button presses come first. Moving on never waits for the channel, for the live TV app or for your provider, and nothing behind the cards changes until you've stopped.
+- If the live TV app is slow or has frozen, it no longer holds up your lights or a search of your library.
 - If it slows the menus on a TV, Harbour turns it off there and says so. The set-up page on your phone says how quickly channels appear, and how quickly presses are answered with one playing.
 
 ## 0.14.0: What you know them from
@@ -304,14 +304,14 @@ For a series it's the main cast, as Silo doesn't say who is in each episode.
 
 ## 0.9.0: Search finds what's on TV
 
-* Search finds programmes. Under your library, **On TV** has what's on now or coming up by that name, with the channel and the time. OK watches what's on now, or sets a reminder for something later. This needs Ferry 0.9.0, and is never on a child's screen.
+* Search finds programmes. Under your library, **On TV** has what's on now or coming up by that name, with the channel and the time. OK watches what's on now, or sets a reminder for something later. This needs version 0.9.0 of the live TV app, and is never on a child's screen.
 * While watching, the time is at the top left with the controls. It and "Ends at" keep up while you're paused.
 
 ## 0.8.1: Ask for what's missing, and TV reminders
 
 * Search looks beyond your library. Films and shows Silo hasn't got come underneath, with a plus in the corner. OK shows what it is, and asks for it: a film, or just the series you pick. It works if requests are set up in Silo, by Silo's own rules for each person, and never on a child's screen.
 * What you've asked for is on the search page before you type, with how far it has got. The TV you asked on says so when it's ready, and holding Home then opens it.
-* Hold OK on a channel for what's on there later, and OK on a programme sets a reminder. The channel's card shows a bell. A note comes up in the corner a couple of minutes before, whatever is on, and holding Home tunes in. Reminders are Ferry's own, so they're the same ones as in its guide. This needs Ferry 0.8.3.
+* Hold OK on a channel for what's on there later, and OK on a programme sets a reminder. The channel's card shows a bell. A note comes up in the corner a couple of minutes before, whatever is on, and holding Home tunes in. Reminders are the live TV app's own, so they're the same ones as in its guide. This needs version 0.8.3 of it.
 * Films and shows say how good they are, after their year and length: 4K, HDR10+, HDR or Dolby Vision, and Atmos, 7.1 or 5.1. That is on the home screen, inside collections and in search. The player says what is really reaching the TV, which can be less than the file has.
 * While watching, OK brings up the controls and the film carries on. OK again pauses it, with a large mark in the middle to say so. Play and pause on the remote still act at once.
 * Carrying on after a pause goes back 3 seconds, for sound systems that miss the first words. Choose 2, 3, 5 or 10 seconds, or off, on each TV: from the gear at the top, or the set-up page on your phone.
@@ -325,7 +325,7 @@ For a series it's the main cast, as Silo doesn't say who is in each episode.
 * The home controls, and the film player's, open smoothly the first time as well, and presses in the player answer sooner.
 * The glass on the home screen is properly frosted: smoother, darker, and coloured by what's behind it.
 * Left alone, the whole screen dims, the background too, and brightens at the first press.
-* A channel card opens exactly the channel it shows, even when two channels share the same guide listing. With Ferry 0.8.3, **TV guide** opens on the channels themselves instead of Ferry's menu.
+* A channel card opens exactly the channel it shows, even when two channels share the same guide listing. With version 0.8.3 of the live TV app, **TV guide** opens on the channels themselves instead of the app's menu.
 * What's on a channel is asked for again as soon as a programme ends, so channels with short programmes always say.
 
 ## 0.8.0: Films in Harbour itself, to try
@@ -379,7 +379,7 @@ Set-up
 
 And
 
-* The line above each title that said Silo or Ferry has gone. A match still says which competition it is.
+* The line above each title that said which app it came from has gone. A match still says which competition it is.
 * After a restart or an update, cards could stay blank until you pressed something. They fill in by themselves now.
 * "Who's watching?" could be skipped if the TV opened a second copy of the home screen. There is only ever one now, and an unanswered question is asked again.
 
@@ -394,5 +394,5 @@ And
 * The TV's HDMI inputs are a row under your apps. OK switches to one. They use the names you gave them on the TV, and search finds them.
 * The gear at the top opens a short settings list: the TV's own settings, set-up from your phone, which home screen the TV opens on, and updates.
 * Harbour finds its own updates. A gold dot on the settings button means there is one; OK fetches it and Android asks before putting it on.
-* Coming home asks Ferry for your channels again, so a new favourite is there at once.
+* Coming home asks for your channels again, so a new favourite is there at once.
 * Photos you choose on your phone just as the last batch arrives are no longer left until the next day.

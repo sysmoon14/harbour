@@ -139,7 +139,7 @@ class LiveActions {
             "/restore" -> {
                 val setup = o.getJSONObject("setup")
                 // Any file at all would otherwise pass for a set-up with nothing in it.
-                val e = runCatching { Backup.read(setup.toString()) }.getOrNull()?.takeIf { setup.has("ferryExport") }
+                val e = runCatching { Backup.read(setup.toString()) }.getOrNull()?.takeIf { setup.has("sources") }
                 return done(adopt(requireNotNull(e) { "that isn\u2019t a backup of live TV" }))
             }
             "/undo" -> return done(undo())
@@ -183,14 +183,12 @@ class LiveActions {
         require(port in 1..65_535) { "that isn\u2019t a port" }
         fun topic(key: String, old: String) = o.optString(key, old).trim().trim('/').ifEmpty { old }.also { t -> require(t.none { it in "+#" }) { "a topic can\u2019t have + or # in it" } }
         val user = o.optString("username", was.username).trim()
-        return MqttConfig(on, host, port, user, o.optString("password").ifEmpty { if (user.isNotEmpty() && host == was.host) was.password else "" }, topic("prefix", was.discoveryPrefix), topic("base", base(was)), o.optBoolean("tls", was.tls))
+        return MqttConfig(on, host, port, user, o.optString("password").ifEmpty { if (user.isNotEmpty() && host == was.host) was.password else "" }, topic("prefix", was.discoveryPrefix), topic("base", was.baseTopic), o.optBoolean("tls", was.tls))
     }
-    /** A new one's topics begin with Harbour's name. One that came from Ferry has Ferry's, and whatever listens to those still can. */
-    private fun base(c: MqttConfig) = if (c.host.isEmpty()) "harbour" else c.baseTopic
 
     private suspend fun Tv.homeState() = home().let { c ->
         val link = own.controls?.bridge?.link?.value
-        JSONObject().put("on", c.enabled).put("host", c.host).put("port", c.port).put("username", c.username).put("password", c.password.isNotEmpty()).put("tls", c.tls).put("prefix", c.discoveryPrefix).put("base", base(c))
+        JSONObject().put("on", c.enabled).put("host", c.host).put("port", c.port).put("username", c.username).put("password", c.password.isNotEmpty()).put("tls", c.tls).put("prefix", c.discoveryPrefix).put("base", c.baseTopic)
             .put("up", link?.up == true).put("since", link?.since ?: 0).put("trouble", link?.trouble.orEmpty())
     }
 

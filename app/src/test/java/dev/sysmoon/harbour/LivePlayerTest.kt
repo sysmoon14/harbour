@@ -46,7 +46,7 @@ class LivePlayerTest {
         val surface = Surface(SurfaceTexture(0))
         val holder = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SurfaceHolder::class.java)) { _, m, _ -> if (m.name == "getSurface") surface else null } as SurfaceHolder
         val ends = CopyOnWriteArrayList<Snag>()
-        val p = LivePlayer(RuntimeEnvironment.getApplication(), holder, Stream("1", "${s.url}/live/1.ts", "Ferry/0.1 (Android TV)"), {}, { throw AssertionError("a picture?") }, { ends += it })
+        val p = LivePlayer(RuntimeEnvironment.getApplication(), holder, Stream("1", "${s.url}/live/1.ts", "Harbour/0.1 (Android TV)"), {}, { throw AssertionError("a picture?") }, { ends += it })
         player = p
         p.open()
         repeat(PATIENCE) {
@@ -80,7 +80,7 @@ class LivePlayerTest {
     @Test fun `turned down is believed the first time, and never asked twice`() {
         assertEquals(Snag.GONE, play(Answer(404)))
         assertEquals(1, asked.size)
-        assertEquals("Ferry/0.1 (Android TV)", asked[0].headers["user-agent"])
+        assertEquals("Harbour/0.1 (Android TV)", asked[0].headers["user-agent"])
     }
 
     @Test fun `a full account`() { assertEquals(Snag.FULL, play(Answer(458))); assertEquals(1, asked.size) }

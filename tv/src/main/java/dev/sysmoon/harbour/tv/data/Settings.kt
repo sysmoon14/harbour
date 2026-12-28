@@ -25,8 +25,7 @@ data class MqttConfig(
     val username: String = "",
     val password: String = "",
     val discoveryPrefix: String = "homeassistant",
-    /** Stays as it is: one that's the same as this isn't written down, so a TV that has it would be moved by changing it here. */
-    val baseTopic: String = "ferry",
+    val baseTopic: String = "harbour",
     /** Over TLS (usually port 8883), checked against the TV's trusted certificates. */
     val tls: Boolean = false,
 )

@@ -90,7 +90,7 @@ class ChildrenTest {
     }
 
     @Test fun oneFromBeforeThereWereAnyLeavesThemAlone() {
-        assertNull(json.decodeFromString(LiveSetup.serializer(), """{"ferryExport":1,"sources":[],"channels":[]}""").children)
+        assertNull(json.decodeFromString(LiveSetup.serializer(), """{"sources":[],"channels":[]}""").children)
     }
 
     @Test fun anotherTvNoticesWhenTheyChange() {

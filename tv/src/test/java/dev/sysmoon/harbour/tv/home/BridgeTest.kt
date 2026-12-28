@@ -55,7 +55,7 @@ class BridgeTest {
     /** All that there has been from the start. Any of these called something else would be made again beside the old one. */
     private val everything = setOf("sensor/state", "sensor/channel_name", "sensor/programme", "sensor/next_programme", "sensor/progress", "sensor/resolution", "sensor/bitrate", "sensor/dropped_frames", "sensor/buffer",
         "button/channel_up", "button/channel_down", "button/stop", "button/pause", "button/previous_channel", "button/live", "image/channel_logo", "number/sleep_timer", "sensor/next_reminder", "sensor/next_match",
-        "update/ferry", "sensor/last_crash", "event/events", "select/channel", "select/stream")
+        "update/update", "sensor/last_crash", "event/events", "select/channel", "select/stream")
 
     @Test fun whatsOnIsSaidAndWhatsAskedForIsDone() = runBlocking {
         val now = System.currentTimeMillis()
@@ -74,16 +74,16 @@ class BridgeTest {
         val job = scope.launch { bridge.run(settings) }
         until("a link") { bridge.link.value?.up == true }
         val base = "$place/${me.me!!.id}"
-        until("everything") { kept["$base/availability"] == "online" && everything.all { "ha-$place/${it.replace("/", "/ferry_${me.me!!.id}/")}/config" in kept } && listOf("state", "stats", "logo", "reminders", "next_match", "update", "crash").all { "$base/$it" in kept } }
+        until("everything") { kept["$base/availability"] == "online" && everything.all { "ha-$place/${it.replace("/", "/harbour_${me.me!!.id}/")}/config" in kept } && listOf("state", "stats", "logo", "reminders", "next_match", "update", "crash").all { "$base/$it" in kept } }
         assertEquals("and nothing else", everything.size, kept.keys.count { it.startsWith("ha-") })
-        val state = json("ha-$place/sensor/ferry_${me.me!!.id}/state/config")
-        assertEquals("sensor.snug_tv_state", state.s("default_entity_id")); assertEquals("ferry_${me.me!!.id}_state", state.s("unique_id"))
+        val state = json("ha-$place/sensor/harbour_${me.me!!.id}/state/config")
+        assertEquals("sensor.snug_tv_state", state.s("default_entity_id")); assertEquals("harbour_${me.me!!.id}_state", state.s("unique_id"))
         assertEquals("Snug TV", state["device"]!!.jsonObject.s("name")); assertEquals("http://10.0.0.5:8770", state["device"]!!.jsonObject.s("configuration_url"))
-        assertEquals("ferry_${me.me!!.id}_ferry_update", json("ha-$place/update/ferry_${me.me!!.id}/ferry/config").s("unique_id"))
+        assertEquals("harbour_${me.me!!.id}_update", json("ha-$place/update/harbour_${me.me!!.id}/update/config").s("unique_id"))
         assertEquals("idle", json("$base/state").s("state")); assertEquals(Bridge.ICON, kept["$base/logo"])
         assertEquals("0.17.0", json("$base/update").s("latest_version")); assertTrue(json("$base/reminders").s("next")!!.startsWith("Match of the Day ("))
         assertEquals("It broke", json("$base/crash")["attributes"]!!.jsonObject.s("error"))
-        fun choices(which: String) = json("ha-$place/select/ferry_${me.me!!.id}/$which/config")["options"]!!.jsonArray.map { it.jsonPrimitive.content }
+        fun choices(which: String) = json("ha-$place/select/harbour_${me.me!!.id}/$which/config")["options"]!!.jsonArray.map { it.jsonPrimitive.content }
         assertEquals(listOf(Payloads.NO_CHANNELS), choices("channel")); assertEquals(listOf(Payloads.NOTHING_ON), choices("stream"))
 
         names.value = listOf("BBC One", "ITV 1"); streams.value = listOf(bbc, spare); sleeps.value = now + 25 * 60_000 + 5_000
@@ -113,7 +113,7 @@ class BridgeTest {
         val net = MutableStateFlow(0); val bridge = Bridge(me, Facts("0.16.0"), net); val job = scope.launch { bridge.run(flowOf(cfg)) }
         until("a link") { bridge.link.value?.up == true }
         // Somebody else by the same name, and the broker only lets one be.
-        val other = MqttLink(cfg, "ferry-dddd4444"); other.connect()
+        val other = MqttLink(cfg, "harbour-dddd4444"); other.connect()
         until("lost") { bridge.link.value?.let { !it.up && it.trouble.isNotEmpty() } == true }
         until("back") { bridge.link.value?.up == true && kept["$place/dddd4444/availability"] == "online" }
         other.close(); job.cancelAndJoin()

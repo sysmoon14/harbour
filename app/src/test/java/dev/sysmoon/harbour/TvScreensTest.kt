@@ -121,7 +121,7 @@ class TvScreensTest {
     }
 
     @Test fun `the TV's inputs are a row under the apps, and OK switches to one`() {
-        val apps = listOf("Silo", "Ferry", "iPlayer").map { Card("app:$it", CardKind.APP, it, "App", big = it, target = "$it/.Main") }
+        val apps = listOf("Silo", "Radio", "iPlayer").map { Card("app:$it", CardKind.APP, it, "App", big = it, target = "$it/.Main") }
         val sockets = Sockets.cards(listOf(Socket("com.tv/.hdmi/HW5", "HDMI 1", "", false), Socket("com.tv/.hdmi/HW6", "HDMI 2", "Blu-ray", false), Socket("com.tv/.hdmi/HW8", "HDMI 4", "Game Console", true)))
         home()
         Hub.lay(Hub.APPS, listOf(Row("only", "Your apps", apps), Row("inputs", "Inputs", sockets)), save = null); looper.idleFor(Duration.ofSeconds(1))
