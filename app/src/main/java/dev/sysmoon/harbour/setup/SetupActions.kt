@@ -158,7 +158,7 @@ class SetupActions(private val closed: () -> Boolean) {
             "/api/games/find" -> {
                 val at = o.optString("address").trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
                 pcs = Hub.games.find(at)
-                check(pcs.isNotEmpty() || at.isEmpty()) { "nothing with Sunshine on it answered at $at" }
+                check(pcs.isNotEmpty() || at.isEmpty()) { "nothing with Rubylight or Sunshine on it answered at $at" }
             }
             "/api/games/pair" -> checkNotNull(pcs.firstOrNull { it.id == o.getString("id") }) { "that PC isn't there any more" }.let { pc -> onMain { Hub.games.pair(pc) {} } }
             "/api/games/stop" -> onMain { Hub.games.stop() }

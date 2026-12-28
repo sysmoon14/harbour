@@ -77,9 +77,9 @@ internal class FakePc(var pc: GamingPc) : GameHost {
     @Volatile var all = listOf(PcGame(1, "Desktop"), PcGame(2, "Hades II"), PcGame(3, "It Takes Two"), PcGame(4, "Overcooked! All You Can Eat"))
     private fun up() { if (!awake) throw IOException("asleep") }
     override fun info(wait: Int): PcInfo { up(); return PcInfo(pc.id, pc.name, pc.mac, paired, running, "7.1.431.-1", "3.23.0.74", 0x301, pc.secure) }
-    override fun games(): List<PcGame> { up(); return all }
+    override fun games(knows: Boolean): List<PcGame> { up(); return all }
     override fun poster(id: Int): ByteArray? { up(); return if (id == 2) box(0xFF7A1F2B.toInt(), 0xFFE58A3C.toInt()) else if (id == 3) box(0xFF1E5E8C.toInt(), 0xFFF2C14E.toInt()) else box(0xFF808080.toInt(), 0xFF808080.toInt()) }
-    override fun start(game: Int, running: Boolean, wish: HowToPlay, extra: String): Agreed { up(); asked += (if (running) "back to " else "start ") + game; no?.let { throw it }; this.running = game; this.wish = wish; return Agreed(ByteArray(16), 1, "rtsp://x") }
+    override fun start(game: PcGame, running: Boolean, wish: HowToPlay, extra: String): Agreed { up(); asked += (if (running) "back to " else "start ") + game.id; no?.let { throw it }; this.running = game.id; this.wish = wish; return Agreed(ByteArray(16), 1, "rtsp://x") }
     override fun quit() { up(); asked += "quit"; running = 0 }
     override fun pair(pin: String, name: String): GamingPc { asked += "pair"; val end = SystemClock.elapsedRealtime(); while (typed.isEmpty()) { Thread.sleep(10); if (end < 0) break }; val t = typed; typed = ""; if (t != pin) throw WrongPin(); return pc.copy(cert = "cert") }
     override fun hangUp() { asked += "hung up" }
@@ -116,7 +116,7 @@ abstract class GamesCase {
         Dial.to = { _, p -> pc.also { if (p.cert.isNotEmpty()) it.pc = p } }
         Dial.wake = { woken += it.name; pc.awake = true }
         Dial.look = { _, _ -> if (pc.awake) listOf(apollo.copy(cert = "")) else emptyList() }
-        Dial.at = { _, address -> apollo.copy(cert = "").takeIf { address == it.address } }
+        Dial.at = { _, address -> listOf(apollo.copy(cert = "")).filter { address == it.address } }
         GameActivity.PAUSE = 20; GamesLink.PAUSE = 20
         Hub.askWho = false
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").commit()

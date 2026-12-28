@@ -58,4 +58,18 @@ class GamesTest {
         assertEquals(games, GameCards.load(GameCards.save(games)))
         assertEquals(emptyList<PcGame>(), GameCards.load("what"))
     }
+
+    @Test fun `what Rubylight says about its games`() {
+        val said = """{"revision":"9f2c41d0","games":[
+            {"install_id":"c6f1a9a4","app_id":1093052211,"title":"Dota 2","game_id":"steam:570","store":{"source":"steam","id":"570","name":"Steam"},"installed":true,"running":false,
+             "artwork":{"cover":"/appasset?appid=1093052211&AssetType=2&AssetIdx=0","version":"a41c09e2"},"last_played":1788025796,"playtime_minutes":5412,"update":{"state":"waiting"}},
+            {"install_id":"77","app_id":3000000000,"title":"Gone","game_id":"steam:12","installed":false,"artwork":{"version":""}},
+            {"install_id":"8d4b3f55","app_id":881448767,"title":"Desktop","game_id":null,"store":null,"installed":null,"running":true}]}"""
+        val all = PcGames.read(said)
+        assertEquals(PcGame(1093052211, "Dota 2", false, "c6f1a9a4", "steam:570", "a41c09e2", 1788025796, 5412), all[0])
+        assertEquals("taken off, and with no box", PcGame(-1294967296, "Gone", false, "77", "steam:12", null, here = false), all[1])
+        assertEquals("put there by hand", PcGame(881448767, "Desktop", false, "8d4b3f55", "", null), all[2])
+        assertEquals("the same after they've been put away", all, GameCards.load(GameCards.save(all)))
+        assertEquals("as are ones from Sunshine", games, GameCards.load(GameCards.save(games)))
+    }
 }

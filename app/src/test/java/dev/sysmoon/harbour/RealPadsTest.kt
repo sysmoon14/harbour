@@ -65,7 +65,7 @@ class RealPadsTest {
         val look = GameLook(tall = 720)
         val prefs = Streaming.preferences(look, 720)
         val wish = HowToPlay(prefs.width, prefs.height, prefs.fps, false, Streaming.sound(2).surroundAudioInfo, ControllerHandler.count())
-        val agreed = s.start(game.id, false, wish, MoonBridge.getLaunchUrlQueryParameters())
+        val agreed = s.start(game, false, wish, MoonBridge.getLaunchUrlQueryParameters())
         val conn = NvConnection(Streaming.plan(s.pc, info, agreed, prefs, 2, MoonBridge.VIDEO_FORMAT_H264, 60f))
         val before = sunshine("logs").length
         val host = object : ControllerHandler.Host {

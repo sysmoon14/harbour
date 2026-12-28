@@ -81,7 +81,7 @@ class GamesLink(private val context: Context) {
             // It may have been given another address while a game was being started, so what's kept is what counts.
             val fresh = if (i.isFailure) den.pc?.takeIf { it.id == p.id && it.address != p.address } else null
             val told = i.exceptionOrNull() !is NotPaired && i.getOrNull()?.paired != false
-            val g = if (i.isSuccess && told && list) runCatching { h!!.games() }.getOrNull() else null
+            val g = if (i.isSuccess && told && list) runCatching { h!!.games(i.getOrThrow().knows) }.getOrNull() else null
             if (g != null) { den.games = g }
             val t = den.played
             val l = den.look
@@ -129,8 +129,8 @@ class GamesLink(private val context: Context) {
 
     // Finding one, and being let in.
 
-    /** On a worker. Everything in the house with Sunshine on it, or what's at [address]. */
-    fun find(address: String): List<GamingPc> = den.passport().let { me -> if (address.isEmpty()) Dial.look(me, null) else listOfNotNull(Dial.at(me, address)) }
+    /** On a worker. Every gaming PC in the house, or what's at [address]. */
+    fun find(address: String): List<GamingPc> = den.passport().let { me -> if (address.isEmpty()) Dial.look(me, null) else Dial.at(me, address) }
     fun find(got: (List<GamingPc>) -> Unit) = Hub.gaming.execute { val all = runCatching { find("") }.getOrDefault(emptyList()); Hub.main.post { got(all) } }
 
     /** Main thread. Gives the PIN to be typed in on the PC, and [done] says what was wrong, or null once this TV has been let in. */
@@ -188,20 +188,25 @@ class GamesLink(private val context: Context) {
     }
 
     /**
-     * Fetches every game's box, and makes a soft picture of it for behind its name as it starts. One that comes for a game
-     * there isn't is what Sunshine sends when it has nothing better, and a plain card with the name on is better than that.
+     * Fetches the boxes there aren't here yet, and makes a soft picture of each for behind its name as it starts. Rubylight says
+     * when one has changed. With anything else they all have to be fetched to find out, and one that comes for a game there
+     * isn't is what it sends when it has nothing better: a plain card with the name on is better than that.
      */
     private fun boxes(h: GameHost, all: List<PcGame>) = Hub.slow.execute {
-        val dull = runCatching { h.poster(NOTHING) }.getOrNull()?.let(::print)
+        val dull = if (all.any { it.uuid.isEmpty() }) runCatching { h.poster(NOTHING) }.getOrNull()?.let(::print) else null
+        val had = den.pictures.list().orEmpty().toHashSet()
         for (g in all) {
+            val told = if (g.uuid.isEmpty()) null else g.box?.filter(Char::isLetterOrDigit).orEmpty()
+            if (told != null && (told.isEmpty() || "${g.id}-$told$BOX" in had)) { if (told.isEmpty()) had.filter { it.startsWith("${g.id}-") }.forEach { File(den.pictures, it).delete() }; continue }
             val box = runCatching { h.poster(g.id) }.getOrNull() ?: continue
-            val print = print(box)
-            val file = File(den.pictures, "${g.id}-$print$BOX")
-            if (print != dull && file.exists()) continue
-            den.pictures.listFiles()?.filter { it.name.startsWith("${g.id}-") }?.forEach { it.delete() }
+            val print = told ?: print(box)
+            val name = "${g.id}-$print$BOX"
+            if (print != dull && name in had) continue
+            had.filter { it.startsWith("${g.id}-") }.forEach { File(den.pictures, it).delete() }
             if (print == dull) continue
             runCatching {
                 den.pictures.mkdirs()
+                val file = File(den.pictures, name)
                 val part = File.createTempFile("part", null, den.pictures)
                 part.writeBytes(box)
                 Art.behind(part).let { b -> behind(file.path).outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } }

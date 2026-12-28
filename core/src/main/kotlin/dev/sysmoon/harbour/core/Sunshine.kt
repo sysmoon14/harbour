@@ -39,10 +39,15 @@ data class GamingPc(val id: String, val name: String, val address: String, val m
     }
 }
 
-/** What the PC says of itself. [game] is the one it has running, or nought. */
-data class PcInfo(val id: String, val name: String, val mac: String, val paired: Boolean, val game: Int, val version: String, val gfe: String, val codecs: Int, val secure: Int)
+/** What the PC says of itself. [game] is the one it has running, or nought. [knows] is whether it can say more about its games than their names, as Rubylight can. */
+data class PcInfo(val id: String, val name: String, val mac: String, val paired: Boolean, val game: Int, val version: String, val gfe: String, val codecs: Int, val secure: Int, val knows: Boolean = false)
 
-data class PcGame(val id: Int, val name: String, val hdr: Boolean = false)
+/**
+ * A game the PC can stream. From [uuid] on, only Rubylight says: its own id for it, where it's from and what it is there
+ * ("steam:570"), a mark that changes when its box does (null when it has none), when it was last played, in seconds, and for
+ * how many minutes in all. [here] is false for one that has been taken off the PC.
+ */
+data class PcGame(val id: Int, val name: String, val hdr: Boolean = false, val uuid: String = "", val from: String = "", val box: String? = "", val played: Long = 0, val minutes: Int = 0, val here: Boolean = true)
 
 /** How a game is to look and sound here. [sound] is Moonlight's: which speakers, and how many. [pads] is how many controllers there are to begin with. */
 data class HowToPlay(val width: Int, val height: Int, val fps: Int, val hdr: Boolean, val sound: Int, val pads: Int)
@@ -63,16 +68,17 @@ class WrongPin : IOException("Wrong PIN")
 /** What can be asked of a gaming PC once it knows this TV. [Sunshine] is what does it, and in a test something can stand in for it. */
 interface GameHost {
     fun info(wait: Int = 3000): PcInfo
-    fun games(): List<PcGame>
+    /** [knows] is what it said of itself. */
+    fun games(knows: Boolean = false): List<PcGame>
     fun poster(id: Int): ByteArray?
-    fun start(game: Int, running: Boolean, wish: HowToPlay, extra: String = ""): Agreed
+    fun start(game: PcGame, running: Boolean, wish: HowToPlay, extra: String = ""): Agreed
     fun quit()
     fun pair(pin: String, name: String): GamingPc
     fun hangUp()
 }
 
 /**
- * A gaming PC with Sunshine on it, which speaks the language NVIDIA's own streaming did. This is all of that but the stream:
+ * A gaming PC with Sunshine on it, or Rubylight, which speak the language NVIDIA's own streaming did. This is all of that but the stream:
  * what's there to play, starting and stopping it, and being let in to begin with. Everything here waits for the PC, so not on
  * the main thread.
  */
@@ -90,7 +96,9 @@ class Sunshine(private val me: Passport, val pc: GamingPc) : GameHost {
         return read(ask("serverinfo", secure = false, wait = wait))
     }
 
-    override fun games(): List<PcGame> = tags(ask("applist"), "App").mapNotNull { app ->
+    override fun games(knows: Boolean): List<PcGame> = (if (knows) runCatching { PcGames.read(String(bytes("api/native/v1/library"))) }.onFailure { if (it is NotPaired) throw it }.getOrNull() else null) ?: listed()
+
+    private fun listed() = tags(ask("applist"), "App").mapNotNull { app ->
         PcGame(tag(app, "ID")?.toIntOrNull() ?: return@mapNotNull null, tag(app, "AppTitle") ?: return@mapNotNull null, tag(app, "IsHdrSupported") == "1")
     }
 
@@ -98,12 +106,12 @@ class Sunshine(private val me: Passport, val pc: GamingPc) : GameHost {
     override fun poster(id: Int): ByteArray? = runCatching { bytes("appasset", listOf("appid" to "$id", "AssetType" to "2", "AssetIdx" to "0")) }.getOrNull()?.takeIf { it.size > 8 }
 
     /** Starts [game], or goes back to it if [running]. [extra] is what the streaming half wants to add. */
-    override fun start(game: Int, running: Boolean, wish: HowToPlay, extra: String): Agreed {
+    override fun start(game: PcGame, running: Boolean, wish: HowToPlay, extra: String): Agreed {
         val key = random(16); val keyId = SecureRandom().nextInt()
         val pads = "${(1 shl wish.pads.coerceIn(0, 16)) - 1}"
         val answer = ask(if (running) "resume" else "launch", listOf(
-            "appid" to "$game", "mode" to "${wish.width}x${wish.height}x${wish.fps}", "additionalStates" to "1", "sops" to "0", "rikey" to hex(key), "rikeyid" to "$keyId",
-        ) + (if (!wish.hdr) emptyList() else listOf("hdrMode" to "1", "clientHdrCapVersion" to "0", "clientHdrCapSupportedFlagsInUint32" to "0", "clientHdrCapMetaDataId" to "NV_STATIC_METADATA_TYPE_1", "clientHdrCapDisplayData" to "0x0x0x0x0x0x0x0x0x0x0"))
+            "appid" to "${game.id}", "mode" to "${wish.width}x${wish.height}x${wish.fps}", "additionalStates" to "1", "sops" to "0", "rikey" to hex(key), "rikeyid" to "$keyId",
+        ) + (if (game.uuid.isEmpty()) emptyList() else listOf("appuuid" to game.uuid)) + (if (!wish.hdr) emptyList() else listOf("hdrMode" to "1", "clientHdrCapVersion" to "0", "clientHdrCapSupportedFlagsInUint32" to "0", "clientHdrCapMetaDataId" to "NV_STATIC_METADATA_TYPE_1", "clientHdrCapDisplayData" to "0x0x0x0x0x0x0x0x0x0x0"))
             + listOf("localAudioPlayMode" to "0", "surroundAudioInfo" to "${wish.sound}", "remoteControllersBitmap" to pads, "gcmap" to pads, "gcpersist" to "0"), extra, wait = SLOW)
         if ((tag(answer, if (running) "resume" else "gamesession") ?: "0") == "0") throw PcSaysNo(0, "")
         return Agreed(key, keyId, tag(answer, "sessionUrl0").orEmpty())
@@ -161,11 +169,11 @@ class Sunshine(private val me: Passport, val pc: GamingPc) : GameHost {
 
     private fun read(x: String) = PcInfo(tag(x, "uniqueid").orEmpty(), tag(x, "hostname").orEmpty().ifEmpty { "PC" }, tag(x, "mac")?.takeIf { it.any { c -> c in "123456789abcdefABCDEF" } }.orEmpty(),
         tag(x, "PairStatus") == "1", tag(x, "currentgame")?.toIntOrNull()?.takeIf { tag(x, "state")?.endsWith("_SERVER_BUSY") == true } ?: 0,
-        tag(x, "appversion").orEmpty(), tag(x, "GfeVersion").orEmpty(), tag(x, "ServerCodecModeSupport")?.toLongOrNull()?.toInt() ?: 0, tag(x, "HttpsPort")?.toIntOrNull() ?: 47984)
+        tag(x, "appversion").orEmpty(), tag(x, "GfeVersion").orEmpty(), tag(x, "ServerCodecModeSupport")?.toLongOrNull()?.toInt() ?: 0, tag(x, "HttpsPort")?.toIntOrNull() ?: 47984, (tag(x, "NativeApiVersion")?.toIntOrNull() ?: 0) > 0)
 
     private fun ask(what: String, with: List<Pair<String, String>> = emptyList(), extra: String = "", secure: Boolean = true, wait: Int = USUAL): String {
         val x = String(bytes(what, with, extra, secure, wait))
-        val code = Regex("<root[^>]*status_code=\"(-?\\d+)\"").find(x)?.groupValues?.get(1)?.toIntOrNull() ?: throw IOException("That isn't Sunshine")
+        val code = Regex("<root[^>]*status_code=\"(-?\\d+)\"").find(x)?.groupValues?.get(1)?.toIntOrNull() ?: throw IOException("That isn't a gaming PC")
         if (code != 200) {
             if (code == 401) throw NotPaired()
             throw PcSaysNo(code, plain(Regex("status_message=\"([^\"]*)\"").find(x)?.groupValues?.get(1).orEmpty()))
@@ -231,7 +239,8 @@ class Sunshine(private val me: Passport, val pc: GamingPc) : GameHost {
     }
 
     companion object {
-        const val PORT = 47989
+        /** Where they usually are, and where Rubylight's guide puts one that has something else beside it. */
+        val PORTS = listOf(47989, 48123)
         private const val QUICK = 3000
         private const val USUAL = 8000
         /** Bigger than any picture of a box. */
@@ -259,6 +268,6 @@ class Sunshine(private val me: Passport, val pc: GamingPc) : GameHost {
         }
 
         /** Whether anything at [address] has the door open that a gaming PC would. */
-        fun knock(address: String, port: Int = PORT, wait: Int = 400) = runCatching { Socket(Proxy.NO_PROXY).use { it.connect(InetSocketAddress(address, port), wait) } }.isSuccess
+        fun knock(address: String, port: Int, wait: Int = 400) = runCatching { Socket(Proxy.NO_PROXY).use { it.connect(InetSocketAddress(address, port), wait) } }.isSuccess
     }
 }

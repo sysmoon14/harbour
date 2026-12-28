@@ -35,12 +35,12 @@
 <a class="on" href="/live"><h2>Live TV</h2><span class="tag" id="t-live"></span></a>
 
 <details id="d-games"><summary><h2>Gaming PC</h2><span class="tag" id="t-games"></span></summary><div>
-<p>Play the games on a PC in the house, on this TV. The PC needs Sunshine on it, and to be awake while you set this up. After that Harbour wakes it.</p>
+<p>Play the games on a PC in the house, on this TV. The PC needs Rubylight or Sunshine on it, and to be awake while you set this up. After that Harbour wakes it.</p>
 <div id="g-have" hidden><p id="g-line"></p><label class="pick" id="g-child-l" hidden><input type="checkbox" id="g-child"><span>Show games on a child's profile</span></label><button id="g-none" class="plain" type="button">Forget this PC</button><h3>Use a different one</h3></div>
 <button id="g-find" class="plain" type="button">Look for PCs</button>
 <div id="g-found"></div>
 <form id="games"><label>Or type its address<input id="g-at" placeholder="192.168.1.20" autocapitalize="none" autocomplete="off" required></label><button>Find it</button><p class="err" role="alert"></p></form>
-<div id="g-pin" hidden><p id="g-ask"></p><div class="code" id="g-code"></div><p>In the Decky Sunshine panel on the PC, or <a id="g-link" target="_blank" rel="noopener">on Sunshine's own page</a>. Your browser will warn you about that page the first time, as Sunshine makes its own certificate.</p><button id="g-stop" class="plain" type="button">Stop</button></div>
+<div id="g-pin" hidden><p id="g-ask"></p><div class="code" id="g-code"></div><p>It goes <a id="g-link" target="_blank" rel="noopener">on the PC's own page</a>. Your browser will warn you about that page the first time, as the PC makes its own certificate.</p><button id="g-stop" class="plain" type="button">Stop</button></div>
 <p class="err" id="g-x" role="alert"></p>
 <h3>Controllers</h3><p>Pair them with the TV in its own settings, as many as you like. Everyone's is a player of their own, and more can join while a game is on. In a game, hold Guide or press Back on the remote for the menu.</p></div></details>
 
@@ -161,7 +161,7 @@ function show(s) {
   $('g-have').hidden = !had; $('g-line').textContent = !had ? '' : !g.known ? g.name + ' doesn\u2019t know this TV any more. Look for it below and pair them again.' : g.name + (g.awake === false ? ' is asleep.' : ' is ready.') + ' It has ' + many(g.count, 'game') + '.';
   $('g-child-l').hidden = !s.silo.profiles.some(p => p.child); $('g-child').checked = g.child;
   $('g-pin').hidden = !g.pin; $('g-found').hidden = $('g-find').hidden = $('games').hidden = !!g.pin;
-  if (g.pin) { $('g-code').textContent = g.pin; $('g-ask').textContent = 'Type this PIN into Sunshine on ' + g.to + ':'; $('g-link').href = g.page }
+  if (g.pin) { $('g-code').textContent = g.pin; $('g-ask').textContent = 'Type this PIN in on ' + g.to + ':'; $('g-link').href = g.page }
   $('g-x').textContent = g.trouble || none;
   $('g-found').replaceChildren(...g.found.map(p => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Pair'}); b.dataset.pc = p.id; b.setAttribute('aria-label', 'Pair with ' + p.name); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: p.name}), el('small', {textContent: p.address})), b) }));
 
@@ -318,7 +318,7 @@ start('/api/state', async () => {
 form('house', async () => { const f = await call('/api/house', {url: $('ha-url').value, token: $('ha-token').value}); $('ha-token').value = ''; show(await call('/api/state')); filled(f); $('d-room').open = true });
 form('silo', async () => show(await call('/api/silo', {url: $('silo-url').value})));
 form('games', async () => { show(await call('/api/games/find', {address: $('g-at').value})); const one = state.games.found; if (one.length === 1) show(await call('/api/games/pair', {id: one[0].id})) });
-on('g-find', 'click', async e => { const b = e.target; b.disabled = true; b.textContent = 'Looking'; none = ''; try { const s = await call('/api/games/find', {}); if (!s.games.found.length) none = 'None found. It has to be awake, with Sunshine running, on the same network as the TV.'; show(s) } catch (f) { $('g-x').textContent = none = why(f) } b.disabled = false; b.textContent = 'Look for PCs' });
+on('g-find', 'click', async e => { const b = e.target; b.disabled = true; b.textContent = 'Looking'; none = ''; try { const s = await call('/api/games/find', {}); if (!s.games.found.length) none = 'None found. It has to be awake, with Rubylight or Sunshine running, on the same network as the TV.'; show(s) } catch (f) { $('g-x').textContent = none = why(f) } b.disabled = false; b.textContent = 'Look for PCs' });
 on('g-found', 'click', e => { const id = e.target.dataset.pc; if (id) set('/api/games/pair', {id}) });
 on('g-stop', 'click', () => set('/api/games/stop', {}));
 on('g-none', 'click', () => { if (confirm('Forget this PC? Nothing on it changes.')) set('/api/games/forget', {}) });

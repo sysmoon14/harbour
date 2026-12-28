@@ -6,8 +6,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.security.Signature
 import java.util.Date
+import kotlin.concurrent.thread
 
 class PcTest {
     private val me = Passport.make()
@@ -54,6 +57,31 @@ class PcTest {
         // A whole ten-dot network would take all day.
         assertEquals(1021, Waking.beside(byteArrayOf(10, 0, 0, 7), 8).size)
         assertEquals("192.168.1.1", Waking.beside(byteArrayOf(192.toByte(), 168.toByte(), 1, 200.toByte()), 24).first())
+    }
+
+    /** Something that answers as a gaming PC does, on a port of its own. */
+    private fun pretend(id: String, then: (Int) -> Unit) = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { s ->
+        thread(isDaemon = true) {
+            while (true) runCatching { s.accept() }.getOrNull()?.use { c ->
+                val from = c.getInputStream().bufferedReader()
+                if (from.readLine() == null) return@use
+                while (from.readLine().orEmpty().isNotEmpty()) Unit
+                val x = "<?xml version=\"1.0\"?><root status_code=\"200\"><hostname>Apollo</hostname><uniqueid>$id</uniqueid><HttpsPort>48118</HttpsPort><PairStatus>0</PairStatus></root>"
+                c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${x.length}\r\n\r\n$x".toByteArray())
+            } ?: break
+        }
+        then(s.localPort)
+    }
+
+    @Test fun `one that isn't on the usual port is found all the same, and again when it moves`() = pretend("a") { port ->
+        val here = listOf("127.0.0.1")
+        val shut = ServerSocket(0).use { it.localPort }
+        val pc = Waking.look(me, ports = listOf(shut, port), near = here).single()
+        assertEquals(GamingPc("a", "Apollo", "127.0.0.1", port = port, secure = 48118), pc)
+        assertEquals("on its own port, wherever it was", pc, Waking.look(me, pc.copy(address = "127.0.0.9"), near = here).single())
+        assertTrue("another one isn't it", Waking.look(me, pc.copy(id = "b"), near = here).isEmpty())
+        assertEquals("typed with its port", listOf(pc), Waking.at(me, "127.0.0.1:$port"))
+        assertTrue(Waking.at(me, "127.0.0.1:$shut").isEmpty())
     }
 
     @Test fun `reads what the PC says`() {

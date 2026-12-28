@@ -64,7 +64,7 @@ class Den(context: Context) {
 object Dial {
     var to: (Passport, GamingPc) -> GameHost = ::Sunshine
     var wake: (GamingPc) -> Unit = Waking::wake
-    /** Everything in the house, or only the one with that id. */
-    var look: (Passport, String?) -> List<GamingPc> = { me, id -> Waking.look(me, id) }
-    var at: (Passport, String) -> GamingPc? = { me, address -> Waking.at(me, address) }
+    /** Everything in the house, or only that one, wherever it is now. */
+    var look: (Passport, GamingPc?) -> List<GamingPc> = { me, known -> Waking.look(me, known) }
+    var at: (Passport, String) -> List<GamingPc> = { me, address -> Waking.at(me, address) }
 }

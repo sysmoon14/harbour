@@ -63,7 +63,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
             else if (wrong == null) { chooser.close(); say("${pc.name} is ready. Its games are under Games.") }
             else chooser.fill(listOf(Choice("again", "Try again with a new PIN"), Choice("later", "Not now")), "$wrong.".replace("..", "."))
         }
-        chooser.show(PAIR, "PIN  ${pin.toList().joinToString(" ")}", why.ifEmpty { "Type it into Sunshine on ${pc.name}: in the Decky Sunshine panel, or at https://${pc.address}:${pc.port + 1} under PIN" }, Chooser.Shape.LIST, listOf(Choice("stop", "Stop")))
+        chooser.show(PAIR, "PIN  ${pin.toList().joinToString(" ")}", why.ifEmpty { "Type it in on ${pc.name}, at https://${pc.address}:${pc.port + 1}" }, Chooser.Shape.LIST, listOf(Choice("stop", "Stop")))
     }
 
     /** What was picked, or how far along to go in what it can be. False if it isn't one of these lists. */
@@ -131,7 +131,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
         private const val PADS = "gaming-pads"
         private const val FORGET = "gaming-forget"
         val MINE = setOf(TOP, FIND)
-        private const val LOOKING = "Looking for a PC with Sunshine on it"
-        private const val NOBODY = "None found. It has to be awake, with Sunshine running, on the same network as this TV."
+        private const val LOOKING = "Looking for a PC with Rubylight or Sunshine on it"
+        private const val NOBODY = "None found. It has to be awake, with Rubylight or Sunshine running, on the same network as this TV."
     }
 }

@@ -92,6 +92,25 @@ object GameCards {
             big = pc.name, colour = 0xFF1B2F4A.toInt(), target = "harbour:pc")
     }
 
-    fun save(games: List<PcGame>): String = JSONArray(games.map { JSONObject().put("id", it.id).put("name", it.name).put("hdr", it.hdr) }).toString()
-    fun load(saved: String): List<PcGame> = runCatching { JSONArray(saved).let { a -> List(a.length()) { a.getJSONObject(it) }.map { PcGame(it.getInt("id"), it.getString("name"), it.optBoolean("hdr")) } } }.getOrDefault(emptyList())
+    fun save(games: List<PcGame>): String = JSONArray(games.map { g ->
+        JSONObject().put("id", g.id).put("name", g.name).put("hdr", g.hdr).also { if (g.uuid.isNotEmpty()) it.put("uuid", g.uuid).put("from", g.from).put("box", g.box).put("played", g.played).put("minutes", g.minutes).put("here", g.here) }
+    }).toString()
+    fun load(saved: String): List<PcGame> = runCatching {
+        JSONArray(saved).let { a -> List(a.length()) { a.getJSONObject(it) } }.map {
+            if (it.has("uuid")) PcGame(it.getInt("id"), it.getString("name"), it.optBoolean("hdr"), it.getString("uuid"), it.optString("from"), it.optString("box").ifEmpty { null }, it.optLong("played"), it.optInt("minutes"), it.optBoolean("here", true))
+            else PcGame(it.getInt("id"), it.getString("name"), it.optBoolean("hdr"))
+        }
+    }.getOrDefault(emptyList())
+}
+
+/** What Rubylight says about its games, to anything it has let in. */
+object PcGames {
+    fun read(json: String): List<PcGame> = JSONObject(json).getJSONArray("games").let { a -> List(a.length()) { a.getJSONObject(it) } }.map { g ->
+        // Its numbers go beyond what an Int has room for, and come round again as the same ones.
+        PcGame(g.getLong("app_id").toInt(), g.getString("title"), uuid = g.getString("install_id"), from = g.text("game_id"),
+            box = g.optJSONObject("artwork")?.takeIf { it.text("cover").isNotEmpty() }?.text("version"), played = g.optLong("last_played"), minutes = g.optInt("playtime_minutes"),
+            // Null for what was put there by hand, which is there.
+            here = g.opt("installed") != false)
+    }
+    private fun JSONObject.text(key: String) = if (isNull(key)) "" else optString(key)
 }

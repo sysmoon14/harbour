@@ -29,21 +29,27 @@ object Waking {
         }
     }
 
-    /** Every PC in the house with Sunshine on it, or only the one that is [id], and then as soon as it's found. */
-    fun look(me: Passport, id: String? = null, port: Int = Sunshine.PORT, near: List<String> = near()): List<GamingPc> {
+    /** Every PC in the house with games to stream, or only the one that is [known], wherever it is now, and then as soon as it's found. */
+    fun look(me: Passport, known: GamingPc? = null, ports: List<Int> = known?.let { listOf(it.port) } ?: Sunshine.PORTS, near: List<String> = near()): List<GamingPc> {
         val pool = Executors.newFixedThreadPool(64)
         try {
             val found = ArrayList<GamingPc>()
-            for (f in near.map { a -> pool.submit(Callable { at(me, a, port) }) }) {
+            for (f in near.flatMap { a -> ports.map { port -> pool.submit(Callable { at(me, a, port) }) } }) {
                 val pc = runCatching { f.get() }.getOrNull() ?: continue
-                if (id == null) found += pc else if (pc.id == id) return listOf(pc)
+                if (known == null) found += pc else if (pc.id == known.id) return listOf(pc)
             }
             return found.distinctBy { it.id }.sortedBy { it.name.lowercase() }
         } finally { pool.shutdownNow() }
     }
 
+    /** What's at an address somebody typed, which can have the port after it. */
+    fun at(me: Passport, typed: String): List<GamingPc> {
+        val port = typed.substringAfterLast(':', "").toIntOrNull()?.takeIf { typed.count { c -> c == ':' } == 1 && it in 1..65535 }
+        return (if (port != null) listOf(port) else Sunshine.PORTS).mapNotNull { at(me, if (port != null) typed.substringBeforeLast(':') else typed, it) }.distinctBy { it.id }
+    }
+
     /** What's at [address], if it is a gaming PC. */
-    fun at(me: Passport, address: String, port: Int = Sunshine.PORT): GamingPc? {
+    fun at(me: Passport, address: String, port: Int): GamingPc? {
         if (!Sunshine.knock(address, port)) return null
         val i = runCatching { Sunshine(me, GamingPc("", "", address, port = port)).info() }.getOrNull() ?: return null
         return GamingPc(i.id, i.name, address, i.mac, port = port, secure = i.secure)

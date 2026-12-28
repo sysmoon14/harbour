@@ -47,6 +47,7 @@ import dev.sysmoon.harbour.core.GameLook
 import dev.sysmoon.harbour.core.GamingPc
 import dev.sysmoon.harbour.core.HowToPlay
 import dev.sysmoon.harbour.core.NotPaired
+import dev.sysmoon.harbour.core.PcGame
 import dev.sysmoon.harbour.core.PcInfo
 import dev.sysmoon.harbour.core.PcSaysNo
 import dev.sysmoon.harbour.core.ScreenMode
@@ -251,7 +252,7 @@ class GameActivity : Activity() {
             here()?.let { return Triple(h, it, true) }
             // The router may have given it another address since.
             if (SystemClock.elapsedRealtime() - maxOf(began, looked) > LOOK_AFTER) {
-                Dial.look(me, p.id).firstOrNull()?.takeIf { it.address != p.address }?.let { f -> h = at(p.copy(address = f.address, port = f.port, secure = f.secure)); den.pc = p }
+                Dial.look(me, p).firstOrNull()?.takeIf { it.address != p.address }?.let { f -> h = at(p.copy(address = f.address, port = f.port, secure = f.secure)); den.pc = p }
                 looked = SystemClock.elapsedRealtime()
             }
         }
@@ -262,7 +263,7 @@ class GameActivity : Activity() {
     private fun begin(mine: Int, h: GameHost, running: Boolean, wish: HowToPlay, patient: Boolean): Agreed {
         var tries = if (patient) 5 else 2
         while (true) try {
-            return h.start(game, running, wish, MoonBridge.getLaunchUrlQueryParameters().orEmpty())
+            return h.start(den.games.firstOrNull { it.id == game } ?: PcGame(game, title), running, wish, MoonBridge.getLaunchUrlQueryParameters().orEmpty())
         } catch (e: PcSaysNo) {
             if (e.code != 503 || --tries == 0 || mine != turn) throw e
             Thread.sleep(PAUSE * 2)
@@ -280,7 +281,7 @@ class GameActivity : Activity() {
                 val other = called(e.game)
                 main.post { if (mine == turn && !gone) { curtain.busy = false; curtain.line = ""; panel.show("busy", "$other is running", listOf(Choice("other:${e.game}", "Go back to it"), Choice("instead", "Close it", "And play $title"), Choice("leave", "Not now")), lead = "On $name", about = "Anything in it that isn't saved is lost if it's closed.") } }
             }
-            is Asleep -> stuck("$name isn't answering", "It may be switched off, or on another network. Sunshine has to be running on it.")
+            is Asleep -> stuck("$name isn't answering", "It may be switched off, or on another network. Rubylight or Sunshine has to be running on it.")
             is NotPaired -> stuck("$name doesn't know this TV", "Pair them again in Settings, under Gaming PC.", again = false)
             is PcSaysNo -> stuck("$name wouldn't start it", e.message.orEmpty().ifEmpty { "It didn't say why." })
             else -> stuck("That didn't work", e.message?.takeIf { it.isNotBlank() && e is IllegalStateException } ?: "$name stopped answering part way through.")

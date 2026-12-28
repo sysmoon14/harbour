@@ -30,7 +30,7 @@ class RealSunshineTest {
         val me = Passport.make()
         val found = Waking.look(me, near = listOf(address)).single()
         assertFalse(found.paired)
-        assertEquals(found, Waking.look(me, found.id, near = listOf(address)).single())
+        assertEquals(found, Waking.look(me, found, near = listOf(address)).single())
 
         // Someone who mistypes it isn't.
         typing("9999")
@@ -50,11 +50,11 @@ class RealSunshineTest {
         assertNotNull(s.poster(game.id))
 
         val how = HowToPlay(1280, 720, 60, false, 0x30002, 2)
-        val one = s.start(game.id, false, how, "&corever=1")
+        val one = s.start(game, false, how, "&corever=1")
         assertTrue(one.url, one.url.startsWith("rtsp"))
         assertEquals(game.id, s.info().game)
-        assertTrue(s.start(game.id, true, how, "&corever=1").url.startsWith("rtsp"))
-        assertEquals(PcSaysNo::class.java, runCatching { s.start(games.first().id, false, how) }.exceptionOrNull()?.javaClass)
+        assertTrue(s.start(game, true, how, "&corever=1").url.startsWith("rtsp"))
+        assertEquals(PcSaysNo::class.java, runCatching { s.start(games.first(), false, how) }.exceptionOrNull()?.javaClass)
         s.quit()
         assertEquals(0, s.info().game)
 
