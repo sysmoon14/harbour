@@ -1,6 +1,6 @@
 # Changes
 
-## Next: Notifications, top and middle
+## 0.18.1: Notifications, top and middle
 
 - Notifications now come down from the top of the screen, in the middle, level with the buttons and the time. They're clear of subtitles, the clock and a channel you've left playing on the home screen. Before, they were a large card on the right.
 - A message is one low strip, only as wide as its words. A longer one gets taller instead.
