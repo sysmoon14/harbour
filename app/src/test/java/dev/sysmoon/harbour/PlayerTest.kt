@@ -311,7 +311,12 @@ class PlayerTest {
     }
 
     @After fun stop() {
-        if (::c.isInitialized && !a.isDestroyed) c.pause().stop().destroy()
+        if (::c.isInitialized) {
+            if (!a.isDestroyed) c.pause().stop().destroy()
+            // It tells Silo it has stopped in its own time. If that came late, the next test would hear it.
+            val tells = PlayerActivity::class.java.getDeclaredField("tells").apply { isAccessible = true }.get(a) as java.util.concurrent.ExecutorService
+            until("everything's been said") { tells.isTerminated && Thread.getAllStackTraces().keys.none { it.name == "silo stop" } }
+        }
         rest(300)
         PlayerActivity.make = real
         silo.close()
