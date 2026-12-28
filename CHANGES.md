@@ -1,6 +1,6 @@
 # Changes
 
-## Next: Leaving soon, out of the way
+## 0.17.1: Leaving soon, out of the way
 
 - **Leaving soon** is now the last row in Films & shows. It moves up to second when something you haven't kept is within three days of going, and back again once that's kept or gone. It never moves while you're on it.
 
