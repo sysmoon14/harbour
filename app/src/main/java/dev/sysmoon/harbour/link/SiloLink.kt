@@ -97,18 +97,25 @@ class SiloLink(private val context: Context) {
         Hub.leaving.refresh()
     }
 
-    /** Checks a PIN with Silo, then chooses them if that is [still] wanted. [answer] gets what went wrong, or null. */
-    fun unlock(who: Profile, pin: String, still: () -> Boolean, answer: (String?) -> Unit) = Hub.quick.execute {
+    /** Silo couldn't check the last PIN there was, rather than turning it down. */
+    private var unchecked = false
+    /** Silo hasn't been there for a while, or couldn't check a PIN. So nobody can say who they are, and that can't be what keeps them from putting it right. Main thread. */
+    val silent get() = unchecked || misses >= GONE
+
+    /** Checks a PIN with Silo, then chooses them if that is [still] wanted, or with [only] just says whether it's theirs. [answer] gets what went wrong, or null. */
+    fun unlock(who: Profile, pin: String, still: () -> Boolean, only: Boolean = false, answer: (String?) -> Unit) = Hub.quick.execute {
+        var asked = true
         var proof: String? = null
         val wrong = try {
             val o = call("/profiles/${Uri.encode(who.id)}/verify-pin", null, JSONObject().put("pin", pin))
             if (o.optBoolean("valid")) { proof = o.optString("profile_token"); null } else "That isn't the PIN"
         } catch (e: HttpFailure) {
-            if (e.code == 429) "Too many tries. Wait a few minutes." else "Silo couldn't check it"
-        } catch (e: Exception) { "Silo isn't answering" }
+            if (e.code == 429) "Too many tries. Wait a few minutes." else { asked = false; "Silo couldn't check it" }
+        } catch (e: Exception) { asked = false; "Silo isn't answering" }
         Hub.main.post {
+            if (unchecked == asked) { unchecked = !asked; Hub.changed() }
             if (!still()) return@post
-            proof?.let { unlocked[who.id] = it; choose(who.id) }
+            if (!only) proof?.let { unlocked[who.id] = it; choose(who.id) }
             answer(wrong)
         }
     }
@@ -149,8 +156,8 @@ class SiloLink(private val context: Context) {
             if (failed) {
                 at = 0
                 peopleAt = 0
-                if (!waiting) { waiting = true; Hub.main.postDelayed(again, 3_000L shl misses++.coerceAtMost(4)) }
-            } else if (misses > 0) { misses = 0; Hub.art.retryFailed(); Hub.changed() }
+                if (!waiting) { waiting = true; Hub.main.postDelayed(again, 3_000L shl misses++.coerceAtMost(4)); if (misses == GONE) Hub.changed() }
+            } else if (misses > 0 || unchecked) { misses = 0; unchecked = false; Hub.art.retryFailed(); Hub.changed() }
         }
     }
 
@@ -360,9 +367,10 @@ class SiloLink(private val context: Context) {
 
     /**
      * Opens Silo, then plays [card] on [who]'s profile from the exact position.
-     * If that fails, Silo's ordinary link still plays it on the TV's own profile.
+     * If that fails, Silo's ordinary link still plays it on the TV's own profile. That could be anybody's, so for a child it's played here
+     * instead, unless that has been tried: then it's not [spare].
      */
-    fun play(card: Card, who: Profile): Boolean {
+    fun play(card: Card, who: Profile, spare: Boolean = true): Boolean {
         val mine = ++attempt
         val app = context.packageManager.run { getLeanbackLaunchIntentForPackage(PACKAGE) ?: getLaunchIntentForPackage(PACKAGE) }
         if (app == null) return false
@@ -397,6 +405,16 @@ class SiloLink(private val context: Context) {
                 Hub.main.removeCallbacks(asking)
                 // Given up on, or something else chosen since: it mustn't jump out over that.
                 if (mine != attempt) return@Thread
+                if (who.child) {
+                    Log.w("Harbour", "Hand-off failed, and a child stays here", e)
+                    note(if (spare) "Played in Harbour, as Silo wouldn't on ${who.name}'s profile: ${e.message}" else "Not played: ${e.message}")
+                    Hub.main.post {
+                        if (mine != attempt) return@post
+                        if (spare && open(who)) runCatching { context.startActivity(player.open(card, who, fresh = card.position <= 0).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        else { Toast.makeText(context, "${card.title} won't play just now", Toast.LENGTH_LONG).show(); FrontDoor.open(context) }
+                    }
+                    return@Thread
+                }
                 Log.w("Harbour", "Hand-off failed, using Silo's link", e)
                 note("Used Silo's plain link: ${e.message}")
                 val link = Intent(Intent.ACTION_VIEW, Uri.parse("silo://play/" + Uri.encode(card.target))).setPackage(PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -452,6 +470,8 @@ class SiloLink(private val context: Context) {
     fun page(card: Card): Intent = Intent(Intent.ACTION_VIEW, Uri.parse("silo://item/" + Uri.encode(checkNotNull(card.silo).id))).setPackage(PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     companion object {
+        /** Times in a row that Silo hasn't answered. Once or twice is only the TV waking up before its network. */
+        private const val GONE = 3
         const val PACKAGE = "org.siloserver.silo"
         /** Rows on a tab, and cards on a row. */
         private const val ROWS = 20

@@ -89,10 +89,18 @@ object Hub {
     private val plain = Array(TABS.size) { emptyList<Row>() }
     private val others = setOf(LIVE, APPS)
     /** Tabs the person watching doesn't have: everything but Silo, on a child's profile, if you've chosen that. Until a PIN is entered it could be anyone. */
-    val gone: Set<Int> get() = if (prefs.getBoolean("child.only", false) && silo.young) others else emptySet()
+    val gone: Set<Int> get() = if (silo.young && prefs.getBoolean("child.only", false)) others else if (silo.locked && live.limited) setOf(LIVE) else emptySet()
+    /**
+     * A child is watching, or could be, as nobody has entered the PIN. So how the TV is set up is for somebody else, who has a profile of
+     * their own to do it from. It's for anyone when there's no such profile, or when all of them need a PIN and Silo isn't there to check
+     * one: then there would be no way in at all.
+     */
+    val kept: Boolean get() = silo.ready && (silo.profile?.child == true || silo.locked && silo.profiles.any { it.child }) &&
+        silo.profiles.filter { !it.child }.let { all -> all.isNotEmpty() && !(silo.silent && all.all { it.pin }) }
     fun cards(tab: Int): List<Card> = shelves[tab].flatMap { it.cards }
-    var chips = emptyList<Chip>()
-        private set
+    /** The room's controls. The heating isn't for a child to change. */
+    val chips: List<Chip> get() = if (kept && silo.profile?.child == true) controls.filter { !it.entity.startsWith("climate.") } else controls
+    private var controls = emptyList<Chip>()
     var cameras = emptyList<Camera>()
         set(next) { if (field != next) { field = next; changed() } }
     private val listeners = LinkedHashSet<() -> Unit>()
@@ -167,7 +175,7 @@ object Hub {
         }, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_DREAMING_STARTED) })
         shelves[LIVE] = listOf(Row("only", "", LiveCards.links))
         // Last time's rows straight away; fresh ones replace them when they land.
-        restore(LIVE, "row$LIVE.json") { shelves[LIVE].singleOrNull()?.cards === LiveCards.links }
+        live.restore()
         apps.restore()
         silo.restore()
         leaving.restore()
@@ -213,12 +221,14 @@ object Hub {
     private val SILOS = intArrayOf(CARRY_ON, LIBRARY)
 
     /** For next time, to show straight away. */
-    fun keep(tab: Int, rows: List<Row>) = keep("row$tab.json", rows)
-    private fun keep(file: String, rows: List<Row>) = io.execute { runCatching { File(app.filesDir, file).writeText(Row.json(rows)) } }
+    fun keep(file: String, rows: List<Row>) = io.execute { runCatching { File(app.filesDir, file).writeText(Row.json(rows)) } }
+
+    /** It's not to be shown again. */
+    fun drop(file: String) = io.execute { File(app.filesDir, file).delete() }
 
     fun put(next: List<Chip>) {
-        if (chips == next) return
-        chips = next
+        if (controls == next) return
+        controls = next
         changed()
     }
 

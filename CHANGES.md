@@ -1,5 +1,34 @@
 # Changes
 
+## 0.18.0: A child's profile of their own
+
+This is for profiles marked as a child's in Silo. Put a PIN on every grown-up's profile there too: without one, a child can simply choose somebody else's name.
+
+**Films and shows**
+
+- A child can ask for films and shows that aren't in the library, if Silo lets them. There's nothing to switch on in Harbour: it goes by how their profile is set up in Silo.
+- OK on a film or show opens its page, as it does for everyone else, so they can choose an episode, see who's in it or watch the trailer. Before, it played at once.
+- Their page leaves out YouTube, Silo's app, marking as watched and the details.
+- The words under a card say what OK really does: **Have a look**, **See the episodes**, **Tune in**.
+
+**Channels**
+
+- Each child has their own favourites, last channel and recently watched. Their favourites start as everybody's, until the first change.
+- You can choose which channels they have, under **Children's channels** on the live TV page. Tick whole lists, and allow or block single channels.
+- Any other channel just isn't there: not in the guide, the rows or search, and not by typing its number.
+- Once you've ticked some lists, all of them have a row on their home screen, whatever they're called, and search finds what's on them.
+- It's in backups, and goes to a TV that follows this one.
+
+**Fewer ways out**
+
+- A child's profile has no settings button, and the Menu button does nothing there. Go to a grown-up's profile, or use the phone page.
+- When the TV is waiting for somebody's PIN, the settings ask for it as well. If Silo can't be reached to check one, they open without it, so nobody is locked out.
+- **Choose apps** on a child's profile asks for a grown-up's PIN, and Android's page about an app isn't offered.
+- Once a child has a row of apps of their own, anything not on it stays off until you add it. If an app has gone from a child's row since this update, that's why: it was installed after you last changed the row.
+- If Silo's app doesn't take a child's film, it plays in Harbour as them. It used to open on whichever profile Silo was using.
+- The Guide button follows **Show only Silo**, football is off for a child, and the heating isn't among their controls.
+- When any child has only some channels, Live TV is hidden until somebody has entered a PIN.
+
 ## 0.17.1: Leaving soon, out of the way
 
 - **Leaving soon** is now the last row in Films & shows. It moves up to second when something you haven't kept is within three days of going, and back again once that's kept or gone. It never moves while you're on it.

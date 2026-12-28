@@ -1180,7 +1180,7 @@ class PlayerActivity : Activity() {
                 "words" -> Words.offered(n.plan.words, Locale.getDefault().language).let { all -> panel.show("words", "Subtitles", listOf(Choice("", "Off", on = chosen == null)) + all.map { Choice(it.id, it.name, it.note, on = it.id == chosen?.id) }, all.indexOfFirst { it.id == chosen?.id } + 1) }
                 "sound" -> panel.show("sound", "Sound", n.film.sounds.map { Choice("${it.index}", it.label, on = it.index == n.plan.sound) }, n.plan.sound)
                 "next" -> playNext()
-                "more" -> panel.show("more", "More", listOf(Choice("start", "From the beginning"), Choice("silo", "Play it in Silo instead")))
+                "more" -> panel.show("more", "More", listOfNotNull(Choice("start", "From the beginning"), if (intent.getBooleanExtra(CHILD, false)) null else Choice("silo", "Play it in Silo instead")))
             }
             "lack" -> bill.role?.let { panel.close(); ask(n, it, c.id.substringAfter(':', "")) }
             "other" -> bill.film?.let { panel.close(); if (c.id == "watch") instead(n, it) else want(n, it) }

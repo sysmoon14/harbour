@@ -171,7 +171,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** Asks for something that isn't here, for whoever is watching. Null if that went well, or why it didn't. */
     fun wish(body: JSONObject, person: String, proof: String?): String? {
         val who = silo.profiles.firstOrNull { it.id == person } ?: return "Nobody is watching"
-        return if (who.child) "Not from a child's profile" else Hub.wishes.ask(body, who, proof)
+        return Hub.wishes.ask(body, who, proof)
     }
 
     private fun opening(id: String, film: String, person: String, at: Double?, proof: String?, file: String, wanted: String): JSONObject {
@@ -216,7 +216,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** What the player couldn't manage, Silo's own app takes over, from the same place. False if it isn't on this TV. */
     fun hand(film: String, title: String, at: Double, person: String): Boolean {
         val who = silo.profiles.firstOrNull { it.id == person } ?: return false
-        return silo.play(Card("player", CardKind.TITLE, title, "Silo", target = film, position = at, silo = SiloFacts(film, "")), who).also { if (it) Hub.askWho = true }
+        return silo.play(Card("player", CardKind.TITLE, title, "Silo", target = film, position = at, silo = SiloFacts(film, "")), who, spare = false).also { if (it) Hub.askWho = true }
     }
 
     private companion object {

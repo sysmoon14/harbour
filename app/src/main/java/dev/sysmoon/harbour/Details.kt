@@ -32,6 +32,8 @@ class Details(private val context: Context, private val home: Home) {
         fun behind(card: Card): Pair<File?, Bitmap?>
         /** Something that isn't here, which could be asked for. */
         fun wish(w: Wanted)
+        /** Whether there's anything in the list that [more] opens. */
+        fun lots(card: Card?, whole: Card): Boolean
         /** Whatever is wanted too seldom for a button. [card] is what would play, and [whole] the film or the show itself. */
         fun more(card: Card?, whole: Card)
         /** Something else on this TV shows it: the first of these that can. False if none can. */
@@ -51,6 +53,8 @@ class Details(private val context: Context, private val home: Home) {
     val bill = Bill(context, frames::at, frames::missing)
     val open get() = page.open
     private val silo get() = Hub.silo
+    /** A child stays here: nothing on their pages leads to Silo's app, or to YouTube. */
+    private val young get() = silo.profile?.child == true
 
     private fun redraw() { page.invalidate(); bill.invalidate() }
 
@@ -120,7 +124,8 @@ class Details(private val context: Context, private val home: Home) {
             s.told = true
             val had = s.about
             // It was marked while this was on its way, and they know best.
-            val a = if (said == null || had == null || s.marks == marks) said else said.copy(listed = had.listed, seen = had.seen)
+            val a = (if (said == null || had == null || s.marks == marks) said else said.copy(listed = had.listed, seen = had.seen))
+                ?.let { if (young) it.copy(extras = it.extras.filter { x -> x.tube.isEmpty() }) else it }
             if (a == null) { if (!again) home.say(QUIET) } else s.about = a
             if (a != null && s.file !in a.copies.map { it.file }) { s.file = a.file; s.took = false }
             if (a != null && !s.show) s.play = a.card(s.card)
@@ -200,14 +205,14 @@ class Details(private val context: Context, private val home: Home) {
         // Which series it's in goes without saying while that's the one along the bottom.
         val which = p?.silo?.takeIf { it.type == "episode" && it.episode >= 0 }?.let { f -> (if (f.season < 0 || s.season == null || s.season?.number == f.season) "" else " ${Series(f.season, f.season == 0).name.lowercase()},") + " episode ${f.episode}" }.orEmpty()
         page.buttons(s, listOfNotNull(
-            if (p != null || !s.told || s.show && s.episodes == null) Button("play", (if (started) "Carry on" else "Play") + which, DetailsPage.PLAY) else Button("silo", "Open in Silo", "film"),
+            if (p != null || !s.told || s.show && s.episodes == null) Button("play", (if (started) "Carry on" else "Play") + which, DetailsPage.PLAY) else if (young) null else Button("silo", "Open in Silo", "film"),
             if (started) Button("start", "From the start", "again") else null,
             if (s.told && going != null) Button("keep", if (going.kept) "Kept" else "Keep it", if (going.kept) "tick" else "clock") else null,
             if (a?.extras?.any { it.trailer } == true) Button("trailer", "Trailer", "film") else null,
             if (a != null) Button("want", "Watchlist", if (a.listed) "tick" else "plus") else null,
-            if (a != null && !a.show) Button("seen", if (a.seen) "Watched" else "Mark as watched", "tick") else null,
+            if (a != null && !a.show && !young) Button("seen", if (a.seen) "Watched" else "Mark as watched", "tick") else null,
             // All but the first wait until it's known what there will be, so that nothing arrives under anybody's thumb.
-            if (s.told) Button("more", "", "more") else null))
+            if (s.told && home.lots(p, whole(s))) Button("more", "", "more") else null))
     }
 
     // Doing what's pressed.

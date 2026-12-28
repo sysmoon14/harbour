@@ -35,6 +35,8 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     /** What they've just been watching. It was put first, but if they hardly began it's going back to where it was. Until the next press. */
     var held = ""
 
+    /** Buttons along the top that this person doesn't have. */
+    private var without = emptySet<Int>()
     /** How many buttons there are along the top. */
     private val tops get() = topCount + if (room) 1 else 0
 
@@ -108,6 +110,12 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         settle()
     }
 
+    /** The same for the buttons along the top. */
+    fun hideTops(gone: Set<Int>) {
+        without = gone - 0
+        while (focus.zone == Zone.TOP && focus.index in without) focus = Focus(Zone.TOP, focus.index - 1)
+    }
+
     /** Puts the highlight on [id], if it's in the row that is showing. From the corner it goes back to the cards whether or not it is. */
     fun point(id: String) {
         if (focus.zone == Zone.CORNER) focus = Focus(Zone.RAIL, card).takeIf { row != null } ?: Focus(Zone.TABS, tab)
@@ -160,6 +168,7 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         // It's at the far end of the top row, if a little lower.
         if (focus.zone == Zone.CORNER) { if (by < 0) focus = Focus(Zone.TOP, tops - 1); return }
         var i = focus.index + by
+        while (focus.zone == Zone.TOP && i in without) i += by
         if (focus.zone == Zone.TOP && i >= tops && corner) { focus = Focus(Zone.CORNER, 0); return }
         while (focus.zone == Zone.TABS && i in hidden.indices && hidden[i]) i += by
         if (i < 0 || i >= size(focus.zone)) return

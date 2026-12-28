@@ -686,6 +686,25 @@ class PlayerTest {
         Hub.silo.cameHome()
     }
 
+    @Test fun `a child whose film Silo's app won't take gets it here, and never on whoever's profile that's open`() {
+        val pm = shadowOf(RuntimeEnvironment.getApplication().packageManager); val app = android.content.ComponentName("org.siloserver.silo", "org.siloserver.silo.Main")
+        pm.addActivityIfNotPresent(app); pm.addIntentFilterForActivity(app, android.content.IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) })
+        val opened = ArrayList<Intent>(); fun more() = opened.apply { generateSequence { shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity }.forEach { add(it) } }
+        try {
+            assertTrue(Hub.silo.play(card, Profile("p1", "Nell", false, child = true)))
+            until("Harbour's own player") { more().any { it.component?.className == PlayerActivity::class.java.name } }
+            assertEquals("p1", opened.last().getStringExtra("person")); assertTrue("$opened", opened.none { it.data?.scheme == "silo" })
+            // It was this player that couldn't, so there's nothing left to try it in.
+            opened.clear(); assertTrue(Hub.silo.play(card, Profile("p1", "Nell", false, child = true), spare = false))
+            until("home again") { more().any { it.component?.className == HomeActivity::class.java.name || it.hasCategory(Intent.CATEGORY_HOME) } }
+            assertTrue("$opened", opened.none { it.data?.scheme == "silo" || it.component?.className == PlayerActivity::class.java.name })
+            assertEquals("won't play just now", org.robolectric.shadows.ShadowToast.getTextOfLatestToast().substringAfter("${card.title} "))
+            // A grown-up still has it whichever way there is.
+            opened.clear(); assertTrue(Hub.silo.play(card, Profile("p2", "Dad", false)))
+            until("Silo's link") { more().any { it.data?.scheme == "silo" } }
+        } finally { pm.removeActivity(app); Hub.silo.cameHome() }
+    }
+
     @Test fun `a lost connection is tried again, and a lost session is a new one`() {
         watching(); p.position = 200_000
         p.fail(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED); assertEquals(1, p.prepared)

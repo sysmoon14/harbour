@@ -12,7 +12,10 @@ import dev.sysmoon.harbour.link.Stage
 import dev.sysmoon.harbour.tv.Adopted
 import dev.sysmoon.harbour.tv.Backup
 import dev.sysmoon.harbour.tv.GuideJobs
+import dev.sysmoon.harbour.tv.Lists
 import dev.sysmoon.harbour.tv.Tv
+import dev.sysmoon.harbour.tv.lists
+import dev.sysmoon.harbour.tv.theirs
 import dev.sysmoon.harbour.tv.everyStream
 import dev.sysmoon.harbour.tv.everyGroup
 import dev.sysmoon.harbour.tv.sayGoals
@@ -119,6 +122,7 @@ class LiveActions {
                 return JSONObject().put("channel", channel(id)?.let(::channel))
             }
             "/play" -> { val id = o.getString("id"); requireNotNull(channel(id)) { "that channel isn\u2019t here any more" }; Hub.main.post { FrontDoor.follow(Hub.app, LiveCards.CHANNEL + android.net.Uri.encode(id)) }; return JSONObject() }
+            "/child" -> return kid(o)
             "/order" -> { order(o.names("ids")); Hub.main.post { Hub.live.changed() } }
             // A provider's lists just as it sends them, or what's in one, or any stream by part of its name.
             "/lists" -> return if (o.has("list")) JSONObject().put("streams", JSONArray(inList(o.getString("list")).take(MOST).map(::stream)))
@@ -159,6 +163,26 @@ class LiveActions {
             else -> throw IllegalArgumentException("Unknown request")
         }
         return state()
+    }
+
+    /** What live TV is for one of the children, and changing that. With a "q" it's also the channels called something like it, and whether each is theirs. */
+    private suspend fun Tv.kid(o: JSONObject): JSONObject {
+        val who = requireNotNull(Hub.silo.profiles.firstOrNull { it.child && it.id == o.getString("id") }) { "that isn\u2019t a child\u2019s profile in Silo any more" }
+        val theirs = theirs(who.id)
+        val offered = lists().filter(Lists::sorted)
+        val changes = listOf("lists", "allow", "star", "order").any(o::has)
+        if (o.has("lists")) theirs.allow(if (o.isNull("lists")) null else o.names("lists").toSet(), offered.map { it.id })
+        if (o.has("allow")) theirs.allow(o.getString("channel"), if (o.isNull("allow")) null else o.getBoolean("allow"))
+        if (o.has("star")) theirs.star(o.getString("channel"), o.getBoolean("star"))
+        if (o.has("order")) theirs.order(o.names("order"))
+        if (changes) Hub.main.post { Hub.live.changed() }
+        val stars = theirs.stars()
+        suspend fun said(c: ChannelEntity) = theirs.has(c).let { (has, own) -> channel(c).put("star", c.id in stars).put("has", has).put("own", own) }
+        val lets = theirs.lets()
+        return JSONObject().put("id", who.id).put("name", who.name).put("some", lets != null)
+            .put("lists", JSONArray(offered.map { JSONObject().put("id", it.id).put("name", it.name).put("count", it.count).put("on", lets == null || it.id in lets).put("young", LiveCards.forChildren(it.name)) }))
+            .put("own", JSONArray(theirs.byHand().map { said(it) })).put("stars", JSONArray(theirs.favourites().map { said(it) }))
+            .apply { if (o.optString("q").isNotBlank()) put("found", JSONArray(search(o.getString("q"), "", FEW, 0).second.filter { !it.hidden }.map { said(it) })) }
     }
 
     /** What has been typed, over what was there. A password left empty stays, but not for somewhere else. */
@@ -220,6 +244,7 @@ class LiveActions {
             .put("gaps", JSONObject().put("busy", now.gaps || now.sources.isNotEmpty()).apply { if (gaps != null) put("missing", gaps.missing).put("sky", gaps.fromSky).put("feeds", gaps.fromBackup).put("sports", gaps.fromSportsGuides).put("errors", JSONArray(gaps.errors)).put("at", gaps.at) })
             .put("football", JSONObject().put("goals", settings.goalAlerts.first()).put("row", Hub.live.matchRow).put("teams", JSONArray(settings.myTeams.first())).put("competitions", JSONArray(Competition.entries.map { JSONObject().put("id", it.name).put("label", it.label).put("area", it.area.label).put("on", it.name in chosen) })))
             .put("mine", JSONArray(favourites().map(::channel))).put("hidden", JSONArray(hidden().map(::channel)))
+            .put("children", JSONArray(Hub.silo.profiles.filter { it.child }.map { JSONObject().put("id", it.id).put("name", it.name).put("some", own.limited(it.id)) }))
             .put("reminders", JSONArray(reminders.all().map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName).put("start", it.start).put("every", it.rule != null) }))
             .put("rules", JSONArray(rules.all().map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName) }))
             .put("home", homeState())
@@ -230,6 +255,8 @@ class LiveActions {
 
     private companion object {
         const val PAGE = 100
+        /** Enough to find one by its name. */
+        const val FEW = 30
         const val MOST = 1_000
     }
 }

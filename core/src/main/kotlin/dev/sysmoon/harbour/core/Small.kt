@@ -41,11 +41,18 @@ object Small {
     fun presses(card: Card) = card.hint.startsWith("OK ")
 
     fun does(card: Card): String = if (!presses(card)) card.hint else when (card.kind) {
-        CardKind.TITLE -> if (card.target.isEmpty()) "Look inside" else if (card.position > 0) "Carry on watching" else "Play"
+        CardKind.TITLE -> if (card.silo?.type == "movie") "Have a look" else "See the episodes"
         CardKind.CHANNEL -> "Watch"
         CardKind.COLLECTION -> "Look inside"
         CardKind.APP -> "Open"
-        CardKind.LINK, CardKind.INPUT, CardKind.WISH, CardKind.MATCH -> card.hint.removePrefix("OK ").replaceFirstChar(Char::uppercase)
+        CardKind.LINK, CardKind.INPUT, CardKind.WISH, CardKind.MATCH -> plainly(card.hint.removePrefix("OK "))
+    }
+
+    /** "tells you more" is what OK does, so on the button it's "Tell me more". */
+    private fun plainly(does: String): String {
+        val verb = does.substringBefore(' ')
+        val bare = if (verb.endsWith("ches")) verb.dropLast(2) else verb.removeSuffix("s")
+        return (bare + does.removePrefix(verb)).replace(" you ", " me ").replaceFirstChar(Char::uppercase)
     }
 
     fun left(seconds: Double): String {

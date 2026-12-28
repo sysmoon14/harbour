@@ -37,11 +37,11 @@ class SmallTest {
         Card("silo:1", CardKind.TITLE, "Bluey", "Silo", "2021 \u00b7 PG \u00b7 Family", "OK plays it. Hold OK for more.", position = position, progress = progress, target = target, silo = SiloFacts("1", type))
 
     @Test fun `short words for films and shows`() {
-        assertEquals("Film", Small.about(title("movie"))); assertEquals("Play", Small.does(title("movie")))
-        assertEquals("Lots of episodes", Small.about(title("series"))); assertEquals("Look inside", Small.does(title("series", target = "")))
+        assertEquals("Film", Small.about(title("movie"))); assertEquals("Have a look", Small.does(title("movie")))
+        assertEquals("Lots of episodes", Small.about(title("series"))); assertEquals("See the episodes", Small.does(title("series", target = "")))
         assertEquals("The next episode", Small.about(title("episode")))
         val on = title("episode", position = 240.0, progress = 240f / 420f)
-        assertEquals("3 minutes left", Small.about(on)); assertEquals("Carry on watching", Small.does(on))
+        assertEquals("3 minutes left", Small.about(on)); assertEquals("See the episodes", Small.does(on))
     }
 
     @Test fun `time left in whole words`() {
@@ -55,7 +55,10 @@ class SmallTest {
         assertEquals("12 to choose from", Small.about(Card("c", CardKind.COLLECTION, "Pixar", "Silo", "12 titles", "OK opens it")))
         assertEquals("", Small.about(Card("c", CardKind.COLLECTION, "Pixar", "Silo", "Collection", "OK opens it")))
         assertEquals("Open", Small.does(Card("a", CardKind.APP, "Silo", "App", hint = "OK opens it. Hold OK to move it or take it off.")))
-        assertEquals("Tunes in", Small.does(LiveCards.links.first()))
+        assertEquals("Tune in", Small.does(LiveCards.links.first { it.id == LiveCards.LAST }))
+        fun link(hint: String) = Small.does(Card("l", CardKind.LINK, "It", LiveCards.SOURCE, hint = hint))
+        assertEquals("Open it", link("OK opens it")); assertEquals("Tell me more", link("OK tells you more")); assertEquals("Show me how", link("OK shows you how"))
+        assertEquals("Switch to it", link("OK switches to it")); assertEquals("Open the list", link("OK opens the list"))
         val moving = Card("a", CardKind.APP, "Silo", "App", hint = "Left and right move it. OK when it's in place.")
         assertEquals("instructions are left alone", moving.hint, Small.does(moving)); assertFalse(Small.presses(moving))
     }

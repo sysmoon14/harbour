@@ -505,7 +505,11 @@ class Apps(private val context: Context) {
     private val own get() = if (who.isEmpty()) "" else ".$who"
     private fun file() = if (who.isEmpty()) "row${Hub.APPS}.json" else "apps-${Integer.toHexString(who.hashCode())}-${who.filter(Char::isLetterOrDigit).take(24)}.json"
     /** Until someone changes theirs, it is the one everybody used to share. */
-    private fun read() = (if (Hub.prefs.contains("apps.order$own")) own else "").let { AppRow(words("apps.order$it"), words("apps.hidden$it").toSet()) }
+    private fun read(): AppRow {
+        val theirs = own.isNotEmpty() && Hub.prefs.contains("apps.order$own")
+        // A child's has what was chosen for it. Whatever is installed after that isn't theirs until somebody says so.
+        return (if (theirs) own else "").let { AppRow(words("apps.order$it"), words("apps.hidden$it").toSet(), closed = theirs && Hub.silo.profile?.child == true) }
+    }
 
     // What they look like.
 
@@ -544,7 +548,7 @@ class Apps(private val context: Context) {
 
     /** Every installed app: the row as it stands, then the ones left off it. */
     fun everything(): List<Card> = dressed(row.all(found, ::uses))
-    fun shows(card: Card) = card.id !in row.hidden
+    fun shows(card: Card) = row.shows(card.id)
 
     /** Keeps the row in this order from now on. */
     fun arrange(ids: List<String>) = keep(row.arranged(ids))
@@ -558,8 +562,9 @@ class Apps(private val context: Context) {
     private fun uses(id: String) = Hub.prefs.getInt("used$own:$id", Hub.prefs.getInt("used:$id", 0))
 
     private fun keep(next: AppRow) {
-        row = next
         Hub.prefs.edit().putString("apps.order$own", next.order.joinToString("\n")).putString("apps.hidden$own", next.hidden.joinToString("\n")).apply()
+        // From now on it's their own.
+        row = read()
         publish()
     }
 

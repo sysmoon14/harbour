@@ -22,6 +22,9 @@ import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Station
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.tv.Feed
+import dev.sysmoon.harbour.tv.Found
+import dev.sysmoon.harbour.tv.Listed
+import dev.sysmoon.harbour.tv.children
 import dev.sysmoon.harbour.tv.Adopted
 import dev.sysmoon.harbour.tv.OnNow
 import dev.sysmoon.harbour.tv.OnScreen
@@ -80,6 +83,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -87,6 +91,10 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Where channels come from. Each of these can take a moment, so none is for the main thread. */
 interface Telly {
+    /** The same, as the child whose profile is [child] has it. At once, from any thread, and always the same one for the same child. */
+    fun of(child: String): Telly = this
+    /** Somebody may look through everything the provider sends. */
+    val raw get() = true
     fun favourites(): List<Card>
     fun showing(): Map<String, LiveCards.Showing>
     fun popular(): LiveCards.Popular
@@ -204,6 +212,7 @@ class OwnTv(private val context: Context) : Telly {
             // Something about the channels or the guide is different, whoever asked for it.
             launch { t.worked.collect { Hub.main.post { Hub.live.changed() } } }
             launch { t.playlistsAsTheyChange().collect(::look) }
+            launch { t.children().map { all -> all.filterValues { it.limited }.mapTo(HashSet()) { (id, c) -> (if (c.lists != null) CHOSEN else "") + id } }.distinctUntilChanged().collect(::fence) }
             launch { moveIn(t) }
             controls = HomeControls(context, t, this).also { it.start() }
             launch { onNow.follow(t.playing) }
@@ -285,6 +294,24 @@ class OwnTv(private val context: Context) : Telly {
         Hub.say(goal(m, g.team.id, g.scorer.orEmpty(), g.minute.orEmpty(), g.ruledOut))
     }
 
+    // Children's channels.
+
+    private val children = ConcurrentHashMap<String, ChildTelly>()
+    override fun of(child: String): Telly = children.getOrPut(child) { ChildTelly(this, child) }
+
+    /** Kept, as who may see what has to be known before the engine is there to ask. */
+    @Volatile private var fenced: Set<String> = Hub.prefs.getStringSet(FENCED, null).orEmpty()
+    private fun fence(now: Set<String>) {
+        if (now == fenced) return
+        fenced = now
+        Hub.prefs.edit().putStringSet(FENCED, now).apply()
+        Hub.main.post { Hub.changed() }
+    }
+    /** Somebody has said which lists are for [child]. */
+    fun chosen(child: String) = CHOSEN + child in fenced
+    /** There are channels [child] can't have. */
+    fun limited(child: String) = chosen(child) || child in fenced
+
     /** This many hours without a press, and it asks whether anyone is still watching. Never, if it's none. */
     @Volatile var patience = 0
         private set
@@ -293,8 +320,8 @@ class OwnTv(private val context: Context) : Telly {
     fun <T> ask(what: suspend Tv.() -> T): T = runBlocking { withTimeout(LONGEST_MS) { made.await() }.what() }
     private val tv get() = runBlocking { withTimeout(LONGEST_MS) { made.await() } }
 
-    private fun card(i: Int, c: ChannelEntity) = LiveCards.channel(i, c.id, c.displayName, c.logo, c.skyNumber ?: c.number ?: 0)
-    private fun List<OnNow>.byCard() = associate { "live:" + it.id to LiveCards.Showing(it.title, it.start, it.stop, it.next.orEmpty(), it.nextStop ?: 0) }
+    internal fun card(i: Int, c: ChannelEntity) = LiveCards.channel(i, c.id, c.displayName, c.logo, c.skyNumber ?: c.number ?: 0)
+    internal fun List<OnNow>.byCard() = associate { "live:" + it.id to LiveCards.Showing(it.title, it.start, it.stop, it.next.orEmpty(), it.nextStop ?: 0) }
 
     override fun favourites() = ask { favourites() }.mapIndexed(::card)
     override fun showing() = ask { nowOn(favourites()) }.byCard()
@@ -302,8 +329,8 @@ class OwnTv(private val context: Context) : Telly {
         val all = ask { popular() }
         return LiveCards.Popular(all.mapIndexed { i, p -> card(i, p.channel).let { c -> p.match?.let { c.copy(title = it, source = p.competition ?: "Football") } ?: c } }, all.map { it.now }.byCard())
     }
-    override fun shelves(): LiveCards.Shelves {
-        val all = ask { shelves(ROWS, EACH) }
+    override fun shelves() = shelves(ask { shelves(ROWS, EACH) })
+    internal fun shelves(all: List<Pair<Listed, List<ChannelEntity>>>): LiveCards.Shelves {
         return LiveCards.Shelves(all.map { (l, channels) -> LiveCards.Shelf(l.id, l.name, l.count, channels.mapIndexed(::card)) }, ask { nowOn(all.flatMap { it.second }.distinctBy { it.id }) }.byCard())
     }
     override fun bells() = ask { reminders.all() }.map { LiveCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty(), every = it.rule != null) }
@@ -313,8 +340,9 @@ class OwnTv(private val context: Context) : Telly {
         return Stream(s.id, s.url, ChannelRepository.USER_AGENT) to null
     }
     override fun failed(id: String, stream: String) = ask { failed(id, stream) }
-    override fun find(text: String) = ask { find(text) }.map { LiveCards.Found(card(Math.floorMod(it.channel.id.hashCode(), 6), it.channel), it.title, it.start, it.stop, it.reminder) }
-    override fun shown(text: String) = ask { shown(text) }.map { LiveCards.Found(card(Math.floorMod(it.channel.id.hashCode(), 6), it.channel), it.title, it.start, it.stop) }
+    override fun find(text: String) = ask { find(text) }.map(::found)
+    override fun shown(text: String) = ask { shown(text) }.map(::found)
+    internal fun found(f: Found) = LiveCards.Found(card(Math.floorMod(f.channel.id.hashCode(), 6), f.channel), f.title, f.start, f.stop, f.reminder)
     override fun named(text: String) = ask { named(text) }.mapIndexed(::card)
     override fun later(id: String) = ask { later(id) }.map { LiveCards.Later(it.title, it.start, it.stop, it.reminder) }
     // Asked for exactly, it's that very stream.
@@ -331,7 +359,7 @@ class OwnTv(private val context: Context) : Telly {
     }
     private fun exactly(c: ChannelEntity, number: Int) = station(c).copy(id = Tv.EXACTLY + c.id, number = number, name = c.name)
     override fun station(id: String) = ask { channel(id) }?.let { if (id.startsWith(Tv.EXACTLY)) exactly(it, 0) else station(it) }
-    private fun station(c: ChannelEntity) = Station(c.id, c.shownNumber, c.displayName, c.logo.orEmpty(), c.epgKey, c.favourite, c.archiveDays, c.tvgId)
+    internal fun station(c: ChannelEntity) = Station(c.id, c.shownNumber, c.displayName, c.logo.orEmpty(), c.epgKey, c.favourite, c.archiveDays, c.tvgId)
     override fun listings(keys: List<String>, from: Long, until: Long) = ask { listings(keys, from, until) }.mapValues { (_, all) -> all.map { Show(it.title, it.start, it.stop, it.description.orEmpty()) } }
     override fun until() = ask { lastListing() }
     override fun numbered(number: Int) = ask { numbered(number) }?.let(::station)
@@ -393,11 +421,14 @@ class OwnTv(private val context: Context) : Telly {
         @Volatile var asleep = false
         private const val MOVED = "live.moved"
         private const val BELLS = "live.bells"
+        private const val FENCED = "live.fenced"
+        /** Goes before a child whose lists have been chosen, rather than only a channel or two. */
+        private const val CHOSEN = "+"
         /** Who this TV's Ferry was kept in step with, as that isn't something that can be brought across. */
         const val WITH = "live.with"
         /** Rows on the home screen, and channels in each. The guide has the rest. */
-        private const val ROWS = 16
-        private const val EACH = 16
+        internal const val ROWS = 16
+        internal const val EACH = 16
         private const val QUIET_MS = 30_000L
         private const val LONGEST_MS = 20_000L
     }

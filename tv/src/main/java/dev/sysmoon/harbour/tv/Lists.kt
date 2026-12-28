@@ -39,6 +39,8 @@ object Lists {
 
     internal fun section(id: String) = if (id.startsWith(SKY)) id.removePrefix(SKY) else null
     internal fun named(id: String) = if (id.startsWith(GROUP)) id.removePrefix(GROUP) else null
+    /** A section or a group, rather than one of those with a bit of everything. */
+    fun sorted(l: Listed) = section(l.id) != null || named(l.id) != null
     /** A category exactly as a provider has it. */
     internal fun category(id: String): Pair<Long, String?>? =
         if (!id.startsWith(SOURCE)) null else id.removePrefix(SOURCE).let { rest -> rest.substringBefore(':').toLongOrNull()?.to(rest.substringAfter(':').ifEmpty { null }) }
@@ -55,7 +57,7 @@ suspend fun Tv.lists(): List<Listed> {
 }
 
 /** The first [most] lists after everybody's own, each with as many as [each] of its channels. */
-suspend fun Tv.shelves(most: Int, each: Int): List<Pair<Listed, List<ChannelEntity>>> = lists().filter { Lists.section(it.id) != null || Lists.named(it.id) != null }.take(most)
+suspend fun Tv.shelves(most: Int, each: Int): List<Pair<Listed, List<ChannelEntity>>> = lists().filter(Lists::sorted).take(most)
     .map { l -> l to (Lists.named(l.id)?.let { db.channels().observeGroup(it, each).first() } ?: inList(l.id).take(each)) }.filter { it.second.isNotEmpty() }
 
 /** The providers' own categories, just as they send them. A way to a stream that none of the other lists has. */
@@ -107,12 +109,13 @@ suspend fun Tv.numbered(number: Int): ChannelEntity? = db.channels().byShownNumb
 suspend fun Tv.star(id: String, on: Boolean) {
     val c = channel(id) ?: return
     db.channels().setFavourite(c.primaryId ?: c.id, on)
+    afresh()
     // A new one goes to the end, rather than wherever it was when it was last one.
     if (on) db.channels().favourites().filter { it.id != (c.primaryId ?: c.id) }.mapNotNull { it.sortOrder.takeIf { o -> o != Int.MAX_VALUE } }.maxOrNull()?.let { db.channels().setSortOrder(c.primaryId ?: c.id, it + 1) }
 }
 
 /** Takes a channel out of every list, or puts it back. */
-suspend fun Tv.hide(id: String, on: Boolean) { channel(id)?.let { db.channels().setHidden(it.primaryId ?: it.id, on) } }
+suspend fun Tv.hide(id: String, on: Boolean) { channel(id)?.let { db.channels().setHidden(it.primaryId ?: it.id, on); afresh() } }
 
 /** Those taken out one at a time. */
 suspend fun Tv.hidden(): List<ChannelEntity> = db.channels().observeHiddenChannels().first()

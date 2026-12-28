@@ -21,6 +21,7 @@ import dev.sysmoon.harbour.ui.WishPage
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -427,12 +428,45 @@ class DetailsTest {
         assertEquals("Carry on episode 7", names.first()); key(ok); assertEquals("s2e7", films().single().getStringExtra("film"))
     }
 
-    @Test fun `holding OK is the same page, and a child's screen is as it was`() {
-        onto(Hub.CARRY_ON); key(ok, holdMs = 700); assertTrue(page.open); assertFalse(chooser.open); key(back); rest()
-        Hub.silo.choose("nell"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.CARRY_ON].isNotEmpty() }; rest(); started()
-        onto(Hub.CARRY_ON); key(ok, holdMs = 700); assertFalse(page.open); assertEquals("title", chooser.kind); assertTrue(chooser.open); key(back)
-        key(ok); assertFalse(page.open); assertEquals("plays at once", "lantern", films().single().getStringExtra("film"))
+    @Test fun `holding OK is the same page`() {
+        onto(Hub.CARRY_ON); key(ok, holdMs = 700); assertTrue(page.open); assertFalse(chooser.open); key(back); rest(); assertFalse(page.open)
     }
+
+    private fun nell() { Hub.silo.choose("nell"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.CARRY_ON].isNotEmpty() }; rest(); started() }
+    private val offered get() = Chooser::class.java.getDeclaredField("choices").apply { isAccessible = true }.get(chooser).let { l -> (l as List<*>).map { (it as dev.sysmoon.harbour.ui.Choice).label } }
+
+    @Test fun `a child looks at a film first too, and nothing on its page leads out of here`() {
+        nell()
+        onto(Hub.CARRY_ON); key(ok); assertTrue(page.open); nothing("OK is only to look")
+        told(); until("and what's like it") { page.now!!.alike.isNotEmpty() }
+        assertEquals(listOf("Carry on", "From the start", "Trailer", "Watchlist"), names)
+        shot("child-film")
+        key(right, right); assertEquals("trailer", on); key(ok); films().single().let { assertEquals("Silo's own, as YouTube is another app", "x2", it.getStringExtra("film")); assertEquals("nell", it.getStringExtra("person")) }
+        c.pause().resume(); rest()
+        assertTrue("nor is there one further down", page.now!!.about!!.extras.all { it.tube.isEmpty() })
+        // The file and its sizes are for whoever looks after the TV.
+        repeat(14) { key(down) }; assertTrue(Kind.DETAILS !in seen()); shot("child-film-down")
+        key(back, back); rest(); assertFalse(page.open)
+        onto(Hub.CARRY_ON); key(ok, holdMs = 700); assertTrue("holding OK is the same page", page.open); assertFalse(chooser.open); told()
+        key(ok); films().single().let { assertEquals("lantern", it.getStringExtra("film")); assertEquals("nell", it.getStringExtra("person")) }
+    }
+
+    @Test fun `a child picks an episode`() {
+        nell(); showPage(); shot("child-show")
+        assertTrue("$names", names.none { "watched" in it })
+        repeat(6) { if (on != "more") key(right) }; key(ok); assertTrue(chooser.open)
+        assertEquals("only what's done here", listOf("Take this show off Carry on"), offered); shot("child-show-more"); key(back)
+        row(Kind.EPISODES); key(right); key(ok); val i = films().single()
+        assertEquals("nell", i.getStringExtra("person")); assertTrue(i.getStringExtra("film")!!.startsWith("s2e")); assertNotEquals("s2e$next", i.getStringExtra("film"))
+        c.pause().resume(); rest()
+        // One with nothing in it yet says so here, and doesn't go and look in Silo.
+        key(back, back); rest(); onto(Hub.LIBRARY); val bare = Hub.cards(Hub.LIBRARY).indexOfFirst { it.title == "Nothing Yet" }; repeat(bare) { key(right) }
+        key(ok); until("its page") { page.open && page.now!!.card.title == "Nothing Yet" && page.now!!.told }; rest()
+        key(ok); assertTrue(page.open); assertTrue("$names", started().isEmpty())
+    }
+
+    /** Which bands there are, going by where the highlight can be. */
+    private fun seen(): Set<Kind?> { val all = HashSet<Kind?>(); repeat(12) { all += page.now!!.focus; key(up) }; return all }
 
     @Test fun `Home, someone else and an odd press all leave it tidy`() {
         filmPage(); key(KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_A); assertTrue(page.open); assertFalse(chooser.open)

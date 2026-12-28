@@ -351,7 +351,8 @@ class LeavingTest {
 
     @Test fun `there straight away next time, whatever Scryer is doing`() {
         home(); key(down); dead = true
-        until("saved") { File(Hub.app.filesDir, "leaving.json").let { it.exists() && "movie-tmdb-111" in it.readText() } }
+        // It's saved as soon as Scryer has said what's going, and again once Silo has said what those are.
+        until("saved") { runCatching { JSONObject(File(Hub.app.filesDir, "leaving.json").readText()).getJSONObject("who").getJSONObject("dad").length() >= names.size }.getOrDefault(false) }
         val again = ScryerLink(Hub.silo); again.restore(); until("read back") { again.going().size == 13 }
         assertEquals(names, again.onto(Hub.LIBRARY, Hub.shelves[Hub.LIBRARY], emptyList()).first { it.id == Leaving.ROW }.cards.drop(1).map { it.title })
         // Scryer stops answering: what was known still stands.

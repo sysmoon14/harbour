@@ -37,6 +37,7 @@ import dev.sysmoon.harbour.ui.Typed
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -673,6 +674,56 @@ class WatchingTest {
         assertFalse(Hub.watching || corner.up)
         assertEquals(1f, video.scaleX)
     }
+
+    /** Signed in to Silo as [id], with nobody there to ask. */
+    private fun person(id: String) {
+        val all = listOf(dev.sysmoon.harbour.link.Profile("dad", "Dad", false), dev.sysmoon.harbour.link.Profile("nell", "Nell", false, child = true), dev.sysmoon.harbour.link.Profile("sam", "Sam", false, child = true))
+        Hub.prefs.edit().putString("silo.refresh", "r").putString("silo.profile", id).commit()
+        fun set(name: String, v: Any?) = Hub.silo.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(Hub.silo, v)
+        set("profiles", all); set("profile", all.firstOrNull { it.id == id })
+        Hub.live.refresh(); Hub.changed(); pass(300)
+    }
+    private fun nobody() { for ((name, v) in listOf("profiles" to emptyList<Any>(), "profile" to null)) Hub.silo.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(Hub.silo, v) }
+
+    @Test fun `each child has their own last channel, and none of it is a grown-up's`() {
+        Live.on = false
+        try {
+            home(); person("dad")
+            fun put(id: String) { Hub.live.channel(id) {}; its<dev.sysmoon.harbour.live.Viewer>("viewer").watch(channel(id, id)); pass(500) }
+            val last = { dev.sysmoon.harbour.live.Viewer.last()?.id }
+            put("itv1"); assertEquals("live:itv1", last())
+            person("nell"); assertFalse("what he had on has gone", Hub.watching)
+            assertNotEquals("live:itv1", last())
+            put("c4"); assertEquals("live:c4", last())
+            person("sam"); assertNotEquals("nor is one child's the other's", "live:c4", last())
+            person("nell"); assertEquals("live:c4", last())
+            person("dad"); assertEquals("live:itv1", last())
+        } finally { nobody() }
+    }
+    @Test fun `a channel that stops being a child's stops, and only for them`() {
+        Live.on = false
+        try {
+            home(); person("nell")
+            fun put(id: String) { its<dev.sysmoon.harbour.live.Viewer>("viewer").watch(channel(id, id)); pass(500); assertTrue(Hub.watching) }
+            // Film4 is the only one there is to be had when it's asked for again.
+            put("film4"); Hub.live.changed(); repeat(20) { pass(50); Thread.sleep(10) }; assertTrue("still theirs", Hub.watching)
+            put("c4"); Hub.live.changed(); until("it has gone", 50) { !Hub.watching }
+            person("dad"); put("c4"); Hub.live.changed(); repeat(20) { pass(50); Thread.sleep(10) }; assertTrue("nobody chooses for him", Hub.watching)
+        } finally { nobody() }
+    }
+
+    @Test fun `the Guide button is no way round a child's profile having only Silo`() {
+        guided = true; Live.on = false
+        try {
+            home(); person("nell")
+            key(KeyEvent.KEYCODE_GUIDE); pass(500); assertTrue("they have Live TV", page.open); goHome(); assertFalse(page.open)
+            Hub.prefs.edit().putBoolean("child.only", true).commit(); Hub.changed(); pass(300)
+            key(KeyEvent.KEYCODE_GUIDE); pass(500); assertFalse(page.open)
+            person("dad"); key(KeyEvent.KEYCODE_GUIDE); pass(500); assertTrue(page.open)
+        } finally { nobody() }
+    }
+
+    private fun <T> its(name: String): T { @Suppress("UNCHECKED_CAST") return HomeActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(a) as T }
 
     @Test fun `with nothing playing behind the menus, OK still plays it here and Back twice stops it`() {
         Live.on = false

@@ -262,6 +262,10 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE id IN (:ids)")
     suspend fun byIds(ids: List<String>): List<ChannelEntity>
 
+    /** Those of a source with [part] somewhere in their address. It reads all of them, so it's for one that can't be found by its id. */
+    @Query("SELECT * FROM channels WHERE sourceId = :sourceId AND instr(streamUrl, :part) > 0")
+    suspend fun withStream(sourceId: Long, part: String): List<ChannelEntity>
+
     /** Every stream whose name matches, duplicates and hidden ones included, in playlist order. */
     @Query("SELECT * FROM channels WHERE name LIKE '%' || :q || '%' ORDER BY sourceId, position LIMIT :limit")
     suspend fun searchAll(q: String, limit: Int): List<ChannelEntity>

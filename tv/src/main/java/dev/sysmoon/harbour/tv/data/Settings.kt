@@ -30,6 +30,27 @@ data class MqttConfig(
     val tls: Boolean = false,
 )
 
+/** A channel somebody chose, by every stream it had at the time. Its provider can rename it, or drop the best copy, and it's still found. */
+@kotlinx.serialization.Serializable
+data class Marked(val ids: List<String>, val streams: List<String> = emptyList())
+
+/** A child's own live TV: which channels they may have, their favourites, and what they've been watching. */
+@kotlinx.serialization.Serializable
+data class Child(
+    /** Their favourites, in order. Null until they have some of their own, and until then they're everybody's. */
+    val stars: List<Marked>? = null,
+    /** Ids, newest first. */
+    val recents: List<String> = emptyList(),
+    /** The lists they may have, by [dev.sysmoon.harbour.tv.Lists]' names. Null is every channel there is. */
+    val lists: Set<String>? = null,
+    /** Theirs or not, whatever list they're in. */
+    val yes: List<Marked> = emptyList(),
+    val no: List<Marked> = emptyList(),
+) {
+    /** There's something they can't have. */
+    val limited get() = lists != null || no.isNotEmpty()
+}
+
 class Settings(private val context: Context) {
     private val store get() = context.dataStore
 
@@ -61,6 +82,7 @@ class Settings(private val context: Context) {
         val idleStopHours = intPreferencesKey("idle_stop_hours")
         val lastSection = stringPreferencesKey("last_section")
         val lastGroup = stringPreferencesKey("last_group")
+        val children = stringPreferencesKey("children")
     }
 
     /** Fill foreign sports channels' listings from other countries' guides (on by default). */
@@ -217,6 +239,13 @@ class Settings(private val context: Context) {
     suspend fun lastChannelId(): String? = store.data.first()[Keys.lastChannel]
     suspend fun setLastChannelId(id: String) = store.edit { it[Keys.lastChannel] = id }
 
+    /** What live TV is for each child, by their profile. */
+    val children: Flow<Map<String, Child>> = store.data.map { it[Keys.children] }.distinctUntilChanged().map(::read)
+    suspend fun children(): Map<String, Child> = children.first()
+    /** Changes them all together, so two changes at once can't lose one another. */
+    suspend fun editChildren(change: (Map<String, Child>) -> Map<String, Child>) = store.edit { p -> p[Keys.children] = json.encodeToString(childMap, change(read(p[Keys.children]))) }
+    private fun read(kept: String?): Map<String, Child> = kept?.let { runCatching { json.decodeFromString(childMap, it) }.getOrNull() } ?: emptyMap()
+
     val mqtt: Flow<MqttConfig> = store.data.map { it[Keys.mqtt] }.distinctUntilChanged().map { kept -> kept?.let { runCatching { json.decodeFromString(MqttConfig.serializer(), it) }.getOrNull() } ?: MqttConfig() }
     suspend fun mqtt(): MqttConfig = mqtt.first()
     suspend fun setMqtt(m: MqttConfig) = store.edit { it[Keys.mqtt] = json.encodeToString(MqttConfig.serializer(), m) }
@@ -235,6 +264,7 @@ class Settings(private val context: Context) {
         private const val RECENTS_MAX = 20
         private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         private val reminderList = kotlinx.serialization.builtins.ListSerializer(Reminder.serializer())
+        private val childMap = kotlinx.serialization.builtins.MapSerializer(String.serializer(), Child.serializer())
         private val picksSerializer = kotlinx.serialization.builtins.MapSerializer(
             String.serializer(),
             kotlinx.serialization.builtins.ListSerializer(String.serializer()),

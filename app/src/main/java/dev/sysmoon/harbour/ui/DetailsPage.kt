@@ -327,7 +327,8 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
                 Kind.EPISODES -> s.show && (s.episodes?.isNotEmpty() ?: true || s.note.isNotEmpty() || s.seasons.size > 1)
                 // There nearly always are some, so there are places for them until it's known.
                 Kind.PEOPLE -> s.people.isNotEmpty() || !s.told && !s.show
-                Kind.DETAILS -> a != null && (s.copies.isNotEmpty() || a.lines.isNotEmpty())
+                // How it was made and sent isn't what a child came to see.
+                Kind.DETAILS -> a != null && !Kit.young && (s.copies.isNotEmpty() || a.lines.isNotEmpty())
                 else -> b.count > 0
             }
         }

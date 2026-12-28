@@ -11,6 +11,8 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,7 +58,7 @@ class LivePageTest {
 
     private fun until(what: String, ok: () -> Boolean) {
         repeat(PATIENCE) { looper.idle(); if (ok()) return; Thread.sleep(20) }
-        throw AssertionError("Never happened: $what. Stage: ${Hub.live.own.stage}\n" + org.robolectric.shadows.ShadowLog.getLogs().filter { it.type >= 5 }.takeLast(20).joinToString("\n") { "${it.tag}: ${it.msg} ${it.throwable ?: ""}" })
+        throw AssertionError("Never happened: $what. Stage: ${Hub.live.own.stage}. Rows: ${Hub.shelves[Hub.LIVE].map { r -> r.title to r.cards.map { it.title } }}\n" + org.robolectric.shadows.ShadowLog.getLogs().filter { it.type >= 5 }.takeLast(20).joinToString("\n") { "${it.tag}: ${it.msg} ${it.throwable ?: ""}" })
     }
     private fun ask(path: String, body: JSONObject? = null, headers: Map<String, String> = mapOf("X-Key" to key)): Pair<Int, JSONObject> {
         val c = URL("http://127.0.0.1:${SetupServer.PORT}$path").openConnection() as HttpURLConnection
@@ -119,6 +121,76 @@ class LivePageTest {
         // But a provider's own lists have everything in them.
         val raw = tv("/lists").list("lists").first { it.getString("name") == "Films" }
         assertEquals(listOf("Film One", "Film Two"), names(tv("/lists", of("list" to raw.getString("id"))).list("streams")))
+    }
+
+    /** Who there is in Silo, and which of them is watching. Null is nobody signed in. */
+    private fun person(id: String?) {
+        val all = if (id == null) emptyList() else listOf(dev.sysmoon.harbour.link.Profile("dad", "Dad", false), dev.sysmoon.harbour.link.Profile("nell", "Nell", false, child = true), dev.sysmoon.harbour.link.Profile("sam", "Sam", false, child = true))
+        Hub.prefs.edit().putString("silo.refresh", if (id == null) null else "r").putString("silo.profile", id).commit()
+        fun set(name: String, v: Any?) = Hub.silo.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(Hub.silo, v)
+        set("profiles", all); set("profile", all.firstOrNull { it.id == id })
+        Hub.live.refresh()
+    }
+
+    private fun kid(vararg p: Pair<String, Any?>) = tv("/child", of("id" to "nell", *p))
+    /** What's on the home screen, by row. */
+    private fun rows() = Hub.shelves[Hub.LIVE].associate { r -> r.title to r.cards.filter { it.kind == dev.sysmoon.harbour.core.CardKind.CHANNEL }.map { it.title } }
+
+    @Test fun `a child has the channels a grown-up ticked, and their own favourites among them`() {
+        added(); person("dad")
+        // Which groups are used is remembered from one test to the next.
+        tv("/groups", of("use" to JSONArray(listOf("UK", "Films", "Sport")), "own" to JSONArray()))
+        try {
+            val all = tv("/channels", of("q" to "", "group" to "")).list("channels").associate { it.getString("name") to it.getString("id") }
+            for (n in listOf("ITV1", "Film One")) tv("/channel", of("id" to all.getValue(n), "star" to true))
+            until("his") { cards().sorted() == listOf("Film One", "ITV1") }
+            assertEquals("only the children", listOf("Nell", "Sam"), tv().list("children").map { it.getString("name") })
+            assertEquals("that isn\u2019t a child\u2019s profile in Silo any more", ask("/api/tv/child", of("id" to "dad")).let { (code, o) -> assertEquals(400, code); o.getString("error").replaceFirstChar(Char::lowercase) })
+
+            // Everything, until somebody says otherwise, and the same favourites.
+            kid().let { k -> assertFalse(k.getBoolean("some")); assertTrue(k.list("lists").all { it.getBoolean("on") }); assertEquals(setOf("ITV1", "Film One"), names(k.list("stars")).toSet()) }
+            person("nell"); until("theirs to begin with") { cards().sorted() == listOf("Film One", "ITV1") }
+            assertFalse(Hub.live.limited)
+
+            // Only the one list. What isn't in it is nowhere at all.
+            val lists = kid().list("lists").associate { it.getString("name") to it.getString("id") }
+            assertEquals(setOf("UK", "Films", "Sport"), lists.keys)
+            val k = kid("lists" to JSONArray(listOf(lists.getValue("UK"))))
+            assertTrue(k.getBoolean("some")); assertEquals(listOf("UK"), k.list("lists").filter { it.getBoolean("on") }.map { it.getString("name") })
+            until("the film has gone") { rows() == mapOf("Your channels" to listOf("ITV1"), "UK" to listOf("ITV1", "BBC One", "Channel 4")) }
+            assertTrue(Hub.live.limited)
+            fun <T> asked(what: (dev.sysmoon.harbour.link.Telly) -> T): T { var got: T? = null; var done = false; Hub.live.ask("a test", what) { got = it; done = true }; until("answered") { done }; @Suppress("UNCHECKED_CAST") return got as T }
+            assertEquals("nor by name", emptyList<String>(), asked { t -> t.named("film") }.map { it.title })
+            assertEquals(listOf("ITV1"), asked { t -> t.named("itv") }.map { it.title })
+            assertEquals("nor in the guide", listOf("BBC One", "Channel 4", "ITV1"), asked { t -> t.lists().filter { it.id != "recent" }.flatMap { t.stations(it.id) } }.map { it.name }.distinct().sorted())
+            assertEquals("nor among a provider's own lists", emptyList<Any>(), asked { t -> t.sources() })
+            assertNull(asked { t -> t.channel(all.getValue("Film One")) })
+            assertEquals("and it won't play for anybody who knows what it's called", dev.sysmoon.harbour.core.Snag.NONE, asked { t -> t.stream(all.getValue("Film One"), emptyList(), true, null) }.second)
+            assertNotNull(asked { t -> t.stream(all.getValue("ITV1"), emptyList(), true, null) }.first)
+
+            // One from somewhere else, and one of these that isn't for them.
+            assertEquals(listOf("Film One", "Film Two"), names(kid("q" to "film").list("found"))); assertTrue(kid("q" to "film").list("found").none { it.getBoolean("has") })
+            kid("channel" to all.getValue("Film Two"), "allow" to true); kid("channel" to all.getValue("Channel 4"), "allow" to false)
+            kid().let { assertEquals(setOf("Film Two", "Channel 4"), names(it.list("own")).toSet()) }
+            until("both") { rows()["UK"] == listOf("ITV1", "BBC One") && rows()["Films"] == listOf("Film Two") }
+            // A favourite of theirs is nobody else's.
+            kid("channel" to all.getValue("Film Two"), "star" to true)
+            until("theirs") { rows()["Your channels"]!!.sorted() == listOf("Film Two", "ITV1") }
+            kid("order" to JSONArray(listOf("Film Two", "ITV1").map(all::getValue))); until("in that order") { rows()["Your channels"] == listOf("Film Two", "ITV1") }
+            asked { t -> t.watched(all.getValue("BBC One")) }; assertEquals(listOf("BBC One"), asked { t -> t.stations("recent") }.map { it.name })
+            File("build/screens/tv-child.json").writeText(JSONObject().put("tv", tv()).put("child", kid("q" to "o")).toString(1))
+
+            person("sam"); until("the other has everything still, though no row for a list that isn't for children") { rows().size == 1 && cards().sorted() == listOf("Film One", "ITV1") }
+            assertEquals(emptyList<String>(), asked { t -> t.lists().filter { it.id == "recent" }.flatMap { t.stations(it.id) } }.map { it.name })
+            person("dad"); until("and so does he") { rows()["Your channels"]?.sorted() == listOf("Film One", "ITV1") && rows()["UK"] == listOf("ITV1", "BBC One", "Channel 4") }
+            assertEquals(emptyList<String>(), asked { t -> t.lists().filter { it.id == "recent" }.flatMap { t.stations(it.id) } }.map { it.name })
+
+            // It's all in a backup, and comes back from one.
+            val file = tv("/backup", of("logins" to true))
+            kid("lists" to JSONObject.NULL, "channel" to all.getValue("Film Two"), "allow" to JSONObject.NULL); assertFalse(kid().getBoolean("some"))
+            tv("/restore", of("setup" to file))
+            until("as it was") { kid().let { x -> x.getBoolean("some") && x.list("lists").filter { it.getBoolean("on") }.map { it.getString("name") } == listOf("UK") && names(x.list("own")).toSet() == setOf("Film Two", "Channel 4") } }
+        } finally { person(null) }
     }
 
     @Test fun `a backup without logins asks for them, and one with them doesn't`() {

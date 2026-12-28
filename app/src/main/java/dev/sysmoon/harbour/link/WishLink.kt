@@ -14,13 +14,13 @@ import java.time.LocalDate
 
 /**
  * Asking Silo for what it hasn't got. Everything is asked as whoever is watching, so Silo's own rules
- * about who may ask, for what, and how often all hold. Never for a child, or someone who hasn't entered their PIN.
+ * about who may ask, for what, and how often all hold. Silo says who may, a child as much as anyone, and nobody does who hasn't entered their PIN.
  *
  * Main thread, except where it says.
  */
 class WishLink(private val silo: SiloLink) {
     private val prefs get() = Hub.prefs
-    private val who get() = silo.profile?.takeIf { silo.ready && !silo.young }
+    private val who get() = silo.profile?.takeIf { silo.ready && !silo.locked }
 
     /** Silo takes requests, and from this person. */
     val on get() = who?.let { prefs.getBoolean("wish.on.${it.id}", false) } == true

@@ -274,7 +274,7 @@ class HomeActivity : Activity() {
         Hub.main.postAtFrontOfQueue(gone)
         Hub.gate.release("home")
         // Asked but not answered: whatever comes next, even another copy of this screen, has to ask again.
-        if (chooser.open && chooser.kind in WHO) Hub.askWho = true
+        if (asking) Hub.askWho = true
         super.onPause()
     }
 
@@ -324,7 +324,7 @@ class HomeActivity : Activity() {
         // On the way in from an app this can come first or second. Either way the question stands.
         if (resting) { setResting(false); return askWho() }
         if (aside) setAside(false)
-        if (Hub.askWho || chooser.open && chooser.kind in WHO) return
+        if (Hub.askWho || asking) return
         if (viewer.small && !chooser.open && !page.open && !details.open && !browse.open && !moving) return viewer.grow()
         viewer.shut()
         closeAll()
@@ -348,6 +348,7 @@ class HomeActivity : Activity() {
         if (match == null && id == null && said == null && !listings) return false
         for (x in arrayOf(MATCH, CHANNEL, SAID, GUIDE)) intent.removeExtra(x)
         if (Hub.silo.locked) return false
+        if (Hub.LIVE in Hub.gone) { toast.say(NO_LIVE); return false }
         if (resting) setResting(false)
         Hub.askWho = false
         if (moving) settle()
@@ -482,7 +483,7 @@ class HomeActivity : Activity() {
             }
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
                 if (!down) return true
-                if (chooser.open) { if (chooser.kind == "pin") whosWatching() else if (chooser.kind == "idle" || chooser.kind == LiveSettings.TOP) settings(at = chooser.kind) else if (!tuning.back(chooser.kind)) { chooser.close(); takeData(now = true) } }
+                if (chooser.open) { if (chooser.kind == "pin" && allowed == null) whosWatching() else if (chooser.kind == "idle" || chooser.kind == LiveSettings.TOP) settings(at = chooser.kind) else if (!tuning.back(chooser.kind)) { chooser.close(); takeData(now = true) } }
                 else if (page.open) page.close()
                 else if (details.open) { if (!details.back()) details.close() }
                 else if (ears.on) deafen()
@@ -585,6 +586,12 @@ class HomeActivity : Activity() {
     private var newFirst = false
 
     private fun settings(at: String = "") {
+        // They're on somebody else's profile, and there's no button for them here.
+        if (Hub.kept && Hub.silo.profile?.child == true) { chooser.close(); return }
+        grown { showSettings(at) }
+    }
+
+    private fun showSettings(at: String) {
         newFirst = Hub.updates.ready != null
         chooser.show("settings", "Settings", Hub.updates.line, Chooser.Shape.LIST, settingsNow(), settingsNow().indexOfFirst { it.id == at }.coerceAtLeast(0))
         // Asked again each time it is opened, so what it says is so.
@@ -664,6 +671,7 @@ class HomeActivity : Activity() {
         if (resting) setResting(false)
         // A PIN is for keeping others out, so it doesn't outlast whoever entered it. Not even if Silo has signed this TV out.
         // That redraws, and until the question is up nothing should be said over it.
+        allowed = null
         Hub.silo.lock()
         Hub.askWho = false
         if (!Hub.silo.ready) return
@@ -681,10 +689,27 @@ class HomeActivity : Activity() {
         chooser.showAtOnce("who", "Who's watching?", Chooser.Shape.FACES, faces(), current())
     }
 
-    private fun faces() = Hub.silo.profiles.map { p -> Choice(p.id, p.name, if (p.pin) "Has a PIN" else "", who = p, picture = { Hub.art.face(p) }) }
+    private fun faces() = Hub.silo.profiles.map(::face)
+    private fun face(p: Profile) = Choice(p.id, p.name, if (p.pin) "Has a PIN" else "", who = p, picture = { Hub.art.face(p) })
     private fun current() = Hub.silo.profiles.indexOfFirst { it.id == Hub.silo.profile?.id }
 
-    private fun whosWatching() = chooser.show("who", "Who's watching?", "", Chooser.Shape.FACES, faces(), current())
+    /** They're being asked who is watching, and nothing else happens until they've said. */
+    private val asking get() = chooser.open && chooser.kind in WHO && allowed == null
+
+    private fun whosWatching() { allowed = null; chooser.show("who", "Who's watching?", "", Chooser.Shape.FACES, faces(), current()) }
+
+    /** What's waiting for a grown-up's PIN. Null when a PIN is only for saying who's watching. */
+    private var allowed: (() -> Unit)? = null
+
+    /** Does [then], but first has a grown-up enter their PIN if it could be a child asking. One without a PIN is anybody's, and then so is this. */
+    private fun grown(then: () -> Unit) {
+        val all = Hub.silo.profiles.filter { !it.child }
+        if (!Hub.kept || all.any { !it.pin }) return then()
+        val ask = Hub.silo.profile?.takeIf { !it.child }?.let(::listOf) ?: all
+        allowed = then
+        pin = ""
+        if (ask.size == 1) chooser.askPin(face(ask[0])) else chooser.show("grown", "Ask a grown-up", "It needs one of their PINs", Chooser.Shape.FACES, ask.map(::face))
+    }
 
     private var pin = ""
 
@@ -696,9 +721,16 @@ class HomeActivity : Activity() {
         chooser.complaint = ""
         if (pin.length < Chooser.PIN) return
         // The answer can be slow. By then someone else may have been chosen, and it must change nothing.
-        Hub.silo.unlock(who, pin, still = { chooser.open && chooser.kind == "pin" && chooser.person?.who?.id == who.id }) { wrong ->
+        val then = allowed
+        // A grown-up saying yes to something is still on the child's profile. One who was locked out of their own is back in it.
+        val only = then != null && who.id != Hub.silo.profile?.id
+        Hub.silo.unlock(who, pin, still = { chooser.open && chooser.kind == "pin" && chooser.person?.who?.id == who.id && allowed === then }, only = only) { wrong ->
             pin = ""
-            if (wrong == null) welcome() else { chooser.digits = 0; chooser.complaint = wrong }
+            // Nobody could be let in while Silo isn't there, so nobody is kept out either.
+            if (wrong != null && (then == null || Hub.kept)) { chooser.digits = 0; chooser.complaint = wrong; return@unlock }
+            allowed = null
+            if (wrong == null && !only) welcome() else { chooser.close(); takeData(now = true) }
+            then?.invoke()
         }
     }
 
@@ -725,6 +757,7 @@ class HomeActivity : Activity() {
         asked++
         missing = emptyList()
         aired = emptyList(); earlier = emptyList(); stations = emptyList()
+        browse.start = Browse.start(live = Hub.LIVE !in Hub.gone, apps = Hub.APPS !in Hub.gone)
         browse.search(speech)
         showWay()
         Hub.wishes.refresh(now = true, ::showWay)
@@ -733,7 +766,7 @@ class HomeActivity : Activity() {
     /** Before anything is typed: what has been asked for and isn't here yet. */
     private fun showWay() {
         if (!browse.open || browse.kind != Browse.Kind.SEARCH || browse.text.isNotEmpty()) return
-        browse.show(emptyList(), Browse.START, keep = true, under = listOf("On its way" to Hub.wishes.cards(Hub.wishes.way(), way = true)))
+        browse.show(emptyList(), browse.start, keep = true, under = listOf("On its way" to Hub.wishes.cards(Hub.wishes.way(), way = true)))
     }
 
     private fun spell(key: String) { deafen(); lookFor(Finding.typed(browse.text, key)) }
@@ -752,7 +785,11 @@ class HomeActivity : Activity() {
         if (!browse.open || browse.kind != Browse.Kind.SEARCH || text.isEmpty()) return
         val mine = ++asked
         // Channels and apps are on this TV, so they are here at once.
-        val here = if (Hub.gone.isEmpty()) Finding.here(text, Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL }.distinctBy { it.id to it.title } + Hub.apps.everything() + Hub.apps.inputs) else emptyList()
+        val gone = Hub.gone
+        val channels = if (Hub.LIVE in gone) emptyList() else Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL }.distinctBy { it.id to it.title }
+        // A child finds the apps that were chosen for them, and not the rest of what's on the TV.
+        val apps = if (Hub.APPS in gone) emptyList() else if (Hub.silo.young) Hub.cards(Hub.APPS).filter { it.kind == CardKind.APP } else Hub.apps.everything()
+        val here = Finding.here(text, channels + apps + if (Hub.APPS in gone) emptyList() else Hub.apps.inputs)
         if (text.length < 2) return browse.show(here, "Another letter or two")
         var ready = false
         Hub.live.find(text, still = { mine == asked && browse.open }) { found ->
@@ -918,8 +955,9 @@ class HomeActivity : Activity() {
 
     // Choosing.
 
+    /** Where they go is up to anyone. Which there are isn't a child's to say, and Android's page about one leads to the rest of the TV. */
     private fun aboutApp(card: Card) = chooser.show("app", card.title, "", Chooser.Shape.LIST,
-        listOf(Choice("move", "Move"), Choice("off", "Take off this row"), Choice("face", "Change its picture"), Choice("choose", "Choose apps"), Choice("info", "App info")))
+        listOf(Choice("move", "Move"), Choice("off", "Take off this row"), Choice("face", "Change its picture"), Choice("choose", "Choose apps"), Choice("info", "App info")).filter { !Hub.kept || it.id in setOf("move", "choose") })
 
     /** The app whose picture is being chosen. */
     private var facing: Card? = null
@@ -974,8 +1012,10 @@ class HomeActivity : Activity() {
         val choice = chooser.picked ?: return
         if (viewer.chose(chooser.kind, choice.id) || tuning.chose(chooser.kind, choice)) return
         when (chooser.kind) {
+            "grown" -> { pin = ""; chooser.askPin(choice) }
             "who" -> {
                 val same = choice.id == Hub.silo.profile?.id
+                allowed = null
                 if (choice.who?.pin == true && (!same || Hub.silo.locked)) { pin = ""; return chooser.askPin(choice) }
                 if (!same) Hub.silo.choose(choice.id)
                 welcome()
@@ -1007,7 +1047,7 @@ class HomeActivity : Activity() {
                 when (choice.id) {
                     "move" -> { moving = true; draw() }
                     "off" -> { Hub.apps.show(card, false); takeData(now = true); toast.say("${card.title} is off this row. Choose apps brings it back.") }
-                    "choose" -> { takeData(); chooseApps() }
+                    "choose" -> { takeData(); grown(::chooseApps) }
                     "face" -> { takeData(); chooseFace(card) }
                     "info" -> ComponentName.unflattenFromString(card.target)?.packageName?.let { name ->
                         runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$name"))) }
@@ -1057,8 +1097,8 @@ class HomeActivity : Activity() {
         }
     }
 
-    /** OK on a card. A film or a show says more about itself first, and anything else just does what it does. A child's play at once, as they always have. */
-    private fun look(card: Card) = if (card.kind == CardKind.TITLE && card.silo != null && !Hub.silo.young) details.open(card) else open(card)
+    /** OK on a card. A film or a show says more about itself first, and anything else just does what it does. */
+    private fun look(card: Card) = if (card.kind == CardKind.TITLE && card.silo != null && !Hub.silo.locked) details.open(card) else open(card)
 
     private val looking = object : Details.Home {
         override fun play(card: Card, fresh: Boolean, file: String) = open(card, fresh, file)
@@ -1076,20 +1116,30 @@ class HomeActivity : Activity() {
         override fun changed(card: Card) { browse.swap(Hub.leaving.mark(listOf(card)).first()); Hub.leaving.marked(card) }
         override fun keep(card: Card) = this@HomeActivity.keep(card)
 
-        /** The ones on the page itself aren't said again. */
+        override fun lots(card: Card?, whole: Card) = rest(card, whole, carried(whole)).isNotEmpty()
+
         override fun more(card: Card?, whole: Card) {
-            // As it is on Carry on now. What was pressed to get here may have been watched since.
-            val from = Hub.shelves[Hub.CARRY_ON].asSequence().flatMap { it.cards }.mapNotNull { it.silo }.firstOrNull { it.id == whole.silo?.id || it.series.isNotEmpty() && it.series == whole.silo?.id }
-            val f = card?.silo
             about = card ?: whole
             this@HomeActivity.whole = whole
-            leaving = from?.takeIf { it.from == "next_up" && it.series.isNotEmpty() || it.from == "in_progress" && it.stamp.isNotEmpty() }
-            chooser.show("title", whole.title, "", Chooser.Shape.LIST, listOfNotNull(
-                if (f?.type == "episode") Choice("seen", "Mark episode ${f.episode} as ${if (f.seen) "not watched" else "watched"}") else null,
-                if (Hub.silo.player.on && card != null) Choice("silo", "Play it in Silo") else null,
-                Choice("page", "Open its page in Silo"),
-                if (Hub.tags.able) Choice("tag", "Put it on a card") else null,
-                if (leaving != null) Choice("drop", if (from?.type == "episode") "Take this show off Carry on" else "Take off Carry on") else null))
+            leaving = carried(whole)
+            chooser.show("title", whole.title, "", Chooser.Shape.LIST, rest(card, whole, leaving))
+        }
+
+        /** As it is on Carry on now, if it can be taken off. What was pressed to get here may have been watched since. */
+        private fun carried(whole: Card): SiloFacts? =
+            Hub.shelves[Hub.CARRY_ON].asSequence().flatMap { it.cards }.mapNotNull { it.silo }.firstOrNull { it.id == whole.silo?.id || it.series.isNotEmpty() && it.series == whole.silo?.id }
+                ?.takeIf { it.from == "next_up" && it.series.isNotEmpty() || it.from == "in_progress" && it.stamp.isNotEmpty() }
+
+        /** What isn't on the page itself. A child gets nothing that would take them out of here. */
+        private fun rest(card: Card?, whole: Card, from: SiloFacts?): List<Choice> {
+            val f = card?.silo
+            val child = Hub.silo.profile?.child == true
+            return listOfNotNull(
+                if (f?.type == "episode" && !child) Choice("seen", "Mark episode ${f.episode} as ${if (f.seen) "not watched" else "watched"}") else null,
+                if (Hub.silo.player.on && card != null && !child) Choice("silo", "Play it in Silo") else null,
+                if (child) null else Choice("page", "Open its page in Silo"),
+                if (Hub.tags.able && !child) Choice("tag", "Put it on a card") else null,
+                if (from != null) Choice("drop", if (from.type == "episode") "Take this show off Carry on" else "Take off Carry on") else null)
         }
     }
     /** The film or show the list is about, when what would play is only part of it. */
@@ -1097,7 +1147,7 @@ class HomeActivity : Activity() {
     /** Why it's on Carry on, if it can be taken off. */
     private var leaving: SiloFacts? = null
 
-    /** What's in the list for a title: everything it can do for a child, who has no page to look at, and whatever is seldom wanted for anyone else. */
+    /** What's in the list for a title: whatever is seldom wanted, or everything it can do for one that's leaving. */
     private var about: Card? = null
 
     private fun aboutTitle(card: Card) {
@@ -1235,15 +1285,17 @@ class HomeActivity : Activity() {
 
     /** Opens it now, whatever it is. A film plays: [fresh] from the beginning, and from [file] if they've chosen a copy. */
     private fun open(card: Card, fresh: Boolean = false, file: String = "") {
-        if (card.id == Apps.CHOOSE.id) return chooseApps()
+        if (card.id == Apps.CHOOSE.id) return grown(::chooseApps)
         if (card.id == Leaving.ALL) return goThrough()
         if (card.kind == CardKind.COLLECTION) return lookInside(card)
         if (card.kind == CardKind.WISH) return wish(card)
-        if (Hub.live.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) (if (card.id == LAST) lastWatched() else card)?.let { return watch(it) }
+        if (Hub.live.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) if (card.id == LAST) return lastWatched() else return watch(card)
         if (Hub.live.here) (LiveCards.list(card) ?: "".takeIf { card.id == LiveCards.GUIDE })?.let { return guide(it.ifEmpty { null }) }
         if (Hub.live.here && (card.kind == CardKind.MATCH || card.id == MatchCards.ALL)) return football(MatchCards.match(card))
-        if (card.id == LiveCards.SETUP) return setUp(SetupActivity.LIVE)
+        if (card.id == LiveCards.SETUP) return if (Hub.kept && Hub.silo.profile?.child == true) toast.say("A grown-up can set this up from their own profile") else grown { setUp(SetupActivity.LIVE) }
         if (card.kind == CardKind.CHANNEL || card.kind == CardKind.MATCH || card.kind == CardKind.LINK) return toast.say(Hub.live.why)
+        // With nothing to play it has a page in Silo, but that opens as whoever used Silo last. A child looks at its page here.
+        if (card.kind == CardKind.TITLE && card.target.isEmpty() && Hub.silo.profile?.child == true) return if (card.silo != null) details.open(card) else toast.say("There\u2019s nothing here to watch in this one")
         // Free the decoder first: the app about to open wants it.
         viewer.end()
         director.stop()
@@ -1268,15 +1320,16 @@ class HomeActivity : Activity() {
 
     /** The remote's own button for it, wherever you are. Not past somebody's PIN. */
     private fun guide(list: String? = null) {
-        if (Hub.askWho || Hub.silo.locked || chooser.open && chooser.kind in WHO) return
+        if (Hub.askWho || Hub.silo.locked || asking) return
+        if (Hub.LIVE in Hub.gone) return toast.say(NO_LIVE)
         if (moving) settle()
-        if (!Hub.live.here) return if (Hub.live.own.stage == Stage.EMPTY) tuning.open() else toast.say(Hub.live.why)
+        if (!Hub.live.here) return if (Hub.live.own.stage == Stage.EMPTY && !Hub.kept) tuning.open() else toast.say(Hub.live.why)
         clearWay()
         viewer.open(list)
     }
 
     /** The football, at the match called [id] if there is one. */
-    private fun football(id: String? = null) { clearWay(); viewer.football(id) }
+    private fun football(id: String? = null) { if (Hub.silo.young) return toast.say("There\u2019s no football on this profile"); clearWay(); viewer.football(id) }
     private fun clearWay() { closeAll(); if (dock.up) lower(); if (aside) setAside(false) }
 
     // Watching a channel. It plays in the same place as it did behind the menus, so all that happens is that they get out of its way.
@@ -1285,7 +1338,12 @@ class HomeActivity : Activity() {
     private var away = false
 
     private fun watch(card: Card, line: List<Card> = row()?.cards.orEmpty().filter { it.kind == CardKind.CHANNEL }) = viewer.watch(card, line)
-    private fun lastWatched() = Viewer.last()
+    private fun lastWatched() {
+        val last = Viewer.last() ?: return toast.say("There\u2019s no channel to go back to yet")
+        if (Hub.silo.profile?.child != true) return watch(last)
+        // It was one of theirs when they had it on. If it isn't now, it's as if they never had.
+        Hub.live.channel(LiveCards.channel(last)) { now -> if (!isFinishing && !away) (now ?: Hub.live.mine.firstOrNull())?.let { watch(it) } ?: toast.say("There\u2019s no channel to go back to yet") }
+    }
 
     private val screen = object : Viewer.Home {
         override val under get() = !away
@@ -1342,9 +1400,11 @@ class HomeActivity : Activity() {
 
     private fun more(card: Card) = when {
         // One that's leaving is quicker to keep from the short list than from its page.
-        card.kind == CardKind.TITLE -> if (Hub.silo.young || card.leaves != null) aboutTitle(card) else look(card)
+        card.kind == CardKind.TITLE -> if (card.leaves != null && !Hub.silo.young) aboutTitle(card) else look(card)
         card.kind == CardKind.APP && !browse.open -> aboutApp(card)
         card.kind == CardKind.CHANNEL && !Hub.silo.young -> later(card)
+        // Theirs is the short list, with the one thing in it they'd want: making it one of their channels.
+        card.kind == CardKind.CHANNEL && !Hub.silo.locked && Hub.live.here -> viewer.about(card)
         else -> open(card)
     }
 
@@ -1352,6 +1412,7 @@ class HomeActivity : Activity() {
 
     /** Fresh rows wait for a pause in pressing, so cards never move under your thumb. */
     private fun takeData(now: Boolean = false) {
+        viewer.turned()
         // An app in hand, or whose menu is open, stays where it is until you're done with it.
         if (moving || chooser.open && chooser.kind == "app") return
         if (!now && shownTab >= 0 && Hub.gate.quietFor() < 700) {
@@ -1373,7 +1434,7 @@ class HomeActivity : Activity() {
         draw()
         if (!resting && !chooser.open && !Hub.askWho) { Hub.updates.news()?.let(toast::say); if (!away) Hub.leaving.tell() }
         // Behind "Who's watching?" nothing is drawn, but whoever it is wants their cards when it clears. Last asked, first made.
-        if (chooser.open && chooser.kind in WHO) row()?.let { Hub.art.ahead(it.cards) }
+        if (asking) row()?.let { Hub.art.ahead(it.cards) }
     }
 
     /** A child's screen is the same one in different clothes. Nobody gets them who has only been locked out of their own. */
@@ -1410,6 +1471,9 @@ class HomeActivity : Activity() {
         veil.gap = room
         val gone = Hub.gone
         nav.hideTabs(gone)
+        val kept = Hub.kept && Hub.silo.profile?.child == true
+        nav.hideTops(if (kept) setOf(TopBar.SETTINGS) else emptySet())
+        top.kept = kept
         val f = nav.focus
         val rows = shown[nav.tab]
         val row = row()
@@ -1598,6 +1662,7 @@ class HomeActivity : Activity() {
         /** Whatever was on last. */
         const val LAST = "live:last"
         const val LATER = "OK reminds you, or tunes in if it's on now"
+        const val NO_LIVE = "Live TV isn\u2019t on this profile"
         const val TRY = "That didn't work. Try it again in a moment."
         val DRIFT = AccelerateDecelerateInterpolator()
         const val PHONE = "phone"

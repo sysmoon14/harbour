@@ -17,6 +17,7 @@ import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Station
 import dev.sysmoon.harbour.link.Fixtures
 import dev.sysmoon.harbour.link.Listings
+import dev.sysmoon.harbour.link.LiveLink
 import dev.sysmoon.harbour.tv.home.Payloads
 import dev.sysmoon.harbour.play.Lines
 import dev.sysmoon.harbour.play.Panel
@@ -90,6 +91,26 @@ class Viewer(private val home: Home, private val director: Director, private val
     private var before: Card? = null
     /** The channels up and down go through. Null is those of the guide's list, wherever that is. */
     private var dial: List<Card>? = null
+    /** Whose they are. */
+    private var whose = Hub.silo.profile?.id
+    private val child get() = Hub.silo.profile?.child == true
+
+    /** If somebody else is watching now, where the last person had been is no use to them. A child doesn't get what they had on, either. */
+    fun turned() {
+        val now = Hub.silo.profile?.id
+        if (now == whose) return
+        whose = now
+        before = null
+        dial = null
+        if (child) leave(quietly = true)
+    }
+
+    /** What's on may have stopped being one of a child's channels. */
+    private fun rightful() {
+        val c = on?.takeIf { child } ?: return
+        Hub.live.channel(LiveCards.channel(c)) { if (it == null && child && on?.id == c.id) stop() }
+    }
+
     /** It's from a match's list of channels, so Back is to that. */
     private var fromMatch = false
 
@@ -307,7 +328,7 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     private fun keep(card: Card) {
         desk.meet(LiveCards.channel(card))
-        Hub.prefs.edit().putString(LAST, Card.json(listOf(card))).apply()
+        Hub.prefs.edit().putString(kept, Card.json(listOf(card))).apply()
         Hub.main.removeCallbacks(seen)
         Hub.main.postDelayed(seen, SEEN_MS)
     }
@@ -565,9 +586,9 @@ class Viewer(private val home: Home, private val director: Director, private val
             if ((clip?.sounds?.size ?: 0) > 1) Choice("sound", "Sound", clip?.sounds?.firstOrNull { it.on }?.name.orEmpty()) else null,
             Choice("picture", "Picture", backdrop.how.label),
             Choice("sleep", "Sleep timer", if (bedtime == 0L) "Off" else "${(bedtime - SystemClock.elapsedRealtime() + 59_999) / 60_000} min left"),
-            Choice("streams", "Streams"),
+            if (child) null else Choice("streams", "Streams"),
             station(c)?.let { Choice("star", if (it.star) "Take off your channels" else "Add to your channels") },
-            Choice("facts", if (typed.facts.isEmpty()) "Picture details" else "Hide picture details"),
+            if (child) null else Choice("facts", if (typed.facts.isEmpty()) "Picture details" else "Hide picture details"),
             Choice("stop", "Stop watching"))
     }
 
@@ -642,6 +663,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     /** Does what a button in Home Assistant says, or a remote on a phone. False when there's nothing on for it to be about. */
     private fun asked(what: String, how: String): Boolean {
         val c = on ?: return false
+        if (what == LiveLink.MINE) { rightful(); return true }
         lasting()
         unaim()
         // What's changed is looked at, so it has the screen again.
@@ -867,7 +889,8 @@ class Viewer(private val home: Home, private val director: Director, private val
         Choice("star", if (s.star) "Take off your channels" else "Add to your channels"),
         if (evenings.isEmpty()) null else Choice("evening", "Go to an evening"),
         if (found.size > 1) Choice("streams", "Choose its stream", found.firstOrNull { it.picked }?.let { "Your pick" } ?: "The best of ${found.size}") else null,
-        Choice("hide", "Hide this channel")) }.orEmpty()
+        // That's from everybody, so it's not a child's to do.
+        if (child) null else Choice("hide", "Hide this channel")) }.orEmpty()
 
     private fun sources() {
         home.choose("sources", Listings.SOURCES.name, "Exactly as they come from your provider", listOf(Choice("wait", "One moment")))
@@ -924,6 +947,8 @@ class Viewer(private val home: Home, private val director: Director, private val
             KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_LAST_CHANNEL, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_GUIDE,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_NEXT)
 
-        fun last(): Card? = Hub.prefs.getString(LAST, null)?.let { runCatching { Card.list(it).firstOrNull() }.getOrNull() } ?: Hub.live.mine.firstOrNull()
+        /** A child has their own. */
+        private val kept get() = Hub.silo.profile?.takeIf { it.child }?.let { "$LAST.${it.id}" } ?: LAST
+        fun last(): Card? = Hub.prefs.getString(kept, null)?.let { runCatching { Card.list(it).firstOrNull() }.getOrNull() } ?: Hub.live.mine.firstOrNull()
     }
 }

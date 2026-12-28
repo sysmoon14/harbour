@@ -68,7 +68,9 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     }
 
     fun collection(name: String, about: String) = begin(Kind.COLLECTION, name, Finder(emptyList(), 1, 5), about)
-    fun search(speech: Boolean) = begin(Kind.SEARCH, "", Finder(Finding.keys + if (speech) listOf(Finding.SPEAK) else emptyList(), 6, 3, wideFrom = Finding.WIDE), START)
+    /** What it says before anything is typed: see [Companion.start]. */
+    var start = START
+    fun search(speech: Boolean) = begin(Kind.SEARCH, "", Finder(Finding.keys + if (speech) listOf(Finding.SPEAK) else emptyList(), 6, 3, wideFrom = Finding.WIDE), start)
 
     fun icons() = begin(Kind.ICONS, "", Finder(Finding.keys, 6, 3, wideFrom = Finding.WIDE), "")
 
@@ -100,7 +102,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     fun loud(level: Float) = loud.to(level)
 
     /** What has been typed so far. */
-    fun type(next: String) { text = next; if (next.isBlank() && kind == Kind.SEARCH) note = START; invalidate() }
+    fun type(next: String) { text = next; if (next.isBlank() && kind == Kind.SEARCH) note = start; invalidate() }
 
     /** [keep] when these are the same results with something changed about them: the highlight stays on the one it was on. Others go [under] them, by name. */
     fun show(next: List<Card>, about: String, keep: Boolean = false, under: List<Pair<String, List<Card>>> = emptyList()) {
@@ -242,6 +244,8 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         private const val STEP = CardArt.W + 24f
         private const val KEY = 98f
         private const val TALL = 84f
-        const val START = "Films and shows on Silo, your channels and your apps"
+        private const val START = "Films and shows on Silo"
+        /** What a search looks through, for whoever is watching. */
+        fun start(live: Boolean, apps: Boolean) = START + if (live && apps) ", your channels and your apps" else if (live) " and your channels" else if (apps) " and your apps" else ""
     }
 }
