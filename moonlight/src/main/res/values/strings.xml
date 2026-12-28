@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="error_usb_prohibited">This TV doesn\'t let apps use what\'s plugged into it</string>
+    <string name="perf_overlay_streamdetails">%1$s at %2$.0f frames a second</string>
+    <string name="perf_overlay_decoder">Decoder: %1$s</string>
+    <string name="perf_overlay_incomingfps">Arriving: %1$.1f a second</string>
+    <string name="perf_overlay_renderingfps">Shown: %1$.1f a second</string>
+    <string name="perf_overlay_hostprocessinglatency">PC: %3$.1f ms (%1$.1f to %2$.1f)</string>
+    <string name="perf_overlay_netdrops">Lost on the way: %1$.2f%%</string>
+    <string name="perf_overlay_netlatency">Network: %1$d ms (give or take %2$d)</string>
+    <string name="perf_overlay_dectime">Decoding: %1$.1f ms</string>
+</resources>

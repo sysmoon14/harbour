@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "Harbour"
-include(":core", ":tv", ":app")
+include(":core", ":tv", ":moonlight", ":app")

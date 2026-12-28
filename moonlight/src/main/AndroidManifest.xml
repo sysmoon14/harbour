@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <!-- Controllers on a cable that this TV has no driver for. It does its work beside the game. -->
+    <application>
+        <service android:name="com.limelight.binding.input.driver.UsbDriverService" android:exported="false" android:process=":game" />
+    </application>
+</manifest>

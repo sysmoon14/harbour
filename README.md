@@ -469,3 +469,9 @@ gradle :core:test :app:testDebugUnitTest :app:assembleRelease
 Raise `versionName` and `versionCode` in `app/build.gradle.kts` and add the version to `CHANGES.md`. When that reaches `main` and the tests pass, GitHub publishes it as a pre-release, which only TVs that asked for new versions first are offered. Once you're happy with it there, edit the release on GitHub and untick **Set as a pre-release**: every TV is then offered that same build.
 
 Every build must be signed with the same key to install over the last. The key isn't in the repository. GitHub Actions reads it from the `HARBOUR_KEYSTORE` secret (the keystore file in base64), and a build without it uses your own debug key.
+
+## Licence
+
+Harbour is free software, under the [GNU General Public License version 3](LICENSE). Anyone can use it, change it and pass it
+on, as long as whoever they pass it to gets the source and the same rights. Its game streaming is
+[Moonlight](https://moonlight-stream.org)'s, which is why: see [moonlight/README.md](moonlight/README.md).
