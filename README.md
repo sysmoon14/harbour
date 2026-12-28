@@ -353,6 +353,8 @@ Only a TV that's paired with the PC is told any of this.
 
 If the PC is asleep, OK wakes it. That needs the PC to allow waking over the network, and works best if its address never changes: reserve one for it on your router.
 
+It's best to have the PC and the TV on the same network. If your router keeps them on separate ones (VLANs), Harbour can't find the PC by itself, so type its address on the phone page. Waking may then only work for a few minutes after the PC goes to sleep, until the router forgets where it is.
+
 ### Controllers
 
 Pair them with the TV in its own settings, under Remotes and accessories.
