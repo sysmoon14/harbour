@@ -1,5 +1,11 @@
 # Changes
 
+## 0.19.1: Live TV that comes back in step
+
+- Live TV that loses its connection now starts again cleanly, with sound and picture together. Before, it could jerk with the sound out of step until you left the channel.
+- Harbour plays what it has in hand first, then holds the last picture for a moment while the channel starts again. The sound and subtitles you picked stay picked.
+- If a channel keeps stopping, Harbour moves to a backup stream.
+
 ## 0.19.0: Games from your PC
 
 **Play your PC's games on the TV**
