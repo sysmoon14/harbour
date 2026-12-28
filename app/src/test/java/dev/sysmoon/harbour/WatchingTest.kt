@@ -8,6 +8,7 @@ import android.view.SurfaceHolder
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.media3.common.TrackSelectionParameters
 import dev.sysmoon.harbour.bg.Backdrop
 import dev.sysmoon.harbour.bg.Clip
 import dev.sysmoon.harbour.bg.Live
@@ -76,6 +77,8 @@ class WatchingTest {
         override fun seek(to: Long) { sought += to; at = to }
         var heard = ""
         override fun hear(track: String) { heard = track }
+        override var picks: TrackSelectionParameters? = null
+        override fun keep(picks: TrackSelectionParameters) { this.picks = picks }
         override val sounds = listOf(Track("0/0", "English \u00b7 stereo", true), Track("1/0", "English \u00b7 describes the picture", false))
         override val signal get() = Signal(lines * 16 / 9, lines, 50f, 8_200, picture = "H.264", sound = "Dolby Digital", speakers = 6)
         override fun carryOn() { nudged++ }
@@ -923,6 +926,31 @@ class WatchingTest {
         until("and it's remembered") { turnedDown.toList() == listOf("bbc1-1") }
         assertTrue(played[2].loud)
         assertEquals(View.INVISIBLE, menus.visibility)
+    }
+
+    @Test fun `started again, it still has the subtitles they picked, and another channel doesn't`() {
+        watching()
+        val picks = TrackSelectionParameters.Builder().setPreferredTextLanguage("en").build()
+        played[0].picks = picks
+        played[0].trouble(Snag.DROPPED); until("the same one again", 100) { played.size == 2 }
+        assertEquals("bbc1-1", played[1].stream.id); assertTrue(picks === played[1].picks)
+        played[1].picture(); key(KeyEvent.KEYCODE_CHANNEL_UP); until("the next", 50) { played.size == 3 }; assertNull(played[2].picks)
+        played[2].picture(); key(KeyEvent.KEYCODE_CHANNEL_DOWN); until("and back", 50) { played.size == 4 }; assertEquals("bbc1-1", played[3].stream.id); assertNull("they left it", played[3].picks)
+    }
+
+    @Test fun `one that keeps stopping gives way to another, even if it plays well in between`() {
+        watching()
+        repeat(2) { i ->
+            pass(40_000); played[i].trouble(Snag.DROPPED)
+            until("the same one again", 100) { played.size == i + 2 }; assertEquals("bbc1-1", played[i + 1].stream.id)
+            played[i + 1].picture()
+        }
+        pass(40_000); played[2].trouble(Snag.DROPPED)
+        until("the other", 100) { played.size == 4 }; assertEquals("bbc1-2", played[3].stream.id)
+        assertTrue("it isn't held against the stream", turnedDown.isEmpty())
+        // Now and then is only bad luck.
+        played[3].picture(); pass(40_000); played[3].trouble(Snag.DROPPED)
+        until("that one again", 100) { played.size == 5 }; assertEquals("bbc1-2", played[4].stream.id)
     }
 
     /** Three streams, two of them 4K, with the best of them on. */

@@ -13,6 +13,8 @@ class KeepingTest {
         assertTrue(k.after(Snag.DROPPED)!!.other)
         k.steady()
         assertFalse("after a good spell it's a new problem", k.after(Snag.DROPPED)!!.other)
+        k.steady()
+        assertTrue("unless there have been a lot of those", k.after(Snag.DROPPED, often = true)!!.other)
     }
 
     @Test fun `each stream has its turn, twice round, and that's that`() {
