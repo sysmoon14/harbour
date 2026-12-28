@@ -21,9 +21,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -41,11 +38,9 @@ class BridgeTest {
     private val heard = CopyOnWriteArrayList<Pair<String, String>>()
     private val scope = CoroutineScope(Dispatchers.Default)
 
-    private class Me(@Volatile var me: Known? = null, override val name: String = "Snug TV", override val was: String? = null) : Self {
-        @Volatile var free = true
+    private class Me(@Volatile var me: Known? = null, override val name: String = "Snug TV") : Self {
         override suspend fun kept() = me
         override suspend fun keep(me: Known) { this.me = me }
-        override suspend fun alone() = free
     }
 
     private fun until(what: String, ok: () -> Boolean) { repeat(800) { if (ok()) return; Thread.sleep(10) }; throw AssertionError("Never happened: $what. $heard") }
@@ -57,7 +52,7 @@ class BridgeTest {
     private val bbc = ChannelEntity(id = "b1", sourceId = 1, name = "BBC One", streamUrl = "http://x/1", position = 1, number = null, tvgId = "BBCOne.uk", logo = "http://x/bbc.png", groupTitle = "UK", favourite = true)
     private val spare = bbc.copy(id = "b2", name = "BBC One FHD", primaryId = "b1")
 
-    /** All that Ferry made. Any of these called something else would be made again beside the old one. */
+    /** All that there has been from the start. Any of these called something else would be made again beside the old one. */
     private val everything = setOf("sensor/state", "sensor/channel_name", "sensor/programme", "sensor/next_programme", "sensor/progress", "sensor/resolution", "sensor/bitrate", "sensor/dropped_frames", "sensor/buffer",
         "button/channel_up", "button/channel_down", "button/stop", "button/pause", "button/previous_channel", "button/live", "image/channel_logo", "number/sleep_timer", "sensor/next_reminder", "sensor/next_match",
         "update/ferry", "sensor/last_crash", "event/events", "select/channel", "select/stream")
@@ -80,7 +75,7 @@ class BridgeTest {
         until("a link") { bridge.link.value?.up == true }
         val base = "$place/${me.me!!.id}"
         until("everything") { kept["$base/availability"] == "online" && everything.all { "ha-$place/${it.replace("/", "/ferry_${me.me!!.id}/")}/config" in kept } && listOf("state", "stats", "logo", "reminders", "next_match", "update", "crash").all { "$base/$it" in kept } }
-        assertEquals("nothing but what Ferry had", everything.size, kept.keys.count { it.startsWith("ha-") })
+        assertEquals("and nothing else", everything.size, kept.keys.count { it.startsWith("ha-") })
         val state = json("ha-$place/sensor/ferry_${me.me!!.id}/state/config")
         assertEquals("sensor.snug_tv_state", state.s("default_entity_id")); assertEquals("ferry_${me.me!!.id}_state", state.s("unique_id"))
         assertEquals("Snug TV", state["device"]!!.jsonObject.s("name")); assertEquals("http://10.0.0.5:8770", state["device"]!!.jsonObject.s("configuration_url"))
@@ -111,34 +106,6 @@ class BridgeTest {
         assertEquals(4, asked.size)
         house.publish("$base/cmd/key", ""); job.cancelAndJoin()
         until("gone") { kept["$base/availability"] == "offline" }
-    }
-
-    /** What Ferry had said about a TV of its own. */
-    private suspend fun ferry(id: String, name: String) = house.publish("ha-$place/sensor/ferry_$id/state/config", """{"unique_id":"ferry_${id}_state","name":"State","device":{"identifiers":["ferry_$id"],"name":"$name"}}""")
-
-    @Test fun itIsTheOneThatFerryWas() = runBlocking {
-        ferry("aaaa1111", "Living Room TV"); ferry("bbbb2222", "Kitchen Shield")
-        val me = Me(was = "Living Room TV"); me.free = false
-        // Ferry is there, and can't be asked to leave it.
-        val old = MqttLink(cfg, "ferry-aaaa1111"); old.connect("$place/aaaa1111/availability"); old.publish("$place/aaaa1111/availability", "online")
-        val bridge = Bridge(me, Facts("0.16.0")); val job = scope.launch { bridge.run(flowOf(cfg)) }
-        until("why not") { bridge.link.value?.trouble == Bridge.BOTH }
-        assertTrue("it was left alone", old.up); assertNull(me.me)
-        old.close("$place/aaaa1111/availability")
-        until("its place") { bridge.link.value?.up == true }
-        assertEquals(Known("aaaa1111", "Living Room TV"), me.me)
-        until("the same TV") { "Harbour" in kept["ha-$place/sensor/ferry_aaaa1111/state/config"].orEmpty() }
-        assertFalse("the other isn't touched", "Harbour" in kept["ha-$place/sensor/ferry_bbbb2222/state/config"].orEmpty())
-        job.cancelAndJoin()
-    }
-
-    @Test fun somebodyElsesIsNeverTaken() = runBlocking {
-        ferry("aaaa1111", "TV"); ferry("bbbb2222", "TV"); ferry("cccc3333", "Kitchen")
-        val me = Me(was = "TV"); val bridge = Bridge(me, Facts("0.16.0")); val job = scope.launch { bridge.run(flowOf(cfg)) }
-        until("a link") { bridge.link.value?.up == true }
-        assertEquals("Snug TV", me.me!!.name); assertFalse(me.me!!.id in listOf("aaaa1111", "bbbb2222", "cccc3333"))
-        job.cancelAndJoin()
-        assertNotEquals(null, me.me)
     }
 
     @Test fun itComesBackByItself() = runBlocking {

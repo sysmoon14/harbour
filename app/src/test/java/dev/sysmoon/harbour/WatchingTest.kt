@@ -299,18 +299,9 @@ class WatchingTest {
         out(); key(back); pass(500); assertFalse(Hub.watching)
         open("ferry://last"); until("the last one", 50) { Hub.watching && banner.about == "live:film4" }
 
-        // Ferry's own addresses are Ferry's for as long as it's here.
-        val packages = org.robolectric.Shadows.shadowOf(Hub.app.packageManager)
-        val name = android.content.ComponentName(Hub.app, "dev.sysmoon.harbour.link.FerryCaller")
-        fun mine() = Hub.app.packageManager.getComponentEnabledSetting(name) == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        dev.sysmoon.harbour.link.FrontDoor.standIn(Hub.app); assertTrue(mine())
-        val ferry = android.content.pm.PackageInfo().apply { packageName = "dev.sysmoon.ferry"; applicationInfo = android.content.pm.ApplicationInfo().also { it.packageName = packageName; it.enabled = true } }
-        packages.installPackage(ferry)
-        dev.sysmoon.harbour.link.FrontDoor.standIn(Hub.app); assertFalse(mine())
-        // Switched off is as good as gone.
-        ferry.applicationInfo!!.enabled = false; packages.installPackage(ferry)
-        dev.sysmoon.harbour.link.FrontDoor.standIn(Hub.app); assertTrue(mine())
-        packages.removePackage("dev.sysmoon.ferry")
+        // And Android knows to bring them here.
+        for (i in listOf("harbour://last", "ferry://last").map { android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)) } + android.content.Intent("dev.sysmoon.ferry.action.PLAY"))
+            assertEquals("$i", dev.sysmoon.harbour.link.Caller::class.java.name, Hub.app.packageManager.resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.name)
     }
 
     @Test fun `what Home Assistant asks for is done to what's on, wherever that is`() {

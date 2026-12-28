@@ -5,16 +5,12 @@ import dev.sysmoon.harbour.tv.data.Fixture
 import dev.sysmoon.harbour.tv.data.Reminder
 import dev.sysmoon.harbour.tv.play.NowPlaying
 import dev.sysmoon.harbour.tv.play.StreamChoice
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -169,12 +165,5 @@ class Payloads internal constructor(private val me: Known, private val prefix: S
         /** Something that happens once. */
         fun event(type: String, vararg more: Pair<String, Any>) = json(mapOf("event_type" to type) + more)
         fun due(r: Reminder) = event("reminder", "title" to r.title, "channel" to r.channelName, "channel_id" to r.channelId, "start" to moment(r.start))
-
-        /** Which TV something kept by the broker is about, going by what's said of its state. Null when it isn't one. */
-        fun known(text: String): Known? = runCatching {
-            val o = Json.parseToJsonElement(text).jsonObject
-            val id = o["unique_id"]!!.jsonPrimitive.contentOrNull!!.takeIf { it.startsWith("ferry_") && it.endsWith("_state") }!!.removePrefix("ferry_").removeSuffix("_state")
-            Known(id, o["device"]!!.jsonObject["name"]!!.jsonPrimitive.contentOrNull!!).takeIf { it.id.isNotEmpty() }
-        }.getOrNull()
     }
 }

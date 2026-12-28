@@ -287,7 +287,7 @@ class SecondVersionTest {
 
     @Test fun `the first TV sends them and approves the sign-in, but keeps its own`() {
         siloWith("[]")
-        Hub.prefs.edit().putString("ha.url", "http://ha").putString("ha.token", "T").putString("ferry.token", "F").commit()
+        Hub.prefs.edit().putString("ha.url", "http://ha").putString("ha.token", "T").commit()
         var hello = ""
         val other = ServerSocket(Courier.PORT)
         val t = thread { other.accept().use { s ->
@@ -300,7 +300,7 @@ class SecondVersionTest {
         assertEquals("Copied: Home Assistant, Silo", Courier.send("127.0.0.1", key))
         t.join(); other.close()
         assertTrue("\"ha.token\":\"T\"" in hello)
-        assertFalse("its Silo and Ferry sign-ins stay put", "kitchen" in hello || "ferry" in hello)
+        assertFalse("its Silo sign-in stays put", "kitchen" in hello)
         assertEquals("""{"code":"WXYZ-9876"}""", asked.single { it.path.endsWith("/auth/device/approve") }.body)
         assertThrows(IllegalArgumentException::class.java) { Courier.send("8.8.8.8", key) }
     }

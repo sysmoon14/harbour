@@ -1,8 +1,5 @@
 package dev.sysmoon.harbour.link
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
 import dev.sysmoon.harbour.Hub
@@ -155,13 +152,7 @@ class LiveLink {
     /** There are channels to watch. */
     val here get() = pretend != null || own.ready
     /** What to say when there aren't. */
-    val why get() = own.note.ifEmpty {
-        when (own.stage) {
-            Stage.MOVING -> "Your channels are on their way across from Ferry"
-            Stage.LOADING -> "Your channels are downloading. It takes a minute or so."
-            else -> "Live TV is starting. Try again in a moment."
-        }
-    }
+    val why get() = if (own.stage == Stage.LOADING) "Your channels are downloading. It takes a minute or so." else "Live TV is starting. Try again in a moment."
     /** What's in the TV guide. */
     val guide = Listings({ telly })
     /** The football. */
@@ -282,8 +273,6 @@ class LiveLink {
     fun take() {
         if (!here || !Hub.canSay) return
         with(Hub.tuner) { from -> show(runCatching { from.take() }.getOrDefault(emptyList())) }
-        // And anything set in Ferry since, for as long as it's here. It may be slow, so it holds nothing else up.
-        if (pretend == null && Ferry.paired) Hub.background("Ferry's reminders") { show(Ferry.due().filterNot(own::brought)) }
     }
 
     private fun show(due: List<LiveCards.Bell>) {
@@ -302,11 +291,6 @@ class LiveLink {
     fun channel(id: String, found: (Card?) -> Unit) = with(Hub.tuner) { from -> val card = runCatching { from.channel(id) }.getOrNull(); Hub.main.post { found(card) } }
 
     fun wanted(said: List<String>, found: (Card?) -> Unit) = with(Hub.tuner) { from -> val card = runCatching { from.wanted(said) }.getOrNull(); Hub.main.post { found(card) } }
-
-    /** Ferry says one has come due in it. It doesn't say which, so nothing is lost by anyone hearing it, or pretending to be it. */
-    class Due : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = Hub.live.take()
-    }
 
     /** Your own channels, as they are on the home screen. Main thread. */
     val mine get() = Hub.shelves[Hub.LIVE].firstOrNull()?.cards.orEmpty().filter { it.kind == CardKind.CHANNEL }

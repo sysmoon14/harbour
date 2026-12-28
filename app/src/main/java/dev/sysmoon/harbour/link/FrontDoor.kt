@@ -2,7 +2,6 @@ package dev.sysmoon.harbour.link
 
 import android.app.Activity
 import android.app.role.RoleManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -48,16 +47,6 @@ object FrontDoor {
             is Called.Guide -> putExtra(HomeActivity.GUIDE, true)
             is Called.Football -> putExtra(HomeActivity.MATCH, what.match.orEmpty())
         }
-    }
-
-    /**
-     * Has Harbour answer to Ferry's addresses, unless Ferry is here to do it. Whatever opens those, a card or something in Home Assistant,
-     * goes on working once Ferry has gone. Not for the main thread.
-     */
-    fun standIn(context: Context) {
-        val name = ComponentName(context, "dev.sysmoon.harbour.link.FerryCaller")
-        val want = if (Ferry.installed) PackageManager.COMPONENT_ENABLED_STATE_DISABLED else PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        if (context.packageManager.getComponentEnabledSetting(name) != want) context.packageManager.setComponentEnabledSetting(name, want, PackageManager.DONT_KILL_APP)
     }
 
     /** Android's own question, whether to use Harbour. False if this TV doesn't have one. */

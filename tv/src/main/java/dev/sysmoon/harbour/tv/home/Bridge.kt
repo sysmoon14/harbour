@@ -31,7 +31,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /** What Home Assistant is told, and who does what it asks. */
 class Facts(
@@ -60,22 +59,17 @@ class Facts(
 /** Whether it's connected to Home Assistant's broker, since when, and what's wrong if it isn't. */
 data class Link(val up: Boolean, val since: Long, val trouble: String = "")
 
-/** Who this TV is to Home Assistant, and what else may already be speaking for it. */
+/** Who this TV is to Home Assistant. */
 interface Self {
     /** Null the first time. */
     suspend fun kept(): Known?
     suspend fun keep(me: Known)
     /** What it's to be called if it's new there. */
     val name: String
-    /** What Ferry called it, if this TV had that before. */
-    val was: String? get() = null
-    /** Asks Ferry to leave this to Harbour. False when it's here, and there's no telling whether it has. */
-    suspend fun alone(): Boolean = true
 }
 
 /**
- * This TV in Home Assistant: what's on, and buttons to change it. It's made there by itself, through the broker both of them use, and
- * is the very same one that Ferry made if that was here before.
+ * This TV in Home Assistant: what's on, and buttons to change it. It's made there by itself, through the broker both of them use.
  */
 class Bridge(private val self: Self, private val facts: Facts, private val network: Flow<Int> = flowOf(0)) {
     private val _link = MutableStateFlow<Link?>(null)
@@ -97,7 +91,7 @@ class Bridge(private val self: Self, private val facts: Facts, private val netwo
             val seen = nets.value
             var link: MqttLink? = null
             val why = try {
-                val me = who(cfg)
+                val me = who()
                 link = MqttLink(cfg, "ferry-${me.id}")
                 talk(link, cfg, me, nets) { retry.connected(); _link.value = Link(true, System.currentTimeMillis()) }
             } catch (e: Throwable) {
@@ -112,35 +106,8 @@ class Bridge(private val self: Self, private val facts: Facts, private val netwo
         }
     }
 
-    /** Finds out who this TV is, and makes sure that nothing else is saying it's the same one. */
-    private suspend fun who(cfg: MqttConfig): Known {
-        val alone = self.alone()
-        self.kept()?.let { if (alone) return it }
-        val (all, up) = around(cfg)
-        val me = self.kept() ?: mine(all, self.was) ?: Known(UUID.randomUUID().toString().take(8), self.name)
-        if (!alone && me.id in up) throw IOException(BOTH)
-        self.keep(me)
-        return me
-    }
-
-    /** The TVs that the broker has been told of, and which of those say they're on. */
-    private suspend fun around(cfg: MqttConfig): Pair<List<Known>, Set<String>> {
-        val link = MqttLink(cfg, "harbour-" + UUID.randomUUID().toString().take(8))
-        val all = ConcurrentHashMap<String, Known>()
-        val up = ConcurrentHashMap.newKeySet<String>()
-        try {
-            link.connect()
-            val hear = { h: MqttLink.Heard ->
-                if (h.topic.endsWith("/availability")) { if (h.text == MqttLink.ONLINE) up += h.topic.removeSuffix("/availability").substringAfterLast('/') } else Payloads.known(h.text)?.let { all[it.id] = it }
-                Unit
-            }
-            link.subscribe("${cfg.discoveryPrefix}/sensor/+/state/config", hear)
-            link.subscribe("${cfg.baseTopic}/+/availability", hear)
-            // Everything it has been keeping comes at once.
-            delay(LOOK_MS)
-        } finally { withContext(NonCancellable) { link.close() } }
-        return all.values.toList() to up
-    }
+    /** The same one every time, and a new one the first. */
+    private suspend fun who(): Known = self.kept() ?: Known(UUID.randomUUID().toString().take(8), self.name).also { self.keep(it) }
 
     /** Until it's lost, with everything that's worth saying said as it changes. Never returns by itself. */
     private suspend fun talk(link: MqttLink, cfg: MqttConfig, me: Known, nets: StateFlow<Int>, up: () -> Unit): Nothing = coroutineScope {
@@ -190,15 +157,10 @@ class Bridge(private val self: Self, private val facts: Facts, private val netwo
 
     companion object {
         private const val MINUTE_MS = 60_000L
-        private const val LOOK_MS = 1_500L
-        const val BOTH = "Ferry is still speaking for this TV. Turn Home Assistant off in Ferry\u2019s settings."
         /** For when nothing's on, so that the last channel's isn't left there. */
         const val ICON = "https://raw.githubusercontent.com/sysmoon14/harbour/main/art/icon.png"
 
         internal fun minutes(until: Long, now: Long = System.currentTimeMillis()) = if (until <= now) 0 else ((until - now + MINUTE_MS - 1) / MINUTE_MS).toInt()
-
-        /** Of [all], the one that Ferry called [name]. Null unless there's exactly one: somebody else's would be worse than a new one. */
-        internal fun mine(all: List<Known>, name: String?) = all.filter { it.name.equals(name, ignoreCase = true) }.singleOrNull()
 
         /** Whether there's a way in with [cfg], or an exception that says why there isn't. */
         suspend fun test(cfg: MqttConfig) {

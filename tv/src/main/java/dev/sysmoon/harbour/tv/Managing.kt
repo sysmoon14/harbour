@@ -5,8 +5,6 @@ import dev.sysmoon.harbour.tv.data.BbcIplayer
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.Competition
 import dev.sysmoon.harbour.tv.data.GroupSummary
-import dev.sysmoon.harbour.tv.data.Reminder
-import dev.sysmoon.harbour.tv.data.ReminderRule
 import dev.sysmoon.harbour.tv.data.SkyLineup
 import dev.sysmoon.harbour.tv.data.SourceEntity
 import dev.sysmoon.harbour.tv.data.SourceType
@@ -120,39 +118,6 @@ suspend fun Tv.cancel(key: String) { reminders.all().firstOrNull { it.key == key
 
 /** Forgets a rule, and every reminder it made. */
 suspend fun Tv.forget(rule: String) { rules.all().firstOrNull { it.key == rule }?.let { rules.remove(it) } }
-
-/** A reminder as Ferry tells it. Its ids are its own, so the channel is by name. For a match, [match] is its id and [channel] the competition. */
-class Told(val channel: String, val title: String, val start: Long, val stop: Long, val match: String?)
-
-/**
- * [told] as they'll be here. Ferry doesn't say which are from "every episode", so several of one title on one channel are taken for
- * that, and several matches for every one of My teams. One already here stays.
- */
-internal fun brought(told: List<Told>, channels: Map<String, ChannelEntity>, now: Long): Pair<List<Reminder>, List<ReminderRule>> {
-    val rules = ArrayList<ReminderRule>()
-    val coming = told.filter { it.stop > now }
-    val (matches, shows) = coming.partition { it.match != null }
-    val teams = if (matches.size > 1) ReminderRule(title = "Every My teams match").also { rules += it } else null
-    val out = matches.mapTo(ArrayList()) { Reminder("", "fixture:${it.match}", it.start, it.stop, it.title, it.channel, it.match, teams?.key) }
-    for ((channel, all) in shows.groupBy { it.channel }) {
-        val c = channels[channel] ?: continue
-        for ((_, same) in all.groupBy { ReminderRule.showName(it.title) }) {
-            val rule = if (same.size > 1) ReminderRule(c.primaryId ?: c.id, c.epgKey, same[0].title, channel).also { rules += it } else null
-            same.mapTo(out) { Reminder(c.primaryId ?: c.id, c.epgKey, it.start, it.stop, it.title, channel, rule = rule?.key) }
-        }
-    }
-    return out to rules
-}
-
-/** Reminders set in Ferry, once the channels they're about are here. */
-suspend fun Tv.bring(told: List<Told>) {
-    val channels = told.filter { it.match == null }.map { it.channel }.distinct().mapNotNull { n -> called(n)?.let { n to it } }.toMap()
-    val (more, new) = brought(told, channels, System.currentTimeMillis())
-    settings.editReminders { list, rules ->
-        (list + more.filter { m -> list.none { it.key == m.key } }).sortedBy { it.start } to rules + new.filter { n -> rules.none { it.key == n.key } }
-    }
-    Logs.i("Reminders", "Brought ${more.size} of ${told.size} reminders across, and ${new.size} that repeat")
-}
 
 // For the app, which has no business with how any of it is kept.
 

@@ -61,7 +61,7 @@ class BackupTest {
         assertEquals(mapOf(101 to "1:x5001"), Backup.overrides(mapOf("101" to "7:x5001", "102" to "99:x1", "?" to "7:x2"), mapOf(7L to 1L)))
     }
 
-    @Test fun whatFerrySaysIsReadEvenWhenItSaysMore() {
+    @Test fun anOldFileIsReadEvenWhenItSaysMore() {
         val old = Backup.read("""{"ferryExport":1,"leftOut":[],"from":"Old box","sources":[{"ref":1,"name":"P","type":"M3U","url":"http://tv.example/list.m3u"}],
             "settings":{"hiddenGroups":["Shopping"],"mqtt":{"enabled":true}},"channels":[{"source":1,"name":"One","streamUrl":"http://tv.example/1","favourite":true}]}""")
         assertNull(old.picks)

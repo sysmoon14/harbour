@@ -14,7 +14,7 @@ import java.net.URLDecoder
  *     harbour://guide              the TV guide
  *     harbour://football           the football, or with /<id> one match
  *
- * Ferry's were the same but for the first word.
+ * Those that begin ferry:// do the same. Live TV was once an app of that name, and whatever was made to open it still works.
  */
 sealed class Called {
     /** One of these, the first there is. */

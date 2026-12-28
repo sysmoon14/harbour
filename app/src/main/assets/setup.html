@@ -114,7 +114,7 @@ function show(s) {
   tag('t-room', h.chips.length > 0, h.room + ', ' + many(h.chips.length, 'control'), 'None yet');
   tag('t-cams', h.cameras.length > 0, many(h.cameras.length, 'camera'), 'None yet');
   tag('t-callers', on > 0, many(on, 'alert') + ' on', 'Off');
-  tag('t-notes', h.told, 'On', 'Off'); tag('t-silo', s.silo.ready, 'Connected', 'Not connected'); tag('t-live', s.live.stage === 'READY', many(s.live.channels, 'favourite'), {EMPTY: 'Not set up', STARTING: 'Starting', MOVING: 'On its way', LOADING: 'Downloading'}[s.live.stage]); tag('t-home', s.home, 'On', 'Off');
+  tag('t-notes', h.told, 'On', 'Off'); tag('t-silo', s.silo.ready, 'Connected', 'Not connected'); tag('t-live', s.live.stage === 'READY', many(s.live.channels, 'favourite'), {EMPTY: 'Not set up', STARTING: 'Starting', LOADING: 'Downloading'}[s.live.stage]); tag('t-home', s.home, 'On', 'Off');
   const c = s.cards, anyone = s.silo.profiles.filter(p => !p.pin);
   tag('t-cards', c.on, c.all.length ? many(c.all.length, 'card') : 'On', 'Off');
   $('cards-on').hidden = !c.on; $('play-cards').checked = c.on; $('play-cards').disabled = !h.token;
