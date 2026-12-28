@@ -14,7 +14,9 @@ import androidx.media3.common.ColorInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
@@ -24,6 +26,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -40,6 +43,7 @@ import dev.sysmoon.harbour.core.Signal
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.core.Track
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -87,6 +91,10 @@ abstract class Clip(protected val holder: SurfaceHolder) : SurfaceHolder.Callbac
     open fun hear(track: String) = Unit
     /** Null is no subtitles. */
     open fun read(track: String?) = Unit
+    /** What they've picked to hear and read, for the next one to [keep] if this has to be started again. Null if they haven't. */
+    open val picks: TrackSelectionParameters? get() = null
+    /** Before it's opened. */
+    open fun keep(picks: TrackSelectionParameters) = Unit
     open val signal: Signal get() = Signal()
     /** Subtitles, on the main thread. */
     var said: (List<Cue>) -> Unit = {}
@@ -195,11 +203,14 @@ class LivePlayer(
             if (type == C.TRACK_TYPE_TEXT) reading = group != null
             b.setTrackTypeDisabled(type, group == null)
             if (group != null) b.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, t))
-            p.trackSelectionParameters = b.build()
+            p.trackSelectionParameters = b.build().also { picks = it }
             if (group == null) main.post { if (!over) said(emptyList()) }
         }
     }
     private var reading = false
+    @Volatile override var picks: TrackSelectionParameters? = null
+        private set
+    override fun keep(picks: TrackSelectionParameters) { this.picks = picks; reading = picks.overrides.keys.any { it.type == C.TRACK_TYPE_TEXT } }
 
     override fun onCues(all: CueGroup) { if (loud) all.cues.let { main.post { if (!over) said(it) } } }
 
@@ -211,11 +222,12 @@ class LivePlayer(
             val kinds = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
             val p = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
                 .setLooper(worker.looper)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(http, kinds).setLoadErrorHandlingPolicy(Refusals))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(ResolvingDataSource.Factory(http, ::connecting), kinds).setLoadErrorHandlingPolicy(errors))
                 .setLoadControl(Reach { loud })
                 .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
                 .build()
             player = p
+            picks?.let { p.trackSelectionParameters = it }
             louder()
             p.addListener(this)
             p.setVideoSurface(holder.surface)
@@ -251,6 +263,36 @@ class LivePlayer(
         worker.removeCallbacks(again)
         player?.release()
         player = null
+    }
+
+    /** It's a stream with no end and no way back into it, as live TV is. A recording that breaks off can be asked for from there. */
+    @Volatile private var endless = false
+    override fun onTimelineChanged(all: Timeline, reason: Int) { endless = !all.isEmpty && all.getWindow(0, Timeline.Window()).let { it.isLive && !it.isDynamic } }
+
+    // Left to itself, a player that loses its connection shows what it has in hand and then connects again, starting the sound afresh but
+    // carrying on with the same picture decoder. That's the likeliest reason for a channel on a Shield that jerked, out of step with its
+    // sound, until it was left. So when somebody is watching it stops there instead, and the channel is started again from nothing.
+
+    /** On one of the player's own threads, as is [connecting]. */
+    private val errors = object : DefaultLoadErrorHandlingPolicy(1) {
+        /** Being turned down is an answer, so it isn't asked again. Anything else gets one more go. */
+        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            val why = generateSequence<Throwable>(info.exception) { it.cause }.toList()
+            if (why.any { it is Cut }) return C.TIME_UNSET
+            if (endless && showing) { cut = true; Log.w("Harbour", "Channel: lost its connection, ${why.last()}" + if (loud) ", with ${signal.ahead} ms in hand" else "") }
+            return if (why.any { it is HttpDataSource.InvalidResponseCodeException || it is java.net.ProtocolException }) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+        }
+    }
+
+    /** It has lost its connection, and is only playing what's in hand. */
+    @Volatile private var cut = false
+    private class Cut : IOException("It lost its connection")
+
+    /** Before it connects, the first time or again. */
+    private fun connecting(to: DataSpec): DataSpec {
+        if (cut && loud && showing) throw Cut()
+        cut = false
+        return to
     }
 
     override fun onTracksChanged(tracks: Tracks) {
@@ -353,12 +395,6 @@ class LivePlayer(
             val causes = generateSequence<Throwable>(e) { it.cause }
             val code = causes.firstNotNullOfOrNull { (it as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: if (it is java.net.ProtocolException) LiveTv.code(it.message) else null }
             return if (code != null) LiveTv.refused(code) else if (e.errorCode in 2_000..2_999) Snag.LATE else Snag.BROKEN
-        }
-
-        /** Being turned down is an answer, so it isn't asked again. Anything else gets one more go. */
-        private val Refusals = object : DefaultLoadErrorHandlingPolicy(1) {
-            override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-                if (generateSequence<Throwable>(info.exception) { it.cause }.any { it is HttpDataSource.InvalidResponseCodeException || it is java.net.ProtocolException }) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
     }
 }

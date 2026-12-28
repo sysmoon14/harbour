@@ -97,11 +97,11 @@ class Keeping {
     /** It has played for long enough that whatever goes wrong next is something new. */
     fun steady() { full = 0; dropped = 0; rounds = 0; refused = 0 }
 
-    /** Null when there's nothing left to try. */
-    fun after(snag: Snag): Next? = when (snag) {
+    /** Null when there's nothing left to try. [often] is that it keeps happening, even if it has been steady in between. */
+    fun after(snag: Snag, often: Boolean = false): Next? = when (snag) {
         // The provider takes a few seconds to notice that the last channel has been let go.
         Snag.FULL -> if (full++ < 4) Next(2_500, "Your TV account is in use. Trying again\u2026") else null
-        Snag.DROPPED -> if (dropped++ < 1) Next(300, "It stopped. Starting it again\u2026") else Next(0, "It stopped. Trying another stream\u2026", other = true)
+        Snag.DROPPED -> if (dropped++ < 1 && !often) Next(300, "It stopped. Starting it again\u2026") else Next(0, "It stopped. Trying another stream\u2026", other = true)
         // Some turn a stream down for a moment when the last one has only just been let go, and then allow it. One that's really refused is again.
         Snag.REFUSED -> if (refused < PAUSES.size) Next(PAUSES[refused++], "Trying again\u2026") else Next(0, "Trying another stream\u2026", other = true)
         Snag.NONE -> if (rounds++ < 2) Next(1_500, "Trying again\u2026", afresh = true) else null

@@ -16,6 +16,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.text.Cue
 import dev.sysmoon.harbour.core.Drift
 import dev.sysmoon.harbour.core.Filling
@@ -156,10 +157,12 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
     /** Starts a channel behind the picture, which lets it through once there's something to see. [ended] runs at most once, and only if it went by itself. */
     fun tune(stream: Stream, began: () -> Unit, ended: (Snag) -> Unit) {
+        val picks = stopped?.takeIf { it.first == stream.id }?.second
+        on = stream.id
         // From one channel to another with nothing over them, the last picture stays up until there's a new one.
         if (loud) { letGo(); removeCallbacks(shut); removeCallbacks(untuck); leftAt = 0 } else stopAerial(LEAVING)
         said(emptyList())
-        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { it.loud(loud); it.said = { all -> said(all) }; it.learnt = { learnt() }; it.dry = { still -> dry(still) } }.open()
+        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { picks?.let(it::keep); it.loud(loud); it.said = { all -> said(all) }; it.learnt = { learnt() }; it.dry = { still -> dry(still) } }.open()
     }
 
     /** Somebody is watching the channel, with nothing in front of it: it has its sound, and is all there. */
@@ -220,10 +223,14 @@ class Backdrop(context: Context) : FrameLayout(context) {
     }
 
     /** Lets go of a channel that has stopped by itself, and leaves its last picture where it is. */
-    fun drop() = letGo()
+    fun drop() { val was = player?.picks?.let { on to it }; letGo(); stopped = was }
+    /** Which stream that was, and what had been picked to hear and read, for if it's what's started next. */
+    private var stopped: Pair<String, TrackSelectionParameters>? = null
+    private var on = ""
 
     private fun letGo() {
         live = false
+        stopped = null
         player?.release()
         player = null
     }

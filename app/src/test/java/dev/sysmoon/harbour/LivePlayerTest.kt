@@ -1,28 +1,37 @@
 package dev.sysmoon.harbour
 
 import android.graphics.SurfaceTexture
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
 import android.os.Looper
 import android.view.Surface
 import android.view.SurfaceHolder
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import dev.sysmoon.harbour.bg.LivePlayer
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.MediaCodecInfoBuilder
+import org.robolectric.shadows.ShadowMediaCodec
+import org.robolectric.shadows.ShadowMediaCodecList
 import java.lang.reflect.Proxy
+import java.nio.ByteBuffer
 import java.time.Duration
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** The real player, with a provider that doesn't send a picture. There's no video decoder here, so one that does is for a real TV. */
+/** The real player, with a provider that's only pretending. So are the decoders, which show nothing: how it looks and sounds is for a real TV. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30, 34])
 class LivePlayerTest {
@@ -37,17 +46,25 @@ class LivePlayerTest {
         player?.release { done.countDown() } ?: done.countDown()
         repeat(PATIENCE) { if (done.count > 0) { looper.idleFor(Duration.ofMillis(50)); done.await(20, java.util.concurrent.TimeUnit.MILLISECONDS) } }
         server?.close()
+        ShadowMediaCodecList.reset()
+        ShadowMediaCodec.clearCodecs()
+        MediaCodecUtil.clearDecoderInfoCache()
+    }
+
+    private val ends = CopyOnWriteArrayList<Snag>()
+
+    private fun player(began: () -> Unit, answer: (Asked) -> Answer): LivePlayer {
+        if (server == null) Later.start(looper)
+        server?.close()
+        val s = StandIn { asked += it; answer(it) }.also { server = it }
+        val surface = Surface(SurfaceTexture(0))
+        val holder = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SurfaceHolder::class.java)) { _, m, _ -> if (m.name == "getSurface") surface else null } as SurfaceHolder
+        return LivePlayer(RuntimeEnvironment.getApplication(), holder, Stream("1", "${s.url}/live/1.ts", "Harbour/0.1 (Android TV)"), {}, began, { ends += it }).also { player = it }
     }
 
     /** What came of playing something [answer]ed like that. */
     private fun play(answer: Answer): Snag {
-        Later.start(looper)
-        val s = StandIn { asked += it; answer }.also { server = it }
-        val surface = Surface(SurfaceTexture(0))
-        val holder = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SurfaceHolder::class.java)) { _, m, _ -> if (m.name == "getSurface") surface else null } as SurfaceHolder
-        val ends = CopyOnWriteArrayList<Snag>()
-        val p = LivePlayer(RuntimeEnvironment.getApplication(), holder, Stream("1", "${s.url}/live/1.ts", "Harbour/0.1 (Android TV)"), {}, { throw AssertionError("a picture?") }, { ends += it })
-        player = p
+        val p = player({ throw AssertionError("a picture?") }) { answer }
         p.open()
         repeat(PATIENCE) {
             looper.idleFor(Duration.ofMillis(50))
@@ -56,6 +73,105 @@ class LivePlayerTest {
         }
         val busy = Thread.getAllStackTraces().filterKeys { "aerial" in it.name || "ExoPlayer" in it.name || "Loader" in it.name }.map { (t, at) -> "${t.name} ${t.state}\n" + at.take(14).joinToString("\n") { "    $it" } }
         throw AssertionError("It never said. Asked ${asked.size} times\n" + busy.joinToString("\n"))
+    }
+
+    /** Six seconds of a channel, with a picture and a sound. */
+    private val channel by lazy { java.util.zip.GZIPInputStream(javaClass.getResourceAsStream("/channel.ts.gz")!!).use { it.readBytes() } }
+
+    /** A TV with decoders. What comes out of them is only the right length. */
+    private fun decoders() {
+        fun add(name: String, mime: String, profile: Int, level: Int, format: MediaFormat, out: (ByteBuffer, ByteBuffer) -> Unit) {
+            val able = MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder().setMediaFormat(format)
+                .setProfileLevels(arrayOf(MediaCodecInfo.CodecProfileLevel().also { it.profile = profile; it.level = level }))
+                .also { if (mime.startsWith("video")) it.setColorFormats(intArrayOf(MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)) }.build()
+            ShadowMediaCodecList.addCodec(MediaCodecInfoBuilder.newBuilder().setName(name).setCapabilities(able).build())
+            ShadowMediaCodec.addDecoder(name, ShadowMediaCodec.CodecConfig(50_000, 50_000) { from, to -> out(from, to) })
+        }
+        add("pretend.avc", "video/avc", MediaCodecInfo.CodecProfileLevel.AVCProfileHigh, MediaCodecInfo.CodecProfileLevel.AVCLevel42, MediaFormat.createVideoFormat("video/avc", 1920, 1080)) { from, to -> to.put(from) }
+        add("pretend.aac", "audio/mp4a-latm", MediaCodecInfo.CodecProfileLevel.AACObjectLC, 0, MediaFormat.createAudioFormat("audio/mp4a-latm", 48_000, 2)) { from, to -> from.position(from.limit()); to.put(ByteArray(1_024 * 2 * 2)) }
+        MediaCodecUtil.clearDecoderInfoCache()
+    }
+
+    /** Sends [channel] and then breaks the line, once there has been a picture. After that it goes on sending it for as long as anybody's there. */
+    private fun breaking(loud: Boolean): LivePlayer {
+        decoders()
+        val seen = java.util.concurrent.CountDownLatch(1)
+        val p = player({ seen.countDown() }) {
+            if (asked.size == 1) Answer(200, breaks = true, stream = { out -> out.write(channel); out.flush(); seen.await(); Thread.sleep(200) })
+            else Answer(200, stream = { out -> out.write(channel); out.flush(); Thread.sleep(60_000) })
+        }
+        p.loud(loud)
+        p.open()
+        return p
+    }
+
+    /** Lets it play until [done], and says how far it had got. In steps shorter than a picture is up for, or it would be forever catching up. */
+    private fun until(p: LivePlayer, what: String, done: () -> Boolean): Long {
+        var at = 0L
+        repeat(PATIENCE * 2) {
+            looper.idleFor(Duration.ofMillis(20))
+            at = maxOf(at, p.at)
+            if (done()) return at
+            Thread.sleep(10)
+        }
+        throw AssertionError("$what: it never happened. Asked ${asked.size} times, ended $ends, got to $at ms")
+    }
+
+    @Test fun `when the line breaks, what's in hand is played and then it wants starting again`() {
+        val p = breaking(loud = true)
+        val at = until(p, "stopped") { ends.isNotEmpty() || asked.size > 1 }
+        assertEquals("the same player never goes back for more", 1, asked.size)
+        assertEquals(listOf(Snag.DROPPED), ends)
+        assertTrue("it only got to $at ms", at > 3_000)
+        assertFalse(p.showing)
+    }
+
+    /** Only the older Android: the later one's pretend decoder seizes up with no sound to keep time by. */
+    @Config(sdk = [30])
+    @Test fun `behind the menus it carries on by itself when the line breaks`() {
+        val p = breaking(loud = false)
+        until(p, "asked again") { asked.size > 1 }
+        repeat(100) { looper.idleFor(Duration.ofMillis(20)); Thread.sleep(10) }
+        assertEquals(emptyList<Snag>(), ends)
+        assertTrue(p.showing)
+    }
+
+    @Test fun `a recording that breaks off is asked for again from there`() {
+        decoders()
+        // With padding, as real ones have. The player looks through the last hundred thousand bytes for how long it is, and that shouldn't be all of it.
+        val none = ByteArray(188) { -1 }.also { it[0] = 0x47; it[1] = 0x1F; it[3] = 0x10 }
+        val tape = java.io.ByteArrayOutputStream().also { out -> for (i in channel.indices step 188) { out.write(channel, i, 188); repeat(3) { out.write(none) } } }.toByteArray()
+        val p = player({}) {
+            val from = it.headers["range"]?.substringAfter('=')?.substringBefore('-')?.toInt()
+            if (from == null) Answer(200, file = tape, breaks = true) else Answer(206, file = tape.copyOfRange(from, tape.size))
+        }
+        p.loud(true)
+        p.open()
+        val at = until(p, "played to the end") { ends.isNotEmpty() }
+        val from = asked.mapNotNull { it.headers["range"]?.substringAfter('=')?.substringBefore('-')?.toInt() }
+        assertTrue("from $from of ${tape.size}", from.last() in 1..tape.size / 2)
+        assertEquals("there's nothing after it", listOf(Snag.DROPPED), ends)
+        assertTrue("it only got to $at ms", at > 5_000)
+    }
+
+    @Test fun `what they've picked to hear is still picked when it's started again`() {
+        val p = breaking(loud = true)
+        until(p, "its sounds") { p.showing && p.sounds.isNotEmpty() }
+        assertNull("nothing until they do", p.picks)
+        p.hear(p.sounds.single().id)
+        until(p, "picked") { p.picks != null }
+        val picks = p.picks!!
+        until(p, "stopped") { ends.isNotEmpty() }
+        val done = java.util.concurrent.CountDownLatch(1)
+        p.release { done.countDown() }
+        until(p, "let go") { done.count == 0L }
+        val next = player({}) { Answer(200, stream = { out -> out.write(channel); out.flush(); Thread.sleep(60_000) }) }
+        next.keep(picks)
+        next.loud(true)
+        next.open()
+        until(next, "its sounds again") { next.showing && next.sounds.isNotEmpty() }
+        assertTrue(next.sounds.single().on)
+        assertEquals(picks.overrides, next.picks!!.overrides)
     }
 
     @Test fun `running dry is said once it's more than a blip, and again when it goes on`() {

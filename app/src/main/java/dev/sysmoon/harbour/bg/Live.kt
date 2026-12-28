@@ -54,6 +54,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     /** How well it's keeping up, and the [turn] that has already been seen to for that, or had nothing to be done about it. */
     private val supply = Supply { SystemClock.elapsedRealtime() }
     private var seenTo = -1
+    /** The same, of how often it has stopped altogether. */
+    private val stops = Supply { SystemClock.elapsedRealtime() }
     /** Something they should still be told once there's a picture again. */
     private var word = ""
     fun word(): String = word.also { word = "" }
@@ -287,6 +289,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         tried.clear()
         before.clear()
         supply.afresh()
+        stops.afresh()
         word = ""
         letGo()
     }
@@ -379,11 +382,13 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     /** Somebody is waiting for it. The last picture stays where it is meanwhile. */
     private fun persist(why: Snag, c: Card, s: Stream?) {
         val sharp = lines() > Supply.EASY
+        // Stopping again and again is no better than running dry again and again, however well it plays in between.
+        val often = why == Snag.DROPPED && stops.ranDry(lines())
         showing = false
         // It may still have the account's stream, which the next go will need.
         view.drop()
         Hub.main.removeCallbacks(steady)
-        val next = keeping.after(why)
+        val next = keeping.after(why, often)
         // Only once it has been given up on. Until then it's still the one to ask for.
         if (s != null && next?.other != false && why != Snag.FULL && why != Snag.DROPPED) Hub.live.failed(c, s)
         if (next != null) Hub.live.happened.tryEmit(if (next.other) Payloads.event("failover", "channel" to c.big.ifEmpty { c.title }, "reason" to why.said, "from_stream" to tried.size + 1, "to_stream" to tried.size + 2)
@@ -395,7 +400,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
             return said(keeping.sorry(c.big.ifEmpty { c.title }, why), true)
         }
         said(next.say, false)
-        if (next.other && s != null) { tried += s.id; word = keeping.switched(why) }
+        if (next.other && s != null) { tried += s.id; stops.afresh(); word = keeping.switched(why) }
         // One 4K stream that can't be kept going is no reason to try the next.
         if (next.other && sharp && why == Snag.DROPPED) slow(c)
         if (next.afresh) { tried.clear(); trust(c); word = "" }
