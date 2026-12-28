@@ -152,6 +152,12 @@ public class AndroidAudioRenderer implements AudioRenderer {
                 continue;
             }
 
+            // Harbour, from Nightjar: Android's quick way of playing sound is for two speakers, and asking for it with more
+            // breaks surround sound on a Shield with Android 11.
+            if (audioConfiguration.channelCount > 2 && lowLatency) {
+                continue;
+            }
+
             // Skip low latency options when using audio effects, since low latency mode
             // precludes the use of the audio effect pipeline (as of Android 13).
             if (enableAudioFx && lowLatency) {

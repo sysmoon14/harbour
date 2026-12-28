@@ -1,5 +1,6 @@
 package dev.sysmoon.harbour.game
 
+import android.content.Context
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.opengl.EGL14
@@ -7,6 +8,7 @@ import android.opengl.EGLConfig
 import android.opengl.GLES20
 import android.os.Build
 import android.view.Display
+import androidx.media3.common.util.Util
 import com.limelight.nvstream.NvConnection
 import com.limelight.nvstream.jni.MoonBridge
 import com.limelight.preferences.PreferenceConfiguration
@@ -27,6 +29,8 @@ object Streaming {
         width = GameLook.wide(lines); height = lines; fps = look.fps
         bitrate = look.rate(lines)
         enablePerfOverlay = look.figures
+        // Some TVs' chips are only used for the newer way of sending a picture if they're told to be. A big one looks better for it, and is quicker.
+        if (lines > 1080) videoFormat = PreferenceConfiguration.FormatOption.FORCE_HEVC
     }
 
     fun plan(pc: GamingPc, info: PcInfo, agreed: Agreed, prefs: PreferenceConfiguration, speakers: Int, formats: Int, hz: Float) = NvConnection.Plan().apply {
@@ -54,8 +58,15 @@ object Streaming {
 
     private val MediaCodecInfo.hard get() = if (Build.VERSION.SDK_INT >= 29) isHardwareAccelerated else name.lowercase().let { !it.startsWith("omx.google.") && !it.startsWith("c2.android.") }
 
+    /** How many lines the TV itself has. Many draw everything but video at half that, and Android only says so to those who know to ask. */
+    fun screen(context: Context, d: Display?): Int = if (d == null) 1080 else maxOf(d.supportedModes.filter { it.physicalWidth <= 4096 }.maxOfOrNull { it.physicalHeight } ?: 1080, minOf(2160, Util.getCurrentDisplayModeSize(context, d).y))
+
     @Suppress("DEPRECATION")
     fun hdr(d: Display?) = d?.hdrCapabilities?.supportedHdrTypes?.contains(Display.HdrCapabilities.HDR_TYPE_HDR10) == true
+
+    /** Whether it can use what HDR10+ says of each picture. */
+    @Suppress("DEPRECATION")
+    fun plus(d: Display?) = Build.VERSION.SDK_INT >= 29 && d?.hdrCapabilities?.supportedHdrTypes?.contains(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS) == true
 
     /** The graphics chip's name for itself. A few of them have oddities that Moonlight knows of. Asked on whichever thread wants to know, away from any screen. */
     fun chip(): String = runCatching {

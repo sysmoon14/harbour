@@ -90,6 +90,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private static final int CR_FLAG_ALL = CR_FLAG_INPUT_THREAD | CR_FLAG_RENDER_THREAD | CR_FLAG_CHOREOGRAPHER;
     private int codecRecoveryThreadQuiescedFlags = 0;
     private int codecRecoveryAttempts = 0;
+    // Harbour: how many frames had come out when it last hung.
+    private int framesOutAtHang = -1;
 
     private MediaFormat inputFormat;
     private MediaFormat outputFormat;
@@ -684,6 +686,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.videoFormat = format;
         this.refreshRate = redrawRate;
 
+        if ((format & MoonBridge.VIDEO_FORMAT_MASK_10BIT) == 0) {
+            expectHdr(null);
+        }
+
         return initializeDecoder(false);
     }
 
@@ -735,7 +741,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                 // For "recoverable" exceptions, we can just stop, reconfigure, and restart.
                 if (codecRecoveryType.get() == CR_RECOVERY_TYPE_RESTART) {
-                    LimeLog.warning("Trying to restart decoder after CodecException");
+                    LimeLog.warning("Restarting decoder");
                     try {
                         videoDecoder.stop();
                         configureAndStartDecoder(configuredFormat);
@@ -1113,7 +1119,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         rendererThread.start();
     }
 
-    private boolean fetchNextInputBuffer() {
+    // Harbour: waits as Nightjar does. See InputBufferWait.
+    private boolean fetchNextInputBuffer(boolean prefetch) {
         long startTime;
         boolean codecRecovered;
 
@@ -1126,8 +1133,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         try {
             // If we don't have an input buffer index yet, fetch one now
-            while (nextInputBufferIndex < 0 && !stopping) {
-                nextInputBufferIndex = videoDecoder.dequeueInputBuffer(10000);
+            int attempts = 0;
+            while (nextInputBufferIndex < 0 && !stopping && codecRecoveryType.get() == CR_RECOVERY_TYPE_NONE &&
+                    InputBufferWait.askAgain(prefetch, attempts++, SystemClock.uptimeMillis() - startTime)) {
+                nextInputBufferIndex = videoDecoder.dequeueInputBuffer(InputBufferWait.timeoutUs(prefetch));
             }
 
             // Get the backing ByteBuffer for the input buffer index
@@ -1162,9 +1171,22 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
 
         if (nextInputBuffer == null) {
+            // The next frame will wait for one if there still isn't
+            if (prefetch) {
+                return true;
+            }
+
+            // Harbour: start it afresh the first time, unless nothing has come out of it since the last
+            if (deltaMs >= InputBufferWait.HANG_MS && !stopping && framesOutAtHang != numFramesOut) {
+                LimeLog.warning("Decoder hung for " + deltaMs + " ms");
+                framesOutAtHang = numFramesOut;
+                codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESET);
+                return false;
+            }
+
             // We've been hung for 5 seconds and no other exception was reported,
             // so generate a decoder hung exception
-            if (deltaMs >= 5000 && initialException == null) {
+            if (deltaMs >= InputBufferWait.HANG_MS && !stopping && initialException == null) {
                 DecoderHungException decoderHungException = new DecoderHungException(deltaMs);
                 if (!reportedCrash) {
                     reportedCrash = true;
@@ -1253,6 +1275,13 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         videoDecoder.release();
     }
 
+    /** Harbour: what the PC said of its HDR last time, before setup(). If it says the same again the decoder needn't be restarted to hear it. */
+    public void expectHdr(byte[] hdrMetadata) {
+        synchronized (hdrMetadataLock) {
+            currentHdrMetadata = hdrMetadata == null ? null : hdrMetadata.clone();
+        }
+    }
+
     @Override
     public void setHdrMode(boolean enabled, byte[] hdrMetadata) {
         // HDR metadata is only supported in Android 7.0 and later, so don't bother
@@ -1326,7 +1355,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // We must propagate the return value here in order to properly handle
         // codec recovery happening in fetchNextInputBuffer(). If we don't, we'll
         // never get an IDR frame to complete the recovery process.
-        return fetchNextInputBuffer();
+        return fetchNextInputBuffer(true);
     }
 
     private byte[] patchH264Sps(byte[] spsData, int spsLength, int profileIdc) {
@@ -1552,7 +1581,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 // If this is the first CSD blob or we aren't supporting fused IDR frames, we will
                 // submit the CSD blob in a separate input buffer for each IDR frame.
                 if (!submittedCsd || !fusedIdrFrame) {
-                    if (!fetchNextInputBuffer()) {
+                    if (!fetchNextInputBuffer(false)) {
                         return MoonBridge.DR_NEED_IDR;
                     }
 
@@ -1604,7 +1633,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             activeWindowVideoStats.totalTimeMs += (enqueueTimeUs - receiveTimeUs) / 1000;
         }
 
-        if (!fetchNextInputBuffer()) {
+        if (!fetchNextInputBuffer(false)) {
             return MoonBridge.DR_NEED_IDR;
         }
 
@@ -1674,7 +1703,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             return false;
         }
 
-        if (!fetchNextInputBuffer()) {
+        if (!fetchNextInputBuffer(false)) {
             return false;
         }
 

@@ -76,13 +76,13 @@ import java.util.concurrent.TimeUnit
  */
 class GameActivity : Activity() {
     /** Everything it takes to be playing. */
-    private class Stream(val conn: NvConnection, val decoder: MediaCodecDecoderRenderer, val pads: ControllerHandler, val since: Long = SystemClock.elapsedRealtime()) {
+    private class Stream(val conn: NvConnection, val decoder: Decoder, val pads: ControllerHandler, val since: Long = SystemClock.elapsedRealtime()) {
         @Volatile var begun = false
         /** There has been a picture. */
         var seen = false
     }
     /** What has been agreed with the PC, waiting for somewhere to show it. */
-    private class Ready(val plan: NvConnection.Plan, val prefs: PreferenceConfiguration, val decoder: MediaCodecDecoderRenderer, val look: GameLook, val hz: Float, val mode: ScreenMode?)
+    private class Ready(val plan: NvConnection.Plan, val prefs: PreferenceConfiguration, val decoder: Decoder, val look: GameLook, val hz: Float, val mode: ScreenMode?)
     /** Something else is running on it. */
     private class Busy(val game: Int) : IOException()
     private class Asleep : IOException()
@@ -160,6 +160,15 @@ class GameActivity : Activity() {
         asked(intent)
     }
 
+    /**
+     * Android keeps what a stick says until it's about to draw, which is half a frame of delay on average. Here it's to be heard
+     * at once, as buttons are. It only takes this in once there's a window, and only the first time it's told.
+     */
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (Build.VERSION.SDK_INT >= 30) window.decorView.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK)
+    }
+
     /** Another game was chosen while this one was still about. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -205,19 +214,22 @@ class GameActivity : Activity() {
 
     private fun arrange(mine: Int, instead: Boolean, anyway: Boolean, pads: Int, display: Display?): Ready {
         val look = den.look
+        val safe = den.plain > System.currentTimeMillis()
         // How this TV would show it comes first, as the PC has to be told.
         MediaCodecHelper.initialize(applicationContext, chip)
         val modes = display?.supportedModes.orEmpty().map { ScreenMode(it.modeId, it.physicalWidth, it.physicalHeight, it.refreshRate) }
         val now = display?.mode?.let { ScreenMode(it.modeId, it.physicalWidth, it.physicalHeight, it.refreshRate) }
-        val lines = look.lines(modes.filter { it.width <= 4096 }.maxOfOrNull { it.height } ?: 1080) { Streaming.able(it, look.fps) }
+        val lines = look.lines(Streaming.screen(this, display)) { Streaming.able(it, look.fps) }.let { if (safe) minOf(1080, it) else it }
         // Some would rather the screen never blinked, and have told the TV so.
         val never = Settings.Secure.getInt(contentResolver, "match_content_frame_rate", 1) == 0
         val mode = if (now == null || never) now else ScreenMode.best(now, modes, lines, look.fps)
         val prefs = Streaming.preferences(look, lines)
-        val wanted = look.hdr && Streaming.hdr(display)
+        if (safe) prefs.videoFormat = PreferenceConfiguration.FormatOption.FORCE_H264
+        val wanted = look.hdr && !safe && Streaming.hdr(display)
         val decoder = Decoder(mine, prefs, wanted)
         check(decoder.isAvcSupported || decoder.isHevcSupported) { "This TV can't show it" }
         val hdr = wanted && (decoder.isHevcMain10Hdr10Supported || decoder.isAv1Main10Supported)
+        if (hdr) decoder.expectHdr(den.hdr)
 
         val known = den.pc ?: throw NotPaired()
         val (h, info, woken) = reach(mine, known)
@@ -233,7 +245,7 @@ class GameActivity : Activity() {
             running = 0
         }
         say(mine, if (running == game) "" else "Starting it on ${p.name}")
-        val wish = HowToPlay(prefs.width, prefs.height, prefs.fps, hdr, Streaming.sound(look.speakers).surroundAudioInfo, pads)
+        val wish = HowToPlay(prefs.width, prefs.height, prefs.fps, hdr, Streaming.sound(look.speakers).surroundAudioInfo, pads, plain = info.plain && !Streaming.plus(display))
         val agreed = begin(mine, h, running == game, wish, instead, patient = woken)
         tells.execute { den.played = den.played + ((den.games.firstOrNull { it.id == game }?.key ?: "$game") to System.currentTimeMillis()); Line.running(applicationContext, game) }
         var formats = MoonBridge.VIDEO_FORMAT_H264
@@ -360,9 +372,13 @@ class GameActivity : Activity() {
     private var sized: Ready? = null
 
     /** Tells of its first pictures, which Moonlight's has no need to. */
-    private inner class Decoder(private val mine: Int, prefs: PreferenceConfiguration, hdr: Boolean) : MediaCodecDecoderRenderer(this@GameActivity, prefs, { Log.e("Harbour", "Game: the decoder failed", it) }, 0, false, hdr, chip,
+    private inner class Decoder(private val mine: Int, prefs: PreferenceConfiguration, hdr: Boolean) : MediaCodecDecoderRenderer(this@GameActivity, prefs, { Log.e("Harbour", "Game: the decoder failed", it); plainly() }, 0, false, hdr, chip,
         { text -> main.post { if (mine == turn) figures.lines = if (look.figures) text.lines().filter { it.isNotBlank() } else emptyList() } }) {
         private var frames = 0
+        /** It wouldn't have the picture at all. */
+        @Volatile var refused = false
+            private set
+        override fun setup(format: Int, width: Int, height: Int, rate: Int): Int = super.setup(format, width, height, rate).also { if (it != 0) { refused = true; plainly() } }
         override fun submitDecodeUnit(data: ByteArray, length: Int, type: Int, number: Int, kind: Int, latency: Char, receivedUs: Long, queuedUs: Long): Int {
             val said = super.submitDecodeUnit(data, length, type, number, kind, latency, receivedUs, queuedUs)
             // The first of them takes a moment to come through.
@@ -370,6 +386,9 @@ class GameActivity : Activity() {
             return said
         }
     }
+
+    /** For a day: there may be a new version of something by then. Written down at once, as a decoder that fails in the middle of a game takes all of this with it. */
+    private fun plainly() { runCatching { den.plain = System.currentTimeMillis() + 24 * 3_600_000L } }
 
     private fun arrived() {
         val s = stream ?: return
@@ -391,7 +410,10 @@ class GameActivity : Activity() {
         override fun displayTransientMessage(message: String) = then { toast.say(message) }
         override fun rumble(player: Short, low: Short, high: Short) = s.pads.handleRumble(player, low, high)
         override fun rumbleTriggers(player: Short, l: Short, r: Short) = s.pads.handleRumbleTriggers(player, l, r)
-        override fun setHdrMode(on: Boolean, metadata: ByteArray?) = s.decoder.setHdrMode(on, metadata)
+        override fun setHdrMode(on: Boolean, metadata: ByteArray?) {
+            s.decoder.setHdrMode(on, metadata)
+            if (on) tells.execute { if (!den.hdr.contentEquals(metadata)) den.hdr = metadata }
+        }
         override fun setMotionEventState(player: Short, type: Byte, hz: Short) = s.pads.handleSetMotionEventState(player, type, hz)
         override fun setControllerLED(player: Short, r: Byte, g: Byte, b: Byte) = s.pads.handleSetControllerLED(player, r, g, b)
     }
@@ -427,6 +449,8 @@ class GameActivity : Activity() {
         if (lasted) retried = false
         // It was fine, so it's worth another go before saying anything.
         if (s.seen && !retried) { retried = true; begin(); curtain.line = "Lost $name for a moment"; return }
+        // The TV couldn't show it. The next go asks for a plainer picture.
+        if (s.decoder.refused && !retried) { retried = true; begin(); curtain.line = "Trying a plainer picture"; return }
         end()
         if (!curtain.up) curtain.show(emptyList(), solid = true)
         when (error) {

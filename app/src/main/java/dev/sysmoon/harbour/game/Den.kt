@@ -15,6 +15,7 @@ import dev.sysmoon.harbour.core.Sunshine
 import dev.sysmoon.harbour.core.Waking
 import org.json.JSONObject
 import java.io.File
+import java.util.Base64
 
 /**
  * What this TV knows about the gaming PC. It's in files of its own because a game runs apart from the home screen, and both
@@ -31,7 +32,7 @@ class Den(context: Context) {
 
     var look: GameLook
         get() = GameLook.load(read("look.json").orEmpty())
-        set(v) = write("look.json", v.save())
+        set(v) { write("look.json", v.save()); File(dir, "plain").delete() }
 
     var games: List<PcGame>
         get() = GameCards.load(read("games.json").orEmpty())
@@ -54,13 +55,23 @@ class Den(context: Context) {
     /** What this TV shows to be let in. Made the first time it's wanted, and only here: whoever has it can use the PC as this TV can. */
     fun passport(): Passport = synchronized(MAKING) { read("passport")?.let(Passport::load) ?: Passport.make().also { write("passport", it.save()) } }
 
+    /** What the PC last said of its HDR: how bright its screen goes, and such. */
+    var hdr: ByteArray?
+        get() = read("hdr")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
+        set(v) { if (v == null) File(dir, "hdr").delete() else write("hdr", Base64.getEncoder().encodeToString(v)) }
+
+    /** This TV's decoder gave up on a game's picture, so until then, in milliseconds, it's given the oldest and safest kind. Choosing another [look] ends that. */
+    var plain: Long
+        get() = read("plain")?.toLongOrNull() ?: 0
+        set(v) = write("plain", "$v")
+
     /** How many times they've been told how to get to the menu. */
     var told: Int
         get() = read("told")?.toIntOrNull() ?: 0
         set(v) = write("told", "$v")
 
     /** Forgets the PC and all that was on it. The passport stays: it's this TV's. */
-    fun forget() { for (f in listOf("pc.json", "games.json", "library.json", "played.json")) File(dir, f).delete(); pictures.deleteRecursively(); File(dir, "about").deleteRecursively() }
+    fun forget() { for (f in listOf("pc.json", "games.json", "library.json", "played.json", "hdr")) File(dir, f).delete(); pictures.deleteRecursively(); File(dir, "about").deleteRecursively() }
 
     private fun read(name: String) = runCatching { File(dir, name).readText() }.getOrNull()
     private fun write(name: String, what: String) {

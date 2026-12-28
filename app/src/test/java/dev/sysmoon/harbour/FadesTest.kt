@@ -24,6 +24,7 @@ import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Layer
 import dev.sysmoon.harbour.ui.Pictures
 import dev.sysmoon.harbour.ui.Rail
+import dev.sysmoon.harbour.ui.Roam
 import dev.sysmoon.harbour.ui.Scrim
 import dev.sysmoon.harbour.ui.Shade
 import dev.sysmoon.harbour.ui.Tabs
@@ -126,6 +127,37 @@ class FadesTest {
                 for (at in rows.indices) part("${who}row", Rail(a, Shown()).apply { show(rows, "Recently added", at, hot = true, jump = true) }, 690..1080)
             }
         } finally { Kit.dress(false) }
+    }
+
+    @Test fun `one title fades into the next, and one that only changes doesn't`() {
+        val one = Card("a", CardKind.TITLE, "One", "Silo", "2021", "OK plays it"); val two = one.copy(id = "b", title = "Another")
+        val words = Headline(a, Shown()).apply { layout(0, 200, 1920, 700); show(one) }
+        fun now() = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).also { words.draw(Canvas(it).apply { translate(0f, 200f) }) }
+        val first = now()
+        pass(1000); assertTrue("the first is there at once", now().sameAs(first))
+        words.show(two)
+        assertTrue("nothing jumps", now().sameAs(first))
+        pass(100); val half = now()
+        pass(1000); val last = now()
+        assertFalse(half.sameAs(first)); assertFalse(half.sameAs(last)); assertFalse(last.sameAs(first))
+        fun ink(b: Bitmap) = (400 until 660 step 2).sumOf { y -> (96 until 900 step 2).sumOf { x -> Color.alpha(b.getPixel(x, y)).toLong() } }
+        assertTrue("both are there on the way, and neither is all there", ink(half) in minOf(ink(first), ink(last)) / 3..ink(first) + ink(last))
+        assertTrue("it ends as it would have been drawn", Headline(a, Shown()).apply { layout(0, 200, 1920, 700); show(two) }.let { h -> Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).also { h.draw(Canvas(it).apply { translate(0f, 200f) }) } }.sameAs(last))
+        words.show(two.copy(meta = "2022")); val changed = now()
+        assertFalse(changed.sameAs(last)); pass(100); assertTrue("it's the same one", now().sameAs(changed))
+    }
+
+    @Test fun `going down a grid lights up where it was and where it is, and none between`() {
+        val spot = Roam(View(a), 130)
+        fun lit() = (0 until 15).filter { spot.lift(it) > 0f }
+        spot.snap(3, 0); spot.to(8, 1); assertTrue(8 in lit())
+        repeat(20) { spot.step(); assertTrue("${lit()}", setOf(3, 8).containsAll(lit())); pass(10) }
+        spot.step(); assertEquals(listOf(8), lit())
+        spot.to(9, 1); spot.step(); pass(60); spot.step()
+        assertEquals("along a row it slides", listOf(8, 9), lit())
+        pass(200); spot.step(); assertEquals(listOf(9), lit()); assertEquals(1f, spot.lift(9))
+        // Back up before it has settled.
+        spot.to(14, 2); spot.step(); pass(30); spot.step(); spot.to(9, 1); spot.step(); assertEquals(listOf(9, 14), lit())
     }
 
     @Test fun `the top of the screen is drawn again for a face that has come, and not otherwise`() {

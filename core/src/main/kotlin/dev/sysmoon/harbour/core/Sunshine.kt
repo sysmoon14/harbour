@@ -33,8 +33,8 @@ data class GamingPc(val id: String, val name: String, val address: String, val m
     }
 }
 
-/** What the PC says of itself. [game] is the one it has running, or nought. [knows] is whether it can say more about its games than their names, as Rubylight can. */
-data class PcInfo(val id: String, val name: String, val mac: String, val paired: Boolean, val game: Int, val version: String, val gfe: String, val codecs: Int, val secure: Int, val knows: Boolean = false)
+/** What the PC says of itself. [game] is the one it has running, or nought. [knows] is whether it can say more about its games than their names, as Rubylight can, and [plain] whether it can be asked for [HowToPlay.plain]. */
+data class PcInfo(val id: String, val name: String, val mac: String, val paired: Boolean, val game: Int, val version: String, val gfe: String, val codecs: Int, val secure: Int, val knows: Boolean = false, val plain: Boolean = false)
 
 /**
  * A game the PC can stream. From [uuid] on, only Rubylight says: its own id for it, where it's from and what it is there
@@ -46,8 +46,12 @@ data class PcGame(val id: Int, val name: String, val hdr: Boolean = false, val u
     val key get() = uuid.ifEmpty { "$id" }
 }
 
-/** How a game is to look and sound here. [sound] is Moonlight's: which speakers, and how many. [pads] is how many controllers there are to begin with. */
-data class HowToPlay(val width: Int, val height: Int, val fps: Int, val hdr: Boolean, val sound: Int, val pads: Int)
+/**
+ * How a game is to look and sound here. [sound] is Moonlight's: which speakers, and how many. [pads] is how many controllers
+ * there are to begin with. [plain] is HDR without what's said of each picture on top, for a TV that has no use for it: some
+ * chips act on it all the same, and get it wrong.
+ */
+data class HowToPlay(val width: Int, val height: Int, val fps: Int, val hdr: Boolean, val sound: Int, val pads: Int, val plain: Boolean = false)
 
 /** What the stream needs that was agreed when the game began. */
 class Agreed(val key: ByteArray, val keyId: Int, val url: String) {
@@ -132,7 +136,7 @@ class Sunshine(private val me: Passport, val pc: GamingPc) : GameHost {
         val pads = "${(1 shl wish.pads.coerceIn(0, 16)) - 1}"
         val answer = ask(if (running) "resume" else "launch", listOf(
             "appid" to "${game.id}", "mode" to "${wish.width}x${wish.height}x${wish.fps}", "additionalStates" to "1", "sops" to "0", "rikey" to hex(key), "rikeyid" to "$keyId",
-        ) + (if (game.uuid.isEmpty()) emptyList() else listOf("appuuid" to game.uuid)) + (if (!wish.hdr) emptyList() else listOf("hdrMode" to "1", "clientHdrCapVersion" to "0", "clientHdrCapSupportedFlagsInUint32" to "0", "clientHdrCapMetaDataId" to "NV_STATIC_METADATA_TYPE_1", "clientHdrCapDisplayData" to "0x0x0x0x0x0x0x0x0x0x0"))
+        ) + (if (game.uuid.isEmpty()) emptyList() else listOf("appuuid" to game.uuid)) + light(wish)
             + listOf("localAudioPlayMode" to "0", "surroundAudioInfo" to "${wish.sound}", "remoteControllersBitmap" to pads, "gcmap" to pads, "gcpersist" to "0"), extra, wait = SLOW)
         if ((tag(answer, if (running) "resume" else "gamesession") ?: "0") == "0") throw PcSaysNo(0, "")
         return Agreed(key, keyId, tag(answer, "sessionUrl0").orEmpty())
@@ -190,7 +194,7 @@ class Sunshine(private val me: Passport, val pc: GamingPc) : GameHost {
 
     private fun read(x: String) = PcInfo(tag(x, "uniqueid").orEmpty(), tag(x, "hostname").orEmpty().ifEmpty { "PC" }, tag(x, "mac")?.takeIf { it.any { c -> c in "123456789abcdefABCDEF" } }.orEmpty(),
         tag(x, "PairStatus") == "1", tag(x, "currentgame")?.toIntOrNull()?.takeIf { tag(x, "state")?.endsWith("_SERVER_BUSY") == true } ?: 0,
-        tag(x, "appversion").orEmpty(), tag(x, "GfeVersion").orEmpty(), tag(x, "ServerCodecModeSupport")?.toLongOrNull()?.toInt() ?: 0, tag(x, "HttpsPort")?.toIntOrNull() ?: 47984, (tag(x, "NativeApiVersion")?.toIntOrNull() ?: 0) > 0)
+        tag(x, "appversion").orEmpty(), tag(x, "GfeVersion").orEmpty(), tag(x, "ServerCodecModeSupport")?.toLongOrNull()?.toInt() ?: 0, tag(x, "HttpsPort")?.toIntOrNull() ?: 47984, (tag(x, "NativeApiVersion")?.toIntOrNull() ?: 0) > 0, tag(x, "HdrDynamicControl") == "1")
 
     private fun ask(what: String, with: List<Pair<String, String>> = emptyList(), extra: String = "", secure: Boolean = true, wait: Int = USUAL): String {
         val x = String(bytes(what, with, extra, secure, wait))
@@ -238,6 +242,10 @@ class Sunshine(private val me: Passport, val pc: GamingPc) : GameHost {
 
         /** Its certificate isn't the one it had, or ours isn't one it knows. Android and Java don't put that the same way. */
         internal fun stranger(e: SSLException) = generateSequence<Throwable>(e) { it.cause }.any { it is CertificateException || it.message.orEmpty().let { m -> m.contains("certificate", true) || m.contains("unknown_ca", true) } }
+
+        /** What's asked for when it's to be HDR. Only Rubylight knows the last of them, and only some of those, so it has to have said so first. */
+        internal fun light(wish: HowToPlay) = if (!wish.hdr) emptyList() else listOf("hdrMode" to "1", "clientHdrCapVersion" to "0", "clientHdrCapSupportedFlagsInUint32" to "0", "clientHdrCapMetaDataId" to "NV_STATIC_METADATA_TYPE_1", "clientHdrCapDisplayData" to "0x0x0x0x0x0x0x0x0x0x0") +
+            if (wish.plain) listOf("rlHdrDynamic" to "0") else emptyList()
 
         fun random(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) }
         internal fun sha(b: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(b)

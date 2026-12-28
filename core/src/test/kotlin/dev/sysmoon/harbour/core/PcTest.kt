@@ -60,13 +60,13 @@ class PcTest {
     }
 
     /** Something that answers as a gaming PC does, on a port of its own. */
-    private fun pretend(id: String, then: (Int) -> Unit) = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { s ->
+    private fun pretend(id: String, more: String = "", then: (Int) -> Unit) = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { s ->
         thread(isDaemon = true) {
             while (true) runCatching { s.accept() }.getOrNull()?.use { c ->
                 val from = c.getInputStream().bufferedReader()
                 if (from.readLine() == null) return@use
                 while (from.readLine().orEmpty().isNotEmpty()) Unit
-                val x = "<?xml version=\"1.0\"?><root status_code=\"200\"><hostname>Apollo</hostname><uniqueid>$id</uniqueid><HttpsPort>48118</HttpsPort><PairStatus>0</PairStatus></root>"
+                val x = "<?xml version=\"1.0\"?><root status_code=\"200\"><hostname>Apollo</hostname><uniqueid>$id</uniqueid><HttpsPort>48118</HttpsPort><PairStatus>0</PairStatus>$more</root>"
                 c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${x.length}\r\n\r\n$x".toByteArray())
             } ?: break
         }
@@ -90,6 +90,16 @@ class PcTest {
         assertEquals(2, Sunshine.tags(x, "App").size)
         assertEquals("caf\u00E9 'n'", Sunshine.plain("caf&#233; &apos;n&#x27;"))
         assertNull(Sunshine.tag(x, "nothing"))
+    }
+
+    @Test fun `HDR is asked for without what this TV has no use for, of a PC that can leave it out`() {
+        fun told(more: String): PcInfo { var i: PcInfo? = null; pretend("a", more) { port -> i = Sunshine(me, GamingPc("a", "Apollo", "127.0.0.1", port = port)).info() }; return i!! }
+        assertTrue(told("<NativeApiVersion>1</NativeApiVersion><HdrDynamicControl>1</HdrDynamicControl>").run { knows && plain })
+        assertFalse("an older one", told("<NativeApiVersion>1</NativeApiVersion>").plain)
+        val wish = HowToPlay(3840, 2160, 60, hdr = true, sound = 0x30002, pads = 1)
+        assertEquals("1", Sunshine.light(wish).toMap()["hdrMode"]); assertNull(Sunshine.light(wish).toMap()["rlHdrDynamic"])
+        assertEquals("0", Sunshine.light(wish.copy(plain = true)).toMap()["rlHdrDynamic"])
+        assertTrue(Sunshine.light(wish.copy(hdr = false, plain = true)).isEmpty())
     }
 
     @Test fun `there and back`() {

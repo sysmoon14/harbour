@@ -1,8 +1,12 @@
 package dev.sysmoon.harbour
 
 import android.app.Activity
+import android.app.UiModeManager
+import android.view.InputDevice
+import android.hardware.display.DisplayManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -18,8 +22,11 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import com.limelight.binding.input.driver.UsbDriverService
+import com.limelight.binding.video.MediaCodecDecoderRenderer
+import com.limelight.nvstream.NvConnectionListener
 import com.limelight.nvstream.input.ControllerPacket
 import com.limelight.nvstream.jni.MoonBridge
+import com.limelight.preferences.PreferenceConfiguration
 import dev.sysmoon.harbour.core.Agreed
 import dev.sysmoon.harbour.core.GameHost
 import dev.sysmoon.harbour.core.GameLook
@@ -43,6 +50,7 @@ import dev.sysmoon.harbour.game.Dial
 import dev.sysmoon.harbour.game.GameActivity
 import dev.sysmoon.harbour.game.GameSettings
 import dev.sysmoon.harbour.game.Line
+import dev.sysmoon.harbour.game.Streaming
 import dev.sysmoon.harbour.link.GamesLink
 import dev.sysmoon.harbour.play.Panel
 import dev.sysmoon.harbour.setup.SetupActions
@@ -67,6 +75,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.MediaCodecInfoBuilder
 import org.robolectric.shadows.ShadowMediaCodecList
+import org.robolectric.shadows.ShadowSystemProperties
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -609,6 +618,53 @@ class GameScreenTest : GamesCase() {
         steam.taken = emptyMap()
         pick("again"); playing()
         until("it's remembered by what doesn't change") { den.played.keys == setOf("x") }
+    }
+
+    private fun sentAs() = a.javaClass.getDeclaredField("stream").apply { isAccessible = true }.get(a).let { s -> s.javaClass.getDeclaredField("decoder").apply { isAccessible = true }.get(s) }
+        .let { d -> MediaCodecDecoderRenderer::class.java.getDeclaredField("prefs").apply { isAccessible = true }.get(d) as PreferenceConfiguration }.videoFormat
+
+    @Test fun `what a stick says is heard at once, whatever has the remote`() {
+        play(); playing(); seen()
+        val root = a.window.decorView.let { v -> View::class.java.getDeclaredMethod("getViewRootImpl").apply { isAccessible = true }.invoke(v) }
+        fun heard() = root.javaClass.getDeclaredField("mUnbufferedInputSource").apply { isAccessible = true }.getInt(root) and InputDevice.SOURCE_CLASS_JOYSTICK != 0
+        assertTrue(heard())
+        key(back); assertTrue(panel.open); assertTrue("with the menu open", heard())
+        key(back); assertTrue("and gone again", heard())
+    }
+
+    @Test fun `a TV that has more lines than it says is sent as many as it can show`() {
+        ShadowMediaCodecList.reset()
+        for ((name, type) in listOf("c2.nvidia.avc.decoder" to "video/avc", "c2.nvidia.hevc.decoder" to "video/hevc"))
+            ShadowMediaCodecList.addCodec(MediaCodecInfoBuilder.newBuilder().setName(name).setIsHardwareAccelerated(true).setCapabilities(MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder().setMediaFormat(MediaFormat.createVideoFormat(type, 3840, 2160)).setProfileLevels(arrayOf(MediaCodecInfo.CodecProfileLevel().apply { profile = 1; level = 0x10000 })).setColorFormats(intArrayOf(1)).build()).build())
+        shadowOf(app.getSystemService(UiModeManager::class.java)).currentModeType = Configuration.UI_MODE_TYPE_TELEVISION
+        ShadowSystemProperties.override("vendor.display-size", "3840x2160")
+        try { play(); playing(); assertEquals(2160, pc.wish!!.height) } finally { ShadowSystemProperties.reset() }
+        assertEquals(PreferenceConfiguration.FormatOption.FORCE_HEVC, sentAs())
+        assertEquals("one that hasn't", 1080, Streaming.screen(app, app.getSystemService(DisplayManager::class.java).getDisplay(0)))
+        assertEquals("the newer way for a big one", PreferenceConfiguration.FormatOption.FORCE_HEVC, Streaming.preferences(GameLook(), 2160).videoFormat)
+        assertEquals("and whatever suits for the rest", PreferenceConfiguration.FormatOption.AUTO, Streaming.preferences(GameLook(), 1080).videoFormat)
+    }
+
+    @Test fun `a TV that couldn't show it is sent something plainer, for a day or until it's told otherwise`() {
+        den.look = GameLook(tall = 2160)
+        den.plain = System.currentTimeMillis() + 3_600_000
+        play(); playing()
+        assertEquals(1080, pc.wish!!.height); assertFalse(pc.wish!!.hdr)
+        assertEquals(PreferenceConfiguration.FormatOption.FORCE_H264, sentAs())
+        den.look = GameLook(tall = 720); assertEquals(0, den.plain)
+    }
+
+    @Test fun `what the PC says of its HDR is kept for next time`() {
+        play(); playing()
+        val s = a.javaClass.getDeclaredField("stream").apply { isAccessible = true }.get(a)
+        val news = a.javaClass.declaredClasses.first { it.simpleName == "News" }.declaredConstructors.first().apply { isAccessible = true }.newInstance(a, a.javaClass.getDeclaredField("turn").apply { isAccessible = true }.get(a), s) as NvConnectionListener
+        val said = ByteArray(26) { it.toByte() }
+        news.setHdrMode(true, said)
+        until("it's kept") { said.contentEquals(den.hdr) }
+        news.setHdrMode(false, null); looper.idle()
+        assertTrue("going back to an ordinary picture says nothing of it", said.contentEquals(den.hdr))
+        news.setHdrMode(true, null)
+        until("it says nothing any more") { den.hdr == null }
     }
 
     @Test fun `what's wrong is said, and can be tried again`() {

@@ -284,18 +284,18 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     private val meta = Kit.text(Kit.body, 30f, Kit.TEXT)
     private val hint = Kit.text(Kit.strong, 26f, Kit.GOLD)
     private val dot = Kit.fill(Kit.GOLD)
-    private var card: Card? = null
-    private var lines = emptyList<String>()
+    private var now: Said? = null
+    /** What it said before, for as long as that takes to go. */
+    private var was: Said? = null
+    private val turn = Glide(this, 1f, TURN, fades = true)
     private val art = Paint(Paint.FILTER_BITMAP_FLAG)
     private val place = RectF()
-    private var shownAt = 0L
-    private var about = ""
-    private var does = ""
-    private var button = false
     private val key = Kit.text(Kit.display, 23f, Kit.NAVY).apply { textAlign = Paint.Align.CENTER }
-    private val shade = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(0xFF061454.toInt(), PorterDuff.Mode.SRC_IN); alpha = 120 }
+    private val shade = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(0xFF061454.toInt(), PorterDuff.Mode.SRC_IN) }
     private val sun = Kit.fill(Kit.SUN)
     private val badges = Badges()
+    /** What's as solid as the words are. */
+    private val solid = listOf(source, title, meta, hint, key, art, sun)
     private val quiet = Kit.text(Kit.body, 24f, 0xCCFFFFFF.toInt())
     private val muted = Kit.stroke(0xCCFFFFFF.toInt(), 1.9f)
     /** The channel this is about is playing behind it, without its sound. */
@@ -312,22 +312,47 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
         meta.textSize = if (Kit.young) 32f else 30f
         hint.textSize = if (Kit.young) 30f else 26f
         hint.color = if (Kit.young) 0xFFFFE36E.toInt() else Kit.GOLD
-        card?.let(::lay)
+        now?.lay()
+        was = null
         invalidate()
     }
 
-    private fun lay(it: Card) {
-        lines = wrap(it.title)
-        about = if (Kit.young) Small.about(it) else it.meta
-        does = if (Kit.young) Small.does(it) else it.does
-        button = Kit.young && Small.presses(it)
+    private inner class Said(var card: Card) {
+        var lines = emptyList<String>()
+        var size = 0f
+        var about = ""
+        var does = ""
+        var button = false
+        val since = SystemClock.uptimeMillis()
+        /** Whether it has been drawn, and with what: its lettering, or its name in words, or neither yet. */
+        var drawn = false
+        var logo: Bitmap? = null
+        var named = false
+        /** Its name comes when it comes, which can be after the rest. */
+        val name = Glide(this@Headline, 1f, TURN, fades = true)
+        /** How much of it there was when it began to go. */
+        var left = 1f
+
+        init { lay() }
+
+        fun lay() {
+            lines = wrap(card.title)
+            size = title.textSize
+            about = if (Kit.young) Small.about(card) else card.meta
+            does = if (Kit.young) Small.does(card) else card.does
+            button = Kit.young && Small.presses(card)
+        }
     }
 
+    /** One title gives way to the next with a short fade. The same one with something changed about it only changes. */
     fun show(next: Card?) {
-        if (next == card) { if (next?.logo?.isNotEmpty() == true) invalidate(); return }
-        if (next?.id != card?.id) shownAt = SystemClock.uptimeMillis()
-        card = next
-        next?.let(::lay)
+        val had = now
+        if (next == had?.card) { if (next?.logo?.isNotEmpty() == true) invalidate(); return }
+        if (next != null && next.id == had?.card?.id) { had.card = next; had.lay(); invalidate(); return }
+        now = next?.let(::Said)
+        // With nothing there before there's nothing to fade from, and the first is there at once.
+        was = had?.takeIf { it.drawn }?.apply { left = turn.value }
+        if (was == null) turn.snap(1f) else { turn.snap(0f); turn.to(1f) }
         invalidate()
     }
 
@@ -350,15 +375,40 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     }
 
     override fun paint(c: Canvas) {
-        val it = card ?: return
+        val here = turn.step()
+        if (here >= 1f) was = null
+        val old = was
+        val new = now
+        // Most say the same about what OK does, and that needn't go to come back.
+        val same = old != null && new != null && old.does == new.does && old.button == new.button
+        if (old != null) say(c, old, old.left * (1f - here), if (same) 0f else old.left * (1f - here), going = true)
+        if (new != null) say(c, new, here, if (same) 1f else here, going = false)
+    }
+
+    private fun faint(by: Float) {
+        val a = (255 * by).toInt()
+        for (p in solid) p.alpha = a
+        shade.alpha = 120 * a / 255
+        badges.faint = by
+    }
+
+    /** [solid] is how much of it is there, and [press] how much of what OK does. */
+    private fun say(c: Canvas, s: Said, solid: Float, press: Float, going: Boolean) {
+        val it = s.card
+        val does = s.does
+        val about = s.about
         val young = Kit.young
         var y = if (young) 646f else 652f
+        faint(press)
         if (does.isNotEmpty()) {
             // The button itself, for someone who can't read what to press.
-            if (button) { c.drawCircle(120f, y - 10f, 24f, sun); c.drawText("OK", 120f, y - 2f, key) }
-            Kit.words(c, does, if (button) 156f else 96f, y, hint)
+            if (press > 0f) {
+                if (s.button) { c.drawCircle(120f, y - 10f, 24f, sun); c.drawText("OK", 120f, y - 2f, key) }
+                Kit.words(c, does, if (s.button) 156f else 96f, y, hint)
+            }
             y -= if (young) 58f else 48f
         }
+        faint(solid)
         val good = if (young) emptyList() else it.quality
         if (about.isNotEmpty() || good.isNotEmpty()) {
             val said = Kit.cut(about, meta, 1080f - badges.width(good))
@@ -366,20 +416,33 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             badges.draw(c, good, if (said.isEmpty()) 96f else 116f + meta.measureText(said), y)
             y -= if (young) 60f else 56f
         }
-        val logo = pictures.lettering(it)
+        if (!going) {
+            val logo = pictures.lettering(it)
+            // Lettering already on this TV is here within a few frames, so don't flash the words first.
+            val wait = 350 - (SystemClock.uptimeMillis() - s.since)
+            val hold = logo == null && (it.kind == CardKind.TITLE || it.kind == CardKind.GAME) && pictures.coming(it) && wait > 0
+            if (hold) postInvalidateDelayed(wait)
+            // What comes later than the rest has a fade of its own.
+            if (s.drawn && (logo != null && s.logo == null || logo == null && !hold && !s.named)) { s.name.snap(0f); s.name.to(1f) }
+            s.logo = logo
+            s.named = logo == null && !hold
+            s.drawn = true
+        }
+        val logo = s.logo
+        val name = s.name.step()
+        if (name < 1f) faint(solid * name)
+        title.textSize = s.size
         if (logo != null) {
             place.set(96f, y + 10f - logo.height, 96f + logo.width, y + 10f)
             if (young) { place.offset(0f, 5f); c.drawBitmap(logo, null, place, shade); place.offset(0f, -5f) }
             c.drawBitmap(logo, null, place, art)
             y = place.top - 34f
         } else {
-            // Lettering already on this TV is here within a few frames, so don't flash the words first.
-            val wait = 350 - (SystemClock.uptimeMillis() - shownAt)
-            if ((it.kind == CardKind.TITLE || it.kind == CardKind.GAME) && pictures.coming(it) && wait > 0) postInvalidateDelayed(wait)
-            else lines.asReversed().forEachIndexed { up, line -> Kit.words(c, line, if (young) 94f else 92f, y - up * title.textSize * 1.02f, title, 7f) }
-            y -= lines.size * title.textSize * 1.02f - title.textSize * .2f + 14f
+            if (s.named) s.lines.asReversed().forEachIndexed { up, line -> Kit.words(c, line, if (young) 94f else 92f, y - up * title.textSize * 1.02f, title, 7f) }
+            y -= s.lines.size * title.textSize * 1.02f - title.textSize * .2f + 14f
         }
-        val note = hush.step()
+        if (name < 1f) faint(solid)
+        val note = if (going) 0f else hush.step()
         if (note > 0f) {
             val x = if (it.tag.isEmpty()) 96f else 122f + source.measureText(it.tag) + 30f
             quiet.alpha = (0xCC * note).toInt()
@@ -388,11 +451,11 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             Kit.words(c, SILENT, x + 44f, y, quiet)
         }
         if (it.tag.isEmpty()) return
-        if (young) Icons.draw(c, "star", 92f, y - 28f, 36f, sun) else c.drawCircle(102f, y - 9f, 6f, dot.apply { color = if (silent) Kit.LIVE else Kit.GOLD })
+        if (young) Icons.draw(c, "star", 92f, y - 28f, 36f, sun) else c.drawCircle(102f, y - 9f, 6f, dot.apply { color = if (silent) Kit.LIVE else Kit.GOLD; alpha = source.alpha })
         Kit.words(c, it.tag, if (young) 134f else 122f, y, source)
     }
 
-    private companion object { const val WIDTH = 1080f; const val SILENT = "Sound comes on with OK" }
+    private companion object { const val WIDTH = 1080f; const val TURN = 200; const val SILENT = "Sound comes on with OK" }
 }
 
 /** How good something looks and sounds, each in a small outline of its own. */
@@ -400,6 +463,9 @@ class Badges {
     private val words = Kit.text(Kit.strong, 24f, Kit.TEXT)
     private val edge = Kit.stroke(0xA0F3F6FA.toInt(), 2f)
     private val under = Kit.fill(0x4D060B14)
+    /** How much of them is there, while they come or go. */
+    var faint = 1f
+        set(v) { if (field != v) { field = v; words.alpha = (255 * v).toInt(); edge.alpha = (0xA0 * v).toInt(); under.alpha = (0x4D * v).toInt() } }
 
     /** With the room before them. */
     fun width(all: List<String>) = if (all.isEmpty()) 0f else all.fold(20f - GAP) { w, it -> w + GAP + PAD * 2 + words.measureText(it) }

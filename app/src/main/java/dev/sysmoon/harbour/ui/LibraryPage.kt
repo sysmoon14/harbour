@@ -23,7 +23,6 @@ import dev.sysmoon.harbour.core.Source
 import dev.sysmoon.harbour.core.Stock
 import dev.sysmoon.harbour.core.Wing
 import dev.sysmoon.harbour.core.railStart
-import kotlin.math.abs
 import kotlin.math.floor
 
 /** Draws titles as posters. */
@@ -141,7 +140,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     private var looks = emptyList<Look>()
 
     private val shade = Glide(this, 0f, 150)
-    private val spot = Glide(this, 0f, 130)
+    private val spot = Roam(this, 130)
     private val scroll = Glide(this, 0f, 170)
     private val heat = Glide(this, 0f, 110)
     /** Where the titles start: lower while there's a list open above them. */
@@ -265,7 +264,8 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         if (a.panel != null) line = if (s.part == Part.OPTION) railStart(line, s.at / Aisle.OPTIONS, LINES) else line.coerceIn(0, maxOf(0, a.lines - LINES)) else line = 0
         if (shown.first !== a) { head.snap(top); fold.snap(if (a.panel != null) 1f else 0f) } else head.to(top)
         if (a.panel == null) fold.snap(0f) else fold.to(1f)
-        if (jump) { scroll.snap(to); spot.snap(on.toFloat()); turn.snap(line.toFloat()) } else { scroll.to(to); turn.to(line.toFloat()); if (s.part == Part.CARD) spot.to(on.toFloat()) }
+        val row = if (a.racks.count == 0) 0 else a.racks.row(on)
+        if (jump) { scroll.snap(to); spot.snap(on, row); turn.snap(line.toFloat()) } else { scroll.to(to); turn.to(line.toFloat()); if (s.part == Part.CARD) spot.to(on, row) }
         heat.to(if (s.part == Part.CARD) 1f else 0f)
         shown = a to a.lot
         if (!a.wide) {
@@ -348,7 +348,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     }
 
     private fun titles(c: Canvas, a: Aisle) {
-        val at = spot.step()
+        spot.step()
         val hot = heat.step()
         val down = scroll.step()
         val top = head.step()
@@ -369,9 +369,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
                 if (a.wide && a.racks.column(i) == 0 && a.racks.top(a.racks.group(i)) == a.racks.row(i)) c.drawText(a.names[a.racks.group(i)], 96f, y - 27f, meta)
                 if (y > 1080f || y + a.high < top - 40f) continue
                 if (a.spot.part == Part.CARD && i == a.spot.at) { over = i; continue }
-                // Along a row the highlight slides; between rows it just moves.
-                val near = if (hot > 0f && a.racks.row(i) == a.racks.row(at.toInt().coerceIn(0, a.racks.count - 1))) (1f - abs(i - at)).coerceIn(0f, 1f) else 0f
-                one(c, a, i, y, near * hot, i == aimed)
+                one(c, a, i, y, spot.lift(i) * hot, i == aimed)
             }
             if (over >= 0) one(c, a, over, top + a.y(over) - down, hot, false)
         }

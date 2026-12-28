@@ -54,7 +54,9 @@ class Chooser(context: Context) : Layer(context) {
     private var choices = emptyList<Choice>()
     private var grid = Grid(0, 1)
     private val shade = Glide(this, 0f, 140)
+    /** Down a list the highlight slides. */
     private val spot = Glide(this, 0f, 130)
+    private val over = Roam(this, 130)
     private val scroll = Glide(this, 0f, 160)
 
     private val head = Kit.text(Kit.display, 64f, Kit.TEXT, -1.5f)
@@ -122,8 +124,7 @@ class Chooser(context: Context) : Layer(context) {
         this.shape = shape
         this.choices = choices
         grid = Grid(choices.size, shape.columns, start)
-        spot.snap(grid.at.toFloat())
-        scroll.snap(wanted())
+        aim(jump = true)
         open = true
         visibility = View.VISIBLE
         shade.to(1f)
@@ -138,8 +139,7 @@ class Chooser(context: Context) : Layer(context) {
         val on = picked?.id
         choices = next
         grid = Grid(next.size, shape.columns, next.indexOfFirst { it.id == on }.coerceAtLeast(0))
-        spot.snap(grid.at.toFloat())
-        scroll.snap(wanted())
+        aim(jump = true)
         invalidate()
     }
 
@@ -147,9 +147,14 @@ class Chooser(context: Context) : Layer(context) {
         if (!grid.move(dir)) return
         // The gap in the number pad isn't somewhere to stop.
         if (picked?.id?.isEmpty() == true) grid.move(Dir.RIGHT)
-        spot.to(grid.at.toFloat())
-        scroll.to(wanted())
+        aim(jump = false)
         invalidate()
+    }
+
+    private fun aim(jump: Boolean) {
+        val i = grid.at
+        if (jump) { spot.snap(i.toFloat()); over.snap(i, i / shape.columns); scroll.snap(wanted()) }
+        else { spot.to(i.toFloat()); over.to(i, i / shape.columns); scroll.to(wanted()) }
     }
 
     fun close() {
@@ -184,7 +189,7 @@ class Chooser(context: Context) : Layer(context) {
     private fun faces(c: Canvas) {
         head.textAlign = Paint.Align.CENTER
         c.drawText(title, 960f, 300f, head)
-        val at = spot.step()
+        over.step()
         val rows = (choices.size + shape.columns - 1) / shape.columns
         label.textAlign = Paint.Align.CENTER
         quiet.textAlign = Paint.Align.CENTER
@@ -193,7 +198,7 @@ class Chooser(context: Context) : Layer(context) {
             val across = minOf(shape.columns, choices.size - row * shape.columns)
             val x = 960f + (i % shape.columns - (across - 1) / 2f) * 290f
             val y = (if (rows > 1) 460f else 560f) + row * 330f
-            val lift = (1f - abs(i - at)).coerceIn(0f, 1f)
+            val lift = over.lift(i)
             val r = 100f + 10f * lift
             it.who?.let { who -> faces.draw(c, who, it.picture(), x, y, r) }
             if (lift > 0f) { ring.alpha = (255 * lift).toInt(); c.drawCircle(x, y, r + 9f, ring) }
@@ -222,7 +227,7 @@ class Chooser(context: Context) : Layer(context) {
     }
 
     private fun tiles(c: Canvas) {
-        val at = spot.step()
+        over.step()
         val down = scroll.step()
         val under = c.save()
         c.clipRect(0f, 226f, 1920f, 1080f)
@@ -261,8 +266,8 @@ class Chooser(context: Context) : Layer(context) {
                 if (on) { c.drawLine(tx - 8f, ty, tx - 2f, ty + 7f, tick); c.drawLine(tx - 2f, ty + 7f, tx + 9f, ty - 7f, tick) } else c.drawCircle(tx, ty, 18f, outline)
                 if (!on && it.pill.isNotEmpty()) pill.draw(c, it.pill, 0f, y + 12f, from = x + 12f)
             }
-            val lift = (1f - abs(i - at)).coerceIn(0f, 1f)
-            if (lift > 0f && (i == grid.at || i / shape.columns == at.toInt() / shape.columns)) {
+            val lift = over.lift(i)
+            if (lift > 0f) {
                 ring.alpha = (255 * lift).toInt()
                 box.inset(-5f, -5f)
                 c.drawRoundRect(box, Rail.R + 5f, Rail.R + 5f, ring)

@@ -8,7 +8,6 @@ import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Finder
 import dev.sysmoon.harbour.core.Finding
 import dev.sysmoon.harbour.core.Small
-import kotlin.math.abs
 
 /**
  * Titles on frosted glass: what a collection holds, or what a search finds with
@@ -37,7 +36,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
 
     private val art = CardArt(this, pictures)
     private val shade = Glide(this, 0f, 150)
-    private val spot = Glide(this, 0f, 130)
+    private val spot = Roam(this, 130)
     private val scroll = Glide(this, 0f, 170)
     private val heat = Glide(this, 0f, 110)
     private val loud = Glide(this, 0f, 90)
@@ -82,7 +81,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         groups = emptyList()
         cards = emptyList()
         looks = emptyList()
-        spot.snap(0f); scroll.snap(0f); heat.snap(0f)
+        spot.snap(0, 0); scroll.snap(0f); heat.snap(0f)
         ear = null
         open = true
         visibility = VISIBLE
@@ -138,7 +137,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     private fun aim(jump: Boolean) {
         val top = (finder.row - 1).coerceIn(0, maxOf(0, finder.rows - 3))
         val down = top * ROW + HEAD * groups.indices.count { headed(it) && finder.line(it) < top }
-        if (jump) { spot.snap(finder.at.toFloat()); scroll.snap(down) } else { spot.to(finder.at.toFloat()); scroll.to(down) }
+        if (jump) { spot.snap(finder.at, finder.row); scroll.snap(down) } else { spot.to(finder.at, finder.row); scroll.to(down) }
         heat.to(if (finder.typing) 0f else 1f)
         invalidate()
     }
@@ -178,7 +177,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     }
 
     private fun results(c: Canvas, x0: Float) {
-        val at = spot.step()
+        spot.step()
         val hot = heat.step()
         val down = scroll.step()
         val names = groups.takeIf { cards.isNotEmpty() }?.getOrNull(finder.group(0))?.first.orEmpty()
@@ -192,9 +191,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
             if (headed(g) && (i == 0 || finder.group(i - 1) != g)) c.drawText(groups[g].first, x0, y - 26f, meta)
             if (y > 1080f || y + CardArt.H < TOP - 40f) continue
             if (i == finder.at && !finder.typing) { last = i; continue }
-            // Along a row the highlight slides; between rows it just moves.
-            val near = if (finder.row(i) == finder.row(at.toInt())) (1f - abs(i - at)).coerceIn(0f, 1f) else 0f
-            art.draw(c, cards[i], looks[i], x0 + finder.column(i) * STEP, y, near * hot)
+            art.draw(c, cards[i], looks[i], x0 + finder.column(i) * STEP, y, spot.lift(i) * hot)
         }
         if (last >= 0) art.draw(c, cards[last], looks[last], x0 + finder.column(last) * STEP, top(last) - down, hot)
         c.restoreToCount(clip)

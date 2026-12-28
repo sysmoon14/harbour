@@ -18,6 +18,7 @@ import dev.sysmoon.harbour.core.Pen
 import dev.sysmoon.harbour.core.Strokes
 import java.util.Collections
 import java.util.WeakHashMap
+import kotlin.math.abs
 
 /** Colours, type and icons from the designs. Everything is laid out on a 1920 by 1080 grid. */
 object Kit {
@@ -86,6 +87,8 @@ object Kit {
         if (young) {
             val own = p.color
             p.color = SHADE
+            // Its edge fades with it.
+            if (own ushr 24 != 255) p.alpha = p.alpha * (own ushr 24) / 255
             c.drawText(s, x, y + drop, p)
             p.color = own
         }
@@ -261,4 +264,31 @@ class Glide(private val view: View, start: Float, private var ms: Int, private v
         val SWEEP = PathInterpolator(.6f, 0f, .2f, 1f)
         val EVEN = LinearInterpolator()
     }
+}
+
+/**
+ * Which one in a grid is highlighted. Along a row that slides from one to the next. To another row it goes straight there
+ * while the one it has left settles: on its way through all those between, every one of them would light up.
+ */
+class Roam(view: View, ms: Int) {
+    private val along = Glide(view, 0f, ms)
+    private val settling = Glide(view, 0f, ms)
+    private var at = 0
+    private var row = 0
+    private var left = -1
+
+    fun snap(i: Int, row: Int) { at = i; this.row = row; left = -1; along.snap(i.toFloat()); settling.snap(0f) }
+
+    fun to(i: Int, row: Int) {
+        if (row == this.row) along.to(i.toFloat())
+        else if (i != at) { left = at; along.snap(i.toFloat()); settling.snap(1f); settling.to(0f) }
+        at = i
+        this.row = row
+    }
+
+    /** Call once per draw. */
+    fun step() { along.step(); settling.step() }
+
+    /** How much of the highlight is on this one. */
+    fun lift(i: Int): Float = maxOf((1f - abs(i - along.value)).coerceIn(0f, 1f), if (i == left) settling.value else 0f)
 }
