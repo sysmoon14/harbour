@@ -285,6 +285,7 @@ class HomeActivity : Activity() {
         playing = null
         Hub.house.unwatch()
         Hub.onHome = null
+        Hub.leaving.on = false
         Hub.onRest = null
         Hub.tags.waiting = null
         if (Hub.updates.front === this) Hub.updates.front = null
@@ -1421,6 +1422,7 @@ class HomeActivity : Activity() {
         corner.lit = f.zone == Zone.CORNER
         top.focused = if (f.zone == Zone.TOP) f.index else -1
         tabs.show(nav.tab, f.zone == Zone.TABS, gone)
+        Hub.leaving.on = nav.tab == Hub.LIBRARY && row?.id == Leaving.ROW
         val same = nav.tab == shownTab
         rail.show(cards, row?.title.orEmpty(), nav.card, f.zone == Zone.RAIL, jump = !same || row?.id != shownRow || returning && nav.card != shownCard, from = if (same) (nav.shelf - shownShelf).sign else 0)
         // A row with a name needs room for it, so everything above moves up a little.

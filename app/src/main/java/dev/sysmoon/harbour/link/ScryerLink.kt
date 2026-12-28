@@ -218,13 +218,19 @@ class ScryerLink(private val silo: SiloLink) {
     /** [cards], saying when each of them goes. */
     fun mark(cards: List<Card>): List<Card> = Leaving.mark(cards, if (who == null) emptyMap() else by, LocalDate.now(), zone)
 
+    /** Its row is the one they're on. It stays where it is until they leave it, or keeping the last of them would take it off to the end with them. */
+    var on = false
+    private var near = false
+
     /** One tab's rows as Silo has them, with what's leaving marked, and in the library with a row of its own. */
     fun onto(tab: Int, rows: List<Row>, carry: List<Row>): List<Row> {
         val marked = rows.map { r -> mark(r.cards).let { if (it == r.cards) r else r.copy(cards = it) } }
         val p = who
         if (tab != Hub.LIBRARY || rows.isEmpty() || p == null || all.isEmpty()) return marked
         val cards = people[p.id]?.cards.orEmpty()
-        return Leaving.among(marked, Leaving.row(all.map { it.now() }, mark(all.mapNotNull { cards[it.id] }), carry.flatMap { it.cards }))
+        val now = all.map { it.now() }
+        if (!on) near = Leaving.near(now)
+        return Leaving.among(marked, Leaving.row(now, mark(all.mapNotNull { cards[it.id] }), carry.flatMap { it.cards }), near)
     }
 
     /** Says so in the corner a few days before some go, once. Only when someone's at the home screen who could do something about it. */

@@ -133,8 +133,14 @@ object Leaving {
         return if (on == null) card.copy(position = 0.0, progress = -1f) else card.copy(target = on.target, position = on.position, progress = on.progress)
     }
 
-    /** [rows] with that one second, where it's seen but isn't what the tab is for. */
-    fun among(rows: List<Row>, row: Row?): List<Row> = rows.filter { it.id != ROW }.let { if (row == null) it else it.take(1) + row + it.drop(1) }
+    /** Something goes in the next few days and nobody has kept it. That's when there's a note about it, too. */
+    fun near(all: List<Leaves>): Boolean = all.any { !it.kept && it.left <= NOTICE }
+
+    /**
+     * [rows] with that one last, out of the way of what the tab is for. While something is [near] it's second instead, where it's seen
+     * without being in front of anything new.
+     */
+    fun among(rows: List<Row>, row: Row?, near: Boolean): List<Row> = rows.filter { it.id != ROW }.let { if (row == null) it else if (near) it.take(1) + row + it.drop(1) else it + row }
 
     // Asking Scryer.
 

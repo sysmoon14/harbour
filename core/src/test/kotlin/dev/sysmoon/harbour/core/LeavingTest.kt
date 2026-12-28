@@ -148,13 +148,20 @@ class LeavingTest {
         assertNull(Leaving.row(emptyList(), emptyList(), going)); assertEquals(1, Leaving.row(all, emptyList(), going)!!.cards.size)
 
         val rows = listOf(Row("silo:new", "New", listOf(card("movie-tmdb-8"))), Row("silo:top", "Top", listOf(card("movie-tmdb-7"))))
-        val laid = Leaving.among(rows, row)
-        assertEquals(listOf("silo:new", Leaving.ROW, "silo:top"), laid.map { it.id }); assertEquals(laid, Leaving.among(laid, row)); assertEquals(rows, Leaving.among(laid, null)); assertEquals(listOf(Leaving.ROW), Leaving.among(emptyList(), row).map { it.id })
+        val laid = Leaving.among(rows, row, near = true)
+        assertEquals(listOf("silo:new", Leaving.ROW, "silo:top"), laid.map { it.id }); assertEquals(laid, Leaving.among(laid, row, near = true)); assertEquals(rows, Leaving.among(laid, null, near = true)); assertEquals(listOf(Leaving.ROW), Leaving.among(emptyList(), row, near = false).map { it.id })
+        assertEquals("last while there's time", listOf("silo:new", "silo:top", Leaving.ROW), Leaving.among(laid, row, near = false).map { it.id })
 
         val nav = HomeNav(3, 1)
         nav.setRows(0, listOf(Row("x", "", listOf(card("movie-tmdb-8"))))); nav.setRows(2, laid)
         nav.move(Dir.UP); nav.move(Dir.RIGHT); nav.move(Dir.RIGHT); nav.move(Dir.DOWN); nav.move(Dir.DOWN)
         assertEquals(1, nav.shelf); assertEquals("on the first title, not the list of them all", 1, nav.card)
         nav.move(Dir.LEFT); assertEquals(0, nav.card)
+    }
+
+    @Test fun `near is the last three days, with nobody keeping it`() {
+        fun near(due: String, kept: Boolean = false) = Leaving.near(listOf(leaver("far", "2027-01-09T12:00:00Z"), leaver("a", due, kept = kept)).map { it.leaves(today, zone) })
+        assertFalse(near("2026-12-31T12:00:00Z")); assertTrue(near("2026-12-30T23:30:00Z")); assertTrue(near("2026-12-27T12:00:00Z"))
+        assertTrue("due, and Scryer hasn't got round to it", near("2026-12-26T12:00:00Z")); assertFalse(near("2026-12-28T12:00:00Z", kept = true)); assertFalse(Leaving.near(emptyList()))
     }
 }

@@ -76,6 +76,7 @@ The phone page can also give a child's profile only Silo: no Live TV, no Apps, a
 If [Scryer](https://github.com/scryer-media/scryer) clears old films and shows out of your library, Harbour can say what's about to go while there's time to keep it. Connect it on the phone page, under **Leaving soon**, with Scryer's address and an API key. Make the key in Scryer under Settings, Profile, and choose Never for when it expires, or it stops working after 90 days. It has to be made by someone who can change Scryer's settings, so treat it like a password.
 
 * A row in Films & shows has what's going, soonest first, with the days left on each. The same days show wherever else that title appears.
+* That's the last row, out of the way, until something nobody has kept is within three days of going. Then it's the second.
 * Hold OK on one and choose **Keep it**. It's also a button on the title's page. This gives the title the tag `keep` in Scryer, so your deletion rules there need to leave alone anything with that tag.
 * **Go through them all**, at the start of the row, shows everything at once. OK keeps one, and OK again lets it go.
 * Three days before anything goes, a note in the corner says so, once for each day that has something leaving.
