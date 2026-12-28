@@ -27,6 +27,7 @@ import dev.sysmoon.harbour.game.Line
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.time.LocalDate
 import kotlin.random.Random
 
 /**
@@ -54,6 +55,8 @@ class GamesLink(private val context: Context) {
     /** Those two as one. */
     var games = emptyList<Game>()
         private set
+    /** The same by [Game.key]. */
+    private var found = emptyMap<String, Game>()
     /** Others in the family have every copy of these. */
     private var taken = emptyMap<String, String>()
     private var art = emptyMap<Int, String>()
@@ -82,11 +85,11 @@ class GamesLink(private val context: Context) {
         get() = Hub.prefs.getBoolean("games.child", false)
         set(v) { Hub.prefs.edit().putBoolean("games.child", v).apply(); publish(); Hub.changed() }
 
-    private class Kept(val pc: GamingPc?, val streamed: List<PcGame>, val library: SteamLibrary, val played: Map<String, Long>, val look: GameLook, val art: Map<Int, String>, val games: List<Game>)
+    private class Kept(val pc: GamingPc?, val streamed: List<PcGame>, val library: SteamLibrary, val played: Map<String, Long>, val look: GameLook, val art: Map<Int, String>, val games: List<Game>) { val found = games.associateBy { it.key } }
 
     /** On a worker. */
     private fun kept(pc: GamingPc?): Kept { val g = den.games; val l = den.library; val t = den.played; return Kept(pc, g, l, t, den.look, faces(g), Game.all(g, l, t)) }
-    private fun take(k: Kept) { streamed = k.streamed; library = k.library; played = k.played; look = k.look; art = k.art; games = k.games }
+    private fun take(k: Kept) { streamed = k.streamed; library = k.library; played = k.played; look = k.look; art = k.art; games = k.games; found = k.found }
 
     /** What was there last time, to have it up straight away. */
     fun restore() = Hub.background("Games") {
@@ -96,9 +99,21 @@ class GamesLink(private val context: Context) {
 
     private fun cards() = GameCards(checkNotNull(pc), GameState(running, awake, known, taken)) { art[it.id].orEmpty() }
 
+    /** Changes with anything that a game's own page says, which could be of a game that isn't on the home screen. */
+    var news = 0
+        private set
+    private var said: List<Any?> = emptyList()
+
     private fun publish() {
+        // How long ago something was played is said in days.
+        val now = listOf(pc, running, awake, known, taken, library.mark, streamed, played, art, LocalDate.now())
+        if (now == said) return
+        said = now
+        news++
         dealt = null
+        val before = Hub.shelves[Hub.GAMES]
         Hub.lay(Hub.GAMES, if (pc == null) emptyList() else cards().rows(games), save = null)
+        if (Hub.shelves[Hub.GAMES] === before) Hub.changed()
     }
 
     // All of them, wherever they're asked for.
@@ -108,15 +123,15 @@ class GamesLink(private val context: Context) {
     /** Every game as a card, in order of name. */
     val all: Collection<Card> get() = dealt().values
     /** [card] as it is now. */
-    fun card(card: Card): Card = dealt()[GameCards.key(card)] ?: card
-    fun game(card: Card): Game? = GameCards.key(card)?.let { k -> games.firstOrNull { it.key == k } }
+    fun card(card: Card): Card = game(card)?.let { cards().card(it) } ?: card
+    fun game(card: Card): Game? = found[GameCards.key(card)]
     fun taken(card: Card) = GameCards.key(card).let { it != null && it in taken && !GameCards.on(card) }
     /** Who has the last copy of it, in a few words, or nothing if there's one to play. */
     fun whose(card: Card) = if (taken(card)) GameCards.taken(taken[GameCards.key(card)].orEmpty()) else ""
     /** Where one that isn't on the PC could be put on it from the sofa: Steam itself, if that can be streamed. */
-    val shop: Card? get() = games.firstOrNull { it.ready && it.loose && it.name.contains("steam big picture", true) }?.let { dealt()[it.key] }
+    val shop: Card? get() = games.firstOrNull { it.ready && it.loose && it.name.contains("steam big picture", true) }?.let { cards().card(it) }
     /** For going through them all: see [dev.sysmoon.harbour.core.Aisle]. */
-    val stock = GameStock({ games }) { dealt()[it.key] ?: cards().card(it) }
+    val stock = GameStock({ games }) { cards().card(it) }
 
     // How it is.
 
@@ -244,7 +259,7 @@ class GamesLink(private val context: Context) {
     }
 
     /** What was there was another PC's. */
-    private fun empty() { streamed = emptyList(); library = SteamLibrary.NONE; games = emptyList(); played = emptyMap(); art = emptyMap(); taken = emptyMap(); missed = 0 }
+    private fun empty() { streamed = emptyList(); library = SteamLibrary.NONE; games = emptyList(); found = emptyMap(); played = emptyMap(); art = emptyMap(); taken = emptyMap(); missed = 0 }
 
     private fun said(e: Throwable, name: String) = when (e) {
         is dev.sysmoon.harbour.core.WrongPin -> "That wasn't the PIN. Try it again."

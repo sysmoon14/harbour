@@ -41,7 +41,7 @@ class SteamTest {
         init(KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keys, CharArray(0)) }.keyManagers, arrayOf(anyone), null)
     }.serverSocketFactory.createServerSocket(0, 50, InetAddress.getLoopbackAddress()) as SSLServerSocket).apply { wantClientAuth = true }
 
-    init { thread(isDaemon = true) { while (true) { val s = runCatching { server.accept() }.getOrNull() ?: break; lines.incrementAndGet(); thread(isDaemon = true) { runCatching { serve(s as SSLSocket) } } } } }
+    private val ear = thread(isDaemon = true) { while (true) { val s = runCatching { server.accept() }.getOrNull() ?: break; lines.incrementAndGet(); thread(isDaemon = true) { runCatching { serve(s as SSLSocket) } } } }
     @After fun stop() = server.close()
 
     private fun serve(s: SSLSocket) = s.use {
@@ -103,7 +103,8 @@ class SteamTest {
         known = true
         assertTrue("somebody else's certificate", fails { steam(me).library() } is NotPaired)
         assertTrue(steam().library().games.isEmpty())
-        server.close()
+        // One that is being closed can still take whoever is just arriving.
+        server.close(); ear.join()
         assertTrue(fails { steam().library() } is IOException)
     }
 

@@ -4,13 +4,25 @@
 
 **Play your PC's games on the TV**
 
-- There's a new **Games** tab for a gaming PC with Sunshine on it. The streaming is Moonlight's, built in, so there's no other app to open. The tab isn't there until you've set up a PC.
-- To set it up, press the gear, then **Gaming PC**, or use the phone page. Harbour finds the PC and shows a PIN to type into Sunshine.
+- There's a new **Games** tab for a gaming PC with Rubylight or Sunshine on it. The streaming is Moonlight's, built in, so there's no other app to open. The tab isn't there until you've set up a PC.
+- To set it up, press the gear, then **Gaming PC**, or use the phone page. Harbour finds the PC and shows a PIN to type in there.
 - OK plays a game. If the PC is asleep, Harbour wakes it first. What you played last comes first.
 - You can leave a game running and go back to it. Its card says so, and holding OK on it closes it.
-- If another game is already running, it asks before closing that one.
+- If another game is already running, it asks before closing that one. That includes a game another device started.
 - Games come up in search. They aren't on a child's profile unless you say so on the phone page.
 - Moonlight on your other devices works as it did.
+
+**Everything in Steam**
+
+This needs our plugin on the PC, [decky-ha-mqtt-plugin](https://github.com/sysmoon14/decky-ha-mqtt-plugin). Without it you get the games in Rubylight's or Sunshine's own list, with the pictures they have.
+
+- The Games tab has everything in your Steam library, and the games you've added to Steam yourself. The rows are what you played lately, what's ready to play, games to play together, and what isn't on the PC yet.
+- The pictures are Steam's own, or the ones you've chosen in Steam: covers, the big picture behind, and the game's own lettering, which stays up while it starts.
+- **All the games** opens every one as covers. Show only what's ready to play or what can be played together, choose by year, and put them in order: A to Z, last played, most played, newest, best liked or shuffled.
+- Each game has a page that says what it is, how long you've played it, and how well it's liked on Steam. If it isn't on the PC, the page opens Steam there so you can put it on.
+- Games you've hidden in Steam stay hidden.
+- A Steam Family game says when others are playing every copy of it, and who that is if Steam knows. Harbour checks again as the game starts, and asks before it closes anything else for it.
+- To pair the TV, somebody at the PC can press **Let it in** instead of typing the PIN. That needs Rubylight, and is off until you turn it on in the plugin.
 
 **Everybody's controllers**
 

@@ -1489,6 +1489,8 @@ class HomeActivity : Activity() {
 
     // What is on screen.
 
+    private var news = 0
+
     /** Fresh rows wait for a pause in pressing, so cards never move under your thumb. */
     private fun takeData(now: Boolean = false) {
         viewer.turned()
@@ -1501,7 +1503,8 @@ class HomeActivity : Activity() {
             return
         }
         // Something has been watched or marked, and whatever is open may say so.
-        if (Hub.shelves[Hub.CARRY_ON] !== shown[Hub.CARRY_ON] || Hub.shelves[Hub.GAMES] !== shown[Hub.GAMES] && details.page.now?.game == true) details.again()
+        if (Hub.shelves[Hub.CARRY_ON] !== shown[Hub.CARRY_ON] || news != Hub.games.news && details.page.now?.game == true) details.again()
+        news = Hub.games.news
         for (tab in shown.indices) {
             val next = Hub.shelves[tab]
             if (next === shown[tab]) continue

@@ -326,17 +326,30 @@ adb shell am start -a android.intent.action.VIEW -d "harbour://tvg/BBCOne.uk"
 
 ## Games from your PC
 
-Harbour plays the games on a gaming PC in the house, on this TV. The PC needs [Sunshine](https://github.com/LizardByte/Sunshine), and the games are whatever is in Sunshine's own list of applications. The streaming is [Moonlight](https://moonlight-stream.org)'s, built in, so there's nothing else to install on the TV. Moonlight on your other devices carries on as it was.
+Harbour plays the games on a gaming PC in the house, on this TV. The PC needs [Rubylight](https://rubylight.de/) or [Sunshine](https://github.com/LizardByte/Sunshine), and the games that can be played are the ones in its own list. The streaming is [Moonlight](https://moonlight-stream.org)'s, built in, so there's nothing else to install on the TV. Moonlight on your other devices carries on as it was.
 
 ### Setting it up
 
 With the PC awake, press the gear, then **Gaming PC**, or open **Gaming PC** on the phone page.
 
-1. Harbour looks for PCs with Sunshine. If yours isn't found, type its address on the phone page.
+1. Harbour looks for PCs with Rubylight or Sunshine. If yours isn't found, type its address on the phone page. If it doesn't use the usual port, put that after the address: `192.168.1.20:48123`.
 2. Choose it, and Harbour shows a PIN.
-3. Type that into Sunshine: in the Decky Sunshine panel, or on Sunshine's own page under **PIN**.
+3. Type that in on the PC, on the page Harbour gives the address of. With the plugin below and Rubylight, somebody at the PC can press **Let it in** instead, once **Pair a new TV with one press** is on in its panel.
 
 There's then a **Games** tab. What you played last comes first, and at the end is the PC itself, with how games look.
+
+### Everything in Steam
+
+If the PC runs SteamOS or anything else with Decky on it, [decky-ha-mqtt-plugin](https://github.com/sysmoon14/decky-ha-mqtt-plugin) tells Harbour about the whole of Steam. Turn on **Show my games on the TV** in its panel. There's nothing to set up on the TV.
+
+* The tab then has every game in your library and the ones you've added to Steam yourself, with Steam's pictures or the ones you've chosen there. Games you've hidden in Steam are left out.
+* **All the games** has every one as covers, to go through by name, by when you played them, or by what's ready.
+* OK on a cover opens the game's page. A game that isn't on the PC is dimmed, and its page opens Steam there so you can put it on.
+* A Steam Family game that others are playing every copy of says so. **See if it's free now** asks again, and **Try it anyway** starts it all the same.
+
+A game also has to be in the list of Rubylight or Sunshine to be played from here. Rubylight puts Steam's games in it by itself. For the ones you've added to Steam yourself, turn on `steam_include_shortcuts` in its settings.
+
+Only a TV that's paired with the PC is told any of this.
 
 If the PC is asleep, OK wakes it. That needs the PC to allow waking over the network, and works best if its address never changes: reserve one for it on your router.
 

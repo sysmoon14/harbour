@@ -331,7 +331,7 @@ class GamesTest : GamesCase() {
     }
     private fun library() { shelf(); home(); until("Steam's games are here") { Hub.games.games.size == 25 } }
     private fun toGames() { key(above, above, down, right, right, right, down); looper.idleFor(Duration.ofSeconds(1)) }
-    private fun land(what: String) = until(what) { a.window.decorView.draw(Canvas(Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888))); steam.asked.any { it.startsWith("steam:570/logo") } }
+    private fun land(what: String) = until(what) { a.window.decorView.draw(Canvas(Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888))); Hub.art.lettered(Hub.games.all.first { it.title == "Dota 2" }) != null }
 
     @Test fun `with the plugin on the PC there's everything in Steam, but nothing it hides`() {
         library()
@@ -386,6 +386,33 @@ class GamesTest : GamesCase() {
         until("it's free") { about.now!!.buttons.map { it.id } == listOf("play", "looks") }
         assertEquals("", about.now!!.going); shot("games-about")
         key(ok); assertEquals(7, sent()!!.getIntExtra("game", 0))
+    }
+
+    @Test fun `a page that's open hears that a game is free, though it's nowhere on the home screen`() {
+        shelf()
+        steam.library = SteamLibrary(steam.library.games + (0 until 30).map { SteamGame("${5000 + it}", 5000L + it, "Older game $it", here = true, steam = true, played = 1_787_000_000L - it, art = "c-$it") }, emptySet(), "two")
+        pc.all = pc.all + (0 until 30).map { PcGame(500 + it, "Older game $it", uuid = "o$it", from = "steam:${5000 + it}") }
+        steam.taken = mapOf("1005" to "")
+        home(); until("Steam's games are here") { Hub.games.games.size > 50 }
+        val c = Hub.games.all.first { it.title == "Terraria" }
+        assertTrue("it isn't on any shelf", Hub.shelves[Hub.GAMES].none { r -> r.cards.any { it.title == "Terraria" } })
+        a.javaClass.getDeclaredMethod("look", dev.sysmoon.harbour.core.Card::class.java).apply { isAccessible = true }.invoke(a, c)
+        val about = find(DetailsPage::class.java)
+        until("its page") { about.open && about.now!!.going == "Somebody else in the family is playing it" }
+        steam.taken = emptyMap()
+        Hub.games.refresh(now = true)
+        until("it's free") { about.now!!.going == "" && about.now!!.buttons.first().id == "play" }
+    }
+
+    @Test fun `its own picture is behind the home screen`() {
+        shelf(); home(); until("Steam's games are here") { Hub.games.games.size == 25 }
+        toGames()
+        val director = a.javaClass.getDeclaredField("director").apply { isAccessible = true }.get(a) as dev.sysmoon.harbour.bg.Director
+        val c = Hub.cards(Hub.GAMES).first { it.title == "Dota 2" }
+        until("it's been made") { director.kept(c) != null }
+        assertTrue(steam.asked.any { it.startsWith("steam:570/hero/") })
+        until("it's up") { "${director.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(director)}".startsWith("game steam:570/hero/") }
+        looper.idleFor(Duration.ofSeconds(3)); shot("games-library-behind")
     }
 
     @Test fun `asleep it's all still there, and without the plugin it goes back to what there was`() {
