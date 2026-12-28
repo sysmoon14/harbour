@@ -347,7 +347,7 @@ If the PC runs SteamOS or anything else with Decky on it, [decky-ha-mqtt-plugin]
 * OK on a cover opens the game's page. A game that isn't on the PC is dimmed, and its page opens Steam there so you can put it on.
 * A Steam Family game that others are playing every copy of says so. **See if it's free now** asks again, and **Try it anyway** starts it all the same.
 
-A game also has to be in the list of Rubylight or Sunshine to be played from here. Rubylight puts Steam's games in it by itself. For the ones you've added to Steam yourself, turn on `steam_include_shortcuts` in its settings.
+A game also has to be in the list of Rubylight or Sunshine to be played from here. Rubylight puts Steam's games in it by itself. For the ones that aren't Steam's, turn on **Stream my non-Steam games** in the plugin's panel. It keeps the ones that are on the PC in Rubylight's list, and leaves out those Unifideck shows but hasn't installed.
 
 Only a TV that's paired with the PC is told any of this.
 
