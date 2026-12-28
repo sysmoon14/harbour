@@ -233,7 +233,7 @@ class ScryerLink(private val silo: SiloLink) {
         return Leaving.among(marked, Leaving.row(now, mark(all.mapNotNull { cards[it.id] }), carry.flatMap { it.cards }), near)
     }
 
-    /** Says so in the corner a few days before some go, once. Only when someone's at the home screen who could do something about it. */
+    /** Says so a few days before some go, once. Only when someone's at the home screen who could do something about it. */
     fun tell() {
         if (going().isEmpty() || !Hub.canSay) return
         val (notice, day) = Leaving.notice(all, LocalDate.now(), zone, prefs.getString(TOLD, "").orEmpty()) ?: return

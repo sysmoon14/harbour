@@ -1,5 +1,13 @@
 # Changes
 
+## Next: Notifications, top and middle
+
+- Notifications now come down from the top of the screen, in the middle, level with the buttons and the time. They're clear of subtitles, the clock and a channel you've left playing on the home screen. Before, they were a large card on the right.
+- A message is one low strip, only as wide as its words. A longer one gets taller instead.
+- When someone's at the door, their picture is the whole card, with the words over the bottom of it. The picture is a little bigger than it was, and stays for its full 20 seconds.
+- Anything else shrinks once there has been time to read it, and what's left says the one thing worth knowing: how many minutes until your programme, the score after a goal, the day something goes. Holding Home still works while it's small.
+- **Hold Home** is drawn as a button, so it's easier to see that there's something you can do.
+
 ## 0.18.0: Everything in Silo, all in Harbour, and a child's profile of their own
 
 **Everything from Silo plays here**

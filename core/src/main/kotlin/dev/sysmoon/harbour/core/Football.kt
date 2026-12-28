@@ -49,12 +49,12 @@ data class Fans(val cups: List<Cup> = emptyList(), val clubs: Set<String> = empt
  */
 class Scores(val matches: List<Match>, val known: Boolean = true, val stale: Boolean = false, val again: Long = 5 * 60_000L)
 
-/** What to say in the corner about a goal, or one that has been taken away again. [match] has the score as it now stands. */
+/** What to say about a goal, or one that has been taken away again. [match] has the score as it now stands. */
 fun goal(match: Match, team: String, scorer: String, minute: String, off: Boolean): Notice {
     val score = "${match.home.short} ${match.homeScore}\u2013${match.awayScore} ${match.away.short}"
     val who = listOf(scorer, minute).filter { it.isNotEmpty() }.joinToString(", ")
     return Notice(if (off) "No goal after all" else if (team == match.home.id) "Goal for ${match.home.short}!" else "Goal for ${match.away.short}!",
-        listOf(score, who).filter { it.isNotEmpty() }.joinToString(" \u00b7 "), goalTag(match.id), stays = 15_000, rank = Notice.SEEN, opens = LiveCards.MATCH + match.id)
+        listOf(score, who).filter { it.isNotEmpty() }.joinToString(" \u00b7 "), goalTag(match.id), stays = 15_000, rank = Notice.SEEN, opens = LiveCards.MATCH + match.id, icon = "ball", short = "${match.homeScore}\u2013${match.awayScore}")
 }
 fun goalTag(match: String) = "goal:$match"
 

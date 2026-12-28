@@ -248,6 +248,7 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
             if (news && i + 1 == SETTINGS) c.drawCircle(x + wide - 12f, 60f - more, 8f, dot)
             x += wide + 18f
         }
+        ends = x - 18f
     }
 
     private fun round(c: Canvas, l: Float, r: Float, on: Boolean) {
@@ -259,6 +260,10 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
     }
 
     companion object {
+        /** Where the last button ended, for whatever has to fit between them and the time. */
+        var ends = 0f
+            internal set
+
         const val WHO = 0
         const val FIND = 1
         const val SETTINGS = 2

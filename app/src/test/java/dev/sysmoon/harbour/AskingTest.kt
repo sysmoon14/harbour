@@ -580,6 +580,18 @@ class AskingTest {
         home(); until("shown on the home screen") { find(Doorstep::class.java).notice != null }
         find(Doorstep::class.java).notice!!.let { assertEquals("City v Rovers", it.title); assertEquals("In 2 minutes on Sport One", it.message); assertEquals("live://channel/one", it.opens) }
         assertTrue(due.isEmpty()); shot("b4-due-home")
+        // The service's own says what holding Home does as well, and still has to fit between the buttons and the time.
+        val bar = dev.sysmoon.harbour.ui.TopBar; val ends = bar.ends; assertTrue("$ends", ends > 300f)
+        val tall = listOf(ends, 625f, 700f).map { e ->
+            val over = Doorstep(c.get(), lone = true) {}; bar.ends = ends
+            c.get().addContentView(over, ViewGroup.LayoutParams(Doorstep.W.toInt(), Doorstep.H.toInt()))
+            over.post(Post.Say(find(Doorstep::class.java).notice!!)); looper.idle()
+            // Another button may appear while it's there.
+            bar.ends = e; over.draw(Canvas(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))); (over.parent as ViewGroup).removeView(over)
+            assertTrue("clear of buttons that end at $e", Doorstep.LEFT + over.full.left > e); over.full.height() > 120f
+        }
+        bar.ends = ends
+        assertEquals("with less room, what to do goes under what it says", listOf(false, true, true), tall)
         looper.idleFor(Duration.ofSeconds(31)); assertNull("it goes by itself", find(Doorstep::class.java).notice)
         // Over anything, by the service that sees the Home button.
         val said = ArrayList<Post>(); Hub.overlay = { said += it }
@@ -590,22 +602,32 @@ class AskingTest {
         assertEquals(listOf("live://channel/one", ""), said.map { (it as Post.Say).notice.opens })
     }
 
-    @Test fun `the corner note over a film has its button on a line of its own`() {
+    /** Each one as the service shows it, over something bright, when it arrives and once there has been time to read it. */
+    @Test fun `a note over a film says it all, then gets out of the way`() {
         val s = Robolectric.setupService(RemoteService::class.java)
         dev.sysmoon.harbour.ui.Kit.load(s)
         val now = System.currentTimeMillis()
-        fun note(name: String, n: dev.sysmoon.harbour.core.Notice) {
+        val host = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val behind = paint(2, 1920, 1080).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        fun note(name: String, n: dev.sysmoon.harbour.core.Notice, shrinks: Boolean = true) {
             val d = Doorstep(s, lone = true) {}
-            d.measure(View.MeasureSpec.makeMeasureSpec(560, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(533, View.MeasureSpec.EXACTLY)); d.layout(0, 0, 560, 533)
-            d.post(Post.Say(n)); looper.idleFor(Duration.ofSeconds(9))
-            val b = Bitmap.createBitmap(640, 560, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-            c.drawBitmap(BitmapFactory.decodeByteArray(paint(2, 640, 560), 0, paint(2, 640, 560).size), 0f, 0f, null); c.translate(40f, 13f); d.draw(c)
-            File("build/screens").mkdirs(); File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            d.away()
+            host.addContentView(d, ViewGroup.LayoutParams(Doorstep.W.toInt(), Doorstep.H.toInt())); looper.idle()
+            fun drawn(file: String) {
+                val b = behind.copy(Bitmap.Config.ARGB_8888, true); val c = Canvas(b); c.translate(Doorstep.LEFT, 0f)
+                // It shrinks by the clock, a little more each time it's drawn.
+                repeat(3) { d.draw(Canvas(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))); looper.idleFor(Duration.ofMillis(300)) }; d.draw(c)
+                File("build/screens").mkdirs(); File("build/screens/$file.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            d.post(Post.Say(n)); looper.idleFor(Duration.ofSeconds(1)); assertFalse(d.small); drawn(name)
+            looper.idleFor(Duration.ofSeconds(9)); assertEquals(name, shrinks, d.small); assertEquals("and holding Home is still about it", n, d.notice); drawn("$name-small")
+            // Something new about the same thing is there to be read.
+            if (n.tag.isNotEmpty()) { d.post(Post.Say(n.copy(message = "Started"))); looper.idle(); assertFalse(d.small) }
+            d.away(); looper.idleFor(Duration.ofSeconds(1)); assertNull(d.notice)
         }
         note("b5-due", dev.sysmoon.harbour.core.LiveCards.Bell("one", "Sport One", "City v Rovers", now + 118_000, now + 7_200_000).notice(now) { "21:00" })
         note("b6-due-long", dev.sysmoon.harbour.core.LiveCards.Bell("one", "Channel North East and Cumbria", "A Programme With Quite a Long Name: The Christmas Special", now + 118_000, now + 7_200_000).notice(now) { "21:00" })
-        note("b7-ready", dev.sysmoon.harbour.core.Notice("Faraway Hill is ready", "", opens = "silo:x:y", stays = 30_000))
+        note("b7-ready", dev.sysmoon.harbour.core.Notice("Faraway Hill is ready", "", opens = "silo:x:y", stays = 30_000, icon = "film", short = "Faraway Hill"))
+        note("b8-door", dev.sysmoon.harbour.core.Notice("Someone's at the door", "", "caller:x", camera = "camera.bell", full = "camera.bell", stays = 20_000), shrinks = false)
     }
 
     @Test fun `holding Home on a note opens what it's about`() {

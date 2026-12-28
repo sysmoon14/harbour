@@ -167,7 +167,7 @@ class WishLink(private val silo: SiloLink) {
         // Nobody to show it, or someone else watching: it waits.
         if (who?.id == p.id && Hub.canSay) for (id in here) by[id]?.takeIf { it.state == "available" }?.let { w ->
             over += id
-            Hub.say(Notice("${w.title} is ready", "", w.id, image = Wanted.picture(w.backdrop.ifEmpty { w.poster }, Wanted.SMALL), stays = Notice.BELL_MS, rank = Notice.SEEN, opens = if (w.library.isEmpty()) "" else "silo:${w.library}:${w.title}"))
+            Hub.say(Notice("${w.title} is ready", "", w.id, image = Wanted.picture(w.backdrop.ifEmpty { w.poster }, Wanted.SMALL), stays = Notice.BELL_MS, rank = Notice.SEEN, opens = if (w.library.isEmpty()) "" else "silo:${w.library}:${w.title}", icon = "film", short = w.title))
             silo.freshen()
         }
         if (over.isNotEmpty()) forget(p, over)

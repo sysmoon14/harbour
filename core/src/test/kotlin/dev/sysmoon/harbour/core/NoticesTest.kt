@@ -30,6 +30,19 @@ class NoticesTest {
         for (m in listOf("command_screen_on", "request_location_update", "TTS", "")) assertNull(m, Post.of(JSONObject().put("message", m)))
     }
 
+    @Test fun `once it has been read it can be small, unless it's a camera or nearly over`() {
+        val short = Notice("Laundry", "The washing machine has finished")
+        assertEquals(6_000L, short.read); assertEquals("Laundry", short.small(0))
+        assertEquals("a long one takes longer", 2_500L + 55 * 160, Notice("x".repeat(10), "y".repeat(150), stays = 30_000).read)
+        assertNull("not worth it for the last second or two", Notice("x".repeat(10), "y".repeat(150)).read)
+        assertNull("they're still at the door", Notice("Someone's at the door", "", camera = "camera.bell", stays = Notice.RING_MS).read)
+        assertEquals("a picture is worth a longer look", 10_000L, Notice("Faraway Hill is ready", "", image = "/x.jpg", stays = Notice.BELL_MS).read)
+        val bell = LiveCards.Bell("one", "Sport One", "City v Rovers", 1_000_000, 8_000_000).notice(882_000) { "" }
+        assertEquals("In 2 minutes on Sport One", bell.message)
+        assertEquals(listOf("2 min", "1 min", "Now", "Now"), listOf(882_000L, 940_000L, 1_000_000L, 1_400_000L).map(bell::small))
+        assertEquals(listOf("bell", "house", "info"), listOf(bell, short, short.copy(icon = "info")).map { it.mark })
+    }
+
     private var t = 0L
     private fun n(title: String, rank: Int = 0, tag: String = "", stays: Long = 12_000) = Notice(title, "", tag, rank = rank, stays = stays)
 

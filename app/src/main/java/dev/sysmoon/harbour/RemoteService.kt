@@ -101,9 +101,7 @@ class RemoteService : AccessibilityService() {
             val place = WindowManager.LayoutParams((Doorstep.W * k).toInt(), (Doorstep.H * k).toInt(), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT)
-            place.gravity = Gravity.TOP or Gravity.END
-            place.x = (Doorstep.RIGHT * k).toInt()
-            place.y = (Doorstep.TOP * k).toInt()
+            place.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             place.title = "Harbour notice"
             view.alpha = 0f
             windows.addView(view, place)

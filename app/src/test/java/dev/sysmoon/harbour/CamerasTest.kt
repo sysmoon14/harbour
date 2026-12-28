@@ -201,7 +201,8 @@ class CamerasTest {
         assertTrue(flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0 && flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
         assertFalse("every other button still goes to the film", call("onKeyEvent", KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)) as Boolean)
         until("its picture") { "camera.bell" in Hub.house.pictures }
-        shot(card, "v4-doorbell", 560, 439)
+        (card.layoutParams as WindowManager.LayoutParams).let { assertEquals("at the top, in the middle", android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL, it.gravity) }
+        shot(card, "v4-doorbell", Doorstep.W.toInt(), Doorstep.H.toInt())
 
         call("onKeyEvent", KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_HOME)); looper.idleFor(Duration.ofMillis(600))
         call("onKeyEvent", KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_HOME)); looper.idle()

@@ -108,7 +108,7 @@ If [Scryer](https://github.com/scryer-media/scryer) clears old films and shows o
 * That's the last row, out of the way, until something nobody has kept is within three days of going. Then it's the second.
 * Hold OK on one and choose **Keep it**. It's also a button on the title's page. This gives the title the tag `keep` in Scryer, so your deletion rules there need to leave alone anything with that tag.
 * **Go through them all**, at the start of the row, shows everything at once. OK keeps one, and OK again lets it go.
-* Three days before anything goes, a note in the corner says so, once for each day that has something leaving.
+* Three days before anything goes, a note at the top of the screen says so, once for each day that has something leaving.
 * If Scryer doesn't answer, Harbour says the title isn't kept and takes the tick off again.
 * Harbour only ever adds or removes that one tag. It can't delete anything, and Scryer still decides what goes and when.
 * Titles come from rules in Scryer that delete whole films or shows. Rules that only clear single seasons or episodes aren't shown.
@@ -161,7 +161,7 @@ Choose up to eight cameras on the phone page, where doorbells come first. They s
 
 ### Someone outside
 
-When the doorbell rings, or a camera sees a person, its picture appears in the corner for 20 seconds. It never takes a button press, and what you're watching carries on. Hold Home while it's there to see it full screen. A TV that is off stays off.
+When the doorbell rings, or a camera sees a person, its picture appears at the top of the screen, in the middle, for 20 seconds. It never takes a button press, and what you're watching carries on. Hold Home while it's there to see it full screen. A TV that is off stays off.
 
 * The cameras do the spotting, and Home Assistant passes it on as a "person" sensor. Harbour doesn't look at the pictures itself.
 * The phone page lists them by camera. A camera may have one sensor for everything it sees and others for parts of the view, such as a doorstep. Tick only the parts you care about to be interrupted less.
@@ -188,6 +188,7 @@ Turn on **Show notifications on this TV** on the phone page. The TV joins Home A
 
 * `message: clear_notification` with a `tag` takes one down.
 * `importance: high` goes in front of any that are waiting.
+* They come up at the top of the screen, in the middle. Once there has been time to read one, it shrinks to its title for the rest of its time. One with a camera stays as it is.
 * On the home screen they need nothing else. Over other apps they need the Home button service.
 * It never takes a button press, and a TV that is asleep stays asleep.
 

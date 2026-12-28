@@ -9,7 +9,7 @@ import kotlin.math.abs
 /** A camera to look through. [live] ones have video; the others, mostly battery ones, give a picture when asked. */
 data class Camera(val entity: String, val name: String, val live: Boolean, val there: Boolean)
 
-/** Something worth a picture in the corner of the screen: a doorbell pressed, or a person seen. */
+/** Something worth a picture over whatever is on: a doorbell pressed, or a person seen. */
 data class Caller(
     val sensor: String,
     val name: String,

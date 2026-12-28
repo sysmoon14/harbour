@@ -114,8 +114,8 @@ class LeavingTest {
         fun say(on: String, told: String = "") = Leaving.notice(all, LocalDate.parse(on), zone, told)
         assertNull("too soon", say("2026-12-31"))
         val (n, day) = say("2027-01-01")!!
-        assertEquals("2 titles go on Monday", n.title); assertEquals("Nobody has kept them", n.message); assertEquals("clock", n.icon); assertEquals("choose", n.does); assertEquals(Leaving.OPENS, n.opens)
-        assertNull("not twice", say("2027-01-02", day)); assertEquals("2 titles go tomorrow", say("2027-01-03")!!.first.title)
+        assertEquals("2 titles go on Monday", n.title); assertEquals("Nobody has kept them", n.message); assertEquals("clock", n.icon); assertEquals("Monday", n.short); assertEquals("choose", n.does); assertEquals(Leaving.OPENS, n.opens)
+        assertNull("not twice", say("2027-01-02", day)); assertEquals("2 titles go tomorrow", say("2027-01-03")!!.first.title); assertEquals("Tomorrow", say("2027-01-03")!!.first.short)
         assertEquals("the next day's still get a word", "Karen Read goes on Thursday", say("2027-01-04", day)!!.first.title)
         assertEquals("Nobody has kept it", say("2027-01-05", day)!!.first.message)
         assertNull("once they're kept there's nothing to say", Leaving.notice(all.map { it.copy(kept = true) }, LocalDate.parse("2027-01-03"), zone, ""))

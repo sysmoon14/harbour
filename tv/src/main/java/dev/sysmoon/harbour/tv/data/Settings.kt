@@ -222,7 +222,7 @@ class Settings(private val context: Context) {
     suspend fun zoom(): String = store.data.first()[Keys.zoom] ?: "FIT"
     suspend fun setZoom(name: String) = store.edit { it[Keys.zoom] = name }
 
-    /** A note in the corner for a goal in a My teams match, while something else is on. */
+    /** A note for a goal in a My teams match, while something else is on. */
     val goalAlerts: Flow<Boolean> = store.data.map { it[Keys.goalAlerts] ?: false }.distinctUntilChanged()
     suspend fun setGoalAlerts(on: Boolean) = store.edit { it[Keys.goalAlerts] = on }
     /** Hours of unattended playback before "Still watching?" (0 = never ask). */

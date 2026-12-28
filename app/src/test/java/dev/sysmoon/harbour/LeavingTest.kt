@@ -278,7 +278,7 @@ class LeavingTest {
         Hub.silo.choose("dad"); until("and it's back for a grown-up") { row != null }
     }
 
-    @Test fun `a word in the corner three days before, once`() {
+    @Test fun `a word about it three days before, once`() {
         titles = titles.map { Title(it.id, it.name, if (it.days == 8L) 3 else it.days, it.source, it.number, it.show) }
         home(); until("said") { note != null }
         val weekday = LocalDate.now().plusDays(3).format(java.time.format.DateTimeFormatter.ofPattern("EEEE", java.util.Locale.UK))
@@ -293,10 +293,10 @@ class LeavingTest {
 
         val s = Robolectric.setupService(RemoteService::class.java); dev.sysmoon.harbour.ui.Kit.load(s)
         val d = Doorstep(s, lone = true) {}
-        d.measure(View.MeasureSpec.makeMeasureSpec(560, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(533, View.MeasureSpec.EXACTLY)); d.layout(0, 0, 560, 533)
-        d.post(dev.sysmoon.harbour.core.Post.Say(Leaving.notice(Hub.leaving.going(), LocalDate.now(), java.time.ZoneId.systemDefault(), "")!!.first)); rest(9_000)
+        d.measure(View.MeasureSpec.makeMeasureSpec(Doorstep.W.toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(Doorstep.H.toInt(), View.MeasureSpec.EXACTLY)); d.layout(0, 0, Doorstep.W.toInt(), Doorstep.H.toInt())
+        d.post(dev.sysmoon.harbour.core.Post.Say(Leaving.notice(Hub.leaving.going(), LocalDate.now(), java.time.ZoneId.systemDefault(), "")!!.first)); rest(2_000)
         // Where the service puts it, over whatever is on: here, the home screen.
-        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888); Canvas(b).run { a.window.decorView.draw(this); translate(1920f - Doorstep.RIGHT - Doorstep.W, Doorstep.TOP * 1f); d.draw(this) }
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888); Canvas(b).run { a.window.decorView.draw(this); translate(Doorstep.LEFT, 0f); d.draw(this) }
         File("build/screens").mkdirs(); File("build/screens/leaving-note-over.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }; d.away()
     }
 

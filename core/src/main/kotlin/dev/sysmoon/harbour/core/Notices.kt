@@ -3,7 +3,7 @@ package dev.sysmoon.harbour.core
 import org.json.JSONObject
 
 /**
- * Something said in the corner of the screen, over whatever is on: a message
+ * Something said at the top of the screen, over whatever is on: a message
  * from Home Assistant, or someone at the door.
  */
 data class Notice(
@@ -25,12 +25,27 @@ data class Notice(
     val opens: String = "",
     /** A TV reminder: a bell, with a ring round it that runs down while it stays. */
     val bell: Boolean = false,
-    /** What's inside that ring. */
-    val icon: String = "bell",
+    /** The mark beside it, when it isn't a reminder's bell or a message's house. */
+    val icon: String = "",
     /** What holding Home does about it, when that isn't watching something. */
     val does: String = "",
+    /** What to call it once it has been read and is small, when that isn't its title. */
+    val short: String = "",
+    /** When what it's about begins: once it's small, it counts the minutes to that instead. */
+    val at: Long = 0,
 ) {
     val pictured get() = image.isNotEmpty() || camera.isNotEmpty()
+    val mark get() = icon.ifEmpty { if (bell) "bell" else "house" }
+
+    /**
+     * How long before it has been read, and can shrink out of the way for the rest of its time. Null for one that never
+     * does: whoever is at the door is worth seeing until they go, and one that's nearly over isn't worth shrinking.
+     */
+    val read: Long? get() = if (camera.isNotEmpty()) null else
+        maxOf(if (image.isEmpty()) READ_MS else LOOK_MS, 2_500L + 55L * (title.length + message.length)).takeIf { stays - it >= SMALL_MS }
+
+    /** All it says when it's small. */
+    fun small(now: Long): String = if (at == 0L) short.ifEmpty { title } else ((at - now + 59_999) / 60_000).let { if (it < 1) "Now" else "$it min" }
 
     companion object {
         const val STAYS_MS = 12_000L
@@ -39,6 +54,10 @@ data class Notice(
         const val GOLD = 0xFFF2C14E.toInt()
         const val RING = 2
         const val SEEN = 1
+        private const val READ_MS = 6_000L
+        /** A picture is worth a longer look. */
+        private const val LOOK_MS = 10_000L
+        private const val SMALL_MS = 3_000L
 
         fun of(c: Caller) = Notice(c.title, if (c.ring) "" else c.name, "caller:" + c.sensor, camera = c.camera, full = c.full, stays = RING_MS, rank = if (c.ring) RING else SEEN)
     }

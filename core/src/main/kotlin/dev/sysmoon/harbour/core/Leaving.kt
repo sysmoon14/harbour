@@ -93,7 +93,7 @@ object Leaving {
     /** Over all of them at once. */
     fun tally(all: List<Leaves>): String = all.count { it.kept }.let { "OK keeps one, and OK again lets it go. $it kept, ${all.size - it} leaving." }
 
-    /** What there is to say in the corner of the screen, if some go soon and nobody has been [told] about that day yet. The day comes with it, to be remembered. */
+    /** What there is to say at the top of the screen, if some go soon and nobody has been [told] about that day yet. The day comes with it, to be remembered. */
     fun notice(all: List<Leaver>, today: LocalDate, zone: ZoneId, told: String): Pair<Notice, String>? {
         val soon = all.filter { !it.kept }.map { it to it.leaves(today, zone) }.filter { it.second.left in 0..NOTICE }
         // Days that have been told about are over with, and so are any before them.
@@ -102,7 +102,7 @@ object Leaving {
         val at = if (next.left <= 1) day(next.day, next.left) else "on " + next.day.format(DateTimeFormatter.ofPattern("EEEE", Locale.UK))
         val one = those.singleOrNull()?.first
         return Notice(if (one != null) "${one.title} goes $at" else "${those.size} titles go $at", if (one != null) "Nobody has kept it" else "Nobody has kept them", "leaving",
-            stays = Notice.BELL_MS, opens = OPENS, bell = true, icon = "clock", does = "choose") to next.day.toString()
+            stays = Notice.BELL_MS, opens = OPENS, bell = true, icon = "clock", does = "choose", short = at.removePrefix("on ").replaceFirstChar(Char::uppercase)) to next.day.toString()
     }
 
     // Onto the cards.

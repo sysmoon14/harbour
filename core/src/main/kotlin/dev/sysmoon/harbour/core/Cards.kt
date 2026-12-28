@@ -268,12 +268,12 @@ object LiveCards {
         /** What to open for it. */
         val opens get() = if (match.isEmpty()) CHANNEL + enc(id) else MATCH + enc(match)
 
-        /** The corner note, two minutes before or whenever the TV was next on. */
+        /** The note at the top, two minutes before or whenever the TV was next on. */
         fun notice(now: Long, clock: (Long) -> String): Notice {
             val left = start - now
             val minutes = ((left + 59_999) / 60_000).toInt()
             val whenAt = when { left < -90_000 -> "Started at ${clock(start)}"; left < 30_000 -> "Starting now"; minutes == 1 -> "In 1 minute"; else -> "In $minutes minutes" }
-            return Notice(title, whenAt + (if (match.isEmpty()) " on $channel" else ", $channel"), "bell:$id$match@$start", stays = Notice.BELL_MS, rank = Notice.SEEN, opens = opens, bell = true)
+            return Notice(title, whenAt + (if (match.isEmpty()) " on $channel" else ", $channel"), "bell:$id$match@$start", stays = Notice.BELL_MS, rank = Notice.SEEN, opens = opens, bell = true, at = start)
         }
     }
 

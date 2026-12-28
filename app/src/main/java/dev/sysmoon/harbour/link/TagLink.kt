@@ -141,16 +141,16 @@ class TagLink {
             Log.i("Harbour", "A card didn't play: the TV is in use")
             if (again) return
             held[id] = heard
-            return Hub.say(Notice("That card didn't play", "${if (with.isEmpty()) "The TV is in use" else "Home Assistant says $with is on"}. Open Harbour, then tap it again.", "card"))
+            return Hub.say(Notice("That card didn't play", "${if (with.isEmpty()) "The TV is in use" else "Home Assistant says $with is on"}. Open Harbour, then tap it again.", "card", icon = "info"))
         }
         held.clear()
-        if (tag == null) return if (reader.isEmpty()) Unit else Hub.say(Notice("Nothing on this card yet", "Open a film or show, then choose Put it on a card from the three dots.", "card"))
+        if (tag == null) return if (reader.isEmpty()) Unit else Hub.say(Notice("Nothing on this card yet", "Open a film or show, then choose Put it on a card from the three dots.", "card", icon = "info"))
         play(tag, heard, first)
     }
 
     /** [first] if this is what the TV was turned on for. */
     private fun play(tag: Tag, heard: Long, first: Boolean) {
-        val who = who ?: return Hub.say(Notice("That card can't play yet", "Sign in to Silo first, in Harbour's settings.", "card"))
+        val who = who ?: return Hub.say(Notice("That card can't play yet", "Sign in to Silo first, in Harbour's settings.", "card", icon = "info"))
         if (!Hub.silo.ready) return
         if (playing(tag)) return Unit.also { Log.i("Harbour", "A card for what's already on") }
         // Coming back to the home screen from here is carrying on only if it was up already, and theirs.

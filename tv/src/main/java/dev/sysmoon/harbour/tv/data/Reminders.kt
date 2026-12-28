@@ -191,7 +191,7 @@ class ReminderManager(private val settings: Settings, scope: CoroutineScope) {
     /** What's set at this very moment. [reminders] hears of a change a little after it's made. */
     suspend fun all(): List<Reminder> = settings.reminders.first()
 
-    /** Fired and not yet shown to anyone: the notes in the corner work through these. */
+    /** Fired and not yet shown to anyone: the notes on the screen work through these. */
     private val queue = DueQueue()
     private val _due = MutableStateFlow<Reminder?>(null)
     val due: StateFlow<Reminder?> = _due.asStateFlow()
