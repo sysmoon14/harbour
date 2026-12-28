@@ -38,13 +38,19 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
         look()
     }
 
+    /** How many times something here has been changed. */
+    private var presses = 0
+
     /** Looks again, now and for as long as something is on its way. */
     private fun look() {
         Hub.live.own.run {
             if (stage == Stage.STARTING) return again()
+            val then = presses
             Hub.quick.execute {
                 val k = runCatching { ask { known() } }.getOrNull()
                 Hub.main.post {
+                    // Something has been pressed since, and this would undo it. There's another look once that has been done.
+                    if (then != presses) return@post
                     if (k == null || !chooser.open || chooser.kind !in MINE) return@post
                     known = k
                     when (chooser.kind) { TOP -> chooser.fill(rows(), hint()); BELLS -> chooser.fill(k.bells.ifEmpty { NO_BELLS }); HIDDEN -> chooser.fill(k.hidden.ifEmpty { NONE_HIDDEN }) }
@@ -106,7 +112,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
                 "idle" -> known?.let { k ->
                     // It can have been set to something else from a phone.
                     val next = if (by > 0) HOURS.firstOrNull { it > k.idle } ?: 0 else if (k.idle == 0) HOURS.last() else HOURS.lastOrNull { it < k.idle } ?: 0
-                    known = Known(k.playlists, k.busy, next, k.hidden, k.bells)
+                    known = Known(k.playlists, k.busy, next, k.hidden, k.bells); presses++
                     chooser.update(rows())
                     work { askAfter(next) }
                 }
@@ -129,7 +135,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
     /** It goes at the press. */
     private fun gone(how: (Known) -> Known) {
         val k = known?.let(how) ?: return
-        known = k
+        known = k; presses++
         chooser.fill(if (chooser.kind == BELLS) k.bells.ifEmpty { NO_BELLS } else k.hidden.ifEmpty { NONE_HIDDEN })
     }
 

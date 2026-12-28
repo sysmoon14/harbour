@@ -17,6 +17,7 @@
 
 - The title fades as you go along a row. It used to snap from one to the next.
 - In a grid, going up or down a row no longer lights up everything on the way.
+- Pressing quickly in the live TV settings no longer loses a press now and then.
 
 ## 0.19.1: Live TV that comes back in step
 
