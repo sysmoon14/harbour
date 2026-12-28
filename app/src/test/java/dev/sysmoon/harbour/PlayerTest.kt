@@ -111,8 +111,9 @@ private class PretendPlayer(private val picker: PlayerActivity.Picker, val overt
     private var sent = 0
     private val sink by lazy { overture.before(Bar(RuntimeEnvironment.getApplication(), 500) { clock }) }
     /** The film's sound is of this [kind], and starts. */
-    fun play(kind: Format = DOLBY) { sink.configure(kind, 0, null); more(); sink.play() }
-    private fun more() = repeat(20) { sink.handleBuffer(ByteBuffer.wrap(PIECE).order(ByteOrder.LITTLE_ENDIAN), 1_000_000_000L + sent++ * 32_000, 1) }
+    fun play(kind: Format = DOLBY) { each = if (kind === DTS) 10_666 else 32_000; sink.configure(kind, 0, null); more(); sink.play() }
+    private var each = 32_000
+    private fun more() = repeat(640_000 / each) { sink.handleBuffer(ByteBuffer.wrap(PIECE).order(ByteOrder.LITTLE_ENDIAN), 1_000_000_000L + sent++ * each, 1) }
     fun on(ms: Long) { clock += ms * 1_000; sink.getCurrentPositionUs(false) }
     fun pause() = sink.pause()
     fun resume() { sink.play(); more() }
@@ -120,6 +121,7 @@ private class PretendPlayer(private val picker: PlayerActivity.Picker, val overt
     companion object {
         private val PIECE by lazy { RuntimeEnvironment.getApplication().assets.open("hush/6.eac3").use { it.readBytes() } }
         val DOLBY: Format = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_E_AC3).setSampleRate(48_000).setChannelCount(6).build()
+        /** What's in it isn't DTS at all, so there's no silence to be made from it. */
         val DTS: Format = DOLBY.buildUpon().setSampleMimeType(MimeTypes.AUDIO_DTS).build()
     }
 

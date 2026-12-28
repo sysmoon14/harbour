@@ -1,5 +1,11 @@
 # Changes
 
+## 0.17.2: A head start for every film
+
+- **Give the sound a head start** now works with Dolby TrueHD and DTS, which is what most films copied from a Blu-ray have, with or without Atmos. Before, they started straight away whatever it was set to, and the first words could be missed.
+- After a pause they carry on from where they stopped, instead of going back a few seconds.
+- The silence is made to match the film's own sound, Atmos and all, so a soundbar or amplifier shouldn't have to change over when the film begins. The one exception is DTS-HD, where the silence is ordinary DTS.
+
 ## 0.17.1: Leaving soon, out of the way
 
 - **Leaving soon** is now the last row in Films & shows. It moves up to second when something you haven't kept is within three days of going, and back again once that's kept or gone. It never moves while you're on it.

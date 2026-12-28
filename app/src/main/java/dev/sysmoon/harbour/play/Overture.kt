@@ -10,6 +10,8 @@ import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.extractor.Ac3Util
+import dev.sysmoon.harbour.core.DtsSilence
+import dev.sysmoon.harbour.core.TrueHdSilence
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -20,6 +22,8 @@ import java.nio.ByteOrder
  * sleep. The player goes by where the sound has got to, and isn't told until the silence is over, so the picture waits for
  * it by itself. After a pause, what had been handed over and not yet heard is handed over again behind the silence, so it
  * carries on from exactly where it stopped.
+ *
+ * Silence in DTS and TrueHD is made out of the film's own sound, so for TrueHD a little of that has to be here first.
  *
  * The silent Dolby pieces in assets/hush are ffmpeg's: `ffmpeg -f lavfi -i anullsrc=channel_layout=5.1:sample_rate=48000 -c:a eac3 -b:a 192k`, one piece of each.
  *
@@ -55,26 +59,42 @@ class Overture(private val context: Context, private val over: () -> Unit) {
     private fun done() { if (!told) { told = true; over() } }
 
     /** Some sound, and when in the film it's for. */
-    private class Bit(val data: ByteArray, val at: Long, val units: Int) { fun fresh(): Given = Given(ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN), at, units) }
+    private class Bit(val data: ByteArray, val at: Long, val units: Int, /** When it can be begun from. */ val starts: List<Long> = listOf(at)) { fun fresh(): Given = Given(ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN), at, units) }
     private class Given(val data: ByteBuffer, val at: Long, val units: Int)
 
-    /** A moment of silence, and how long it is. */
-    private class Hush(private val data: ByteArray, private val each: Long) {
-        fun until(at: Long, length: Long): List<Given> = ((length + each - 1) / each).toInt().let { n -> List(n) { Bit(data, at - (n - it) * each, 1).fresh() } }
+    /** Silence in pieces, and how long each is. */
+    private abstract class Hush(val each: Long) {
+        /** The [n]th before the film's. */
+        abstract fun piece(n: Int): ByteArray
+        fun until(at: Long, length: Long): List<Given> = ((length + each - 1) / each).toInt().let { n -> List(n) { Bit(piece(n - it), at - (n - it) * each, 1).fresh() } }
+    }
+
+    /** The same moment of it again and again. */
+    private class Same(private val data: ByteArray, each: Long) : Hush(each) { override fun piece(n: Int) = data }
+
+    /** In TrueHD, where it depends on what comes after. */
+    private class Counted(private val made: TrueHdSilence) : Hush(made.samples * 1_000_000L / made.rate) {
+        override fun piece(n: Int) = made.piece(n)
+        /** The film's own, from the first after it. */
+        fun then(film: List<Bit>) = film.mapIndexed { i, b -> if (i == 0) Bit(made.joined(b.data), b.at, b.units).fresh() else b.fresh() }
     }
 
     /** As [format] would have it, going by the [first] of the sound. Null if there's none. */
     private fun hush(format: Format, first: ByteBuffer): Hush? = when (val mime = format.sampleMimeType) {
-        MimeTypes.AUDIO_RAW -> if (format.pcmEncoding !in PLAIN) null else (format.sampleRate / 50).let { n -> Hush(ByteArray(n * Util.getPcmFrameSize(format.pcmEncoding, format.channelCount)), n * 1_000_000L / format.sampleRate) }
+        MimeTypes.AUDIO_RAW -> if (format.pcmEncoding !in PLAIN) null else (format.sampleRate / 50).let { n -> Same(ByteArray(n * Util.getPcmFrameSize(format.pcmEncoding, format.channelCount)), n * 1_000_000L / format.sampleRate) }
         MimeTypes.AUDIO_AC3, MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> {
             val shape = when (format.channelCount) { 1 -> 1; 2 -> 2; in 6..Int.MAX_VALUE -> 6; else -> 0 }
             // The player takes the first piece's length to be every piece's.
             val usual = first.remaining() > 6 && first.get(first.position()) == 0x0B.toByte() && Ac3Util.parseAc3SyncframeAudioSampleCount(first) == PIECE
             if (shape == 0 || format.sampleRate != RATE || !usual) null
-            else Hush(context.assets.open("hush/$shape." + if (mime == MimeTypes.AUDIO_AC3) "ac3" else "eac3").use { it.readBytes() }, PIECE * 1_000_000L / RATE)
+            else Same(context.assets.open("hush/$shape." + if (mime == MimeTypes.AUDIO_AC3) "ac3" else "eac3").use { it.readBytes() }, PIECE * 1_000_000L / RATE)
         }
+        MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD -> DtsSilence.like(first.bytes(), format.sampleRate)?.let { Same(it, DtsSilence.SAMPLES * 1_000_000L / format.sampleRate) }
+        MimeTypes.AUDIO_TRUEHD -> TrueHdSilence.before(listOf(first.bytes()))?.takeIf { it.rate == format.sampleRate }?.let(::Counted)
         else -> null
     }
+
+    private fun ByteBuffer.bytes() = ByteArray(remaining()).also { duplicate().get(it) }
 
     /** All of it on the player's own thread. */
     private inner class Sink(sound: AudioSink) : ForwardingAudioSink(sound) {
@@ -89,6 +109,8 @@ class Overture(private val context: Context, private val over: () -> Unit) {
         private var current: ByteBuffer? = null
         /** And this one has been taken already, as it was in [first]. */
         private var taken: ByteBuffer? = null
+        /** Some of the film is here and hasn't been handed over, as there's not enough yet to make the silence from. */
+        private var waiting = false
         /** Nothing has been handed over since it was last emptied. */
         private var empty = true
         /** What has been is of more than one kind, so it can't be handed over again. */
@@ -108,27 +130,56 @@ class Overture(private val context: Context, private val over: () -> Unit) {
         override fun handleBuffer(buffer: ByteBuffer, at: Long, units: Int): Boolean {
             if (!on) return super.handleBuffer(buffer, at, units)
             if (!looked) {
-                looked = true
                 hush = runCatching { hush(format!!, buffer) }.onFailure { Log.w("Harbour", "No silence for this sound", it) }.getOrNull()
                 able = hush != null
+                // It may only be that this isn't a piece TrueHD can be begun from.
+                looked = able || format?.sampleMimeType != MimeTypes.AUDIO_TRUEHD
             }
             val h = hush
             if (h == null) {
                 due = false
                 done()
-            } else if (due && empty) begin(h, at)
+            } else if (due && empty) {
+                if (h is Counted) {
+                    kept += bit(buffer, at, units)
+                    waiting = true
+                    if (TrueHdSilence.enough(kept.map { it.data })) again(h)
+                    return true
+                }
+                begin(h, at)
+            }
+            // They stopped waiting for it, so what's here just goes on.
+            if (waiting && !due) { waiting = false; first += kept.map { it.fresh() } }
             if (!give()) return false
             if (buffer === taken) { taken = null; return true }
             taken = null
             if (buffer !== current) {
                 current = buffer
-                if (h != null) kept += Bit(ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }, at, units)
+                if (h != null) kept += bit(buffer, at, units)
             }
             empty = false
             if (!super.handleBuffer(buffer, at, units)) return false
             current = null
             trim()
             return true
+        }
+
+        private fun bit(buffer: ByteBuffer, at: Long, units: Int): Bit {
+            val data = buffer.bytes()
+            val h = hush as? Counted ?: return Bit(data, at, units)
+            return Bit(data, at, units, TrueHdSilence.begins(data).map { at + it * h.each / TrueHdSilence.UNITS })
+        }
+
+        /** From the first of what's [kept], with silence before it. They've heard it as far as [now]. */
+        private fun again(h: Hush, now: Long = Long.MIN_VALUE) {
+            waiting = false
+            val b = kept.first()
+            val from = b.starts.lastOrNull { it <= now } ?: b.starts.firstOrNull() ?: b.at
+            if (from != b.at) kept[0] = Bit(TrueHdSilence.rest(b.data, TrueHdSilence.begins(b.data)[b.starts.indexOf(from)]), from, b.units)
+            // What's there to make it from may be different by now. If there's none to be made, the film just begins.
+            val made = if (h is Counted) TrueHdSilence.before(kept.map { it.data })?.let(::Counted) else h
+            if (made == null) { due = false; first.clear(); done() } else begin(made, kept.first().at)
+            first += if (made is Counted) made.then(kept) else kept.map { it.fresh() }
         }
 
         private fun begin(h: Hush, at: Long) {
@@ -150,25 +201,29 @@ class Overture(private val context: Context, private val over: () -> Unit) {
             }
         }
 
-        /** Lets go of what has been heard. */
-        private fun trim() {
+        /** Lets go of what has been heard, and won't be wanted to begin from. Says how far they are. */
+        private fun trim(): Long {
             val now = super.getCurrentPositionUs(false)
-            if (now == AudioSink.CURRENT_POSITION_NOT_SET) return
-            while (kept.size > 1 && kept[1].at <= now) kept.removeFirst()
+            if (now == AudioSink.CURRENT_POSITION_NOT_SET) return now
+            val last = kept.indexOfLast { b -> b.starts.any { it <= now } }
+            // It can always be begun from somewhere in the last moment. If not, there's no use keeping all of it in case.
+            val go = if (last < 1 && kept.size > 1 && kept[0].at < now - LONG) kept.indexOfLast { it.at <= now } else last
+            repeat(go) { kept.removeFirst() }
+            return now
         }
 
         override fun play() {
             val h = hush
             // With nothing handed over yet, it begins with the first of the film's.
             if (due && !empty && h != null) {
-                if (mixed) { due = false; done() } else {
-                    trim()
+                val now = trim()
+                if (mixed || kept.firstOrNull()?.starts?.isEmpty() == true) { due = false; done() } else {
                     super.flush()
                     empty = true
                     first.clear()
                     if (current != null) taken = current
                     current = null
-                    if (kept.isNotEmpty()) { begin(h, kept.first().at); first += kept.map { it.fresh() } }
+                    if (kept.isNotEmpty()) again(h, now)
                 }
             }
             super.play()
@@ -186,13 +241,14 @@ class Overture(private val context: Context, private val over: () -> Unit) {
 
         override fun playToEndOfStream() {
             // There's nobody to tell here if it can't be opened again, and only the last moment of the film to lose.
+            if (waiting) hush?.let(::again)
             try { if (!give()) return } catch (e: AudioSink.InitializationException) { Log.w("Harbour", "The end of the sound was lost", e); first.clear() }
             super.playToEndOfStream()
         }
 
-        override fun isEnded() = first.isEmpty() && super.isEnded()
+        override fun isEnded() = first.isEmpty() && !waiting && super.isEnded()
         // Or the player would think it had run dry, and stop to wait for more.
-        override fun hasPendingData() = first.isNotEmpty() || super.hasPendingData()
+        override fun hasPendingData() = first.isNotEmpty() || waiting || super.hasPendingData()
 
         override fun flush() { super.flush(); clear() }
         override fun reset() { super.reset(); clear() }
@@ -202,6 +258,7 @@ class Overture(private val context: Context, private val over: () -> Unit) {
             first.clear()
             current = null
             taken = null
+            waiting = false
             empty = true
             mixed = false
             // They've gone somewhere else before it was over, so it's still wanted there.
@@ -212,6 +269,8 @@ class Overture(private val context: Context, private val over: () -> Unit) {
     private companion object {
         /** How long before the film goes on to say so. It takes about this to get out of its way. */
         const val EARLY = 200_000L
+        /** Longer than any film goes without somewhere it can be begun from. */
+        const val LONG = 1_000_000L
         /** What's in each piece of Dolby sound, nearly always. */
         const val PIECE = 1_536
         const val RATE = 48_000

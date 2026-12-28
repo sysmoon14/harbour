@@ -103,7 +103,7 @@ Choosing a film opens Silo, finds its SiloCast receiver on this TV, and asks it 
 
 * OK brings up the controls, and OK again pauses. Left and right skip, with a picture of where you'll land.
 * A soundbar or amplifier often takes a moment to wake, and misses the first words. So before a film, and after a pause, it's sent silence for 2 seconds while the picture waits, and then they start together. **Give the sound a head start**, under the gear, changes how long for each TV. It's off to begin with on a TV using its own speakers.
-* DTS and Dolby TrueHD can't have that yet. With those, or with it off, a film goes back 3 seconds after a pause instead. **After a pause, go back** changes that.
+* It works with Dolby Digital, Dolby TrueHD, Atmos and DTS, and with sound the box decodes itself. With anything else, or with it off, a film goes back 3 seconds after a pause instead. **After a pause, go back** changes that.
 * Up opens the chapters, or even scenes where a film has no good ones.
 * Up again shows who's in it, with their faces. OK on someone shows what else you have with them in it, starting with what you've seen, which has a tick. OK on one of those plays it instead, or puts it on your watchlist. For a series it's the main cast, as Silo doesn't say who is in each episode.
 * With a free key from TMDB, OK on someone shows what they're best known for first, whether or not you have it. [Setting that up](#what-you-know-them-from) takes a minute.

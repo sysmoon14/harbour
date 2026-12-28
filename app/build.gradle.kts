@@ -13,8 +13,8 @@ android {
         applicationId = "dev.sysmoon.harbour"
         minSdk = 28
         targetSdk = 35
-        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 49
-        versionName = System.getenv("HARBOUR_VERSION") ?: "0.17.1"
+        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 50
+        versionName = System.getenv("HARBOUR_VERSION") ?: "0.17.2"
     }
 
     // One fixed key, so every build installs over the last. It isn't in the repository: without it, builds use your own debug key.
@@ -42,6 +42,7 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     // What both of them test with.
     sourceSets["test"].kotlin.srcDir("../testing")
+    sourceSets["test"].resources.srcDir("../core/src/test/resources")
     testOptions.unitTests.isIncludeAndroidResources = true
     testOptions.unitTests.all {
         // Google's own copy of Maven Central, for the Android the tests run on: Central turns GitHub's machines away when they are busy.
