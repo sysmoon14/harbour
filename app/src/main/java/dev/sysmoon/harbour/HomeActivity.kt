@@ -248,8 +248,6 @@ class HomeActivity : Activity() {
         if (curtain.visibility != View.GONE) uncover()
         // They may have watched some of it.
         details.again()
-        // Here and not in onStart: Home can come before the next app has covered this screen, which pauses it without ever stopping it.
-        Hub.silo.cameHome()
         Hub.gate.hold("home")
         director.start()
         askWho()
@@ -599,9 +597,8 @@ class HomeActivity : Activity() {
             Choice("phone", "Set up from your phone", "Rooms, Silo, photos"),
             Choice(LiveSettings.TOP, "Live TV", tuning.line),
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
-            if (Hub.silo.ready) Choice("direct", "Play films in Harbour (trial)", if (Hub.silo.player.on) "On" else "Off", turns = true) else null,
-            if (Hub.silo.ready && Hub.silo.player.on) Choice("rewind", "After a pause, go back", Rewind.said(Hub.silo.player.rewind), turns = true) else null,
-            if (Hub.silo.ready && Hub.silo.player.on) Choice("lead", "Give the sound a head start", HeadStart.said(Hub.silo.player.lead), turns = true) else null,
+            if (Hub.silo.ready) Choice("rewind", "After a pause, go back", Rewind.said(Hub.silo.player.rewind), turns = true) else null,
+            if (Hub.silo.ready) Choice("lead", "Give the sound a head start", HeadStart.said(Hub.silo.player.lead), turns = true) else null,
             if (FrontDoor.ours(this)) Choice("other", "Use a different home screen") else Choice("ours", "Make Harbour the home screen"))
         return if (newFirst) listOf(version) + rest else rest + version
     }
@@ -635,7 +632,6 @@ class HomeActivity : Activity() {
     /** What was picked in settings. */
     private fun set(what: String, by: Int = 1) {
         if (what == "idle") return chooser.show("idle", "Backgrounds and screensaver", "Left and right change each one", Chooser.Shape.LIST, idling())
-        if (what == "direct") { Hub.silo.player.on = !Hub.silo.player.on; return chooser.update(settingsNow()) }
         if (what == LiveSettings.TOP) return tuning.open()
         if (what == "rewind") { Hub.silo.player.run { rewind = Idling.after(Rewind.ALL, rewind, by) }; return chooser.update(settingsNow()) }
         if (what == "lead") { Hub.silo.player.run { lead = Idling.after(HeadStart.ALL, lead, by) }; return chooser.update(settingsNow()) }
@@ -1071,29 +1067,37 @@ class HomeActivity : Activity() {
             return outing
         }
         override fun choose(kind: String, title: String, choices: List<Choice>, start: Int) = chooser.show(kind, title, "", Chooser.Shape.LIST, choices, start)
-        override fun silo(card: Card) { whole = card; act("page", card) }
         override fun say(what: String) = toast.say(what)
         override fun changed(card: Card) { browse.swap(Hub.leaving.mark(listOf(card)).first()); Hub.leaving.marked(card) }
         override fun keep(card: Card) = this@HomeActivity.keep(card)
 
-        /** The ones on the page itself aren't said again. */
+        override fun seldom(card: Card?, whole: Card) = dots(card, whole).isNotEmpty()
+
         override fun more(card: Card?, whole: Card) {
-            // As it is on Carry on now. What was pressed to get here may have been watched since.
-            val from = Hub.shelves[Hub.CARRY_ON].asSequence().flatMap { it.cards }.mapNotNull { it.silo }.firstOrNull { it.id == whole.silo?.id || it.series.isNotEmpty() && it.series == whole.silo?.id }
-            val f = card?.silo
+            val all = dots(card, whole)
+            // It has come off Carry on since, and that was all there was.
+            if (all.isEmpty()) return details.marked()
             about = card ?: whole
-            this@HomeActivity.whole = whole
-            leaving = from?.takeIf { it.from == "next_up" && it.series.isNotEmpty() || it.from == "in_progress" && it.stamp.isNotEmpty() }
-            chooser.show("title", whole.title, "", Chooser.Shape.LIST, listOfNotNull(
+            leaving = carried(whole)
+            chooser.show("title", whole.title, "", Chooser.Shape.LIST, all)
+        }
+
+        /** Why [whole] is on Carry on, if it can be taken off. That's as it is now: what was pressed to get here may have been watched since. */
+        private fun carried(whole: Card): SiloFacts? {
+            val from = Hub.shelves[Hub.CARRY_ON].asSequence().flatMap { it.cards }.mapNotNull { it.silo }.firstOrNull { it.id == whole.silo?.id || it.series.isNotEmpty() && it.series == whole.silo?.id }
+            return from?.takeIf { it.from == "next_up" && it.series.isNotEmpty() || it.from == "in_progress" && it.stamp.isNotEmpty() }
+        }
+
+        /** What's behind the three dots. The ones on the page itself aren't said again. */
+        private fun dots(card: Card?, whole: Card): List<Choice> {
+            val f = card?.silo
+            val from = carried(whole)
+            return listOfNotNull(
                 if (f?.type == "episode") Choice("seen", "Mark episode ${f.episode} as ${if (f.seen) "not watched" else "watched"}") else null,
-                if (Hub.silo.player.on && card != null) Choice("silo", "Play it in Silo") else null,
-                Choice("page", "Open its page in Silo"),
                 if (Hub.tags.able) Choice("tag", "Put it on a card") else null,
-                if (leaving != null) Choice("drop", if (from?.type == "episode") "Take this show off Carry on" else "Take off Carry on") else null))
+                if (from != null) Choice("drop", if (from.type == "episode") "Take this show off Carry on" else "Take off Carry on") else null)
         }
     }
-    /** The film or show the list is about, when what would play is only part of it. */
-    private var whole: Card? = null
     /** Why it's on Carry on, if it can be taken off. */
     private var leaving: SiloFacts? = null
 
@@ -1103,16 +1107,13 @@ class HomeActivity : Activity() {
     private fun aboutTitle(card: Card) {
         val f = card.silo ?: return open(card)
         about = card
-        whole = card
         leaving = f
         val show = f.type == "series" || f.type == "season"
         val going = card.leaves
         val all = listOfNotNull(
-            if (card.target.isEmpty()) null else Choice("play", if (card.position > 0) "Carry on" else if (show) "Play the next episode" else "Play"),
+            Choice("play", if (card.position > 0) "Carry on" else if (show) "Play the next episode" else "Play"),
             if (going == null) null else Choice("keep", if (going.kept) "Don't keep it" else if (f.type == "movie") "Keep it" else "Keep this show", going.note),
             if (card.position > 0) Choice("start", "Play from the beginning") else null,
-            if (Hub.silo.player.on && card.target.isNotEmpty()) Choice("silo", "Play it in Silo") else null,
-            Choice("page", "Open its page in Silo"),
             if (Hub.tags.able) Choice("tag", "Put it on a card") else null,
             if (f.type == "movie" || f.type == "series") Choice("want", if (f.listed) "Take off your watchlist" else "Add to your watchlist") else null,
             if (show) null else Choice("seen", if (f.seen) "Mark as not watched" else "Mark as watched"),
@@ -1172,10 +1173,8 @@ class HomeActivity : Activity() {
         when (what) {
             "play" -> open(card)
             "start" -> open(card.copy(position = 0.0), fresh = true)
-            "silo" -> { director.stop(); if (Hub.silo.play(card, checkNotNull(Hub.silo.profile))) playing = card else toast.say("Silo isn't on this TV") }
             "tag" -> putOnCard(card)
             "keep" -> keep(card)
-            "page" -> runCatching { startActivity(Hub.silo.page(whole ?: card)) }.onFailure { toast.say("Silo wouldn't open") }
             "want" -> Hub.silo.want(card, !f.listed, said(if (f.listed) "Off your watchlist" else "On your watchlist", f.copy(listed = !f.listed)))
             "seen" -> Hub.silo.seen(card, !f.seen, said(if (f.seen) "Marked as not watched" else "Marked as watched", f.copy(seen = !f.seen)))
             "drop" -> { Hub.silo.drop(leaving?.let { card.copy(id = "silo:${it.id}", silo = it) } ?: card, said("Off Carry on until you play it again", null)); takeData(now = true) }
@@ -1244,17 +1243,14 @@ class HomeActivity : Activity() {
         if (Hub.live.here && (card.kind == CardKind.MATCH || card.id == MatchCards.ALL)) return football(MatchCards.match(card))
         if (card.id == LiveCards.SETUP) return setUp(SetupActivity.LIVE)
         if (card.kind == CardKind.CHANNEL || card.kind == CardKind.MATCH || card.kind == CardKind.LINK) return toast.say(Hub.live.why)
-        // Free the decoder first: the app about to open wants it.
+        // Whoever it is has a PIN, and hasn't entered it. That comes first.
+        if (card.kind == CardKind.TITLE && Hub.silo.locked) return whosWatching()
+        // Free the decoder first: whatever is about to open wants it.
         viewer.end()
         director.stop()
         val ok = runCatching {
             when (card.kind) {
-                CardKind.TITLE -> {
-                    val who = checkNotNull(Hub.silo.profile)
-                    if (card.target.isEmpty()) startActivity(Hub.silo.page(card))
-                    else if (Hub.silo.player.on && !Hub.silo.locked) { Hub.errand = true; film(card, who, fresh, file) }
-                    else check(Hub.silo.play(card, who))
-                }
+                CardKind.TITLE -> film(card, checkNotNull(Hub.silo.profile), fresh, file)
                 CardKind.INPUT -> startActivity(Inputs.open(card))
                 CardKind.COLLECTION, CardKind.WISH, CardKind.CHANNEL, CardKind.MATCH, CardKind.LINK -> Unit
                 CardKind.APP -> {
@@ -1263,7 +1259,7 @@ class HomeActivity : Activity() {
                 }
             }
         }.isSuccess
-        if (!ok) { toast.say("${card.title} wouldn't open"); director.start() } else if (card.kind == CardKind.TITLE && card.target.isNotEmpty()) playing = card
+        if (!ok) { toast.say("${card.title} wouldn't open"); director.start() } else if (card.kind == CardKind.TITLE) playing = card
     }
 
     /** The remote's own button for it, wherever you are. Not past somebody's PIN. */
@@ -1318,8 +1314,9 @@ class HomeActivity : Activity() {
         override fun chosen() { chooser.close(); if (!viewer.guide) takeData(now = true) }
     }
 
-    /** Harbour's own player takes a moment to come up, so the film's picture and name do now, just as it will have them. */
+    /** The player takes a moment to come up, so the film's picture and name do now, just as it will have them. */
     private fun film(card: Card, who: Profile, fresh: Boolean, file: String) {
+        Hub.errand = true
         val (files, ready) = director.behind(card)
         startActivity(Hub.silo.player.open(card, who, fresh, files, file))
         curtain.title = card.title

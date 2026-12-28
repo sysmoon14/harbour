@@ -1,6 +1,6 @@
 # Harbour
 
-A small home screen for Android TV. It brings together what's next in Silo and its collections, live TV, your apps, and this room's lights, heating and cameras from Home Assistant. Live TV is all in Harbour. Silo stays as its own app, and Harbour opens the right thing in it, or plays its films itself, as a trial.
+A small home screen for Android TV. It brings together what's next in Silo and its collections, live TV, your apps, and this room's lights, heating and cameras from Home Assistant. Live TV, films and shows all play in Harbour itself.
 
 This is a test version. It works on Android 9 and later.
 
@@ -63,11 +63,11 @@ The phone page can also give a child's profile only Silo: no Live TV, no Apps, a
 
 ### A title's page
 
-* The top says what it is, with buttons to play it, start again from the beginning, watch the trailer, put it on your watchlist or mark it as watched. The three dots have the rest: play it in Silo, open its page there, put it on a card, or take it off Carry on.
+* The top says what it is, with buttons to play it, start again from the beginning, watch the trailer, put it on your watchlist or mark it as watched. Three dots after those have the rest, when there is any: put it on a card, mark the episode as watched, or take it off Carry on.
 * Down goes through the episodes of a show, the cast and crew, the extras, more like it, and the details. Back goes to the top, and then to where you were.
 * A show opens at the episode you're on. Up from the episodes chooses another series.
 * OK on someone in it shows what else they've been in, as it does while a film is playing.
-* If you have more than one copy of a film, the details are where to choose which to play. That's for films that play in Harbour itself.
+* If you have more than one copy of a film, the details are where to choose which to play.
 * A trailer or an extra Silo has plays in Harbour. One it only knows from YouTube opens there, and has the film's own picture until then, so nothing is fetched from YouTube just by looking.
 * On a child's screen OK plays the title at once, and holding OK shows a short list instead.
 
@@ -93,13 +93,9 @@ To speak, press the microphone under the letters and wait for **Listening**. The
 
 Under those, **On TV** is what the guide has by that name, on now, coming up, or already shown on a channel that keeps recordings. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. It's never on a child's screen.
 
-## Playing on the right profile
+## Playing films and shows
 
-Choosing a film opens Silo, finds its SiloCast receiver on this TV, and asks it to play on your profile from your exact position. Your sign-in approves that one hand-off. If Silo doesn't answer, Harbour opens the film with Silo's ordinary link, on whichever profile the TV is using. The phone page says which of the two happened last.
-
-**If Silo stops to ask who's watching:** it can't be told who you are until a profile is open, so Harbour can't answer for you. In Silo's settings on that TV, under General, set **Profile Selection** to **Automatic**. It's a setting for that TV only, and needs doing once.
-
-**Or play it in Harbour (trial).** Turn on **Play films in Harbour (trial)** from the gear at the top, and films and shows play in Harbour's own player, always on the profile you chose, with no hand-off. Silo still decides what may be watched and how it is sent, and keeps your place. Anything that won't play goes to Silo's app by itself.
+They play in Harbour's own player, always on the profile you chose. Silo decides what may be watched and how it is sent, and keeps your place, so you can carry on from any other TV or phone. If something won't play, the TV says why and goes back to where you were, and the phone page has the reason too.
 
 * OK brings up the controls, and OK again pauses. Left and right skip, with a picture of where you'll land.
 * A soundbar or amplifier often takes a moment to wake, and misses the first words. So before a film, and after a pause, it's sent silence for 2 seconds while the picture waits, and then they start together. **Give the sound a head start**, under the gear, changes how long for each TV. It's off to begin with on a TV using its own speakers.
@@ -108,13 +104,11 @@ Choosing a film opens Silo, finds its SiloCast receiver on this TV, and asks it 
 * Up again shows who's in it, with their faces. OK on someone shows what else you have with them in it, starting with what you've seen, which has a tick. OK on one of those plays it instead, or puts it on your watchlist. For a series it's the main cast, as Silo doesn't say who is in each episode.
 * With a free key from TMDB, OK on someone shows what they're best known for first, whether or not you have it. [Setting that up](#what-you-know-them-from) takes a minute.
 * With Immich at home, pausing also works out who is in the scene and puts them first. [Setting that up](#whos-in-the-scene) takes a minute.
-* Down, or holding OK, has subtitles, sound, the next episode, a sleep timer, other versions, and playing it in Silo's app instead.
+* Down, or holding OK, has subtitles, sound, the next episode, a sleep timer, other versions, and going back to the beginning.
 
 It leaves out Silo's picture quality and zoom, sound delay, subtitle styles and timing, finding subtitles online, and being controlled from Silo's phone app.
 
 Press OK on your name at the top of the home screen to change profile.
-
-**Browsing inside Silo is different.** Silo has no way for another app to choose its profile, so "Open its page in Silo", or Silo's own tile under Apps, opens as whoever used Silo last on that TV. Playing from Harbour uses the profile you chose here, unless Silo doesn't answer the hand-off.
 
 ## Lights, heating and doors
 
@@ -180,7 +174,6 @@ With an NFC reader by the TV that Home Assistant knows about, such as an ESPHome
 * Cards play as one person, without asking who's watching: a child, if there is one in Silo. It can't be someone with a PIN. The phone page changes who, lists what's on each card, and can have cards ignored while something in Home Assistant is on, such as a games console.
 * Ignoring is only for whatever else is on the TV. Over Harbour's home screen, or something playing in Harbour, a card always plays, even if the console has been left on. A card that is ignored says so on the TV, and can be tapped again straight away.
 * If a card turned the TV on, its film is made ready and then waits for the screen to light, eight seconds after the TV came on. Change that on the phone page if yours is quicker or slower. Leaving that film goes to Harbour's home screen.
-* They always play in Harbour's own player, whatever this TV does with other films.
 
 Harbour hears about a card over the line to Home Assistant it already has open, so there is nothing to set up there. That line closes when the TV is off. To have a card turn the TV on, add an automation that does only that, and Harbour plays the card when it wakes:
 
@@ -427,7 +420,7 @@ Needs JDK 17 or later, Gradle 8.14 and the Android SDK (platform 35).
 gradle :core:test :app:testDebugUnitTest :app:assembleRelease
 ```
 
-* `core`: everything that can be tested without a TV, including navigation, rotation, Home Assistant and Silo messages, and the hand-off.
+* `core`: everything that can be tested without a TV, including navigation, rotation, and Home Assistant and Silo messages.
 * `app`: the screens and the parts that talk to Android. Tests leave pictures of each screen in `app/build/screens`; set `HARBOUR_SCENE` to a picture to see one behind them.
 
 ### Releases

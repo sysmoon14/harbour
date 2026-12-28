@@ -18,6 +18,7 @@ import dev.sysmoon.harbour.ui.DetailsPage
 import dev.sysmoon.harbour.ui.DetailsPage.Kind
 import dev.sysmoon.harbour.ui.DetailsPage.Pick
 import dev.sysmoon.harbour.ui.WishPage
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -125,7 +126,7 @@ class DetailsTest {
         dev.sysmoon.harbour.ui.Glass.behind(null)
         silo = StandIn(on = ::answer)
         Hub.askWho = false
-        Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", silo.url).putString("silo.access", "t").putString("silo.refresh", "r").putString("silo.profile", "dad").putBoolean("silo.direct", true).commit()
+        Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", silo.url).putString("silo.access", "t").putString("silo.refresh", "r").putString("silo.profile", "dad").commit()
         Hub.silo.loadProfiles()
         until("signed in") { Hub.silo.profiles.size == 2 }
         c = Robolectric.buildActivity(HomeActivity::class.java).setup()
@@ -200,7 +201,7 @@ class DetailsTest {
         assertEquals("up at once, with what the card knows", listOf("Carry on", "From the start"), names)
         assertFalse(page.now!!.told)
         slow = 0; told()
-        assertEquals(listOf("Carry on", "From the start", "Trailer", "Watchlist", "Mark as watched", "more"), names)
+        assertEquals(listOf("Carry on", "From the start", "Trailer", "Watchlist", "Mark as watched"), names)
         assertEquals("the highlight is where it was", "play", on)
         until("what's like it") { page.now!!.alike.size == 2 }
         assertFalse("not itself", page.now!!.alike.any { it.title == "The Lantern" })
@@ -218,7 +219,8 @@ class DetailsTest {
 
     @Test fun `from the start, the trailer, and the remote's own play button`() {
         filmPage()
-        key(right); assertEquals("start", on); key(ok); assertEquals("from the beginning", 0.0, films().single().getDoubleExtra("at", -1.0), 0.0)
+        key(right); assertEquals("start", on); key(ok); assertEquals("lantern", films().single().getStringExtra("film"))
+        until("from the beginning") { asked.any { it.path.endsWith("/playback/start") && JSONObject(it.body).optDouble("start_position", -1.0) == 0.0 } }
         c.pause().resume(); rest()
         key(right); assertEquals("trailer", on); key(ok)
         assertEquals("the trailer that's here, not YouTube's", "x2", films().single().getStringExtra("film"))
@@ -283,11 +285,12 @@ class DetailsTest {
     }
 
     @Test fun `what's seldom wanted is behind the dots`() {
-        filmPage()
+        filmPage(); assertFalse("there's nothing to put there", "more" in names); key(back); rest()
+        showPage()
         repeat(5) { key(right) }; assertEquals("more", on); key(ok)
         assertTrue(chooser.open); assertEquals("title", chooser.kind); shot("details-more")
         val all = ArrayList<String>(); repeat(6) { chooser.picked!!.id.let { if (it !in all) all += it }; key(down) }
-        assertEquals("nothing that's on the page already", listOf("silo", "page"), all.filter { it != "drop" })
+        assertEquals("nothing that's on the page already", listOf("seen", "drop"), all)
         key(back); assertFalse(chooser.open); assertTrue("back to the page", page.open); assertEquals("more", on)
     }
 
@@ -363,9 +366,9 @@ class DetailsTest {
         key(ok); assertEquals("s3e3", films().single().getStringExtra("film"))
     }
 
-    @Test fun `a show with nothing in it still has its page in Silo`() {
+    @Test fun `a show with nothing in it says so`() {
         onto(Hub.LIBRARY, 4); key(ok); until("nothing there") { page.now!!.episodes?.isEmpty() == true && page.now!!.told }; rest()
-        assertEquals("Open in Silo", names.first()); assertTrue(page.now!!.note.isNotEmpty()); shot("details-bare")
+        assertEquals("nothing to play", listOf("Watchlist"), names); assertTrue(page.now!!.note.isNotEmpty()); shot("details-bare")
     }
 
     @Test fun `a note about something new opens its page over the football`() {
@@ -419,7 +422,7 @@ class DetailsTest {
     @Test fun `when Silo doesn't answer, it can still be played`() {
         silent = true
         onto(Hub.CARRY_ON); key(ok); until("given up") { page.now!!.told }; rest()
-        assertEquals(listOf("Carry on", "From the start", "more"), names); shot("details-silent")
+        assertEquals(listOf("Carry on", "From the start"), names); shot("details-silent")
         key(down); assertNull("nothing down there", page.now!!.focus)
         key(ok); assertEquals("lantern", films().single().getStringExtra("film"))
         c.pause().resume(); rest(); key(back); rest()

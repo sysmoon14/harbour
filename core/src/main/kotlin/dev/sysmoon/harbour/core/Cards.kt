@@ -159,7 +159,7 @@ object SiloCards {
             hint = "OK tells you more." + if (play.isEmpty() && (type == "series" || type == "season")) "" else if (started) " OK again carries on." else " OK again plays it.",
             art = address(base, art.orEmpty()),
             progress = if (started) (at / length).toFloat() else -1f,
-            // Without something to play, a series opens on its own page.
+            // A series that doesn't say what's next has it looked up when it's wanted.
             target = play.ifEmpty { if (type == "series" || type == "season") "" else id },
             position = if (started) at else 0.0,
             logo = address(base, o.text("logo_url")),

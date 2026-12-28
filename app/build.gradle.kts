@@ -33,7 +33,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             signingConfig = signingConfigs.getByName(if (key.exists()) "sideload" else "debug")
         }
     }
@@ -52,7 +52,7 @@ android {
         // So a failure on GitHub says why in the log.
         it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
-    packaging.resources.excludes += setOf("META-INF/versions/**", "META-INF/*.kotlin_module", "kotlin/**", "DebugProbesKt.bin", "META-INF/LICENSE.md", "org/bouncycastle/**/*.properties")
+    packaging.resources.excludes += setOf("META-INF/versions/**", "META-INF/*.kotlin_module", "kotlin/**", "DebugProbesKt.bin", "META-INF/LICENSE.md")
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }

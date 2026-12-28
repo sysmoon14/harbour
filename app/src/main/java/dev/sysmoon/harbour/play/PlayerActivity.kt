@@ -97,8 +97,7 @@ import kotlin.math.ceil
  *
  * OK brings up the controls and then pauses, left and right skip, up is for its
  * chapters and again for who's in it, down for sound and subtitles, Back leaves.
- * Whatever this can't manage, Silo's own app is asked to play instead, from the
- * same place.
+ * Whatever this can't manage, it says why, and goes back to where they were.
  */
 @UnstableApi
 class PlayerActivity : Activity() {
@@ -866,28 +865,21 @@ class PlayerActivity : Activity() {
         }
     }
 
-    /** Silo's own app plays it instead, from the same place. */
+    /** There's no playing it. Says [why], for long enough to be read, and goes back. */
     private fun giveUp(why: String) {
         val n = now
-        val film = n?.film?.id ?: intent.getStringExtra(FILM).orEmpty()
         val person = n?.person ?: intent.getStringExtra(PERSON).orEmpty()
-        val title = controls.title
-        val at = if (n == null) intent.getDoubleExtra(AT, 0.0) else place()
-        Log.w("Harbour", "Film: handed to Silo, because $why")
-        note = "Handed to Silo: $why"
-        if (n == null) tells.execute { runCatching { counter.over("", null, person, null, note) } }
+        val said = "It wouldn't play: $why"
+        Log.w("Harbour", "Film: ${n?.film?.id ?: intent.getStringExtra(FILM)} given up on, because $why")
+        note = said
+        if (n == null) tells.execute { runCatching { counter.over("", null, person, null, said) } }
         end()
-        controls.waiting = true
-        tells.execute {
-            val ok = runCatching { counter.hand(film, title, at, person) }.getOrDefault(false)
-            main.post {
-                if (gone) return@post
-                if (ok) return@post finish()
-                controls.waiting = false
-                toast.say(why.replaceFirstChar { it.uppercase() })
-                main.postDelayed({ leave() }, 3_500)
-            }
-        }
+        controls.waiting = false
+        curtain.busy = false
+        toast.say(why.replaceFirstChar { it.uppercase() })
+        // Unless something else has been chosen by then.
+        val mine = turn
+        main.postDelayed({ if (mine == turn) leave() }, 3_500)
     }
 
     // What they do.
@@ -1165,7 +1157,7 @@ class PlayerActivity : Activity() {
             if (n.film.versions.size > 1) Choice("version", "Version", n.film.versions.firstOrNull { it.file == n.film.file }?.label.orEmpty()) else null,
             next?.let { Choice("next", "Next episode", it.name) },
             Choice("sleep", "Sleep timer", if (bedtime == 0L) "Off" else if (bedtime == LAST) "Last one" else "${(bedtime - SystemClock.elapsedRealtime() + 59_999) / 60_000} min left"),
-            Choice("more", "More"))
+            Choice("start", "From the beginning"))
         panel.show("menu", "", all, all.indexOfFirst { it.id == at }.coerceAtLeast(0))
     }
 
@@ -1180,14 +1172,10 @@ class PlayerActivity : Activity() {
                 "words" -> Words.offered(n.plan.words, Locale.getDefault().language).let { all -> panel.show("words", "Subtitles", listOf(Choice("", "Off", on = chosen == null)) + all.map { Choice(it.id, it.name, it.note, on = it.id == chosen?.id) }, all.indexOfFirst { it.id == chosen?.id } + 1) }
                 "sound" -> panel.show("sound", "Sound", n.film.sounds.map { Choice("${it.index}", it.label, on = it.index == n.plan.sound) }, n.plan.sound)
                 "next" -> playNext()
-                "more" -> panel.show("more", "More", listOf(Choice("start", "From the beginning"), Choice("silo", "Play it in Silo instead")))
+                "start" -> { panel.close(); go(0.0) }
             }
             "lack" -> bill.role?.let { panel.close(); ask(n, it, c.id.substringAfter(':', "")) }
             "other" -> bill.film?.let { panel.close(); if (c.id == "watch") instead(n, it) else want(n, it) }
-            "more" -> when (c.id) {
-                "start" -> { panel.close(); go(0.0) }
-                "silo" -> giveUp("you asked for it")
-            }
             "words" -> { panel.close(); wear(n, n.plan.words.firstOrNull { it.id == c.id }) }
             "version" -> { panel.close(); if (c.id != n.film.file) version(n, c.id) }
             "sleep" -> { panel.close(); sleep(c.id.toLong()) }
@@ -1412,7 +1400,6 @@ class PlayerActivity : Activity() {
         private const val TITLE = "title"
         private const val LINE = "line"
         private const val CHILD = "child"
-        private const val AT = "at"
         private const val NAME = "name"
         private const val AVATAR = "avatar"
         private const val PICTURE = "picture"
@@ -1443,8 +1430,8 @@ class PlayerActivity : Activity() {
         private const val CAST = "Cast"
         private const val END = "At the end of this"
 
-        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, at: Double, logo: String, rewind: Int, lead: Int, behind: List<File>, server: String, faces: String = "", known: Boolean = false): Intent = Intent(context, PlayerActivity::class.java)
-            .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(AT, at).putExtra(CHILD, who.child)
+        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, logo: String, rewind: Int, lead: Int, behind: List<File>, server: String, faces: String = "", known: Boolean = false): Intent = Intent(context, PlayerActivity::class.java)
+            .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(CHILD, who.child)
             .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(LEAD, lead).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(SERVER, server).putExtra(FACES, faces).putExtra(KNOWN, known).putExtra(PRESSED, SystemClock.elapsedRealtime())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }

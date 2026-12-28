@@ -72,9 +72,8 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         var alike = emptyList<Card>()
         /** What plays from the top. Null while that isn't known, or if nothing does. */
         var play: Card? = null
-        /** The copy that's to play, whether that's theirs to say, and whether they have. */
+        /** The copy that's to play, and whether they've chosen it. */
         var file = ""
-        var chooses = false
         var took = false
         /** It has as good a picture as there is, or one's on its way. If not, whether it has been looked for here. */
         var sharp = false
@@ -101,7 +100,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         internal var words = emptyList<String>()
         internal val people get() = about?.run { cast + crew }.orEmpty()
         internal val copies get() = about?.copies.orEmpty()
-        internal val picks get() = chooses && copies.size > 1
+        internal val picks get() = copies.size > 1
         /** The details fit on the screen under the row before them, so they needn't be gone down to. */
         internal val shared get() = bands.size > 1 && bands.last().kind == Kind.DETAILS && bands[bands.size - 2].kind != Kind.EPISODES && copies.size <= 2
         internal fun band(k: Kind) = all.getValue(k)

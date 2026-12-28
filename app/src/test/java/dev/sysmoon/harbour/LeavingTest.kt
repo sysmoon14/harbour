@@ -321,8 +321,8 @@ class LeavingTest {
         slow = 700; dead = true; key(ok); assertTrue(page.now!!.buttons.any { it.label == "Kept" }); until("put back") { page.now!!.buttons.any { it.label == "Keep it" } }; dead = false; slow = 0
         key(back, back, back); rest()
         // Part way through, with a trailer: as many buttons as there ever are.
-        onto(Hub.LIBRARY); key(down, down, right, right, right, right, right); key(ok); until("the lot") { page.now?.buttons?.size == 7 }
-        assertEquals(listOf("play", "start", "keep", "trailer", "want", "seen", "more"), page.now!!.buttons.map { it.id }); shot("leaving-page-full"); key(back); rest(); key(up, up)
+        onto(Hub.LIBRARY); key(down, down, right, right, right, right, right); key(ok); until("the lot") { page.now?.buttons?.size == 6 }
+        assertEquals(listOf("play", "start", "keep", "trailer", "want", "seen"), page.now!!.buttons.map { it.id }); shot("leaving-page-full"); key(back); rest(); key(up, up)
         // Nothing for something that's staying.
         onto(Hub.CARRY_ON, 1); key(ok); until("its page") { page.now?.told == true }; assertTrue(page.now!!.buttons.none { it.id == "keep" }); key(back); rest(); hold(); assertFalse("and that is held for its page as ever", chooser.open); assertTrue(page.open)
     }

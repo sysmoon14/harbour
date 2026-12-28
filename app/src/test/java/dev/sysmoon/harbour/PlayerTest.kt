@@ -342,6 +342,8 @@ class PlayerTest {
     private val panel get() = find(Panel::class.java)!!
     private val controls get() = find(Controls::class.java)!!
     private fun choose(id: String) { key(up, 9); repeat(9) { if (panel.picked?.id == id) return key(ok); key(down) }; throw AssertionError("no $id in the list") }
+    /** What's said along the bottom, or was last. */
+    private fun toasted() = find(dev.sysmoon.harbour.ui.Toast::class.java)!!.let { t -> t.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(t) as String }
     /** What the menu says about something. */
     private fun note(id: String): String { key(down); repeat(9) { panel.picked?.let { if (it.id == id) return it.note.also { key(back) } }; key(down) }; throw AssertionError("no $id") }
 
@@ -379,22 +381,16 @@ class PlayerTest {
         key(back); assertFalse("counted from when they stopped", controls.turning)
     }
 
-    @Test fun `off until it's asked for, and then OK plays it here`() {
-        assertFalse(Hub.silo.player.on)
+    @Test fun `OK plays it, the way this TV has been told to`() {
         val home = Robolectric.buildActivity(HomeActivity::class.java).setup()
         fun press(code: Int) { val t = android.os.SystemClock.uptimeMillis(); home.get().dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)); home.get().dispatchKeyEvent(KeyEvent(t, t + 40, KeyEvent.ACTION_UP, code, 0)) }
         fun sent(): Intent? { looper.idleFor(Duration.ofMillis(300)); return shadowOf(home.get()).nextStartedActivity }
         Hub.put(Hub.CARRY_ON, listOf(card), save = false)
         looper.idleFor(Duration.ofSeconds(3))
-        press(ok); looper.idleFor(Duration.ofMillis(300)); press(ok)
-        assertNull("Silo isn't here, and this wasn't asked for", sent()); assertEquals(0, said("/playback/start").size)
-        press(KeyEvent.KEYCODE_BACK); looper.idleFor(Duration.ofMillis(300))
-        // From settings on the TV, or the phone.
         press(KeyEvent.KEYCODE_MENU); looper.idleFor(Duration.ofMillis(300))
         val list = find(Chooser::class.java, home.get().window.decorView)!!
-        repeat(8) { if (list.picked?.id != "direct") press(down) }
-        assertEquals("Off", list.picked!!.note); press(ok); assertEquals("On", list.picked!!.note); assertTrue(Hub.silo.player.on)
-        press(down); assertEquals("rewind", list.picked!!.id); assertEquals("3 seconds", list.picked!!.note); press(ok); assertEquals("5 seconds", list.picked!!.note); assertEquals(5, Hub.silo.player.rewind); repeat(4) { press(ok) }; assertEquals("all the way round", 3, Hub.silo.player.rewind)
+        repeat(8) { if (list.picked?.id != "rewind") press(down) }
+        assertEquals("rewind", list.picked!!.id); assertEquals("3 seconds", list.picked!!.note); press(ok); assertEquals("5 seconds", list.picked!!.note); assertEquals(5, Hub.silo.player.rewind); repeat(4) { press(ok) }; assertEquals("all the way round", 3, Hub.silo.player.rewind)
         press(down); assertEquals("lead", list.picked!!.id); assertEquals("Off", list.picked!!.note); press(ok); assertEquals("1 second", list.picked!!.note); press(ok); assertEquals("1.5 seconds", list.picked!!.note); assertEquals(1_500, Hub.silo.player.lead)
         press(back); looper.idleFor(Duration.ofMillis(300)); press(ok); assertNull("its page first", sent()); press(ok)
         val i = sent()!!
@@ -477,7 +473,7 @@ class PlayerTest {
         looper.idleFor(Duration.ofSeconds(5)); key(ok); assertTrue(controls.up); assertTrue(p.going)
         hold(); assertTrue(panel.open); assertTrue("as it was", p.going); assertEquals("and where it was", sought, p.sought.size)
         // Still down from choosing something, it isn't asked for again.
-        key(back); key(down); assertTrue(panel.open); choose("more"); assertTrue(panel.kind != "menu")
+        key(back); key(down); assertTrue(panel.open); choose("sleep"); assertTrue(panel.kind != "menu")
         key(back, 3)
         // Paused already, it stays paused.
         open(); p.picture(); looper.idleFor(Duration.ofMillis(400)); key(ok, 2); assertFalse(p.going); hold(); assertTrue(panel.open); assertFalse(p.going)
@@ -556,7 +552,7 @@ class PlayerTest {
         p.position = 1_000; stopIt(); key(ok); assertEquals("not before it begins", 0L, p.sought.last())
         c.pause().stop().destroy()
         // Off, and only here.
-        SetupActions { true }.route("/api/direct", JSONObject("""{"rewind":0}""")); assertEquals(0, Hub.silo.player.rewind); assertFalse("that wasn't about the trial", Hub.silo.player.on)
+        SetupActions { true }.route("/api/direct", JSONObject("""{"rewind":0}""")); assertEquals(0, Hub.silo.player.rewind)
         watching(); p.position = 300_000; stopIt(); key(ok); assertTrue(p.sought.isEmpty()); assertTrue(p.going)
     }
 
@@ -596,7 +592,7 @@ class PlayerTest {
     @Test fun `a head start is for sound that leaves by HDMI, unless this TV has been told`() {
         val player = Hub.silo.player; Hub.prefs.edit().remove("silo.lead").commit()
         assertEquals("a TV's own speakers are awake", 0, player.lead); outputs.addOutputDevice(hdmi, true); assertEquals(2_000, player.lead)
-        SetupActions { true }.route("/api/direct", JSONObject("""{"lead":1500}""")); assertEquals(1_500, player.lead); assertFalse("that wasn't about the trial", player.on)
+        SetupActions { true }.route("/api/direct", JSONObject("""{"lead":1500}""")); assertEquals(1_500, player.lead)
         SetupActions { true }.route("/api/direct", JSONObject("""{"lead":77}""")); assertEquals(1_500, player.lead)
         SetupActions { true }.route("/api/direct", JSONObject("""{"lead":0}""")); assertEquals("off is off", 0, player.lead); assertEquals(3, player.rewind)
     }
@@ -664,28 +660,37 @@ class PlayerTest {
         c.pause().stop(); until("and now they've gone somewhere else") { Hub.askWho }
     }
 
-    @Test fun `what can't be decoded is asked for some other way, and then left to Silo`() {
+    @Test fun `what can't be decoded is asked for some other way, and then given up on`() {
         watching(); p.position = 200_000
         p.fail(PlaybackException.ERROR_CODE_DECODING_FAILED)
         until("another way") { p.played.size == 2 }
         JSONObject(said("/replan").single().body).let { assertEquals("failure_recovery", it.getString("operation")); assertEquals("decoder_failed", it.getJSONObject("failure").getString("classification")); assertEquals("v3:1", it.getJSONArray("attempted_plan_keys").getString(0)); assertEquals(200.0, it.getDouble("position_seconds"), 0.0) }
         refuse = true; p.fail(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)
-        // Silo's app isn't on this TV, so it can only say so.
         until("given up") { a.isFinishing }; assertEquals(1, said("/playback/s1", "DELETE").size)
-        assertEquals("Handed to Silo: This film needs converting", Hub.prefs.getString("silo.last", ""))
+        assertEquals("It wouldn't play: This film needs converting", Hub.prefs.getString("silo.last", ""))
     }
 
-    @Test fun `silo's own app takes over what the server won't send`() {
+    @Test fun `what the server won't send says why, and goes back`() {
         refuse = true
-        val pm = shadowOf(RuntimeEnvironment.getApplication().packageManager)
-        val app = android.content.ComponentName("org.siloserver.silo", "org.siloserver.silo.Main")
-        pm.addActivityIfNotPresent(app); pm.addIntentFilterForActivity(app, android.content.IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) })
         c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Hub.silo.profile!!, false)).setup()
+        until("says why") { toasted() == "This film needs converting" }; assertFalse("long enough to read it", a.isFinishing); assertFalse("nothing is on its way any more", controls.waiting || curtain.busy); shot("player-refused")
+        until("noted") { Hub.prefs.getString("silo.last", "") == "It wouldn't play: This film needs converting" }
         until("out of the way") { a.isFinishing }
-        val opened = generateSequence { shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity }.toList()
-        assertTrue("$opened", opened.any { it.component?.packageName == "org.siloserver.silo" })
+        assertTrue("nothing else is asked to play it", generateSequence { shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity }.all { it.component?.packageName == RuntimeEnvironment.getApplication().packageName })
         assertEquals("nothing was started here, so there is nothing to stop", 0, said("/playback/s1", "DELETE").size)
-        Hub.silo.cameHome()
+    }
+
+    @Test fun `something else chosen while it's saying why isn't closed with it`() {
+        refuse = true
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Hub.silo.profile!!, false)).setup()
+        until("says why") { toasted() == "This film needs converting" }
+        refuse = false; c.newIntent(Hub.silo.player.open(card.copy(target = "e5"), Hub.silo.profile!!, false))
+        assertTrue("this one is", curtain.busy); until("the other") { players.isNotEmpty() && p.played.isNotEmpty() }; p.picture(); rest(5_000); assertFalse(a.isFinishing)
+    }
+
+    @Test fun `a show that doesn't say what's next has it looked up`() {
+        open(card = Card("silo:harbour-lights", CardKind.TITLE, "Harbour Lights", "Silo", "2021", silo = SiloFacts("harbour-lights", "series", "harbour-lights")))
+        assertEquals(1, said("/catalog/items/harbour-lights").size); assertEquals(1, said("/watch/hl3").size)
     }
 
     @Test fun `a lost connection is tried again, and a lost session is a new one`() {
@@ -839,8 +844,8 @@ class PlayerTest {
         p.position = 170_000; stopIt(); key(down); choose("parts"); assertTrue(strip.open); assertFalse(panel.open)
         key(right); key(ok); assertEquals(320_000L, p.sought.last()); assertTrue("they want to see it", p.going)
         assertEquals("the pictures are only fetched once", 1, said("/still/3.jpg").size)
-        // What's seldom wanted is one step further in.
-        key(down); choose("more"); assertEquals(listOf("start", "silo"), listOf(panel.picked!!.id).plus(run { key(down); panel.picked!!.id })); shot("player-more"); key(back); assertEquals("menu", panel.kind); assertEquals("more", panel.picked!!.id); key(down); choose("more"); choose("start"); assertEquals(0L, p.sought.last())
+        // What's seldom wanted is last.
+        key(down); key(down, 9); assertEquals("start", panel.picked!!.id); shot("player-menu-end"); key(ok); assertFalse(panel.open); assertEquals(0L, p.sought.last())
     }
 
     @Test fun `a film with no chapters is cut into scenes, with pictures out of the film`() {

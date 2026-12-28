@@ -1,5 +1,13 @@
 # Changes
 
+## Next: Everything from Silo plays here
+
+- Films and shows now always play in Harbour's own player. It was a trial that you turned on; now there's nothing to turn on, and the switch has gone from the gear and the phone page.
+- Harbour no longer opens Silo's app. **Play it in Silo** and **Open its page in Silo** have gone from the lists, and so has **Play it in Silo instead** while something plays. If you have Silo's app, it's still under Apps, like any other.
+- If something won't play, the TV says why and goes back to where you were, instead of trying Silo's app.
+- The three dots on a title's page are only there when there's something behind them.
+- **From the beginning** is in the player's own list now, rather than under **More**.
+
 ## 0.17.2: A head start for every film
 
 - **Give the sound a head start** now works with Dolby TrueHD and DTS, which is what most films copied from a Blu-ray have, with or without Atmos. Before, they started straight away whatever it was set to, and the first words could be missed.

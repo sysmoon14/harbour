@@ -360,7 +360,8 @@ class CardsTest {
         }
         a.key(KeyEvent.KEYCODE_DPAD_UP); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(down)
         Hub.prefs.edit().putBoolean("cards.on", false).commit()
-        more(0); repeat(12) { a.key(down); assertFalse("nothing about cards where there's no reader", chooser.picked!!.id == "tag") }; a.key(KeyEvent.KEYCODE_BACK)
+        a.key(ok); until("its page") { page.now?.told == true }
+        assertFalse("nothing about cards where there's no reader, and so nothing behind the dots", page.now!!.buttons.any { it.id == "more" })
         Hub.prefs.edit().putBoolean("cards.on", true).commit()
         house.scan("04-CC", reader = "a new one", ago = 5_000); heard()
         menu(0)

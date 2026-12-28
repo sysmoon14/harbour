@@ -12,7 +12,6 @@ import androidx.media3.common.util.UnstableApi
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Attempt
 import dev.sysmoon.harbour.core.Card
-import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Cast
 import dev.sysmoon.harbour.core.Actor
 import dev.sysmoon.harbour.core.Fame
@@ -20,7 +19,6 @@ import dev.sysmoon.harbour.core.Film
 import dev.sysmoon.harbour.core.HeadStart
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.SiloCards
-import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Tag
 import dev.sysmoon.harbour.play.Frames
 import dev.sysmoon.harbour.play.PlayerActivity
@@ -41,11 +39,6 @@ import java.util.concurrent.TimeUnit
  */
 @OptIn(UnstableApi::class)
 class SiloPlayer(private val context: Context, private val silo: SiloLink) {
-    /** Still a trial, so only for those who have asked for it. */
-    var on: Boolean
-        get() = Hub.prefs.getBoolean("silo.direct", false)
-        set(v) { Hub.prefs.edit().putBoolean("silo.direct", v).apply(); if (v) warm() }
-
     /** How many seconds a film goes back after a pause, on this TV. */
     var rewind: Int
         get() = Hub.prefs.getInt("silo.rewind", Rewind.USUAL)
@@ -59,7 +52,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     private val asked = ConcurrentHashMap<String, FutureTask<JSONObject>>()
 
     /** Finding out what the TV can do takes a moment, so it's done before anyone wants a film. */
-    fun warm() { if (on || Hub.tags.on) Hub.background("What this TV can play") { Talents.of(context) } }
+    fun warm() { if (silo.ready) Hub.background("What this TV can play") { Talents.of(context) } }
 
     /** Where Immich's face matcher is, which can say who's on the screen. Empty for none. */
     var faces: String
@@ -73,17 +66,18 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** Never for a child: most of what grown-ups are known for isn't for them. */
     fun fame(who: Profile) = tmdb.isNotEmpty() && !who.child
 
-    /** Main thread. Silo is asked at once, while the player is still getting itself on screen. [behind] is where there may be a picture for it to open with, and [file] is the copy to play if they've chosen one. */
+    /** Main thread. Silo is asked at once, while the player is still getting itself on screen. [behind] is where there may be a picture for it to open with, and [file] is the copy to play if they've chosen one. A show that came without saying which episode is next has that looked up. */
     fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList(), file: String = ""): Intent {
-        val id = begin(card.target, who.id, if (fresh) 0.0 else null, file = file)
-        return PlayerActivity.of(context, id, card.target, who, card.title, card.meta, if (fresh) 0.0 else card.position, card.logo, rewind, lead, behind, silo.base, faces, fame(who))
+        val film = card.target.ifEmpty { checkNotNull(card.silo).id }
+        val id = begin(film, who.id, if (fresh) 0.0 else null, file = file, show = card.target.isEmpty())
+        return PlayerActivity.of(context, id, film, who, card.title, card.meta, card.logo, rewind, lead, behind, silo.base, faces, fame(who))
     }
 
-    /** Main thread. What's on a card, which always plays here: Silo's own app would want to know who's watching. */
+    /** Main thread. What's on a card for the reader. */
     fun open(tag: Tag, who: Profile, behind: List<File>): Intent {
         val c = tag.card
         val id = begin(tag.plays, who.id, null, silo.proof(who.id), show = tag.show && tag.next, any = if (tag.show && !tag.next) tag.type else "")
-        return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), 0.0, c?.logo.orEmpty(), rewind, lead, behind, silo.base, faces, fame(who))
+        return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), c?.logo.orEmpty(), rewind, lead, behind, silo.base, faces, fame(who))
     }
 
     /** What is on, or on its way: the film itself, the show it's from, and what was asked for. */
@@ -212,12 +206,6 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
 
     /** The player has gone from the screen, and not just on to another film. If that was for somewhere other than home, coming home later is coming home. */
     fun left() { playing = emptySet(); Hub.main.post { if (Hub.onHome == null) Hub.askWho = true } }
-
-    /** What the player couldn't manage, Silo's own app takes over, from the same place. False if it isn't on this TV. */
-    fun hand(film: String, title: String, at: Double, person: String): Boolean {
-        val who = silo.profiles.firstOrNull { it.id == person } ?: return false
-        return silo.play(Card("player", CardKind.TITLE, title, "Silo", target = film, position = at, silo = SiloFacts(film, "")), who).also { if (it) Hub.askWho = true }
-    }
 
     private companion object {
         /** How long TMDB has to answer, with somebody waiting for it. */

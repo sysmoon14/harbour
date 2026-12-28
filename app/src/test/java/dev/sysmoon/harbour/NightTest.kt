@@ -363,10 +363,12 @@ class NightTest {
     @Test fun `a PIN added in Silo hides what is already on screen`() {
         val c = home()
         assertTrue(library().isNotEmpty())
+        val a = c.get(); a.key(ok); assertTrue(page(a).open)
         people = people.replace(""""name":"Ana Lee","has_pin":false""", """"name":"Ana Lee","has_pin":true""")
         again()
         until("locked") { Hub.silo.locked }
         until("hidden") { library().isEmpty() && Hub.cards(Hub.CARRY_ON).isEmpty() }
+        a.key(ok); assertNull("not until it's been entered", shadowOf(a).nextStartedActivity); assertTrue(chooser(a).open); assertEquals("who", chooser(a).kind)
         c.pause().stop().destroy()
     }
 
@@ -789,16 +791,6 @@ class NightTest {
         c.pause().stop().destroy()
     }
 
-    @Test fun `Home before Silo has opened means the film isn't wanted`() {
-        val c = home()
-        val attempt = Hub.silo.javaClass.getDeclaredField("attempt").apply { isAccessible = true }
-        val before = attempt.getInt(Hub.silo)
-        // Never stopped, because nothing had covered it yet.
-        c.pause().newIntent(Intent()).resume(); looper.idle()
-        assertTrue(attempt.getInt(Hub.silo) > before)
-        c.pause().stop().destroy()
-    }
-
     @Test fun `off stays off, even while the lamp is still being dimmed`() {
         val c = home()
         until("the house") { Hub.chips.size == 2 }
@@ -830,7 +822,6 @@ class NightTest {
     }
 
     @Test fun `back from watching something, it's first and the highlight is on it`() {
-        Hub.silo.player.on = true
         val c = home(); val a = c.get()
         a.key(right); assertEquals("ep9", Hub.cards(Hub.CARRY_ON)[nav(a).card].target)
         a.key(ok, ok); assertEquals("nothing moves while it can still be seen", listOf("Paddington", "Night Boats"), Hub.cards(Hub.CARRY_ON).map { it.title })
@@ -966,7 +957,7 @@ class NightTest {
         a.key(back); until("the picture is back") { behind(a) != null }; looper.idleFor(Duration.ofSeconds(12)); assertTrue(dimmed(a))
         a.key(ok); looper.idleFor(Duration.ofSeconds(1)); assertTrue(page(a).open)
         a.key(ok); looper.idleFor(Duration.ofSeconds(1))
-        assertTrue("OK again tries it, and Silo isn't on this TV", its<Any>(a, "toast").let { t -> t.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(t) as String }.isNotEmpty())
+        assertEquals("OK again plays it", dev.sysmoon.harbour.play.PlayerActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
         c.pause().stop().destroy()
     }
 

@@ -42,11 +42,6 @@ class Booth : ContentProvider() {
             "wish" -> out.putString("why", player.wish(body()!!, said("person"), x.getString("proof")))
             "over" -> player.over(arg.orEmpty(), body(), said("person"), x.getString("proof"), said("note"))
             "left" -> player.left()
-            // Opening another app is for the main thread, and this waits to hear whether it could.
-            "hand" -> CountDownLatch(1).let { done ->
-                Hub.main.post { out.putBoolean("ok", runCatching { player.hand(arg.orEmpty(), said("title"), x.getDouble("at"), said("person")) }.getOrDefault(false)); done.countDown() }
-                done.await(5, TimeUnit.SECONDS)
-            }
         }
         return out
     }
@@ -122,9 +117,6 @@ class Counter(private val context: Context) {
     }
 
     fun left() { call("left", null) }
-
-    fun hand(film: String, title: String, at: Double, person: String): Boolean =
-        call("hand", film, Bundle().apply { putString("title", title); putDouble("at", at); putString("person", person) })?.getBoolean("ok") == true
 
     private companion object { const val AUTHORITY = "dev.sysmoon.harbour.player" }
 }

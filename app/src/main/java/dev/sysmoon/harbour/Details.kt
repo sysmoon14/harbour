@@ -34,10 +34,11 @@ class Details(private val context: Context, private val home: Home) {
         fun wish(w: Wanted)
         /** Whatever is wanted too seldom for a button. [card] is what would play, and [whole] the film or the show itself. */
         fun more(card: Card?, whole: Card)
+        /** Whether there's any of that just now. */
+        fun seldom(card: Card?, whole: Card): Boolean
         /** Something else on this TV shows it: the first of these that can. False if none can. */
         fun elsewhere(ways: List<Intent>): Boolean
         fun choose(kind: String, title: String, choices: List<Choice>, start: Int)
-        fun silo(card: Card)
         /** Keeps it, or lets it go again, if it's about to be deleted. */
         fun keep(card: Card)
         fun say(what: String)
@@ -60,7 +61,6 @@ class Details(private val context: Context, private val home: Home) {
         val (file, up) = home.behind(card)
         // From a row on another title's page, the picture there is here already.
         val s = page.open(card, up ?: if (open && card.art.isNotEmpty()) frames.at(card.art) else null)
-        s.chooses = silo.player.on
         s.play = card.takeIf { it.target.isNotEmpty() }
         s.sharp = up != null
         buttons(s)
@@ -139,7 +139,7 @@ class Details(private val context: Context, private val home: Home) {
     private fun begin(s: Sheet) {
         if (s.seasons.isNotEmpty()) return list(s, s.seasons.first().number, "")
         if (!s.counted && s.about != null) return
-        // There's nothing to choose from, but it may still have a page in Silo.
+        // There's nothing to choose from, so all it can do is say so.
         s.note = if (s.about == null) QUIET else BARE
         s.episodes = emptyList()
         page.lay(s)
@@ -200,14 +200,14 @@ class Details(private val context: Context, private val home: Home) {
         // Which series it's in goes without saying while that's the one along the bottom.
         val which = p?.silo?.takeIf { it.type == "episode" && it.episode >= 0 }?.let { f -> (if (f.season < 0 || s.season == null || s.season?.number == f.season) "" else " ${Series(f.season, f.season == 0).name.lowercase()},") + " episode ${f.episode}" }.orEmpty()
         page.buttons(s, listOfNotNull(
-            if (p != null || !s.told || s.show && s.episodes == null) Button("play", (if (started) "Carry on" else "Play") + which, DetailsPage.PLAY) else Button("silo", "Open in Silo", "film"),
+            if (p != null || !s.told || s.show && s.episodes == null) Button("play", (if (started) "Carry on" else "Play") + which, DetailsPage.PLAY) else null,
             if (started) Button("start", "From the start", "again") else null,
             if (s.told && going != null) Button("keep", if (going.kept) "Kept" else "Keep it", if (going.kept) "tick" else "clock") else null,
             if (a?.extras?.any { it.trailer } == true) Button("trailer", "Trailer", "film") else null,
             if (a != null) Button("want", "Watchlist", if (a.listed) "tick" else "plus") else null,
             if (a != null && !a.show) Button("seen", if (a.seen) "Watched" else "Mark as watched", "tick") else null,
             // All but the first wait until it's known what there will be, so that nothing arrives under anybody's thumb.
-            if (s.told) Button("more", "", "more") else null))
+            if (s.told && home.seldom(p, whole(s))) Button("more", "", "more") else null))
     }
 
     // Doing what's pressed.
@@ -281,7 +281,6 @@ class Details(private val context: Context, private val home: Home) {
         when (what) {
             "play" -> if (p != null) home.play(p, file = file)
             "start" -> if (p != null) home.play(p.copy(position = 0.0), fresh = true, file = file)
-            "silo" -> home.silo(whole(s))
             "keep" -> home.keep(whole(s))
             "trailer" -> s.about?.extras?.firstOrNull { it.trailer }?.let { look(s, it) }
             "want" -> mark(s, silo::want, { it.listed }, { a, on -> a.copy(listed = on) }, "On your watchlist", "Off your watchlist")

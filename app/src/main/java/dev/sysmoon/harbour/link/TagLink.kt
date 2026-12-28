@@ -207,7 +207,6 @@ class TagLink {
         val known = all.mapNotNull { it.card }.associateBy { it.id }
         all = next.map { t -> if (t.card != null) t else t.copy(card = known["silo:" + t.plays]) }
         save()
-        Hub.silo.player.warm()
         fill()
         Hub.changed()
     }
