@@ -223,6 +223,7 @@ class HomeActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        Hub.main.removeCallbacks(unseen)
         Hub.listen(onData)
         Hub.house.watch()
         Hub.onHome = { doorstep.post(it) }
@@ -301,11 +302,13 @@ class HomeActivity : Activity() {
         Hub.main.removeCallbacks(drift)
         Hub.main.removeCallbacks(rehearse)
         Hub.main.removeCallbacks(lateData)
+        Hub.main.postDelayed(unseen, UNSEEN_MS)
         super.onStop()
     }
 
     override fun onDestroy() {
         Hub.main.removeCallbacks(gone)
+        Hub.main.removeCallbacks(unseen)
         gone.run()
         viewer.forget()
         details.end()
@@ -420,6 +423,13 @@ class HomeActivity : Activity() {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_BACKGROUND) { Hub.art.trim(); Hub.house.pictures.clear(); details.trim() }
     }
+
+    /**
+     * Something else has had the screen for a while, and a film needs the room more than pictures nobody can see. Android may never
+     * ask for it: on a Shield this counts as being in front even while a film is, so it isn't told that memory is short. The cameras'
+     * stay, as holding Home shows them over anything. With the TV asleep nothing else wants the room, and it wakes to them all.
+     */
+    private val unseen = Runnable { if (getSystemService(PowerManager::class.java).isInteractive) { Hub.art.trim(); details.trim() } }
 
     // Presses.
 
@@ -1666,6 +1676,8 @@ class HomeActivity : Activity() {
         const val GUIDE = "guide"
         /** Everything that's leaving, to choose what to keep. */
         const val LEAVING = "leaving"
+        /** Long enough that a quick look at something else doesn't cost it its pictures. */
+        const val UNSEEN_MS = 10_000L
         /** As many as fit without the list touching the top of the screen. */
         const val MOST_LATER = 7
         /** Whatever was on last. */

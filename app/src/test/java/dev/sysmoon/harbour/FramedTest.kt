@@ -104,6 +104,18 @@ class FramedTest {
         assertEquals("what is behind it doesn't", early.getPixel(1500, 300), late.getPixel(1500, 300))
     }
 
+    @Test fun `once the next has faded in, it goes back to drawing half as often as the screen can`() {
+        val screen = Canvas(Bitmap.createBitmap(192, 108, Bitmap.Config.ARGB_8888))
+        // As the TV does it: 60 times a second, and only if something has asked.
+        fun drawn(frames: Int) = (1..frames).count { wait(16); behind.isDirty.also { if (it) behind.draw(screen) } }
+        for (colour in listOf(Color.BLUE, Color.DKGRAY, Color.RED)) {
+            behind.show(soft(colour), null, drift = Drift(android.os.SystemClock.uptimeMillis(), 22_000, .05f, .2f, .3f, inward = true))
+            drawn(120)
+            val n = drawn(200)
+            assertTrue("still moving, but drawn $n times in 200", n in 90..105)
+        }
+    }
+
     @Test fun `waking puts it away at once, even half way across`() {
         put(Color.RED, Color.DKGRAY, left = false); wait(3_000)
         put(Color.GREEN, Color.BLUE, left = true); wait(600); seen()

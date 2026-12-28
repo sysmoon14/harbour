@@ -295,6 +295,27 @@ class NightTest {
         c.pause().stop().destroy()
     }
 
+    @Test fun `out of sight for a while, its pictures make room for whatever is on`() {
+        val c = home(); val card = Hub.cards(Hub.CARRY_ON).first()
+        // Asking for one that isn't there also sends for it.
+        fun here() = Hub.art.card(card) != null
+        fun wait(s: Long) = looper.idleFor(Duration.ofSeconds(s))
+        until("its picture") { here() }
+        c.pause().stop(); wait(5); assertTrue("not for a moment away", here())
+        c.restart().start().resume(); wait(20); assertTrue("nor once it's back", here())
+
+        val power = shadowOf(c.get().getSystemService(android.os.PowerManager::class.java))
+        power.turnScreenOn(false)
+        c.pause().stop(); wait(20); assertTrue("asleep, nothing else wants the room", here())
+        power.turnScreenOn(true)
+        c.restart().start().resume(); looper.idle()
+
+        c.pause().stop(); wait(11); assertFalse("a film does", here())
+        c.restart().start().resume()
+        until("it's back") { here() }
+        c.pause().stop().destroy()
+    }
+
     @Test fun `rows that arrive late never land on someone else`() {
         slow = true
         val c = home()
