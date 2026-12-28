@@ -49,6 +49,8 @@ data class Card(
     val number: Int = 0,
     /** When it goes, if Scryer is about to delete it. Not kept either: see [Leaving.mark]. */
     val leaves: Leaves? = null,
+    /** Address of its poster, where it's drawn as one: see [Library]. Not kept, because nothing on the home screen is. */
+    val tall: String = "",
 ) {
     /** The same for as long as the picture is the same. Signed addresses change their query every time they are read. */
     val picture: String get() = if (kind == CardKind.APP) "app:$target" + (if (art.isEmpty()) "" else " $art") else if (kind == CardKind.MATCH) "match:$logo" else art.substringBefore('?') + "|" + logo.substringBefore('?')
@@ -120,7 +122,7 @@ object SiloCards {
         .filter { it.optString("type") in WATCHABLE }
         .map { card(it, base) }
 
-    private fun collections(a: JSONArray, base: String): List<Card> = List(a.length()) { a.getJSONObject(it) }.filter { it.optString("id").isNotEmpty() }.map { o ->
+    fun collections(a: JSONArray, base: String): List<Card> = List(a.length()) { a.getJSONObject(it) }.filter { it.optString("id").isNotEmpty() }.map { o ->
         val count = o.optInt("item_count")
         val name = o.optString("title").ifEmpty { "Collection" }
         val user = o.optString("source") == "user"

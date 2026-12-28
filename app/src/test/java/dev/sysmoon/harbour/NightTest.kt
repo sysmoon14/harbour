@@ -24,6 +24,7 @@ import dev.sysmoon.harbour.ui.Chooser
 import dev.sysmoon.harbour.ui.DetailsPage
 import dev.sysmoon.harbour.ui.Dock
 import dev.sysmoon.harbour.ui.Doorstep
+import dev.sysmoon.harbour.ui.LibraryPage
 import dev.sysmoon.harbour.ui.Shade
 import org.json.JSONArray
 import org.json.JSONObject
@@ -142,6 +143,7 @@ class NightTest {
                 }
                 path == "/home/sections/late/items" -> Answer(200, """{"items":[${titles(who).reversed().joinToString(",") { item(it) }}]}""")
                 path == "/catalog/items/paddington" -> Answer(200, item("Paddington"))
+                path == "/catalog/query" -> Answer(200, """{"items":[${titles(who).take(5).joinToString(",") { item(it) }}],"total":5}""")
                 path == "/catalog" && "collection_id" in q -> Answer(200, """{"items":[${titles(who).take(5).joinToString(",") { item(it) }}]}""")
                 path == "/catalog" -> Answer(200, """{"items":[${titles(who).filter { q["q"]!!.lowercase() in it.lowercase() }.joinToString(",") { item(it) }}]}""")
                 path.startsWith("/admin/items/") -> if (who != main) Answer(403) else others[path.split('/')[3]]?.let { Answer(200, """{"items":[$it],"page":{"has_more":false}}""") } ?: Answer(200, """{"items":[]}""")
@@ -212,7 +214,9 @@ class NightTest {
         repeat(8) { if (page(this).pick != DetailsPage.Pick.Do(what)) key(right) }
         assertEquals(DetailsPage.Pick.Do(what), page(this).pick)
     }
-    private fun library() = Hub.shelves[Hub.LIBRARY].map { r -> r.title to r.cards.map { it.title } }
+    /** Without the ways into everything else, which [LibraryScreensTest] is about. */
+    private fun library() = Hub.shelves[Hub.LIBRARY].map { r -> r.title to r.cards.filter { !it.id.startsWith("library:") }.map { it.title } }
+    private fun stacks(a: HomeActivity) = find(a.window.decorView, LibraryPage::class.java)
 
     @Test fun `Silo's rows, one under another, and what is inside a collection`() {
         assertEquals("in Silo's order, with the empty ones left out", listOf("Recently added", "Collections", "Quiet evenings"), library().map { it.first })
@@ -227,12 +231,12 @@ class NightTest {
         a.key(down)
         shot(root, "n1-collections")
         a.key(ok)
-        until("what's inside") { browse(a).open && browse(a).picked != null }
-        val q = asked.last { it.path.endsWith("/catalog") }.query
-        assertTrue(q, "source=library_collection" in q && "collection_id=c+1" in q && "library_id=3" in q)
+        until("what's inside") { stacks(a).open && stacks(a).picked != null }
+        val q = asked.map { it.body }.last { "collection_id" in it }.let(::JSONObject)
+        assertEquals(listOf("library_collection", "c 1", "3"), listOf("source", "collection_id", "library_id").map(q::getString))
         a.key(right)
         shot(root, "n1-inside")
-        a.key(back); assertFalse(browse(a).open)
+        a.key(back); assertFalse(stacks(a).open)
         a.key(down, down)
         assertTrue("past the last row are the controls", find(root, Dock::class.java).up)
         shot(root, "n1-dock")

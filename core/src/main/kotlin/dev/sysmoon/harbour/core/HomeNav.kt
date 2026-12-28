@@ -21,8 +21,8 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
 
     /** [cards] and [shows] are only known of rows that came whole. */
     private class Line(val id: String, val count: Int, val cards: List<String> = emptyList(), val shows: List<String> = emptyList()) {
-        /** Where the highlight starts. The TV guide is there to be stepped back to, not what a row is for, and so is the list of all that's leaving. */
-        val start = if (count > 1 && cards.firstOrNull().let { it == LiveCards.GUIDE || it == Leaving.ALL }) 1 else 0
+        /** Where the highlight starts. The TV guide is there to be stepped back to, not what a row is for, and so are the list of all that's leaving and the whole library. */
+        val start = if (count > 1 && cards.firstOrNull() in DOORS) 1 else 0
     }
     private val rows = Array(tabCount) { emptyList<Line>() }
     private val onRow = IntArray(tabCount)
@@ -217,6 +217,8 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
             else -> Focus(focus.zone, focus.index.coerceAtMost(n - 1))
         }
     }
+
+    private companion object { val DOORS = setOf(LiveCards.GUIDE, Leaving.ALL, Library.DOOR) }
 }
 
 /** First card in view, moved only as far as needed to keep the highlighted one on screen. */

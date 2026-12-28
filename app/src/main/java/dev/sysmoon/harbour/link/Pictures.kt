@@ -38,6 +38,7 @@ import dev.sysmoon.harbour.ui.Scrim
 import dev.sysmoon.harbour.ui.Shade
 import dev.sysmoon.harbour.ui.Pictures
 import dev.sysmoon.harbour.ui.CardArt
+import dev.sysmoon.harbour.ui.Posters
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -52,6 +53,11 @@ class Art(context: Context) : Pictures {
     private val memory = object : LruCache<String, Drawn>(32 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Drawn) = value.bitmap.allocationByteCount
     }
+    /** Posters, a couple of screens of them. Going through the library mustn't cost the home screen its own pictures, here or on disk. */
+    private val tall = object : LruCache<String, Bitmap>(20 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+    private val posters = File(context.cacheDir, "posters")
     private val asked = HashSet<String>()
     private val failed = HashSet<String>()
 
@@ -82,6 +88,21 @@ class Art(context: Context) : Pictures {
     override fun face(profile: Profile): Bitmap? = if (profile.picture.isEmpty()) null else ("face:" + profile.avatar).let { key -> load(key) { once(key, clear = true) { Drawn(round(save(profile.avatar, profile.picture)), named = true) } } }?.bitmap
 
     override fun crest(address: String): Bitmap? = "crest:$address".let { key -> load(key) { once(key, clear = true) { Drawn(logo(address, CREST, CREST), named = true) } } }?.bitmap
+
+    /** Only whoever wants it hears when it lands: a page has dozens of them, and nothing else on the screen has changed. */
+    override fun poster(address: String, landed: () -> Unit): Bitmap? {
+        if (address.isEmpty()) return null
+        val key = "poster " + address.substringBefore('?')
+        tall.get(key)?.let { return it }
+        if (asked.add(key)) Hub.pictures.execute {
+            val b = runCatching { decode(save(key, address, posters, POSTERS), POSTER_W, POSTER_H) }.getOrNull()
+            Hub.main.post { if (b != null) { tall.put(key, b); asked.remove(key); landed() } else failed.add(key) }
+        }
+        return null
+    }
+
+    /** Nobody is going through the library any more. */
+    fun shelved() = tall.evictAll()
 
     /** Main thread. Null means it is on its way, and listeners hear when it lands. */
     private fun load(key: String, make: () -> Drawn?): Drawn? {
@@ -116,7 +137,7 @@ class Art(context: Context) : Pictures {
     }
 
     fun retryFailed() { asked.clear(); failed.clear() }
-    fun trim() = memory.evictAll()
+    fun trim() { memory.evictAll(); shelved() }
 
     /**
      * Putting a card together from its still and its lettering takes a TV a good fifth of a second. The
@@ -157,14 +178,14 @@ class Art(context: Context) : Pictures {
     /** A card and its lettering often want the same file at the same moment. One fetches it and the other waits. */
     private val doors = Array(16) { Any() }
 
-    private fun save(key: String, url: String): File {
-        val file = File(dir, name(key))
+    private fun save(key: String, url: String, where: File = dir, most: Int = 500): File {
+        val file = File(where, name(key))
         synchronized(doors[key.hashCode().mod(doors.size)]) {
             if (file.exists()) wanted(file)
             else {
-                dir.mkdirs()
+                where.mkdirs()
                 if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
-                prune(dir, 500)
+                prune(where, most)
             }
         }
         return file
@@ -332,6 +353,10 @@ class Art(context: Context) : Pictures {
         /** The highlighted card is drawn 6% larger, so decode for that. */
         val W = (CardArt.W * 1.06f).toInt()
         val H = (CardArt.H * 1.06f).toInt()
+        val POSTER_W = (Posters.W * 1.06f).toInt()
+        val POSTER_H = (Posters.H * 1.06f).toInt()
+        /** How many are kept on disk. They are small: this is about a dozen megabytes. */
+        private const val POSTERS = 700
         const val LOGO_W = 640
         /** A picture for behind everything. */
         const val WIDE = 1280

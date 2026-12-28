@@ -66,6 +66,8 @@ class LeavingTest {
     }
     private val names = listOf("The Quiet Shore", "Snowbound", "Lantern Bay", "Harbour Lights", "Paper Boats", "The Long Tide", "Field of Glass", "Night Ferry", "Small Hours", "Copper Sky", "The Orchard", "Winter Wheat")
     private var titles = names.mapIndexed { i, n -> Title("t-$i", n, if (i < 9) 8 else 11, if (i == 3) "tvdb" else if (i == 5) "imdb" else "tmdb", 100 + i, i == 3) } + Title("t-lost", "Only in Scryer", 14, "tmdb", 999)
+    /** They have a collection of their own in Silo. */
+    @Volatile private var shelved = false
     @Volatile private var paused = false
     @Volatile private var dead = false
     @Volatile private var slow = 0L
@@ -108,6 +110,8 @@ class LeavingTest {
         return when {
             path == "/profiles" -> Answer(200, """{"items":[{"id":"dad","name":"Dad","has_pin":false},{"id":"nell","name":"Nell","has_pin":false,"is_child":true}]}""")
             path == "/home/sections" -> Answer(200, """{"sections":[{"id":"c","section_type":"continue_watching","title":"Continue","items":[$episode,$other]},{"id":"n","section_type":"recently_added","title":"Recently added","items":[$other,${item(here[1])}]},{"id":"m","section_type":"genre","title":"Drama","items":[${item(here[0])},${item(here[4])}]}]}""")
+            path == "/user/libraries" && shelved -> Answer(200, """{"items":[]}""")
+            path == "/collections" && shelved -> Answer(200, """{"items":[{"id":"u1","name":"Rainy days","item_count":2,"poster_url":"/art/5.jpg"}]}""")
             path == "/art/102.jpg" -> Answer(404, "")
             path.startsWith("/art/") -> Answer(200, file = art(path.filter(Char::isDigit).toInt()))
             path == "/catalog/items/ep-4" -> Answer(200, episode)
@@ -148,6 +152,7 @@ class LeavingTest {
         looper.idleFor(Duration.ofSeconds(61))
         silo.close(); scryer.close()
         for ((name, v) in listOf("profiles" to emptyList<Profile>(), "profile" to null, "at" to 0L)) Hub.silo.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(Hub.silo, v)
+        (Hub.silo.javaClass.getDeclaredField("all").apply { isAccessible = true }.get(Hub.silo) as MutableMap<*, *>).clear()
         for (tab in intArrayOf(Hub.CARRY_ON, Hub.LIBRARY)) Hub.lay(tab, emptyList(), save = null)
     }
 
@@ -207,7 +212,7 @@ class LeavingTest {
         assertEquals(listOf("Recently added", "Drama", "Leaving soon"), Hub.shelves[Hub.LIBRARY].map { it.title })
         assertEquals("the one Silo hasn't got isn't a card", listOf("Choose what to keep") + names, row!!.cards.map { it.title })
         assertEquals("but it is counted", "13 titles", row!!.cards[0].now)
-        assertEquals("on other rows too", listOf(null, "8 days"), Hub.shelves[Hub.LIBRARY][0].cards.map { it.leaves?.pill })
+        assertEquals("on other rows too", listOf(null, "8 days"), Hub.shelves[Hub.LIBRARY][0].cards.drop(1).map { it.leaves?.pill })
         assertEquals("and an episode goes with its show", listOf("8 days", null), Hub.cards(Hub.CARRY_ON).map { it.leaves?.pill })
         assertEquals("a show opens where they've got to", "ep-4", card("Harbour Lights").target); assertTrue(card("Harbour Lights").progress > 0)
         key(down, down); rest(); shot("leaving-row")
@@ -307,6 +312,14 @@ class LeavingTest {
         Hub.leaving.keep("t-2", false) {}; until("one is going after all") { order() == near }; rest(1_000); assertEquals("Drama", on())
         // The rest of them have longer than that.
         Hub.leaving.keep("t-2", true) {}; until("and not") { order() == far }; rest(1_000); key(down); assertEquals("Leaving soon", on())
+    }
+
+    @Test fun `it goes before their collections when something is close, and after everything when not`() {
+        shelved = true; val order = { Hub.shelves[Hub.LIBRARY].map { it.title } }
+        home(); until("last, with a row of collections") { order() == listOf("Recently added", "Collections", "Drama", "Leaving soon") }
+        titles = titles.map { Title(it.id, it.name, if (it.days == 8L) 3 else it.days, it.source, it.number, it.show) }
+        rest(20 * 60_000); until("second") { order() == listOf("Recently added", "Leaving soon", "Collections", "Drama") }
+        assertEquals("the way into everything is still at the front", dev.sysmoon.harbour.core.Library.DOOR, Hub.shelves[Hub.LIBRARY][0].cards[0].id)
     }
 
     @Test fun `in search, and on its own page`() {

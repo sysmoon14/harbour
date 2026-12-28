@@ -490,6 +490,8 @@ interface Pictures {
     fun face(profile: Profile): Bitmap?
     /** A football club's badge. */
     fun crest(address: String): Bitmap? = null
+    /** A title's poster, or null and a word when it has [landed]. */
+    fun poster(address: String, landed: () -> Unit): Bitmap? = null
 }
 
 /** A person's picture, or their emoji, or their initials. */

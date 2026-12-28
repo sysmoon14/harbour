@@ -17,16 +17,27 @@ import dev.sysmoon.harbour.core.CastFilm
 import dev.sysmoon.harbour.core.CastRefused
 import dev.sysmoon.harbour.core.CastSender
 import dev.sysmoon.harbour.core.CastSocket
+import dev.sysmoon.harbour.core.Choices
 import dev.sysmoon.harbour.core.Episode
+import dev.sysmoon.harbour.core.Letter
+import dev.sysmoon.harbour.core.Library
+import dev.sysmoon.harbour.core.Order
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Series
+import dev.sysmoon.harbour.core.Sift
 import dev.sysmoon.harbour.core.SiloCards
 import dev.sysmoon.harbour.core.SiloHandoff
+import dev.sysmoon.harbour.core.SiloLibrary
+import dev.sysmoon.harbour.core.Source
+import dev.sysmoon.harbour.core.Stock
+import dev.sysmoon.harbour.core.Titles
+import dev.sysmoon.harbour.core.Wing
 import dev.sysmoon.harbour.play.Frames
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetAddress
 import java.net.NetworkInterface
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -181,12 +192,14 @@ class SiloLink(private val context: Context) {
             val (carry, rest) = sections.partition { it.carryOn }
             val rows = Rows(
                 carry.flatMap { SiloCards.cards(full(it), base) }.distinctBy { it.id }.let { if (it.isEmpty()) emptyList() else listOf(Row("silo:carry", "", it)) },
-                rest.take(ROWS).mapNotNull { SiloCards.shelf(full(it), base, MOST) })
+                // A child's screen has no way into the library, so nothing on it says there's more.
+                rest.take(ROWS).map(::full).mapNotNull { s -> SiloCards.shelf(s, base, MOST)?.let { r -> if (who.child || s.total <= s.items.length() || s.items.length() == 0) r else r.copy(cards = r.cards + Library.more(s.id, "%,d titles".format(Locale.UK, s.total))) } })
             Hub.main.post {
                 kept[who.id] = rows
                 if (!showing(who)) return@post
                 Hub.lay(Hub.CARRY_ON, rows.carry, file(who.id, Hub.CARRY_ON))
                 Hub.lay(Hub.LIBRARY, rows.library, file(who.id, Hub.LIBRARY))
+                survey(who)
             }
         }
     }
@@ -207,6 +220,44 @@ class SiloLink(private val context: Context) {
         }
     }
 
+    /** Everything Silo has, for going through: see [Library]. */
+    val stock = object : Stock {
+        private val sizes = "poster_width=${Art.POSTER_W}&backdrop_width=${Art.W}&logo_width=${Art.LOGO_W}"
+        override fun titles(ask: JSONObject, got: (Titles?) -> Unit) = tell("/catalog/query?$sizes", got, ask) { SiloLibrary.titles(it, base) }
+        override fun letters(ask: JSONObject, got: (List<Letter>?) -> Unit) = tell("/catalog/letters", got, ask) { SiloLibrary.letters(it) }
+        override fun choices(query: Map<String, String>, got: (Choices?) -> Unit) = profile.let { who ->
+            tell("/catalog/filters?skip_technical=true&" + query.entries.joinToString("&") { "${it.key}=${Uri.encode(it.value)}" }, got) { o ->
+                SiloLibrary.choices(o, runCatching { call("/catalog/query", who?.id, SiloLibrary.oldest(query)) }.getOrDefault(JSONObject()))
+            }
+        }
+        override fun collections(got: (List<Row>?) -> Unit) = profile.let { who -> tell("/user/libraries", got) { gather(it, who?.id) } }
+    }
+
+    /** On a worker. One library that won't say what it has doesn't spoil the others. */
+    private fun gather(libraries: JSONObject, who: String?): List<Row> = SiloLibrary.collections(runCatching { call("/collections", who, null) }.getOrDefault(JSONObject()),
+        SiloLibrary.libraries(libraries).mapNotNull { (id, name) -> runCatching { name to call("/library/${Uri.encode(id)}/collections", who, null) }.getOrNull() }, base)
+
+    /** What there is altogether, for the way in: how it's put, and all the collections. By person, and found out again now and then. */
+    private class All(val about: String, val shelves: List<Card>, val at: Long)
+    private val all = HashMap<String, All>()
+
+    /** Main thread. The library's rows, with the ways into all of it. */
+    fun onto(rows: List<Row>): List<Row> {
+        val who = profile?.takeIf { !young && ready } ?: return rows
+        return all[who.id].let { Library.onto(rows, it?.about.orEmpty(), it?.shelves.orEmpty()) }
+    }
+
+    private fun survey(who: Profile) {
+        val now = SystemClock.elapsedRealtime()
+        if (who.child || all[who.id]?.let { now - it.at < 30 * 60_000 } == true) return
+        fun many(wing: Wing) = runCatching { call("/catalog/query", who.id, Source.of(wing).ask(Sift(Order.ADDED), 0, 1, total = true)).optInt("total") }.getOrDefault(0)
+        Hub.background("Silo library") {
+            val shelves = gather(call("/user/libraries", who.id, null), who.id).flatMap { it.cards }
+            val found = All(Library.about(many(Wing.FILMS), many(Wing.SHOWS), shelves.size), shelves, now)
+            Hub.main.post { all[who.id] = found; if (showing(who)) Hub.dress() }
+        }
+    }
+
     // Everything about one title, for a page of its own. Each part comes when it does, and null means Silo didn't answer.
 
     fun about(id: String, got: (About?) -> Unit) = tell("/catalog/items/${Uri.encode(id)}?photo_width=${Cast.WIDE}&still_width=${Frames.WIDE}&backdrop_width=${Art.WIDE}&logo_width=${Art.LOGO_W}", got) { About.of(it, base) }
@@ -223,10 +274,10 @@ class SiloLink(private val context: Context) {
         About.of(o, base).card().let { if (it.art.isEmpty()) it.copy(art = SiloCards.address(base, o.optString("poster_url"))) else it }
     } catch (e: HttpFailure) { if (e.code in setOf(400, 403, 404)) null else throw e }
 
-    private fun <T> tell(path: String, got: (T?) -> Unit, read: (JSONObject) -> T?) {
+    private fun <T> tell(path: String, got: (T?) -> Unit, body: JSONObject? = null, read: (JSONObject) -> T?) {
         val who = profile?.takeIf { ready && open(it) } ?: return got(null)
         Hub.pages.execute {
-            val said = runCatching { read(call(path, who.id, null)) }.onFailure { Log.w("Harbour", "About a title: ${it.message}") }.getOrNull()
+            val said = runCatching { read(call(path, who.id, body)) }.onFailure { Log.w("Harbour", "About a title: ${it.message}") }.getOrNull()
             Hub.main.post { if (showing(who)) got(said) }
         }
     }
