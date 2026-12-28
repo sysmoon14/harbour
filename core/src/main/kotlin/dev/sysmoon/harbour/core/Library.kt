@@ -93,9 +93,12 @@ class Source(val title: String, val wing: Wing?, val fields: Map<String, String>
         private val SILO = listOf(Sieve.GENRE, Sieve.YEAR, Sieve.AGE, Sieve.UNSEEN, Sieve.UHD, Sieve.CLEAR, Sieve.SORT)
         const val GAMES = "games"
 
-        /** Every game there is on [pc], or that could be. [ready] is only those that are there now, to begin with. */
-        fun games(ready: Boolean) = listOf(Order.TITLE, Order.LAST, Order.MOST, Order.LATEST, Order.LIKED, Order.MIXED).let { orders ->
-            Source("Games", null, mapOf("source" to GAMES), orders, true, GAMES, listOf(Sieve.READY, Sieve.COUCH, Sieve.YEAR, Sieve.CLEAR, Sieve.SORT), Sift(orders.first(), ready = ready), "game", "games")
+        /** Which collection of games it's inside. */
+        const val INSIDE = "collection"
+
+        /** Every game there is on the PC, or that could be, or those [inside] a collection made in Steam. [ready] is only those that are there now, to begin with. */
+        fun games(ready: Boolean, inside: String = "") = listOf(Order.TITLE, Order.LAST, Order.MOST, Order.LATEST, Order.LIKED, Order.MIXED).let { orders ->
+            Source(inside.ifEmpty { "Games" }, null, mapOf("source" to GAMES) + if (inside.isEmpty()) emptyMap() else mapOf(INSIDE to inside), orders, true, GAMES, listOf(Sieve.READY, Sieve.COUCH, Sieve.YEAR, Sieve.CLEAR, Sieve.SORT), Sift(orders.first(), ready = ready), "game", "games")
         }
 
         fun of(wing: Wing) = Source(wing.title, wing, if (wing == Wing.COLLECTIONS) emptyMap() else mapOf("source" to "query", "type" to if (wing == Wing.FILMS) "movie" else "series"),

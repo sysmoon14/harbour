@@ -26,13 +26,19 @@ data class SteamGame(val id: String, val app: Long, val name: String, val sort: 
     fun picture(of: Shot) = if (of.name[0].lowercaseChar() in art.substringBefore('-', "")) "${Steam.PICTURE}$id/${of.name.lowercase()}/${art.substringAfter('-')}" else ""
 }
 
-/** All of them. [hidden] are the ones somebody has told Steam to hide, which Rubylight lists all the same, and [mark] changes when any of this does. */
-class SteamLibrary(val games: List<SteamGame>, val hidden: Set<Long>, val mark: String = "") {
+/** A collection somebody has made in Steam, or their favourites, and the ids of what they put in it. */
+data class GameSet(val name: String, val games: Set<String>)
+
+/**
+ * All of them. [hidden] are the ones somebody has told Steam to hide, which Rubylight lists all the same, [sets] the collections
+ * they've made there, and [mark] changes when any of this does.
+ */
+class SteamLibrary(val games: List<SteamGame>, val hidden: Set<Long>, val mark: String = "", val sets: List<GameSet> = emptyList()) {
     /** As the PC says it, so that there's one way to read it. */
     fun save(): String = JSONObject().put("mark", mark).put("hidden", JSONArray(hidden)).put("games", JSONArray(games.map { g ->
         JSONObject().put("id", g.id).put("app", g.app).put("name", g.name).put("sort", g.sort).put("installed", g.here).put("steam", g.steam).put("played", g.played)
             .put("minutes", g.minutes).put("released", g.released).put("score", g.score).put("couch", g.couch).put("art", g.art)
-    })).toString()
+    })).put("collections", JSONArray(sets.map { JSONObject().put("name", it.name).put("games", JSONArray(it.games)) })).toString()
 
     companion object {
         val NONE = SteamLibrary(emptyList(), emptySet())
@@ -42,7 +48,9 @@ class SteamLibrary(val games: List<SteamGame>, val hidden: Set<Long>, val mark: 
             SteamLibrary(getJSONArray("games").let { a -> List(a.length()) { a.getJSONObject(it) } }.map { g ->
                 SteamGame(g.getString("id"), g.getLong("app"), g.getString("name"), g.optString("sort"), g.optBoolean("installed"), g.optBoolean("steam"), g.optLong("played"),
                     g.optDouble("minutes", 0.0).toInt(), g.optLong("released"), g.optInt("score"), g.optBoolean("couch"), g.optString("art"))
-            }, (optJSONArray("hidden") ?: JSONArray()).let { a -> List(a.length()) { a.getLong(it) } }.toSet(), mark)
+            }, (optJSONArray("hidden") ?: JSONArray()).let { a -> List(a.length()) { a.getLong(it) } }.toSet(), mark,
+                // An older plugin doesn't say.
+                (optJSONArray("collections") ?: JSONArray()).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { c -> GameSet(c.getString("name"), c.getJSONArray("games").let { a -> List(a.length()) { a.getString(it) } }.toSet()) })
         }
     }
 }

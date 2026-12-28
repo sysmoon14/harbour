@@ -1,5 +1,23 @@
 # Changes
 
+## 0.20.0: Your Steam collections, and quicker games
+
+**Games from your PC**
+
+- Your Steam collections and favourites are rows in the Games tab. What's ready to play comes first in each, and a big one ends with **See them all**. This needs version 0.13.0 of our plugin on the PC, [decky-ha-mqtt-plugin](https://github.com/sysmoon14/decky-ha-mqtt-plugin).
+- Sticks and triggers get to the PC sooner, by about 8 thousandths of a second on average.
+- **What suits this TV** now picks 4K on a 4K TV. Some TVs only tell apps about 1080p, so Harbour played games at that. If your network can't keep up, choose 1080p in the game's picture settings.
+- HDR games no longer stop for a moment as they begin.
+- If the TV can't show a game's picture, Harbour goes back to a plainer one for a day, or until you change how games look.
+- If the TV's video chip hangs, Harbour starts it again and the game carries on.
+- Surround sound works on an NVIDIA Shield.
+- Much of this is how [Nightjar](https://github.com/RamazanKara/nightjar), Rubylight's own app, does it.
+
+**Finding your way about**
+
+- The title fades as you go along a row. It used to snap from one to the next.
+- In a grid, going up or down a row no longer lights up everything on the way.
+
 ## 0.19.1: Live TV that comes back in step
 
 - Live TV that loses its connection now starts again cleanly, with sound and picture together. Before, it could jerk with the sound out of step until you left the channel.

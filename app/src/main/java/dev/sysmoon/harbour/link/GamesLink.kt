@@ -112,7 +112,7 @@ class GamesLink(private val context: Context) {
         news++
         dealt = null
         val before = Hub.shelves[Hub.GAMES]
-        Hub.lay(Hub.GAMES, if (pc == null) emptyList() else cards().rows(games), save = null)
+        Hub.lay(Hub.GAMES, if (pc == null) emptyList() else cards().rows(games, library.sets), save = null)
         if (Hub.shelves[Hub.GAMES] === before) Hub.changed()
     }
 
@@ -131,7 +131,7 @@ class GamesLink(private val context: Context) {
     /** Where one that isn't on the PC could be put on it from the sofa: Steam itself, if that can be streamed. */
     val shop: Card? get() = games.firstOrNull { it.ready && it.loose && it.name.contains("steam big picture", true) }?.let { cards().card(it) }
     /** For going through them all: see [dev.sysmoon.harbour.core.Aisle]. */
-    val stock = GameStock({ games }) { cards().card(it) }
+    val stock = GameStock({ games }, { library.sets }) { cards().card(it) }
 
     // How it is.
 

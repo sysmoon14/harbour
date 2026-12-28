@@ -1337,6 +1337,7 @@ class HomeActivity : Activity() {
         if (card.kind == CardKind.COLLECTION) return lookInside(card)
         if (card.id == GameCards.PC) return games()
         if (card.id == GameCards.ALL || card.id == GameCards.READY) return stacks.open(Source.games(ready = card.id == GameCards.READY))
+        if (card.id.startsWith(GameCards.IN)) return stacks.open(Source.games(ready = false, inside = card.target))
         if (card.kind == CardKind.WISH) return wish(card)
         if (Hub.live.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) if (card.id == LAST) return lastWatched() else return watch(card)
         if (Hub.live.here) (LiveCards.list(card) ?: "".takeIf { card.id == LiveCards.GUIDE })?.let { return guide(it.ifEmpty { null }) }

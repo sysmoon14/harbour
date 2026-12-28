@@ -30,6 +30,7 @@ import com.limelight.preferences.PreferenceConfiguration
 import dev.sysmoon.harbour.core.Agreed
 import dev.sysmoon.harbour.core.GameHost
 import dev.sysmoon.harbour.core.GameLook
+import dev.sysmoon.harbour.core.GameSet
 import dev.sysmoon.harbour.core.GamingPc
 import dev.sysmoon.harbour.core.HowToPlay
 import dev.sysmoon.harbour.core.PcGame
@@ -358,6 +359,27 @@ class GamesTest : GamesCase() {
         shot("games-library-opening")
         // It's all still there with the PC asleep and Harbour started again.
         assertEquals(25, dev.sysmoon.harbour.core.Game.all(den.games, den.library, den.played).size)
+    }
+
+    @Test fun `the collections made in Steam are there too, and a big one has a page`() {
+        shelf()
+        val l = steam.library
+        steam.library = SteamLibrary(l.games + (0 until 30).map { SteamGame("${5000 + it}", 5000L + it, "Older game %02d".format(it), steam = true) }, l.hidden, "sets",
+            listOf(GameSet("To finish", setOf("1942280", "570")), GameSet("Old ones", (5000 until 5030).map { "$it" }.toSet())))
+        home(); until("Steam's games are here") { Hub.games.games.size == 55 }
+        val rows = Hub.shelves[Hub.GAMES]
+        assertEquals(listOf("Played lately", "Ready to play", "Play together", "To finish", "Old ones", "Also on Apollo"), rows.map { it.title })
+        assertEquals(listOf("Dota 2", "Brotato"), rows[3].cards.map { it.title })
+        toGames(); key(down, down, down); looper.idleFor(Duration.ofSeconds(1)); shot("games-collection")
+        key(down); repeat(24) { key(right) }; key(ok)
+        val page = find(LibraryPage::class.java)
+        assertTrue(page.open); assertEquals("Older game 00", page.picked!!.title)
+        looper.idleFor(Duration.ofSeconds(1)); shot("games-collection-page")
+        // One that's gone from Steam is gone from here.
+        key(back)
+        steam.library = SteamLibrary(steam.library.games, l.hidden, "none")
+        Hub.games.refresh(now = true)
+        until("they're gone") { Hub.shelves[Hub.GAMES].none { it.title == "To finish" } }
     }
 
     @Test fun `going through them all, and one that isn't on the PC`() {

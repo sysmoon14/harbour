@@ -343,6 +343,7 @@ There's then a **Games** tab. What you played last comes first, and at the end i
 If the PC runs SteamOS or anything else with Decky on it, [decky-ha-mqtt-plugin](https://github.com/sysmoon14/decky-ha-mqtt-plugin) tells Harbour about the whole of Steam. Turn on **Show my games on the TV** in its panel. There's nothing to set up on the TV.
 
 * The tab then has every game in your library and the ones you've added to Steam yourself, with Steam's pictures or the ones you've chosen there. Games you've hidden in Steam are left out.
+* Collections you've made in Steam, and your favourites, each have a row, with what's on the PC first.
 * **All the games** has every one as covers, to go through by name, by when you played them, or by what's ready.
 * OK on a cover opens the game's page. A game that isn't on the PC is dimmed, and its page opens Steam there so you can put it on.
 * A Steam Family game that others are playing every copy of says so. **See if it's free now** asks again, and **Try it anyway** starts it all the same.

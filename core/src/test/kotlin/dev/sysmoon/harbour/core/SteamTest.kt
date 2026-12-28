@@ -70,13 +70,15 @@ class SteamTest {
 
     @Test fun `the library, as the PC has it`() {
         said["/library"] = """{"games":[{"id":"15013955706812366848","app":3495708971,"name":"Mario Kart World","installed":true,"art":"chl-1a2b"},
-            {"id":"570","app":570,"name":"Dota 2","sort":"Dota","installed":true,"steam":true,"played":1788025796,"minutes":54.5,"released":1373328000,"score":81,"couch":true}],"hidden":[400]}"""
+            {"id":"570","app":570,"name":"Dota 2","sort":"Dota","installed":true,"steam":true,"played":1788025796,"minutes":54.5,"released":1373328000,"score":81,"couch":true}],"hidden":[400],"collections":[{"name":"To finish","games":["570","15013955706812366848"]}]}"""
         val l = steam().library()
         assertEquals("abc", l.mark); assertEquals(setOf(400L), l.hidden)
         assertEquals(SteamGame("15013955706812366848", 3495708971, "Mario Kart World", here = true, art = "chl-1a2b"), l.games[0])
         assertEquals(SteamGame("570", 570, "Dota 2", "Dota", true, true, 1788025796, 54, 1373328000, 81, true), l.games[1])
         assertEquals("steam:15013955706812366848/logo/1a2b", l.games[0].picture(Shot.LOGO))
-        SteamLibrary.load(l.save()).let { assertEquals(l.games, it.games); assertEquals(l.hidden, it.hidden); assertEquals(l.mark, it.mark) }
+        assertEquals(listOf(GameSet("To finish", setOf("570", "15013955706812366848"))), l.sets)
+        assertTrue("an older plugin doesn't say", SteamLibrary.read("""{"games":[],"hidden":[]}""", "").sets.isEmpty())
+        SteamLibrary.load(l.save()).let { assertEquals(l.games, it.games); assertEquals(l.sets, it.sets); assertEquals(l.hidden, it.hidden); assertEquals(l.mark, it.mark) }
         assertEquals("", l.games[0].picture(Shot.WIDE)); assertEquals("", l.games[1].picture(Shot.COVER))
     }
 

@@ -122,6 +122,25 @@ class GamesTest {
         assertEquals(1, nav.card)
     }
 
+    @Test fun `a collection made in Steam has a row, and a page if it's a big one`() {
+        val more = all + (1..40).map { Game(null, SteamGame("${9000 + it}", 9000L + it, "Zelda %02d".format(it), released = 1_500_000_000)) }
+        val sets = listOf(GameSet("To finish", setOf("1942280", "570", "15013955706812366848")), GameSet("Zelda", (9001..9040).map { "$it" }.toSet() + "570"), GameSet("Gone", setOf("1")))
+        val cards = GameCards(pc, GameState(awake = true))
+        val rows = cards.rows(more, sets)
+        assertEquals(listOf("Played lately", "Ready to play", "To finish", "Zelda", "Also on Apollo"), rows.map { it.title })
+        assertEquals("what can be played is first", listOf("Dota 2", "Mario Kart World", "Brotato"), rows[2].cards.map { it.title })
+        assertEquals(25, rows[3].cards.size)
+        val door = rows[3].cards.last()
+        assertEquals("41 games, 1 of them on Apollo", door.meta); assertTrue(door.id.startsWith(GameCards.IN))
+        val a = Aisle(Source.games(ready = false, inside = door.target), GameStock({ more }, { sets }, cards::card), year = { 2026 }) {}
+        a.start()
+        assertEquals("Zelda", a.source.title); assertEquals("41 games", a.count); assertEquals("Dota 2", a.card(0)!!.title)
+        // The two of them are different askings, though nothing else about them is.
+        val s = GameStock({ more }, { sets }, cards::card)
+        fun first(q: Source): String { var t = ""; s.titles(q.ask(Sift(Order.TITLE), 0, 1, false)) { t = it!!.cards[0]!!.title }; return t }
+        assertEquals("Brotato", first(Source.games(false))); assertEquals("Dota 2", first(Source.games(false, "Zelda")))
+    }
+
     @Test fun `when it was played, in words`() {
         val day = java.time.LocalDate.of(2026, 12, 28); val utc = java.time.ZoneId.of("UTC")
         fun said(minutes: Int, last: String) = Game(null, dota.copy(minutes = minutes), if (last.isEmpty()) 0 else java.time.Instant.parse("${last}T20:00:00Z").epochSecond).history(day, utc)
@@ -136,13 +155,13 @@ class GamesTest {
     @Test fun `going through them all`() {
         val many = all + Game(null, SteamGame("9", 9, "428 Shibuya Scramble", steam = true, released = 1_536_000_000))
         val cards = GameCards(pc, GameState(awake = true))
-        val a = Aisle(Source.games(ready = false), GameStock({ many }, cards::card), year = { 2026 }) {}
+        val a = Aisle(Source.games(ready = false), GameStock({ many }, card = cards::card), year = { 2026 }) {}
         a.middle = { s -> if (s.part == Aisle.Part.CHIP) a.chips.indexOf(Sieve.entries[s.at]).toFloat() else s.at.toFloat() }
         a.start()
         assertEquals(listOf("428 Shibuya Scramble", "Brotato", "Desktop", "Dota 2", "The Hills", "Mario Kart World"), (0 until a.total).map { a.card(it)!!.title })
         assertEquals("6 games", a.count)
         assertEquals(listOf(Sieve.READY, Sieve.COUCH, Sieve.YEAR, Sieve.SORT), a.chips)
-        assertEquals(listOf("#", "B", "D", "H", "M"), GameStock({ many }, cards::card).let { s -> var l = emptyList<Letter>(); s.letters(org.json.JSONObject()) { l = it!! }; l.map { it.name } })
+        assertEquals(listOf("#", "B", "D", "H", "M"), GameStock({ many }, card = cards::card).let { s -> var l = emptyList<Letter>(); s.letters(org.json.JSONObject()) { l = it!! }; l.map { it.name } })
         // Up to the buttons, and only what's there to play.
         a.move(Dir.UP); assertEquals(Aisle.Spot(Aisle.Part.CHIP, Sieve.READY.ordinal), a.spot)
         a.act(); assertEquals("4 of 6 games", a.count); assertEquals("Desktop", a.card(0)!!.title)
@@ -152,12 +171,12 @@ class GamesTest {
         assertEquals(listOf("2020s", "2010s"), a.options)
         a.act(); assertEquals("Brotato", a.card(0)!!.title); assertEquals(1, a.total)
         // Sorted, those nobody knows it of come last.
-        val s = GameStock({ many }, cards::card)
+        val s = GameStock({ many }, card = cards::card)
         fun by(o: Order): List<String> { var t = emptyList<String>(); s.titles(Source.games(false).ask(Sift(o), 0, 10, true)) { t = it!!.cards.map { c -> c!!.title } }; return t }
         assertEquals(listOf("Brotato", "Dota 2", "428 Shibuya Scramble"), by(Order.LIKED).take(3))
         assertEquals(listOf("Brotato", "428 Shibuya Scramble", "Dota 2"), by(Order.LATEST).take(3))
         assertEquals("Dota 2", by(Order.LAST)[0]); assertEquals("Dota 2", by(Order.MOST)[0])
-        assertEquals(4, Aisle(Source.games(ready = true), GameStock({ many }, cards::card)) {}.apply { start() }.total)
+        assertEquals(4, Aisle(Source.games(ready = true), GameStock({ many }, card = cards::card)) {}.apply { start() }.total)
     }
 
     @Test fun `what Rubylight says about its games`() {

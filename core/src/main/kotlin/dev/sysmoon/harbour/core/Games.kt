@@ -158,16 +158,22 @@ class GameCards(private val pc: GamingPc, private val now: GameState, private va
         hint = if (!now.known) "OK pairs them again" else if (asleep) "OK wakes it, or changes how games look" else "OK changes how games look",
         big = pc.name, colour = 0xFF1B2F4A.toInt(), target = "harbour:pc")
 
+    /** How many there are, and how many of them can be played. */
+    private fun held(some: List<Game>): String {
+        val ready = some.count { it.ready }
+        return many(some.size) + if (ready < some.size) ", ${if (ready == 0) "none" else "%,d".format(Locale.UK, ready)} of them on ${pc.name}" else ""
+    }
+
     private fun door(all: List<Game>): Card {
-        val ready = all.count { it.ready }
-        return Card(ALL, CardKind.LINK, "All the games", pc.name, many(all.size) + if (ready < all.size) ", ${if (ready == 0) "none" else "%,d".format(Locale.UK, ready)} of them on ${pc.name}" else "", "OK opens it", big = "All ${many(all.size)}", colour = 0xFF1B2F4A.toInt())
+        return Card(ALL, CardKind.LINK, "All the games", pc.name, held(all), "OK opens it", big = "All ${many(all.size)}", colour = 0xFF1B2F4A.toInt())
     }
 
     /**
      * The home screen's rows. Whatever is running comes first, then what has been played lately. A few games are all in one row, and
-     * a whole library is behind a card in front of the first, with what can be played now in rows below.
+     * a whole library is behind a card in front of the first, with what can be played now in rows below. So are the [sets] somebody
+     * has made in Steam, whether or not what's in them is on the PC, as that can be what they're for.
      */
-    fun rows(all: List<Game>): List<Row> {
+    fun rows(all: List<Game>, sets: List<GameSet> = emptyList()): List<Row> {
         val lately = all.filter { it.played > 0 || running(it) }.sortedWith(compareBy<Game> { !running(it) }.thenByDescending { it.played })
         if (all.size <= FEW) return listOf(Row("only", "", (lately.filter { it.ready } + all.filter { it.ready && it !in lately } + all.filter { !it.ready }).map(::card) + pc()))
         // Without Steam's word for it nobody knows which are games.
@@ -178,10 +184,16 @@ class GameCards(private val pc: GamingPc, private val now: GameState, private va
         val couch = ready.filter { it.steam?.couch == true }.sortedByDescending { it.played }
         val more = Card(READY, CardKind.LINK, "See them all", pc.name, "${many(ready.size)} on ${pc.name}", "OK opens it", big = "See them all", colour = 0xFF1B2F4A.toInt())
         fun row(id: String, title: String, some: List<Card>) = if (some.isEmpty()) null else Row("games:$id", title, some)
+        // What can be played comes first, in the order it was played, and then the rest from A to Z.
+        val made = sets.mapNotNull { s ->
+            val its = all.filter { it.key in s.games }.sortedWith(compareBy<Game> { !it.ready }.thenByDescending { if (it.ready) it.played else 0 })
+            row("in:${s.name}", s.name, its.take(ROWFUL).map(::card) + if (its.size > ROWFUL) listOf(Card("$IN${s.name}", CardKind.LINK, "See them all", pc.name, held(its), "OK opens it", big = s.name, colour = 0xFF1B2F4A.toInt(), target = s.name)) else emptyList())
+        }
         return listOfNotNull(
             Row("games:lately", if (first.isEmpty()) "" else "Played lately", listOf(door(all)) + first.map(::card) + pc()),
             row("ready", "Ready to play", rest.take(ROWFUL).map(::card) + if (rest.size > ROWFUL) listOf(more) else emptyList()),
             row("couch", "Play together", if (couch.size < 2) emptyList() else couch.take(ROWFUL).map(::card)),
+            *made.toTypedArray(),
             row("others", "Also on ${pc.name}", if (sorted) all.filter { it.ready && it.loose && it !in first }.map(::card) else emptyList()))
     }
 
@@ -190,6 +202,8 @@ class GameCards(private val pc: GamingPc, private val now: GameState, private va
         /** The way into all of them, and into only those that are on the PC. */
         const val ALL = "games:all"
         const val READY = "games:ready"
+        /** The way into all of a collection. Its name is what the card is for. */
+        const val IN = "games:in:"
         const val ON = "Playing now"
         /** Why it can't be played, when [who] has the last copy. */
         fun taken(who: String) = "${who.ifEmpty { "Somebody else in the family" }} is playing it"
@@ -231,14 +245,14 @@ object PcGames {
 }
 
 /** All the games, for going through them as films are: see [Aisle]. They're on this TV already, so there's nothing to wait for. */
-class GameStock(private val all: () -> List<Game>, private val card: (Game) -> Card) : Stock {
+class GameStock(private val every: () -> List<Game>, private val sets: () -> List<GameSet> = { emptyList() }, private val card: (Game) -> Card) : Stock {
     private var held = emptyList<Game>()
     private var ask = ""
 
     override fun titles(ask: JSONObject, got: (Titles?) -> Unit) {
         val total = !ask.optBoolean("skip_total")
         // More of the same come out of what the first were from, whatever has changed on the PC since.
-        val same = "${ask.opt("groups")} ${ask.optString("sort")} ${ask.optString("order")}"
+        val same = "${ask.optString(Source.INSIDE)} ${ask.opt("groups")} ${ask.optString("sort")} ${ask.optString("order")}"
         if (total || same != this.ask) { held = sorted(sifted(ask), ask.optString("sort"), ask.optString("order") == "desc"); this.ask = same }
         got(Titles(held.drop(ask.optInt("seek")).take(ask.getInt("limit")).map(card), if (total) held.size else -1))
     }
@@ -246,8 +260,11 @@ class GameStock(private val all: () -> List<Game>, private val card: (Game) -> C
     override fun letters(ask: JSONObject, got: (List<Letter>?) -> Unit) =
         got(sorted(sifted(ask), "title", false).withIndex().distinctBy { it.value.letter }.map { Letter(it.value.letter, it.index) })
 
-    override fun choices(query: Map<String, String>, got: (Choices?) -> Unit) = got(Choices(emptyList(), emptyList(), all().mapNotNull(::year).minOrNull() ?: 0))
+    override fun choices(query: Map<String, String>, got: (Choices?) -> Unit) = got(Choices(emptyList(), emptyList(), inside(query[Source.INSIDE]).mapNotNull(::year).minOrNull() ?: 0))
     override fun collections(got: (List<Row>?) -> Unit) = got(emptyList())
+
+    /** Those in a collection, or all there are. */
+    private fun inside(name: String?): List<Game> = if (name.isNullOrEmpty()) every() else sets().firstOrNull { it.name == name }?.games.orEmpty().let { s -> every().filter { it.key in s } }
 
     private fun year(g: Game) = g.steam?.released?.takeIf { it > 0 }?.let { Instant.ofEpochSecond(it).atZone(ZoneId.of("UTC")).year }
 
@@ -260,7 +277,7 @@ class GameStock(private val all: () -> List<Game>, private val card: (Game) -> C
     /** As [Sift.groups] puts it: any of a group will do, but it has to be so of every group. */
     private fun sifted(ask: JSONObject): List<Game> {
         val groups = ask.optJSONArray("groups").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it).getJSONArray("rules") } }.map { a -> List(a.length()) { a.getJSONObject(it) } }
-        return all().filter { g -> groups.all { any -> any.any { r ->
+        return inside(ask.optString(Source.INSIDE)).filter { g -> groups.all { any -> any.any { r ->
             when (r.getString("field")) {
                 "ready" -> g.ready
                 "couch" -> g.steam?.couch == true
