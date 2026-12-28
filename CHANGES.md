@@ -1,6 +1,8 @@
 # Changes
 
-## Next: Everything from Silo plays here
+## 0.18.0: Everything in Silo, all in Harbour, and a child's profile of their own
+
+**Everything from Silo plays here**
 
 - Films and shows now always play in Harbour's own player. It was a trial that you turned on; now there's nothing to turn on, and the switch has gone from the gear and the phone page.
 - Harbour no longer opens Silo's app. **Play it in Silo** and **Open its page in Silo** have gone from the lists, and so has **Play it in Silo instead** while something plays. If you have Silo's app, it's still under Apps, like any other.
@@ -8,22 +10,42 @@
 - The three dots on a title's page are only there when there's something behind them.
 - **From the beginning** is in the player's own list now, rather than under **More**.
 
-## 0.18.0: Everything in Silo, to look through
-
 **Browse everything**
 
-- Films & shows has a new card at the very front, **Browse everything**. It opens all your films as posters, eight across, with TV shows and Collections beside them at the top.
+- Films & shows has a new card at the very front, **Browse everything**. It opens all your films as posters, eight across, with TV shows and Collections beside them at the top. It isn't on a child's screen.
 - Choose by genre, decade and age rating, or only what you haven't seen or have in 4K. The posters change as you choose, and it says how many are left.
 - With more than one genre, **Any of these** or **All of these** says whether a title needs one of them or every one.
 - Put them in order: just added, A to Z, newest, highest rated, shortest or shuffled. In A to Z there are letters down the side to jump by.
 - OK on a poster opens the title's page, and Back comes back to where you were.
-
-**Collections**
-
 - Films & shows has a row of your collections, if Silo's own rows don't already. **See them all** at the end has every one, in the groups they're in.
 - Inside a collection is posters too, and one with more than five titles can be narrowed down the same way.
 - A row that Silo has more of than it shows ends with **See them all**.
-- A child's screen is as it was.
+
+**A child's profile**
+
+This is for profiles marked as a child's in Silo. Put a PIN on every grown-up's profile there too: without one, a child can simply choose somebody else's name.
+
+- A child can ask for films and shows that aren't in the library, if Silo lets them. There's nothing to switch on in Harbour: it goes by how their profile is set up in Silo.
+- OK on a film or show opens its page, as it does for everyone else, so they can choose an episode, see who's in it or watch the trailer. Before, it played at once. Their page leaves out YouTube, marking as watched and the details.
+- The words under a card say what OK really does: **Have a look**, **See the episodes**, **Tune in**.
+- A child's profile has no settings button, and the Menu button does nothing there. Go to a grown-up's profile, or use the phone page.
+- When the TV is waiting for somebody's PIN, the settings ask for it as well. If Silo can't be reached to check one, they open without it, so nobody is locked out.
+- **Choose apps** on a child's profile asks for a grown-up's PIN, and Android's page about an app isn't offered.
+- Once a child has a row of apps of their own, anything not on it stays off until you add it. If an app has gone from a child's row since this update, that's why: it was installed after you last changed the row.
+- The Guide button follows **Show only Silo**, football is off for a child, and the heating isn't among their controls.
+
+**Children's channels**
+
+- Each child has their own favourites, last channel and recently watched. Their favourites start as everybody's, until the first change.
+- You can choose which channels they have, under **Children's channels** on the live TV page. Tick whole lists, and allow or block single channels.
+- Any other channel just isn't there: not in the guide, the rows or search, and not by typing its number.
+- Once you've ticked some lists, all of them have a row on their home screen, whatever they're called, and search finds what's on them.
+- When any child has only some channels, Live TV is hidden until somebody has entered a PIN.
+- It's in backups, and goes to a TV that follows this one.
+
+**The guide**
+
+- When a film is made longer in the guide, what used to follow it no longer shows as what's on instead.
 
 ## 0.17.2: A head start for every film
 

@@ -83,6 +83,16 @@ class PicturesTest {
         assertEquals(listOf("Silo", "Plex", "YouTube", "Netflix"), without.with("app:Netflix", true, now - "app:Netflix").names())
     }
 
+    @Test fun `what's installed later isn't on a child's own row until somebody puts it there`() {
+        val now = listOf("app:Silo", "app:Netflix", "app:Plex", "app:YouTube"); val more = apps + Card("app:ZDF", CardKind.APP, "ZDF", "App")
+        val theirs = AppRow(closed = true).with("app:YouTube", false, now)
+        assertEquals(listOf("Silo", "Netflix", "Plex"), theirs.names(more)); assertFalse(theirs.shows("app:ZDF"))
+        assertEquals("but it's offered", setOf("YouTube", "ZDF"), theirs.all(more) { 0 }.drop(3).map { it.title }.toSet())
+        assertEquals("taking another off doesn't let it in", listOf("Silo", "Plex"), theirs.with("app:Netflix", false, now - "app:YouTube").names(more))
+        assertEquals(listOf("Silo", "Netflix", "Plex", "ZDF"), theirs.with("app:ZDF", true, now - "app:YouTube").names(more))
+        assertEquals("nor does moving one", listOf("Plex", "Silo", "Netflix"), theirs.arranged(listOf("app:Plex", "app:Silo", "app:Netflix")).names(more))
+    }
+
     @Test fun `the highlight stays inside the grid`() {
         val g = Grid(7, 5, start = 3)
         assertTrue(g.move(Dir.DOWN)); assertEquals("a short last row", 6, g.at)

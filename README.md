@@ -53,7 +53,20 @@ Every row and search is asked for as that person, so Silo decides what they may 
 
 A profile marked as a child's in Silo gets a child's screen: the same layout, with big round lettering and white-framed cards. Behind everything but a film or show is a drawn landscape. It says what's left of a film in whole words and shows the OK button rather than describing it.
 
-The phone page can also give a child's profile only Silo: no Live TV, no Apps, and neither in search. It goes by the profiles marked as a child's in Silo. Put a PIN on the grown-ups' profiles too, or a child can simply choose one of those.
+### A child's profile
+
+Put a PIN on every grown-up's profile in Silo. Without one a child can simply choose somebody else's name, so Harbour doesn't ask for anybody's PIN before the things below either. The phone page says whose is missing.
+
+* **Settings** aren't there: no gear, and the Menu button does nothing. Change things from a grown-up's profile, or on the phone page. If nobody has entered a PIN yet, the settings ask for one.
+* **Asking for films and shows** goes by Silo. If it lets that child ask, they can in Harbour, and whatever Silo does about approval and limits is the same.
+* **A title's page** has nothing on it that leads out of Harbour, and neither does search.
+* **Channels** can be limited to the ones you choose, and they have their own favourites: see [Children's channels](#childrens-channels).
+* **Apps** are the ones on their row. Moving one is up to them, but **Choose apps** asks for a grown-up's PIN, and once the row is their own, anything installed later stays off it until you add it. Silo's own tile is worth taking off, as it opens as whoever used Silo last.
+* **Heating** isn't among their controls. The lights and the rest still are.
+
+The phone page can also give a child's profile only Silo: no Live TV, no Apps, and neither in search.
+
+If Silo can't be reached, nobody's PIN can be checked. The settings open without one until it's back, so that you can put things right.
 
 ## Silo's rows
 
@@ -85,7 +98,7 @@ It needs a Silo recent enough to answer these questions. If it isn't, or it's of
 * OK on someone in it shows what else they've been in, as it does while a film is playing.
 * If you have more than one copy of a film, the details are where to choose which to play.
 * A trailer or an extra Silo has plays in Harbour. One it only knows from YouTube opens there, and has the film's own picture until then, so nothing is fetched from YouTube just by looking.
-* On a child's screen OK plays the title at once, and holding OK shows a short list instead.
+* A child has the same page, without YouTube, marking as watched or the details.
 
 ### Leaving soon
 
@@ -107,7 +120,7 @@ The magnifying glass at the top, or the remote's search button. Results come as 
 
 To speak, press the microphone under the letters and wait for **Listening**. The words appear as you say them. Android asks the first time whether Harbour may use the microphone. Harbour only listens while the microphone is lit, keeps nothing, and leaves turning speech into words to the TV's own voice service, which is usually Google's.
 
-Under those, **On TV** is what the guide has by that name, on now, coming up, or already shown on a channel that keeps recordings. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. It's never on a child's screen.
+Under those, **On TV** is what the guide has by that name, on now, coming up, or already shown on a channel that keeps recordings. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. A child gets it only once you've chosen their lists of channels, and then only from those.
 
 ## Playing films and shows
 
@@ -229,7 +242,7 @@ If Ferry is already on the TV and paired, Harbour brings everything across from 
 * Your channels come first, with their badges, what's on, how far through it is and what's next. Hold OK on one for what's on later, and OK on a programme there sets a reminder.
 * **TV guide** is just before your first channel: the highlight starts on the channel, and one press to the left is the guide. A Guide button on the remote opens it from anywhere in Harbour.
 * Under them, **Popular now** has what plenty of people are probably watching: big football matches being played, then the UK's most watched channels. It goes by which channels the country watches most, not by live viewing figures, and isn't shown on a child's profile.
-* Every group you use has a row of its own below that.
+* Every group you use has a row of its own below that. A child's profile has those with a name like Kids, or the ones you've chosen for them.
 
 Stop on a channel and it plays behind the menus, silently, with what's on as the headline. **Play channels as you browse**, under **Live TV** in settings, turns that off.
 
@@ -267,6 +280,21 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 * **Football** has matches by competition, with scores and who's showing them. Choose **My teams** and Harbour can remind you of all their matches five minutes before kick-off, and say when there's a goal.
 * The guide is downloaded and sorted by two low-priority threads, and only while nothing is playing on the TV and nobody is pressing buttons.
 
+### Children's channels
+
+Each profile marked as a child's in Silo has favourites, a last channel and recently watched channels of its own. Their favourites start as everybody's, until the first time one is added or taken away. To change them, hold OK on a channel on their profile, or use **Children's channels** on the live TV page.
+
+The same place says which channels they can have:
+
+* **Every channel**, or **Only the lists I tick**. The lists are the guide's own, so with Sky numbers on, they're Sky's sections. A list that turns up later isn't theirs until you tick it.
+* **Allow or block one channel** goes before the lists, whichever way round.
+
+Any other channel isn't greyed out or locked: as far as they can tell it doesn't exist. It's not in the guide, the rows, search or the last channel, typing its number does nothing, and a link or Home Assistant can't put it on while they're the one watching. If it's on when you block it, it stops.
+
+With any child limited, Live TV is also hidden while the TV is waiting for somebody's PIN, as that could be the child.
+
+It's all in a backup, and a TV that follows this one gets it too, except for what each child has watched.
+
 ### Two TVs
 
 Set one to follow the other, under **Another TV** on the live TV page. It then takes the other's playlists, channels, order and groups, and any change to them, every quarter of an hour. **Backup** saves all of it to a file. Files saved from Ferry work too.
@@ -303,7 +331,7 @@ Ferry's `ferry://` links do the same once Ferry isn't installed.
 * Hold OK on an app to move it, take it off the row, change its picture, or see its Android settings.
 * **Choose apps**, at the end of the row, lists everything installed. Tick the ones you want.
 
-Each person has their own row, and choosing apps for one changes nobody else's. Until someone changes theirs, it is the row the TV had before. The most used come first until you change something. After that the order is yours, and an app you install later joins the end.
+Each person has their own row, and choosing apps for one changes nobody else's. Until someone changes theirs, it is the row the TV had before. The most used come first until you change something. After that the order is yours, and an app you install later joins the end, except on a child's.
 
 ### Their pictures
 

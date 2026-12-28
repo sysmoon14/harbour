@@ -6,12 +6,14 @@ import androidx.room.InvalidationTracker
 import dev.sysmoon.harbour.tv.data.BbcIplayer
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.ChannelRepository
+import dev.sysmoon.harbour.tv.data.Child
 import dev.sysmoon.harbour.tv.data.Competition
 import dev.sysmoon.harbour.tv.data.Fixture
 import dev.sysmoon.harbour.tv.data.FootballData
 import dev.sysmoon.harbour.tv.data.FootballPicks
 import dev.sysmoon.harbour.tv.data.GoalAlerts
 import dev.sysmoon.harbour.tv.data.MatchFinder
+import dev.sysmoon.harbour.tv.data.Marked
 import dev.sysmoon.harbour.tv.data.MatchState
 import dev.sysmoon.harbour.tv.data.PopularNow
 import dev.sysmoon.harbour.tv.data.ProgrammeEntity
@@ -53,6 +55,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -85,6 +88,8 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
     val guide = GuideWork(scope, busy) { jobs ->
         try {
             if (jobs.sources.isNotEmpty() || jobs.guides.isNotEmpty()) repository.refreshAll(jobs.sources, jobs.guides)
+            // A provider may have renamed what a child has, and the next change could be to its stream.
+            if (jobs.sources.isNotEmpty()) runCatching { mend() }.onFailure { Logs.w("Tv", "What the children have", it) }
             if (jobs.sources.isEmpty()) {
                 if (jobs.sky) repository.applySky()
                 if (jobs.gaps) repository.fillGuideGaps()
@@ -132,23 +137,23 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         return later(db.programmes().upcoming(channel.epgKey, now, 40), reminded, now, 12)
     }
 
-    /** Programmes called [text], quickly enough to follow someone typing. */
-    suspend fun find(text: String): List<Found> {
+    /** Programmes called [text], quickly enough to follow someone typing. Only on channels it [lets] them have. */
+    suspend fun find(text: String, lets: (ChannelEntity) -> Boolean = { true }): List<Found> {
         val pattern = titlePattern(text.trim())
         if (pattern.length < 2) return emptyList()
         val now = System.currentTimeMillis()
         val listings = db.programmes().search(pattern, now, 300)
-        val channels = listings.map { it.channelKey }.distinct().chunked(400).flatMap { db.channels().visibleByEpgKeys(it) }
+        val channels = listings.map { it.channelKey }.distinct().chunked(400).flatMap { db.channels().visibleByEpgKeys(it) }.filter(lets)
         return found(text.trim(), listings, channels, reminders.all().map { it.epgKey to it.start }.toSet(), now, 12)
     }
 
     /** What was on in the last week by that name, and can be watched again. */
-    suspend fun shown(text: String): List<Found> {
+    suspend fun shown(text: String, lets: (ChannelEntity) -> Boolean = { true }): List<Found> {
         val pattern = titlePattern(text.trim())
         if (pattern.length < 2) return emptyList()
         val now = System.currentTimeMillis()
         val listings = db.programmes().searchPast(pattern, now - 7 * 86_400_000L, now, 200)
-        return shown(text.trim(), listings, listings.map { it.channelKey }.distinct().chunked(400).flatMap { db.channels().visibleByEpgKeys(it) }, now, 12)
+        return shown(text.trim(), listings, listings.map { it.channelKey }.distinct().chunked(400).flatMap { db.channels().visibleByEpgKeys(it) }.filter(lets), now, 12)
     }
 
     /** Channels with [text] in their names, as they're listed. */
@@ -185,13 +190,33 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         if (watched) return@withLock
         withContext(Dispatchers.IO) {
             db.invalidationTracker.addObserver(object : InvalidationTracker.Observer("channels") {
-                override fun onInvalidated(tables: Set<String>) { big.forget(); sports.forget() }
+                override fun onInvalidated(tables: Set<String>) { big.forget(); sports.forget(); afresh() }
             })
         }
         watched = true
         // Anything kept before the watch began may already be out of date.
-        big.forget(); sports.forget()
+        big.forget(); sports.forget(); afresh()
     }
+
+    // Working out what a child has reads several lists, and every card asks, so it's kept the same way.
+    private val views = ConcurrentHashMap<String, Kept<View>>()
+
+    internal suspend fun view(child: String): View {
+        watchChannels()
+        return views.getOrPut(child) {
+            Kept {
+                val c = settings.children()[child] ?: Child()
+                val here = found(c.stars.orEmpty() + c.yes + c.no)
+                fun List<Marked>.rows() = mapNotNull(here::get).distinctBy { it.id }
+                val yes = c.yes.rows()
+                val no = c.no.rows()
+                val fence = Fence(c.lists, yes.mapTo(HashSet()) { it.id }, no.mapTo(HashSet()) { it.id })
+                View(c, fence, (c.stars?.rows() ?: favourites()).filter(fence::lets), yes, no)
+            }
+        }.get()
+    }
+    /** What the children have is to be worked out again. */
+    internal fun afresh() = views.values.forEach { it.forget() }
 
     /** What most people are likely to be watching: see [PopularNow]. */
     suspend fun popular(): List<Popular> {

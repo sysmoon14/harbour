@@ -18,6 +18,7 @@
 <label id="who" hidden>Who's watching now<select id="profile"></select></label>
 <label class="pick first" id="ask-l" hidden><input type="checkbox" id="ask"><span>Ask who's watching when you come home or wake the TV</span></label>
 <label class="pick" id="only-l" hidden><input type="checkbox" id="only"><span>Show only Silo on a child's profile, without Live TV or Apps</span></label>
+<p id="child-note" hidden></p>
 <label id="lead-l" hidden>Give the sound a head start<select id="lead"></select></label>
 <p id="lead-h" hidden>For a soundbar or amplifier that misses the first words. The picture waits this long while it wakes, before a film and after a pause.</p>
 <label id="rewind-l" hidden>After a pause, go back<select id="rewind"></select></label>
@@ -134,6 +135,9 @@ function show(s) {
   $('rewind-l').hidden = $('lead-l').hidden = $('lead-h').hidden = $('tmdb').hidden = !s.silo.ready; $('tm-key').placeholder = s.silo.tmdb ? 'Saved. Leave empty to keep it.' : ''; $('tm-none').hidden = !s.silo.tmdb; options($('rewind'), listed(s.silo.rewinds), s.silo.rewind); options($('lead'), listed(s.silo.leads), s.silo.lead);
   $('ask-l').hidden = s.silo.profiles.length < 2; $('ask').checked = s.silo.ask;
   $('only-l').hidden = !s.silo.profiles.some(p => p.child); $('only').checked = s.silo.only;
+  const bare = s.silo.profiles.filter(p => !p.child && !p.pin).map(p => p.name);
+  $('child-note').hidden = $('only-l').hidden || bare.length === s.silo.profiles.length;
+  $('child-note').textContent = (bare.length ? 'A child can switch to ' + bare.join(' or ') + ', as there\u2019s no PIN. Set one in Silo to stop that. ' : '') + 'Which channels a child can watch is under Live TV.';
 
   const sc = s.scryer;
   $('d-scryer').hidden = !s.silo.ready;

@@ -165,7 +165,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** Asks for something that isn't here, for whoever is watching. Null if that went well, or why it didn't. */
     fun wish(body: JSONObject, person: String, proof: String?): String? {
         val who = silo.profiles.firstOrNull { it.id == person } ?: return "Nobody is watching"
-        return if (who.child) "Not from a child's profile" else Hub.wishes.ask(body, who, proof)
+        return Hub.wishes.ask(body, who, proof)
     }
 
     private fun opening(id: String, film: String, person: String, at: Double?, proof: String?, file: String, wanted: String): JSONObject {

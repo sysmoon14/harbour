@@ -158,6 +158,9 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
     /** A dot on the settings button: there is something new in there. */
     var news = false
         set(v) { if (field != v) { field = v; invalidate() } }
+    /** The settings aren't for whoever is watching, so there's no button for them. */
+    var kept = false
+        set(v) { if (field != v) { field = v; invalidate() } }
     /** What the room is called, for the button that goes to its controls. Null when it has none, and then there's no button. */
     var room: String? = null
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -238,6 +241,7 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
         val wide = 64f + 2 * more
         for ((i, icon) in ICONS.withIndex()) {
             if (i + 1 == ROOM && room == null) break
+            if (i + 1 == SETTINGS && kept) continue
             round(c, x, x + wide, focused == i + 1)
             if (focused == i + 1) Kit.words(c, if (i + 1 == ROOM) room.orEmpty().ifEmpty { "Home" } else NAMES[i], x + wide / 2f, 148f + more * 2f, called)
             Icons.draw(c, icon, x + 17f + more / 2f, 65f - more / 2f, 30f + more, line)

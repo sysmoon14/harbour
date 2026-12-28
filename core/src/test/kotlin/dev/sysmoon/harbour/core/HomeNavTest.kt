@@ -185,6 +185,20 @@ class HomeNavTest {
         }
     }
 
+    @Test fun `a button that isn't theirs is stepped over`() {
+        val nav = HomeNav(2, 4)
+        nav.setCards(0, 3)
+        nav.move(Dir.UP); nav.move(Dir.UP); nav.move(Dir.RIGHT); nav.move(Dir.RIGHT)
+        assertEquals(Focus(Zone.TOP, 2), nav.focus)
+        nav.hideTops(setOf(2))
+        assertEquals("gone from under the highlight", Focus(Zone.TOP, 1), nav.focus)
+        nav.move(Dir.RIGHT); assertEquals(Focus(Zone.TOP, 3), nav.focus)
+        nav.move(Dir.RIGHT); assertEquals(Focus(Zone.TOP, 3), nav.focus)
+        nav.setCorner(true); nav.move(Dir.RIGHT); assertEquals(Zone.CORNER, nav.focus.zone)
+        nav.move(Dir.LEFT); nav.move(Dir.LEFT); assertEquals(Focus(Zone.TOP, 1), nav.focus)
+        nav.hideTops(emptySet()); nav.move(Dir.RIGHT); assertEquals("and back again", Focus(Zone.TOP, 2), nav.focus)
+    }
+
     @Test fun `the rail scrolls only as far as it must`() {
         assertEquals(0, railStart(0, 4, 5))
         assertEquals(1, railStart(0, 5, 5))

@@ -48,11 +48,26 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
                 waiting = false
                 if (again != null && met?.id == on) met = again
                 nav.until = until
-                nav.setLists(lists + listOfNotNull(extra) + if (lists.isEmpty()) emptyList() else listOf(SOURCES))
+                nav.setLists(lists + listOfNotNull(extra) + if (lists.isEmpty() || !it.raw) emptyList() else listOf(SOURCES))
                 kept.keys.retainAll(nav.lists.mapTo(HashSet()) { l -> l.id })
                 load(afresh = nav.rows.isEmpty())
             }
         }
+    }
+
+    /** Somebody else is watching, and these were the last person's channels. */
+    fun forget() {
+        kept.clear()
+        known.clear()
+        extra = null
+        met = null
+        sought = null
+        early = false
+        asks++
+        asked = 0
+        waiting = true
+        nav.setLists(emptyList())
+        nav.setRows(emptyList(), on = null, afresh = true)
     }
 
     /** Ready before anyone opens it, and not asked again for a while. */
@@ -188,13 +203,13 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
         return LiveCards.on(listOf(card), mapOf(card.id to LiveCards.Showing(on.title, on.start, on.stop, next?.title.orEmpty(), next?.stop ?: 0)), now, nav.words::clock).single()
     }
 
-    /** [ask] on a worker, and then what it gives back here. Nothing is asked if by then it's not [still] wanted. */
+    /** [ask] on a worker, and then what it gives back here, unless somebody else is watching by then. Nothing is asked if by then it's not [still] wanted. */
     private fun work(still: () -> Boolean = { true }, ask: (Telly) -> () -> Unit) {
         val from = telly()
         Hub.listings.execute {
             if (!still()) return@execute
             val then = try { ask(from) } catch (e: Exception) { Log.w("Harbour", "The guide: ${e.message}"); return@execute }
-            Hub.main.post { then(); changed() }
+            Hub.main.post { if (from === telly()) { then(); changed() } }
         }
     }
 

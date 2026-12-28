@@ -37,6 +37,17 @@
 <p>The row on the home screen, in this order. Star a channel above to add it here.</p>
 <div id="mine" class="first"></div></div></details>
 
+<details id="d-child" hidden><summary><h2>Children&#8217;s channels</h2><span class="tag" id="t-child"></span></summary><div>
+<p>What a child&#8217;s profile has under Live TV. They never see any other channel: it isn&#8217;t in a list or a search, and typing its number does nothing.</p>
+<label id="child-l">Whose channels<select id="child"></select></label>
+<label>They can watch<select id="child-how"><option value="all">Every channel</option><option value="some">Only the lists I tick</option></select></label>
+<div id="child-some"><div class="pair"><button id="child-all" class="plain" type="button">Tick all</button><button id="child-none" class="plain" type="button">Untick all</button></div>
+<div id="child-lists" class="first"></div><p id="child-note"></p></div>
+<label>Allow or block one channel<input id="child-q" type="search" placeholder="Part of its name" autocapitalize="none" autocomplete="off"></label>
+<div id="child-found"></div>
+<h3>Allowed or blocked one at a time</h3><div id="child-own"></div>
+<h3>Their favourites</h3><div id="child-stars"></div></div></details>
+
 <details id="d-groups"><summary><h2>Groups</h2><span class="tag" id="t-groups"></span></summary><div>
 <p id="groups-how"></p>
 <label>Find a group<input id="group-q" type="search" autocapitalize="none" autocomplete="off"></label>
@@ -154,6 +165,10 @@ function show(s) {
     i ? button('\u2191', 'Move ' + c.name + ' up', () => move(i, -1)) : null, i < s.mine.length - 1 ? button('\u2193', 'Move ' + c.name + ' down', () => move(i, 1)) : null,
     button('Remove', 'Remove ' + c.name, async () => { await call('/api/tv/channel', {id: c.id, star: false}); show(await call('/api/tv')); find() }))) : [said('None yet.')]);
 
+  $('d-child').hidden = none || !s.children.length; $('child-l').hidden = s.children.length < 2;
+  options($('child'), s.children.map(c => [c.id, c.name]), $('child').value || s.children[0]?.id);
+  tag('t-child', s.children.some(c => c.some), 'Chosen', 'Every channel');
+
   const k = s.sky; sky = k.on;
   tag('t-sky', k.on, k.total ? n(k.matched) + ' of ' + n(k.total) : 'On', 'Off');
   if (!busy($('sky'))) $('sky').checked = k.on; options($('sky-region'), listed(k.regions), k.region); $('sky-region').disabled = !k.on;
@@ -265,6 +280,39 @@ function move(i, by) {
   clearTimeout(settle); settle = setTimeout(async () => { const ids = order.map(c => c.id); order = null; await set('/api/tv/order', {ids}) }, 700);
 }
 
+// Children's channels. The TV says what a child has after every change, so what's here is always what they've got.
+
+let kid = null, sent = 0;
+async function child(what = {}) {
+  const mine = ++sent, q = $('child-q').value.trim(), f = await call('/api/tv/child', {id: $('child').value, q, ...what});
+  if (mine !== sent) return;
+  kid = f; drawChild();
+  if (Object.keys(what).length) { toast('Saved'); show(await call('/api/tv')) }
+}
+function drawChild() {
+  const k = kid, ticked = k.lists.filter(l => l.on);
+  if (!busy($('child-how'))) $('child-how').value = k.some ? 'some' : 'all';
+  $('child-some').hidden = !k.some;
+  fill('child-lists', k.lists, () => k.lists.map(l => tick(l.id, l.name, l.on, n(l.count))));
+  $('child-note').textContent = !k.lists.length ? 'There are no lists yet.' : ticked.length ? 'A new list isn\u2019t theirs until you tick it.' : k.own.some(c => c.has) ? 'Only the channels you\u2019ve allowed below.' : k.name + ' has no channels until you tick something.';
+  fill('child-found', [k.id, k.found], () => (k.found || []).map(kidRow).concat(k.found && !k.found.length ? [said('Nothing found')] : []));
+  fill('child-own', [k.id, k.own], () => k.own.length ? k.own.map(kidRow) : [said('None yet')]);
+  fill('child-stars', [k.id, k.stars], () => k.stars.length ? k.stars.map((c, i) => item(c.name, [small(c.group)],
+    i ? button('\u2191', 'Move ' + c.name + ' up', () => { const ids = k.stars.map(s => s.id); ids.splice(i - 1, 0, ...ids.splice(i, 1)); return child({order: ids}) }) : null,
+    button('\u2605', 'Take ' + c.name + ' out of ' + k.name + '\u2019s favourites', () => child({channel: c.id, star: false}), true))) : [said('None yet. Hold OK on a channel on their profile to add it, or find it above.')]);
+}
+/** One channel, and whether they can have it. Chosen by hand, it can also go back to being as its list is. */
+const kidRow = c => item(c.name, [small([c.group, c.has ? 'allowed' : 'blocked'].filter(Boolean).join(', '))],
+  c.has ? button('\u2605', (c.star ? 'Take ' + c.name + ' out of' : 'Add ' + c.name + ' to') + ' their favourites', () => child({channel: c.id, star: !c.star}), c.star) : null,
+  button(c.has ? 'Block' : 'Allow', (c.has ? 'Block ' : 'Allow ') + c.name, () => child({channel: c.id, allow: !c.has})),
+  c.own ? button('\u2715', 'Go by the lists for ' + c.name, () => child({channel: c.id, allow: null})) : null);
+const ticks = () => [...$('child-lists').querySelectorAll('input:checked')].map(i => i.value), kidDo = what => child(what).catch(f => { toast(why(f), true); child().catch(() => { }) });
+on('child', 'change', () => { $('child-q').value = ''; kidDo() });
+on('child-how', 'change', e => { const some = e.target.value === 'some'; e.target.blur(); kidDo({lists: some ? kid.lists.filter(l => l.young).map(l => l.id) : null}) });
+on('child-lists', 'change', () => { const now = ticks(); kid.lists.forEach(l => l.on = now.includes(l.id)); drawn['child-lists'] = JSON.stringify(kid.lists); kidDo({lists: now}) });
+on('child-all', 'click', () => kidDo({lists: kid.lists.map(l => l.id)})); on('child-none', 'click', () => kidDo({lists: []}));
+slowly('child-q', () => child());
+
 // Groups.
 
 const shownGroups = () => { const q = $('group-q').value.toLowerCase(); return groups.filter(g => g.name.toLowerCase().includes(q)) };
@@ -354,7 +402,7 @@ on('undo', 'click', async () => { if (!confirm('Put live TV back as it was befor
 
 // Only what's opened is asked for.
 
-const once = {channels: async () => { await loadGroups(); await find() }, groups: loadGroups, football: loadTeams, raw: async () => options($('raw-list'), [['', 'Choose a list'], ...(await call('/api/tv/lists')).lists.map(l => [l.id, l.name + ' (' + n(l.count) + ')'])], '')};
+const once = {channels: async () => { await loadGroups(); await find() }, groups: loadGroups, child: () => child(), football: loadTeams, raw: async () => options($('raw-list'), [['', 'Choose a list'], ...(await call('/api/tv/lists')).lists.map(l => [l.id, l.name + ' (' + n(l.count) + ')'])], '')};
 for (const [id, load] of Object.entries(once)) on('d-' + id, 'toggle', e => { if (e.target.open) load().catch(f => toast(why(f), true)) });
 
 edit(null);

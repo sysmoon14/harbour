@@ -310,13 +310,29 @@ class AskingTest {
         assertEquals(3, Wanted.list(Hub.prefs.getString("wish.mine.ana", "")!!).size)
     }
 
-    @Test fun `a child is never offered any of it`() {
+    @Test fun `a child can ask for as much as Silo lets them`() {
         Hub.silo.choose("kid"); until("the child") { Hub.silo.young }
+        until("Silo says they may") { Hub.wishes.on }
+        home(); asked.clear()
+        key(find); type("far"); until("what isn't here, under what is") { cards().any { it.kind == CardKind.WISH } }
+        assertTrue("asked as them", asked.filter { "/requests" in it.path }.let { all -> all.isNotEmpty() && all.all { it.headers["x-profile-id"] == "kid" } })
+        shot("a8-child")
+        val before = requests.size
+        // Silo is asked for it as the child, so it's Silo's rules for them that count, and its yes that's needed.
+        assertNull(Hub.wishes.ask(Hub.wishes.of(cards().first { it.kind == CardKind.WISH })!!.ask(emptyList()), Hub.silo.profile!!, null))
+        assertEquals(before + 1, requests.size)
+        assertEquals("kid", asked.last { it.method == "POST" && it.path.endsWith("/requests") }.headers["x-profile-id"])
+    }
+
+    @Test fun `a child Silo won't let ask isn't offered any of it`() {
+        open = false
+        Hub.silo.choose("kid"); until("the child") { Hub.silo.young }
+        until("Silo has been asked") { asked.any { it.path.endsWith("/requests/status") && it.headers["x-profile-id"] == "kid" } }
         home(); asked.clear()
         key(find); type("far"); until("the library's own") { cards().size == 2 }
         looper.idleFor(Duration.ofSeconds(5)); Thread.sleep(200); looper.idle()
         assertEquals(2, cards().size)
-        assertTrue(asked.none { "/requests" in it.path })
+        assertTrue(asked.none { it.path.endsWith("/requests/search") })
     }
 
     @Test fun `what's on TV is in search, to watch now or be reminded of`() {

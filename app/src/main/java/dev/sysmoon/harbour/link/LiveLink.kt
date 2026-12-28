@@ -46,8 +46,47 @@ class LiveLink {
     /** The reminders there are. Null until they've been read. */
     private var bells: List<LiveCards.Bell>? = null
 
+    /** Whose these are: see [child]. */
+    private var whose = child
+    /** Everybody's rows, or a child's, while it's somebody else who is watching. */
+    private class Held(val cards: List<Card>, val showing: Map<String, LiveCards.Showing>, val popular: LiveCards.Popular, val shelves: LiveCards.Shelves, val saved: List<Card>)
+    private val held = HashMap<String, Held>()
+
+    /** Somebody else is watching, so none of what was here is for them. What they had last time is, until there's something newer. False if it's the same person. */
+    private fun turned(): Boolean {
+        val now = child
+        if (now == whose) return false
+        if (heard) held[whose] = Held(cards, showing, popular, shelves, saved)
+        whose = now
+        val had = held.remove(now)
+        cards = had?.cards.orEmpty()
+        showing = had?.showing.orEmpty()
+        popular = had?.popular ?: LiveCards.Popular(emptyList(), emptyMap())
+        shelves = had?.shelves ?: LiveCards.Shelves(emptyList(), emptyMap())
+        saved = had?.saved.orEmpty()
+        heard = had != null
+        at = 0
+        shelvesAt = 0
+        // Whatever is still on its way was asked for as somebody else.
+        told = ++turn
+        toldAll = turn
+        guide.forget()
+        if (had == null) { Hub.lay(Hub.LIVE, listOf(Row("only", "", LiveCards.links)), save = null); restore() }
+        return true
+    }
+
+    /** What was here last time, until it has been asked for. */
+    fun restore() = whose.let { w -> Hub.restore(Hub.LIVE, file()) { w == whose && Hub.shelves[Hub.LIVE].singleOrNull()?.cards === LiveCards.links } }
+    private fun file(who: String = whose) = if (who.isEmpty()) "row${Hub.LIVE}.json" else "live-${Integer.toHexString(who.hashCode())}-${who.filter(Char::isLetterOrDigit).take(24)}.json"
+
+    /** Somebody has said which lists are for the child who's watching. */
+    private val chosen get() = child.let { it.isNotEmpty() && own.chosen(it) }
+    /** One of the children here can't have every channel. Until somebody has proved who they are, they could be that child. */
+    val limited get() = Hub.silo.profiles.any { it.child && own.limited(it.id) }
+
     /** [home] is when you have just come back, perhaps from changing your favourites. */
     fun refresh(home: Boolean = false) {
+        turned()
         val now = SystemClock.elapsedRealtime()
         if (heard) matches.round()
         // Only this programme and the next are known, and a child's are over in ten minutes. So once one ends, it's time to ask again.
@@ -79,13 +118,15 @@ class LiveLink {
 
     /** Every minute while the home screen is showing: moves the bars along, and asks again before the listings run out. */
     fun tick() {
+        if (turned()) return refresh()
         if (pretend == null && own.stage == Stage.EMPTY) { heard = false; cards = emptyList(); popular = LiveCards.Popular(emptyList(), emptyMap()); shelves = LiveCards.Shelves(emptyList(), emptyMap()); return lay(LiveCards.empty) }
         if (!heard) return
         val now = System.currentTimeMillis()
         val mine = LiveCards.row(ringed(LiveCards.on(cards, showing, now, ::at), now))
         // Only what is still on, and never for a child: what everyone's watching at ten at night isn't for them.
         val most = if (Hub.silo.young) emptyList() else ringed(LiveCards.on(popular.cards, popular.showing, now, ::at).filter { it.now.isNotEmpty() }, now)
-        val groups = shelves.all.filter { !Hub.silo.young || LiveCards.forChildren(it.name) }.map { LiveCards.shelf(it, ringed(LiveCards.on(it.cards, shelves.showing, now, ::at), now)) }
+        // With a list ticked for them, it's for them, whatever it's called.
+        val groups = shelves.all.filter { !Hub.silo.young || chosen || LiveCards.forChildren(it.name) }.map { LiveCards.shelf(it, ringed(LiveCards.on(it.cards, shelves.showing, now, ::at), now)) }
         val football = if (matchRow && !Hub.silo.young) matches.row(bells.orEmpty().mapTo(HashSet()) { it.match }) else null
         // With no row there's still a way to it.
         val first = if (here && football == null && !Hub.silo.young && (matches.here || !matchRow)) mine + MatchCards.link else mine
@@ -96,7 +137,7 @@ class LiveLink {
 
     private fun lay(only: List<Card>) { Hub.lay(Hub.LIVE, listOf(Row("only", "", only)), save = null); keep(only) }
     /** What was on last night is no use this morning, so only your own are kept for next time, and nothing about what they're showing. */
-    private fun keep(mine: List<Card>) { val bare = mine.map { if (it.kind == CardKind.CHANNEL) it.copy(meta = "", now = "", progress = -1f, hint = "OK tunes in", mark = Sign.NONE) else it }; if (bare != saved) { saved = bare; Hub.keep(Hub.LIVE, listOf(Row("only", "", bare))) } }
+    private fun keep(mine: List<Card>) { val bare = mine.map { if (it.kind == CardKind.CHANNEL) it.copy(meta = "", now = "", progress = -1f, hint = "OK tunes in", mark = Sign.NONE) else it }; if (bare != saved) { saved = bare; Hub.keep(file(), listOf(Row("only", "", bare))) } }
     /** Something has been said about the channels since they last changed hands. */
     private var heard = false
 
@@ -108,7 +149,9 @@ class LiveLink {
     val own by lazy { OwnTv(Hub.app) }
     /** Tests have one that only pretends. */
     internal var pretend: Telly? = null
-    private val telly: Telly get() = pretend ?: own
+    private val telly: Telly get() = (pretend ?: own).let { all -> if (child.isEmpty()) all else all.of(child) }
+    /** The child whose channels these are to be, as theirs are their own. Nobody else's are, so for everyone else it's empty. */
+    private val child get() = Hub.silo.profile?.takeIf { it.child }?.id.orEmpty()
     /** There are channels to watch. */
     val here get() = pretend != null || own.ready
     /** What to say when there aren't. */
@@ -131,7 +174,12 @@ class LiveLink {
     val patience get() = if (pretend != null) 1 else own.patience
 
     /** The channels, the guide or what's set up is different, so everything about them is asked again. */
-    fun changed() { at = 0; shelvesAt = 0; refresh(); if (here) { guide.refresh(); matches.changed() } }
+    fun changed() {
+        // What somebody else had last time may have a channel in it that isn't theirs now.
+        held.clear()
+        for (p in Hub.silo.profiles) if (p.child && p.id != whose) Hub.drop(file(p.id))
+        at = 0; shelvesAt = 0; refresh(); if (here) { guide.refresh(); matches.changed(); asked?.invoke(MINE, "") }
+    }
 
     // For Home Assistant, beyond what's on.
     /** When what's on goes off by itself, or 0. */
@@ -196,9 +244,9 @@ class LiveLink {
     /** The same programmes with the reminders there are now. */
     fun belled(found: List<LiveCards.Found>) = if (bells == null) found else found.map { it.copy(bell = belled(it.channel, it.start)) }
 
-    /** What is on TV by that name: said once for channels, what's on and what's to come, and again with what has been. Not for a child, and nothing at all before there are channels. */
+    /** What is on TV by that name: said once for channels, what's on and what's to come, and again with what has been. Nothing for a child until somebody has said which lists are theirs, and nothing at all before there are channels. */
     fun find(text: String, still: () -> Boolean, found: (LiveCards.Sought) -> Unit) {
-        if (!here || Hub.silo.young) return
+        if (!here || Hub.LIVE in Hub.gone || Hub.silo.young && !chosen) return
         with(Hub.tuner) { from ->
             if (!still()) return@with
             fun <T> tell(what: () -> List<T>): List<T> = try { what() } catch (e: Exception) { Log.w("Harbour", "What's on TV: ${e.message}"); emptyList() }
@@ -266,6 +314,8 @@ class LiveLink {
 
     companion object {
         const val POPULAR = "popular"
+        /** For [asked]: which channels a child has may be different, so what's on might not be one of them now. */
+        const val MINE = "mine"
         private const val MATCHES = "live.matches"
     }
 }

@@ -94,18 +94,25 @@ class SiloLink(context: Context) {
         Hub.leaving.refresh()
     }
 
-    /** Checks a PIN with Silo, then chooses them if that is [still] wanted. [answer] gets what went wrong, or null. */
-    fun unlock(who: Profile, pin: String, still: () -> Boolean, answer: (String?) -> Unit) = Hub.quick.execute {
+    /** Silo couldn't check the last PIN there was, rather than turning it down. */
+    private var unchecked = false
+    /** Silo hasn't been there for a while, or couldn't check a PIN. So nobody can say who they are, and that can't be what keeps them from putting it right. Main thread. */
+    val silent get() = unchecked || misses >= GONE
+
+    /** Checks a PIN with Silo, then chooses them if that is [still] wanted, or with [only] just says whether it's theirs. [answer] gets what went wrong, or null. */
+    fun unlock(who: Profile, pin: String, still: () -> Boolean, only: Boolean = false, answer: (String?) -> Unit) = Hub.quick.execute {
+        var asked = true
         var proof: String? = null
         val wrong = try {
             val o = call("/profiles/${Uri.encode(who.id)}/verify-pin", null, JSONObject().put("pin", pin))
             if (o.optBoolean("valid")) { proof = o.optString("profile_token"); null } else "That isn't the PIN"
         } catch (e: HttpFailure) {
-            if (e.code == 429) "Too many tries. Wait a few minutes." else "Silo couldn't check it"
-        } catch (e: Exception) { "Silo isn't answering" }
+            if (e.code == 429) "Too many tries. Wait a few minutes." else { asked = false; "Silo couldn't check it" }
+        } catch (e: Exception) { asked = false; "Silo isn't answering" }
         Hub.main.post {
+            if (unchecked == asked) { unchecked = !asked; Hub.changed() }
             if (!still()) return@post
-            proof?.let { unlocked[who.id] = it; choose(who.id) }
+            if (!only) proof?.let { unlocked[who.id] = it; choose(who.id) }
             answer(wrong)
         }
     }
@@ -146,8 +153,8 @@ class SiloLink(context: Context) {
             if (failed) {
                 at = 0
                 peopleAt = 0
-                if (!waiting) { waiting = true; Hub.main.postDelayed(again, 3_000L shl misses++.coerceAtMost(4)) }
-            } else if (misses > 0) { misses = 0; Hub.art.retryFailed(); Hub.changed() }
+                if (!waiting) { waiting = true; Hub.main.postDelayed(again, 3_000L shl misses++.coerceAtMost(4)); if (misses == GONE) Hub.changed() }
+            } else if (misses > 0 || unchecked) { misses = 0; unchecked = false; Hub.art.retryFailed(); Hub.changed() }
         }
     }
 
@@ -396,6 +403,8 @@ class SiloLink(context: Context) {
     @Synchronized private fun deviceId() = prefs.getString("device", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("device", it).apply() }
 
     companion object {
+        /** Times in a row that Silo hasn't answered. Once or twice is only the TV waking up before its network. */
+        private const val GONE = 3
         /** Rows on a tab, and cards on a row. */
         private const val ROWS = 20
         private const val MOST = 24

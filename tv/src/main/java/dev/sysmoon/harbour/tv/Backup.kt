@@ -5,6 +5,8 @@ import dev.sysmoon.harbour.tv.data.ChannelChoice
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.ChannelPrefs
 import dev.sysmoon.harbour.tv.data.ChannelRepository
+import dev.sysmoon.harbour.tv.data.Child
+import dev.sysmoon.harbour.tv.data.Marked
 import dev.sysmoon.harbour.tv.data.MqttConfig
 import dev.sysmoon.harbour.tv.data.SourceEntity
 import dev.sysmoon.harbour.tv.data.SourceType
@@ -35,6 +37,8 @@ data class LiveSetup(
     val channels: List<ExportChannel> = emptyList(),
     /** Streams picked by hand. Null in files too old to say. */
     val picks: List<ExportPick>? = null,
+    /** What each child has, by their profile in Silo, which is the same person on every TV. Null in files too old to say. */
+    val children: List<ExportChild>? = null,
     /** What had to go because it is, or may carry, a login ("My provider: playlist link"). */
     val leftOut: List<String> = emptyList(),
 )
@@ -96,6 +100,12 @@ data class ExportRef(val source: Long, val name: String, val tvgId: String? = nu
 /** [stream] is played first for [channel]. */
 @Serializable
 data class ExportPick(val channel: ExportRef, val stream: ExportRef)
+
+/** A child's own live TV: see [Child]. What they've been watching stays on the TV they watched it on. */
+@Serializable
+data class ExportChild(val id: String, val stars: List<ExportRef>? = null, val lists: List<String>? = null, val yes: List<ExportRef> = emptyList(), val no: List<ExportRef> = emptyList()) {
+    internal fun each(how: (ExportRef) -> ExportRef) = copy(stars = stars?.map(how), yes = yes.map(how), no = no.map(how))
+}
 
 /** The set-up from before another took its place. */
 @Serializable
@@ -164,6 +174,7 @@ object Backup {
             settings = e.settings.copy(backupEpgUrls = feeds, mqtt = mqtt?.copy(username = "", password = ""), skyOverrides = overrides),
             channels = e.channels.map { it.copy(name = safeName(it.name), streamUrl = safeStreamUrl(it.streamUrl)) },
             picks = e.picks?.map { p -> p.copy(channel = p.channel.copy(name = safeName(p.channel.name)), stream = p.stream.copy(name = safeName(p.stream.name))) },
+            children = e.children?.map { c -> c.each { it.copy(name = safeName(it.name)) } },
             leftOut = leftOut,
         )
     }
@@ -283,9 +294,15 @@ object Backup {
     private fun choices(id: Long, channels: List<ExportChannel>) =
         channels.map { ChannelPrefs(it.id ?: idOf(id, it.tvgId, it.name, it.nth), it.favourite, it.hidden.takeIf { _ -> it.own }, it.sortOrder, it.streamUrl) }
 
-    fun pins(picks: List<ExportPick>, ids: Map<Long, Long>): Map<String, String> {
-        fun id(r: ExportRef) = r.id ?: ids[r.source]?.let { idOf(it, r.tvgId, r.name, r.nth) }
-        return picks.mapNotNull { p -> (id(p.channel) ?: return@mapNotNull null) to (id(p.stream) ?: return@mapNotNull null) }.toMap()
+    private fun id(r: ExportRef, ids: Map<Long, Long>) = r.id ?: ids[r.source]?.let { idOf(it, r.tvgId, r.name, r.nth) }
+
+    fun pins(picks: List<ExportPick>, ids: Map<Long, Long>): Map<String, String> =
+        picks.mapNotNull { p -> (id(p.channel, ids) ?: return@mapNotNull null) to (id(p.stream, ids) ?: return@mapNotNull null) }.toMap()
+
+    /** What each child has, keeping what they've been watching from [before]. */
+    fun children(all: List<ExportChild>, ids: Map<Long, Long>, before: Map<String, Child>): Map<String, Child> = before.mapValues { (_, c) -> Child(recents = c.recents) } + all.associate { c ->
+        fun List<ExportRef>.marks() = mapNotNull { r -> id(r, ids)?.let { Marked(listOf(it)) } }
+        c.id to Child(c.stars?.marks(), before[c.id]?.recents.orEmpty(), c.lists?.toSet(), c.yes.marks(), c.no.marks())
     }
 
     /** Channels put on a Sky number by hand, "<source>:<stream>", from the file's numbering to the one here. */
@@ -305,6 +322,7 @@ object Backup {
             channels = e.channels.map { it.copy(source = index[it.source] ?: -1, id = null) }.sortedWith(compareBy({ it.source }, { it.name }, { it.streamUrl })),
             settings = e.settings.copy(skyOverrides = e.settings.skyOverrides.mapValues { (_, k) -> "${index[k.substringBefore(':').toLongOrNull()]}:${k.substringAfter(':')}" }.toSortedMap()),
             picks = e.picks?.map { p -> p.copy(channel = remap(p.channel), stream = remap(p.stream)) },
+            children = e.children?.map { it.each(::remap) },
         )
         return MessageDigest.getInstance("SHA-1").digest(write(normal).toByteArray()).joinToString("") { "%02x".format(it) }
     }
@@ -320,6 +338,9 @@ suspend fun Tv.export(from: String, logins: Boolean): LiveSetup {
     val named = choices.map { it.channelId }.distinct().chunked(500).flatMap { db.channels().byIds(it) }.associateBy { it.id }
     val pins = s.pinnedStreams()
     val pinned = (pins.keys + pins.values).distinct().chunked(500).flatMap { db.channels().byIds(it) }.associate { it.id to ExportRef(it.sourceId, it.name, it.tvgId, Backup.nth(it.id)) }
+    val kids = s.children().filterValues { it.stars != null || it.limited || it.yes.isNotEmpty() }.toSortedMap()
+    val theirs = found(kids.values.flatMap { it.stars.orEmpty() + it.yes + it.no }.distinct())
+    fun List<Marked>.refs() = map { m -> theirs[m]?.let { ExportRef(it.sourceId, it.name, it.tvgId, Backup.nth(it.id)) } ?: ExportRef(0, "", id = m.ids.first()) }
     val all = LiveSetup(
         exportedAt = System.currentTimeMillis(), from = from,
         sources = db.sources().all().map { ExportSource(it.id, it.name, it.type, it.url, it.username, it.password, it.epgUrl, it.refreshHours) },
@@ -333,6 +354,7 @@ suspend fun Tv.export(from: String, logins: Boolean): LiveSetup {
         channels = choices.map { Backup.exported(it, named[it.channelId], hiddenGroups) },
         picks = pins.map { (row, stream) -> ExportPick(pinned[row] ?: ExportRef(0, "", id = row), pinned[stream] ?: ExportRef(0, "", id = stream)) }
             .sortedBy { "${it.channel.source}|${it.channel.name}|${it.channel.tvgId}|${it.channel.nth}|${it.channel.id}" },
+        children = kids.map { (id, c) -> ExportChild(id, c.stars?.refs(), c.lists?.sorted(), c.yes.refs(), c.no.refs()) },
     )
     return if (logins) all else Backup.withoutLogins(all)
 }
@@ -374,11 +396,15 @@ private suspend fun Tv.take(existing: List<SourceEntity>, e: LiveSetup, pressed:
         goalAlerts?.let { s.setGoalAlerts(it) }
     }
     e.picks?.let { s.setPinnedStreams(Backup.pins(it, ids)) }
+    e.children?.let { all -> s.editChildren { was -> Backup.children(all, ids, was) } }
 
     val sources = db.sources().all()
     val load = sources.filter { !it.needsLogin && (it.id in plan.reload || it.lastRefreshed == 0L) }.map { it.id }.toSet()
     // Kept for a playlist that hasn't loaded yet too, however long that takes.
     Backup.prefs(e, ids).forEach { (id, prefs) -> repository.applyPrefsNow(id, prefs) }
+    // Now, as those that are kept may not be downloaded again.
+    mend()
+    afresh()
     val moved = was.first != layout()
     guide.later(GuideJobs(sources = if (pressed) emptySet() else load, sky = moved || plan.remove.isNotEmpty(), gaps = moved || was.second != feeds()))
     if (pressed) guide.start(GuideJobs(sources = load))

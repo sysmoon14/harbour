@@ -438,13 +438,15 @@ class NightTest {
     @Test fun `a child's profile can have only Silo`() {
         people = people.replace(""""name":"Kids",""", """"name":"Kids","is_child":true,""")
         Hub.silo.loadProfiles(); until("Silo says so") { Hub.silo.profiles.any { it.child } }
-        Hub.put(Hub.LIVE, listOf(Card("live:1", CardKind.CHANNEL, "Bravo", "Live TV")), save = false)
+        // Everybody has channels of their own, so they're put there again for whoever is next.
+        fun channels() = Hub.put(Hub.LIVE, listOf(Card("live:1", CardKind.CHANNEL, "Bravo", "Live TV")), save = false)
+        channels()
         val actions = SetupActions { true }
         val c = home(); val a = c.get(); val root = a.window.decorView
         val nav = nav(a)
         fun tabs(): List<Int> { a.key(back, back); if (nav.focus.zone == dev.sysmoon.harbour.core.Zone.RAIL) a.key(up); return List(5) { nav.tab.also { a.key(right) } }.distinct() }
         assertFalse(actions.route("/api/state", JSONObject()).getJSONObject("silo").getBoolean("only"))
-        Hub.silo.choose("kids"); looper.idle()
+        Hub.silo.choose("kids"); looper.idle(); channels(); looper.idle()
         assertEquals("nothing changes until you ask", listOf(0, 1, 2, 3), tabs())
         assertTrue(actions.route("/api/people", JSONObject().put("only", true)).getJSONObject("silo").getBoolean("only")); looper.idle()
         assertTrue("the other choice is left alone", actions.route("/api/state", JSONObject()).getJSONObject("silo").getBoolean("ask"))
@@ -456,7 +458,7 @@ class NightTest {
         type("br"); until("asked") { asked.any { it.path.endsWith("/catalog") && "q=br" in it.query } }; looper.idleFor(Duration.ofSeconds(1))
         a.key(right, right, right, right, right, right, right); assertEquals("no channels", null, browse(a).picked)
         browse(a).close()
-        Hub.silo.choose("ana"); looper.idle()
+        Hub.silo.choose("ana"); looper.idle(); channels(); looper.idle()
         assertEquals("grown-ups have everything", listOf(0, 1, 2, 3), tabs())
         a.key(KeyEvent.KEYCODE_SEARCH); type("br"); looper.idleFor(Duration.ofSeconds(1))
         until("the channel") { a.key(right, right, right, right, right, right, right); browse(a).picked?.title == "Bravo" }
@@ -475,6 +477,79 @@ class NightTest {
         assertEquals("who", chooser(a).kind); a.key(back)
         assertTrue(Hub.silo.locked); assertEquals(setOf(Hub.LIVE, Hub.APPS), Hub.gone)
         a.key(right); assertEquals("one along from Carry on", Hub.LIBRARY, nav(a).tab)
+        c.pause().stop().destroy()
+    }
+
+    private val labels: (HomeActivity) -> List<String> = { a -> its(a).map { it.label } }
+    private fun its(a: HomeActivity): List<dev.sysmoon.harbour.ui.Choice> { @Suppress("UNCHECKED_CAST") return Chooser::class.java.getDeclaredField("choices").apply { isAccessible = true }.get(chooser(a)) as List<dev.sysmoon.harbour.ui.Choice> }
+
+    @Test fun `there's no way into the settings from a child's profile`() {
+        child()
+        Hub.put(Hub.APPS, listOf(Card("app:Silo", CardKind.APP, "Silo", "App", hint = "OK opens it", big = "Silo", target = "Silo/.Main")), save = false)
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        val top = find(root, dev.sysmoon.harbour.ui.TopBar::class.java)
+        fun tops(): Set<Int> { a.key(back, back); a.key(up, up, up); return List(6) { top.focused.also { a.key(right) } }.toSet() }
+        until("the house") { Hub.chips.size == 2 }
+        assertTrue(dev.sysmoon.harbour.ui.TopBar.SETTINGS in tops()); assertFalse(top.kept)
+        a.key(KeyEvent.KEYCODE_MENU); assertTrue(chooser(a).open); a.key(back, back)
+        Hub.silo.choose("kids"); looper.idle()
+        assertTrue(top.kept)
+        tops().let { assertFalse("$it", dev.sysmoon.harbour.ui.TopBar.SETTINGS in it); assertTrue("the rest are there", dev.sysmoon.harbour.ui.TopBar.FIND in it && dev.sysmoon.harbour.ui.TopBar.WHO in it) }
+        shot(root, "n7-child-top")
+        a.key(back, back); a.key(KeyEvent.KEYCODE_MENU); assertFalse("nor with the Menu button", chooser(a).open)
+        assertEquals("the lights, but not the heating", listOf("light.lamp"), Hub.chips.map { it.entity })
+        a.key(KeyEvent.KEYCODE_GUIDE); assertFalse(chooser(a).open); assertNull(shadowOf(a).nextStartedActivity)
+        // An app can be moved, and that's all: Android's page about one leads everywhere.
+        a.key(up); repeat(4) { a.key(left) }; a.key(right, right, right, down); a.key(ok, holdMs = 700)
+        assertTrue(chooser(a).open); assertEquals(listOf("Move", "Choose apps"), labels(a)); a.key(back)
+        Hub.silo.choose("ana"); looper.idle()
+        assertFalse(top.kept); assertEquals(2, Hub.chips.size); assertTrue(dev.sysmoon.harbour.ui.TopBar.SETTINGS in tops())
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `which apps are a child's is for a grown-up to say`() {
+        child()
+        people = people.replace(""""name":"Ana Lee","has_pin":false""", """"name":"Ana Lee","has_pin":true"""); Hub.silo.loadProfiles(); until("Ana has one too") { Hub.silo.profiles.count { it.pin } == 2 }
+        Hub.silo.choose("kids"); looper.idle()
+        install("Plex", "YouTube")
+        val c = home(); val a = c.get(); val root = a.window.decorView
+        Hub.apps.javaClass.getDeclaredField("loaded").apply { isAccessible = true }.set(Hub.apps, false); Hub.apps.refresh(); until("the apps on it") { Hub.cards(Hub.APPS).count { it.kind == CardKind.APP } >= 2 }
+        fun choose() { a.key(back, back); a.key(up); repeat(4) { a.key(left) }; a.key(right, right, right, down); a.key(ok, holdMs = 700); a.key(down, ok) }
+        choose(); assertEquals("grown", chooser(a).kind); assertEquals("not the child", listOf("Mum", "Ana Lee"), labels(a)); shot(root, "n7-grown-up")
+        a.key(ok); assertEquals("pin", chooser(a).kind); shot(root, "n7-grown-up-pin")
+        a.key(KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_1); until("it's refused") { chooser(a).complaint.isNotEmpty() }
+        assertEquals("pin", chooser(a).kind)
+        a.key(KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_8); until("the apps") { chooser(a).open && chooser(a).kind != "pin" }
+        assertEquals("still theirs", "kids", Hub.silo.profile!!.id); assertFalse("and nobody has been let in anywhere", Hub.silo.locked)
+        assertNull("nor is that remembered", Hub.silo.proof("mum"))
+        a.key(back); assertFalse(chooser(a).open)
+        choose(); assertEquals("asked every time", "grown", chooser(a).kind); a.key(back); assertFalse(chooser(a).open)
+        // Once it's their own row, a new app is on everybody else's and not on theirs.
+        fun row() = Hub.cards(Hub.APPS).filter { it.kind == CardKind.APP }.map { it.title }
+        Hub.apps.show(Hub.apps.everything().first { it.title == "YouTube" }, false); val theirs = row(); assertFalse("YouTube" in theirs)
+        install("Zoom"); Hub.apps.javaClass.getDeclaredField("loaded").apply { isAccessible = true }.set(Hub.apps, false); Hub.apps.refresh(); until("it's been found") { Hub.apps.everything().any { it.title == "Zoom" } }
+        assertEquals(theirs, row()); assertFalse(Hub.apps.shows(Hub.apps.everything().first { it.title == "Zoom" }))
+        letMumIn(); assertTrue("${row()}", "Zoom" in row() && "YouTube" in row())
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `with nobody's PIN entered the settings ask for it, unless there's no way to check one`() {
+        child()
+        people = people.replace(""""name":"Ana Lee","has_pin":false""", """"name":"Ana Lee","has_pin":true"""); Hub.silo.loadProfiles(); until("Ana has one too") { Hub.silo.profiles.count { it.pin } == 2 }
+        letMumIn()
+        val c = home(); val a = c.get()
+        a.key(KeyEvent.KEYCODE_MENU); assertEquals("it's her", "settings", chooser(a).kind); a.key(back)
+        c.pause().stop(); c.restart().start().resume(); looper.idle(); a.key(back)
+        assertTrue(Hub.silo.locked)
+        a.key(KeyEvent.KEYCODE_MENU); assertEquals("pin", chooser(a).kind)
+        a.key(KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_8); until("straight there") { chooser(a).open && chooser(a).kind == "settings" }
+        assertFalse("and she's in, as that was her own", Hub.silo.locked); a.key(back)
+        c.pause().stop(); c.restart().start().resume(); looper.idle(); a.key(back); assertTrue(Hub.silo.locked)
+        // Or the way to put it right would be behind the thing that's wrong.
+        gone = true
+        a.key(KeyEvent.KEYCODE_MENU); assertEquals("pin", chooser(a).kind)
+        a.key(KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_8); until("nobody is kept out") { chooser(a).open && chooser(a).kind == "settings" }
+        assertTrue("but nobody is let in as her", Hub.silo.locked)
         c.pause().stop().destroy()
     }
 
@@ -497,14 +572,15 @@ class NightTest {
 
     @Test fun `a child's screen is drawn for them, and goes when they do`() {
         child()
-        Hub.put(Hub.LIVE, listOf(Card("live:1", CardKind.CHANNEL, "Bravo", "Live TV", now = "The Big Garden", progress = .4f, big = "Bravo")), save = false)
+        fun channels() = Hub.put(Hub.LIVE, listOf(Card("live:1", CardKind.CHANNEL, "Bravo", "Live TV", now = "The Big Garden", progress = .4f, big = "Bravo")), save = false)
+        channels()
         Hub.put(Hub.APPS, listOf("Silo", "Ferry").map { Card("app:$it", CardKind.APP, it, "App", hint = "OK opens it", big = it, target = "$it/.Main") }, save = false)
         val c = home(); val a = c.get(); val root = a.window.decorView
         val behind = find(root, Backdrop::class.java)
         until("the house") { Hub.house.weather != null && Hub.chips.size == 2 && Hub.chips.none { it.value.isEmpty() } }
         val before = still(root, "c0-grown"); val then = Hub.chips
         assertFalse(dev.sysmoon.harbour.ui.Kit.young); assertFalse(behind.childs)
-        Hub.silo.choose("kids"); looper.idle()
+        Hub.silo.choose("kids"); looper.idle(); channels(); looper.idle()
         assertTrue(dev.sysmoon.harbour.ui.Kit.young)
         until("a scene") { behind.childs }
         until("their rows") { library().firstOrNull()?.second == titles("kids") }
@@ -520,7 +596,7 @@ class NightTest {
         a.key(up, up); still(root, "c9-who"); a.key(ok); still(root, "c10-choose"); a.key(back)
         a.key(back)
         // The grown-ups' is as it was, to the last dot.
-        a.key(back); a.key(up); Hub.silo.choose("ana"); looper.idle()
+        a.key(back); a.key(up); Hub.silo.choose("ana"); looper.idle(); channels(); looper.idle()
         assertFalse(dev.sysmoon.harbour.ui.Kit.young)
         until("the scene has gone, even with nothing to put there instead") { !behind.childs }
         until("their rows") { library().firstOrNull()?.second == titles("ana") }
