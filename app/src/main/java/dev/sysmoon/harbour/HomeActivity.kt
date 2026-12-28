@@ -43,7 +43,10 @@ import dev.sysmoon.harbour.core.MatchCards
 import dev.sysmoon.harbour.core.Finding
 import dev.sysmoon.harbour.core.HeadStart
 import dev.sysmoon.harbour.core.Heard
+import dev.sysmoon.harbour.core.GameCards
 import dev.sysmoon.harbour.core.HomeNav
+import dev.sysmoon.harbour.game.GameSettings
+import com.limelight.binding.input.ControllerHandler
 import dev.sysmoon.harbour.core.Idling
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.Row
@@ -125,6 +128,9 @@ class HomeActivity : Activity() {
     private lateinit var corner: Corner
     /** What has been put on, wherever it's playing. */
     private lateinit var viewer: Viewer
+    private val gaming by lazy { GameSettings(chooser, toast::say) { setUp(SetupActivity.GAMES) } }
+    /** Whose controller pressed OK, as they'll be player one. Not one of theirs if it was the remote. */
+    private var hand = -1
     private val tuning by lazy { LiveSettings(chooser, toast::say, { director.again() }) { setUp(SetupActivity.LIVE) } }
 
     private val nav = HomeNav(Hub.TABS.size, topCount = TopBar.COUNT)
@@ -150,6 +156,7 @@ class HomeActivity : Activity() {
             clock()
             viewer.tick()
             Hub.live.refresh()
+            Hub.games.refresh()
             // Left on the home screen all evening, the rows still keep up.
             if (++minutes % 10 == 0) Hub.silo.refresh()
             // It might be another day by now, too.
@@ -490,7 +497,7 @@ class HomeActivity : Activity() {
         when (e.keyCode) {
             in OK -> {
                 if (down) {
-                    if (e.repeatCount == 0) { held = false; pressing = true }
+                    if (e.repeatCount == 0) { held = false; pressing = true; hand = if (e.device?.let(ControllerHandler::isPad) == true) e.deviceId else -1 }
                     else if (!held && (e.isLongPress || e.eventTime - e.downTime >= 500)) { held = true; press(long = true) }
                 } else {
                     // Only a press that began here counts, not one let go after leaving another app.
@@ -502,7 +509,7 @@ class HomeActivity : Activity() {
             }
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
                 if (!down) return true
-                if (chooser.open) { if (chooser.kind == "pin" && allowed == null) whosWatching() else if (chooser.kind == "idle" || chooser.kind == LiveSettings.TOP) settings(at = chooser.kind) else if (!tuning.back(chooser.kind)) { chooser.close(); takeData(now = true) } }
+                if (chooser.open) { if (chooser.kind == "pin" && allowed == null) whosWatching() else if (chooser.kind == "idle" || chooser.kind == LiveSettings.TOP) settings(at = chooser.kind) else if (chooser.kind in GameSettings.MINE && fromSettings) settings(at = GameSettings.TOP) else if (!tuning.back(chooser.kind) && !gaming.back(chooser.kind)) { chooser.close(); takeData(now = true) } }
                 else if (page.open) page.close()
                 else if (details.open) { if (!details.back()) details.close() }
                 else if (ears.on) deafen()
@@ -628,6 +635,7 @@ class HomeActivity : Activity() {
             Choice("tv", "TV settings", "Picture, sound, network"),
             Choice("phone", "Set up from your phone", "Rooms, Silo, photos"),
             Choice(LiveSettings.TOP, "Live TV", tuning.line),
+            Choice(GameSettings.TOP, "Gaming PC", gaming.line),
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
             if (Hub.silo.ready) Choice("rewind", "After a pause, go back", Rewind.said(Hub.silo.player.rewind), turns = true) else null,
             if (Hub.silo.ready) Choice("lead", "Give the sound a head start", HeadStart.said(Hub.silo.player.lead), turns = true) else null,
@@ -645,7 +653,7 @@ class HomeActivity : Activity() {
     private fun turned(dir: Dir, first: Boolean): Boolean {
         val it = chooser.picked?.takeIf { c -> c.turns && (dir == Dir.LEFT || dir == Dir.RIGHT) } ?: return false
         val by = if (dir == Dir.LEFT) -1 else 1
-        if (first && !tuning.chose(chooser.kind, it, by)) if (chooser.kind == "idle") setIdle(it.id, by) else set(it.id, by)
+        if (first && !tuning.chose(chooser.kind, it, by) && !gaming.chose(chooser.kind, it, by)) if (chooser.kind == "idle") setIdle(it.id, by) else set(it.id, by)
         return true
     }
 
@@ -665,6 +673,7 @@ class HomeActivity : Activity() {
     private fun set(what: String, by: Int = 1) {
         if (what == "idle") return chooser.show("idle", "Backgrounds and screensaver", "Left and right change each one", Chooser.Shape.LIST, idling())
         if (what == LiveSettings.TOP) return tuning.open()
+        if (what == GameSettings.TOP) { fromSettings = true; return gaming.open() }
         if (what == "rewind") { Hub.silo.player.run { rewind = Idling.after(Rewind.ALL, rewind, by) }; return chooser.update(settingsNow()) }
         if (what == "lead") { Hub.silo.player.run { lead = Idling.after(HeadStart.ALL, lead, by) }; return chooser.update(settingsNow()) }
         if (what == "look") return Hub.updates.look(now = true) { ok ->
@@ -780,7 +789,7 @@ class HomeActivity : Activity() {
         asked++
         missing = emptyList()
         aired = emptyList(); earlier = emptyList(); stations = emptyList()
-        browse.start = Browse.start(live = Hub.LIVE !in Hub.gone, apps = Hub.APPS !in Hub.gone)
+        browse.start = Hub.gone.let { Browse.start(live = Hub.LIVE !in it, games = Hub.GAMES !in it, apps = Hub.APPS !in it) }
         browse.search(speech)
         showWay()
         Hub.wishes.refresh(now = true, ::showWay)
@@ -812,7 +821,8 @@ class HomeActivity : Activity() {
         val channels = if (Hub.LIVE in gone) emptyList() else Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL }.distinctBy { it.id to it.title }
         // A child finds the apps that were chosen for them, and not the rest of what's on the TV.
         val apps = if (Hub.APPS in gone) emptyList() else if (Hub.silo.young) Hub.cards(Hub.APPS).filter { it.kind == CardKind.APP } else Hub.apps.everything()
-        val here = Finding.here(text, channels + apps + if (Hub.APPS in gone) emptyList() else Hub.apps.inputs)
+        val games = if (Hub.GAMES in gone) emptyList() else Hub.cards(Hub.GAMES).filter { it.kind == CardKind.GAME }
+        val here = Finding.here(text, channels + games + apps + if (Hub.APPS in gone) emptyList() else Hub.apps.inputs)
         if (text.length < 2) return browse.show(here, "Another letter or two")
         var ready = false
         Hub.live.find(text, still = { mine == asked && browse.open }) { found ->
@@ -1035,7 +1045,7 @@ class HomeActivity : Activity() {
 
     private fun picked() {
         val choice = chooser.picked ?: return
-        if (viewer.chose(chooser.kind, choice.id) || tuning.chose(chooser.kind, choice)) return
+        if (viewer.chose(chooser.kind, choice.id) || tuning.chose(chooser.kind, choice) || gaming.chose(chooser.kind, choice)) return
         when (chooser.kind) {
             "grown" -> { pin = ""; chooser.askPin(choice) }
             "who" -> {
@@ -1048,6 +1058,12 @@ class HomeActivity : Activity() {
             "pin" -> digit(choice.id)
             "settings" -> set(choice.id)
             "idle" -> setIdle(choice.id)
+            "game" -> {
+                chooser.close()
+                takeData(now = true)
+                val card = game ?: return
+                when (choice.id) { "play" -> open(card); "close" -> closeGame(card); "looks" -> games() }
+            }
             "face" -> {
                 val app = facing ?: return
                 chooser.close()
@@ -1310,6 +1326,7 @@ class HomeActivity : Activity() {
         if (card.id == Library.SHELVES) return stacks.open(Wing.COLLECTIONS)
         if (card.id.startsWith(Library.MORE)) return stacks.open(Source.row(card.target, row()?.title.orEmpty()))
         if (card.kind == CardKind.COLLECTION) return lookInside(card)
+        if (card.id == GameCards.PC) return games()
         if (card.kind == CardKind.WISH) return wish(card)
         if (Hub.live.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) if (card.id == LAST) return lastWatched() else return watch(card)
         if (Hub.live.here) (LiveCards.list(card) ?: "".takeIf { card.id == LiveCards.GUIDE })?.let { return guide(it.ifEmpty { null }) }
@@ -1324,6 +1341,7 @@ class HomeActivity : Activity() {
         val ok = runCatching {
             when (card.kind) {
                 CardKind.TITLE -> film(card, checkNotNull(Hub.silo.profile), fresh, file)
+                CardKind.GAME -> play(card)
                 CardKind.INPUT -> startActivity(Inputs.open(card))
                 CardKind.COLLECTION, CardKind.WISH, CardKind.CHANNEL, CardKind.MATCH, CardKind.LINK -> Unit
                 CardKind.APP -> {
@@ -1407,6 +1425,36 @@ class HomeActivity : Activity() {
         for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
     }
 
+    /** A game. It takes a moment to start, and longer if the PC is asleep, so its name is up meanwhile. */
+    private fun play(card: Card) {
+        Hub.errand = true
+        startActivity(Hub.games.open(card, hand))
+        nav.held = card.id
+        curtain.title = card.title
+        curtain.logo = null
+        curtain.hold = false
+        curtain.who = null
+        curtain.face = null
+        curtain.show(listOfNotNull(Hub.games.behind(card)), null)
+        for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
+    }
+
+    /** The PC, and how its games look. */
+    private fun games() = grown { fromSettings = false; gaming.open() }
+    /** Whether that was from the settings, which is then where Back goes. */
+    private var fromSettings = false
+
+    /** The game whose list is open. */
+    private var game: Card? = null
+
+    private fun aboutGame(card: Card) {
+        game = card
+        val on = card.now.isNotEmpty()
+        chooser.show("game", card.title, card.meta, Chooser.Shape.LIST, listOfNotNull(Choice("play", if (on) "Go back to it" else "Play"), if (on) Choice("close", "Close it", "Anything not saved is lost") else null, Choice("looks", "How games look", "Picture, sound")))
+    }
+
+    private fun closeGame(card: Card) = Hub.games.close { ok -> toast.say(if (ok) "${card.title} is closed" else "${Hub.games.pc?.name ?: "The PC"} didn\u2019t close it") }
+
     private fun uncover() {
         curtain.away()
         for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) { v.animate().cancel(); v.alpha = 1f }
@@ -1420,6 +1468,7 @@ class HomeActivity : Activity() {
         // One that's leaving is quicker to keep from the short list than from its page.
         card.kind == CardKind.TITLE -> if (card.leaves != null && !Hub.silo.young) aboutTitle(card) else look(card)
         card.kind == CardKind.APP && !browse.open -> aboutApp(card)
+        card.kind == CardKind.GAME -> aboutGame(card)
         card.kind == CardKind.CHANNEL && !Hub.silo.young -> later(card)
         // Theirs is the short list, with the one thing in it they'd want: making it one of their channels.
         card.kind == CardKind.CHANNEL && !Hub.silo.locked && Hub.live.here -> viewer.about(card)
@@ -1450,6 +1499,7 @@ class HomeActivity : Activity() {
         browse.mark(Hub.leaving::mark)
         stacks.mark(Hub.leaving::mark)
         ticked()
+        gaming.redraw()
         draw()
         if (!resting && !chooser.open && !Hub.askWho) { Hub.updates.news()?.let(toast::say); if (!away) Hub.leaving.tell() }
         // Behind "Who's watching?" nothing is drawn, but whoever it is wants their cards when it clears. Last asked, first made.
@@ -1549,6 +1599,7 @@ class HomeActivity : Activity() {
 
     private fun empty(tab: Int): Card = when {
         tab == Hub.APPS -> Card("none", CardKind.LINK, "Finding your apps", "Apps")
+        tab == Hub.GAMES -> Card("none", CardKind.LINK, "Nothing here yet", "Games")
         !Hub.silo.ready -> Card("none", CardKind.LINK, "Connect Silo", "Set up", "Your films and shows appear here", "OK starts set-up")
         Hub.silo.locked && tab != Hub.LIVE -> Card("none", CardKind.LINK, "${Hub.silo.profile?.name}'s rows are locked", "Silo", "", "OK asks for the PIN")
         tab == Hub.CARRY_ON -> Card("none", CardKind.LINK, "Nothing to carry on with", "Silo", "Start something and it waits for you here")

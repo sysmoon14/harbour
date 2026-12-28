@@ -60,16 +60,27 @@ class NotPaired : IOException("Not paired")
 
 class WrongPin : IOException("Wrong PIN")
 
+/** What can be asked of a gaming PC once it knows this TV. [Sunshine] is what does it, and in a test something can stand in for it. */
+interface GameHost {
+    fun info(wait: Int = 3000): PcInfo
+    fun games(): List<PcGame>
+    fun poster(id: Int): ByteArray?
+    fun start(game: Int, running: Boolean, wish: HowToPlay, extra: String = ""): Agreed
+    fun quit()
+    fun pair(pin: String, name: String): GamingPc
+    fun hangUp()
+}
+
 /**
  * A gaming PC with Sunshine on it, which speaks the language NVIDIA's own streaming did. This is all of that but the stream:
  * what's there to play, starting and stopping it, and being let in to begin with. Everything here waits for the PC, so not on
  * the main thread.
  */
-class Sunshine(private val me: Passport, val pc: GamingPc) {
+class Sunshine(private val me: Passport, val pc: GamingPc) : GameHost {
     private val theirs = if (pc.paired) runCatching { Passport.cert(Base64.getDecoder().decode(pc.cert)) }.getOrNull() else null
     @Volatile private var open: Socket? = null
 
-    fun info(wait: Int = QUICK): PcInfo {
+    override fun info(wait: Int): PcInfo {
         if (theirs != null) try {
             return read(ask("serverinfo", wait = wait))
         } catch (e: PcSaysNo) {
@@ -79,15 +90,15 @@ class Sunshine(private val me: Passport, val pc: GamingPc) {
         return read(ask("serverinfo", secure = false, wait = wait))
     }
 
-    fun games(): List<PcGame> = tags(ask("applist"), "App").mapNotNull { app ->
+    override fun games(): List<PcGame> = tags(ask("applist"), "App").mapNotNull { app ->
         PcGame(tag(app, "ID")?.toIntOrNull() ?: return@mapNotNull null, tag(app, "AppTitle") ?: return@mapNotNull null, tag(app, "IsHdrSupported") == "1")
     }
 
     /** Its box, tall as they are in a shop. */
-    fun poster(id: Int): ByteArray? = runCatching { bytes("appasset", listOf("appid" to "$id", "AssetType" to "2", "AssetIdx" to "0")) }.getOrNull()?.takeIf { it.size > 8 }
+    override fun poster(id: Int): ByteArray? = runCatching { bytes("appasset", listOf("appid" to "$id", "AssetType" to "2", "AssetIdx" to "0")) }.getOrNull()?.takeIf { it.size > 8 }
 
     /** Starts [game], or goes back to it if [running]. [extra] is what the streaming half wants to add. */
-    fun start(game: Int, running: Boolean, wish: HowToPlay, extra: String = ""): Agreed {
+    override fun start(game: Int, running: Boolean, wish: HowToPlay, extra: String): Agreed {
         val key = random(16); val keyId = SecureRandom().nextInt()
         val pads = "${(1 shl wish.pads.coerceIn(0, 16)) - 1}"
         val answer = ask(if (running) "resume" else "launch", listOf(
@@ -99,7 +110,7 @@ class Sunshine(private val me: Passport, val pc: GamingPc) {
     }
 
     /** Closes whatever is running. It isn't always allowed to, and says it has all the same, so it's asked again. */
-    fun quit() {
+    override fun quit() {
         if (tag(ask("cancel", wait = SLOW), "cancel") == "0" || info().game != 0) throw PcSaysNo(599, "")
     }
 
@@ -107,7 +118,7 @@ class Sunshine(private val me: Passport, val pc: GamingPc) {
      * Pairs with it. The PC asks whoever is sitting there for [pin], and until they've typed it this waits. Both ends then prove
      * they know it without saying it, so nothing between them can pretend to be either.
      */
-    fun pair(pin: String, name: String): GamingPc {
+    override fun pair(pin: String, name: String): GamingPc {
         val salt = random(16)
         val key = sha(salt + pin.toByteArray()).copyOf(16)
         fun step(vararg more: Pair<String, String>, wait: Int = SLOW): String {
@@ -146,7 +157,7 @@ class Sunshine(private val me: Passport, val pc: GamingPc) {
     }
 
     /** Stops waiting for whatever it's waiting for. */
-    fun hangUp() { runCatching { open?.close() } }
+    override fun hangUp() { runCatching { open?.close() } }
 
     private fun read(x: String) = PcInfo(tag(x, "uniqueid").orEmpty(), tag(x, "hostname").orEmpty().ifEmpty { "PC" }, tag(x, "mac")?.takeIf { it.any { c -> c in "123456789abcdefABCDEF" } }.orEmpty(),
         tag(x, "PairStatus") == "1", tag(x, "currentgame")?.toIntOrNull()?.takeIf { tag(x, "state")?.endsWith("_SERVER_BUSY") == true } ?: 0,

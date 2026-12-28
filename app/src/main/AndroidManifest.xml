@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Ends a screensaver when a card is tapped. Harbour never keeps the TV awake with it. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Games: rumble in the controllers, and Wi-Fi that doesn't doze between one frame and the next. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -78,6 +80,18 @@
             android:screenOrientation="landscape"
             android:taskAffinity="dev.sysmoon.harbour.player"
             android:theme="@style/Harbour.Film" />
+        <!-- Games from a PC, on their own for the same reasons. -->
+        <activity
+            android:name=".game.GameActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|colorMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":game"
+            android:screenOrientation="landscape"
+            android:taskAffinity="dev.sysmoon.harbour.game"
+            android:theme="@style/Harbour.Film" />
+        <provider android:name=".game.Line" android:authorities="dev.sysmoon.harbour.game" android:exported="false" />
         <provider android:name=".play.Booth" android:authorities="dev.sysmoon.harbour.player" android:exported="false" />
 
         <!-- harbour://tvg/BBCOne.uk and the rest of what's in Called.kt. -->

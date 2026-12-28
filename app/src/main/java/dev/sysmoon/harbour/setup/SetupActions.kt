@@ -17,6 +17,7 @@ import dev.sysmoon.harbour.core.Dawn
 import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.Faces
 import dev.sysmoon.harbour.core.Fame
+import dev.sysmoon.harbour.core.GamingPc
 import dev.sysmoon.harbour.core.HeadStart
 import dev.sysmoon.harbour.core.House
 import dev.sysmoon.harbour.core.Idling
@@ -41,6 +42,8 @@ class SetupActions(private val closed: () -> Boolean) {
     @Volatile private var code: SiloLink.Code? = null
 
     private val live = LiveActions()
+    /** What the last look for a gaming PC turned up. */
+    @Volatile private var pcs = emptyList<GamingPc>()
 
     fun route(path: String, o: JSONObject): JSONObject {
         if (path == "/api/tv" || path.startsWith("/api/tv/")) return live.route(path.removePrefix("/api/tv"), o)
@@ -151,6 +154,16 @@ class SetupActions(private val closed: () -> Boolean) {
                 if (o.has("early")) Hub.prefs.edit().putBoolean("update.early", o.getBoolean("early")).apply()
                 Hub.main.post { Hub.updates.look(now = true) }
             }
+            // A gaming PC. The PIN is shown here as well as being asked for there, as this phone may well be where they type it.
+            "/api/games/find" -> {
+                val at = o.optString("address").trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
+                pcs = Hub.games.find(at)
+                check(pcs.isNotEmpty() || at.isEmpty()) { "nothing with Sunshine on it answered at $at" }
+            }
+            "/api/games/pair" -> checkNotNull(pcs.firstOrNull { it.id == o.getString("id") }) { "that PC isn't there any more" }.let { pc -> onMain { Hub.games.pair(pc) {} } }
+            "/api/games/stop" -> onMain { Hub.games.stop() }
+            "/api/games/forget" -> onMain { Hub.games.forget() }
+            "/api/games/child" -> onMain { Hub.games.forChild = o.getBoolean("on") }
             "/api/immich" -> return Hub.immich.connect(o.getString("url"), o.optString("key").trim())
             "/api/photos" -> {
                 Hub.immich.choose(o.getJSONArray("picks").let { a -> List(a.length()) { a.getString(it) } })
@@ -224,6 +237,8 @@ class SetupActions(private val closed: () -> Boolean) {
             .put("immich", JSONObject().put("url", Hub.immich.url).put("key", Hub.immich.connected).put("picks", JSONArray(Hub.immich.picks)).put("most", ImmichLink.MAX_PICKS)
                 .put("photos", scenes.count { it.kind == SceneKind.OWN }).put("note", Hub.prefs.getString("bg.note.OWN", ""))
                 .put("faces", Hub.silo.player.faces).put("mode", (Hub.prefs.getString("bg.idle", null) ?: Idle.OWN.name)).put("modes", JSONArray().apply { Idle.entries.forEach { put(JSONObject().put("id", it.name).put("label", it.label)) } }))
+            .put("games", Hub.games.run { JSONObject().put("name", pc?.name).put("known", known).put("awake", awake).put("count", games.size).put("pin", pin).put("to", pairing?.name).put("page", pairing?.let { "https://${it.address}:${it.port + 1}/pin" }).put("trouble", trouble).put("child", forChild)
+                .put("found", JSONArray(pcs.map { JSONObject().put("id", it.id).put("name", it.name).put("address", it.address) })) })
             .put("scryer", Hub.leaving.run { JSONObject().put("url", url).put("key", connected).put("heard", heard).put("count", count).put("found", inSilo).put("note", note) })
             .put("speed", JSONObject().put("count", Hub.presses.total).put("typical", Hub.presses.percentile(50).toDouble()).put("slow", Hub.presses.percentile(95).toDouble()))
             .put("live", JSONObject().put("on", Live.on).put("count", Live.starts.total).put("typical", Live.starts.percentile(50).toDouble()).put("slow", Live.starts.percentile(95).toDouble()).put("presses", JSONObject().put("count", Live.presses.total).put("typical", Live.presses.percentile(50).toDouble()).put("slow", Live.presses.percentile(95).toDouble())).put("note", Live.note)

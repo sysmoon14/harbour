@@ -74,6 +74,8 @@ class Art(context: Context) : Pictures {
                 null
             }
             CardKind.MATCH -> once(card.picture) { Drawn(versus(card), named = true) }
+            // The front of its box, which is on this TV already. Without one its name on a plain card does very well.
+            CardKind.GAME -> if (card.art.isEmpty()) null else once(card.picture) { File(card.art).let { f -> if (tall(f)) Drawn(poster(card, f, named = true), named = true) else Drawn(decode(f, W, H), named = false) } }
             // Lettering that wouldn't come this time may come the next, so without it a card isn't finished.
             else -> once(card.picture, keep = { it.named || card.logo.isEmpty() }) { title(card) }
         }
@@ -212,11 +214,7 @@ class Art(context: Context) : Pictures {
 
     /** Only a poster to go on: shown whole at one end, over a soft copy of itself, with the name beside it. */
     private fun poster(card: Card, file: File, named: Boolean): Bitmap {
-        val soft = decode(file, 64, 36, hardware = false).copy(Bitmap.Config.ARGB_8888, true)
-        val pixels = IntArray(64 * 36)
-        soft.getPixels(pixels, 0, 64, 0, 0, 64, 36)
-        Blur.soften(pixels, 64, 36, 3, .5f)
-        soft.setPixels(pixels, 0, 64, 0, 0, 64, 36)
+        val soft = soft(file, .5f)
         val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         c.drawBitmap(soft, null, RectF(0f, 0f, W.toFloat(), H.toFloat()), SMOOTH)
@@ -369,6 +367,19 @@ class Art(context: Context) : Pictures {
         private const val FACE = 224
         private val SMOOTH = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
+        /** A small one of all its colours and none of its lines. */
+        private fun soft(file: File, light: Float): Bitmap {
+            val b = decode(file, 64, 36, hardware = false).copy(Bitmap.Config.ARGB_8888, true)
+            val pixels = IntArray(64 * 36)
+            b.getPixels(pixels, 0, 64, 0, 0, 64, 36)
+            Blur.soften(pixels, 64, 36, 3, light)
+            b.setPixels(pixels, 0, 64, 0, 0, 64, 36)
+            return b
+        }
+
+        /** The front of a game's box, made into something for behind its name. */
+        fun behind(box: File): Bitmap = Bitmap.createScaledBitmap(soft(box, .6f), 960, 540, true)
+
         /** Graphics memory draws fastest. */
         private fun fast(b: Bitmap): Bitmap = b.copy(Bitmap.Config.HARDWARE, false) ?: b
 
@@ -516,14 +527,17 @@ class Apps(private val context: Context) {
         if (found.isEmpty()) restore() else publish()
     }
 
+    /** Named for where the row was when there were four tabs. It holds what's on every TV already. */
+    private val FILE = "row3.json"
+
     /** Last time's row, until the apps have been looked up. */
     fun restore() {
         val mine = who
-        Hub.restore(Hub.APPS, if (Hub.prefs.contains("apps.order$own")) file() else "row${Hub.APPS}.json") { found.isEmpty() && who == mine }
+        Hub.restore(Hub.APPS, if (Hub.prefs.contains("apps.order$own")) file() else FILE) { found.isEmpty() && who == mine }
     }
 
     private val own get() = if (who.isEmpty()) "" else ".$who"
-    private fun file() = if (who.isEmpty()) "row${Hub.APPS}.json" else "apps-${Integer.toHexString(who.hashCode())}-${who.filter(Char::isLetterOrDigit).take(24)}.json"
+    private fun file() = if (who.isEmpty()) FILE else "apps-${Integer.toHexString(who.hashCode())}-${who.filter(Char::isLetterOrDigit).take(24)}.json"
     /** Until someone changes theirs, it is the one everybody used to share. */
     private fun read(): AppRow {
         val theirs = own.isNotEmpty() && Hub.prefs.contains("apps.order$own")

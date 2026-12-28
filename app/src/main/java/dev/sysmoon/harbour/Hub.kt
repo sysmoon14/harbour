@@ -26,6 +26,7 @@ import dev.sysmoon.harbour.core.Timings
 import dev.sysmoon.harbour.link.Apps
 import dev.sysmoon.harbour.link.Art
 import dev.sysmoon.harbour.link.LiveLink
+import dev.sysmoon.harbour.link.GamesLink
 import dev.sysmoon.harbour.link.HouseLink
 import dev.sysmoon.harbour.link.IconPacks
 import dev.sysmoon.harbour.link.ImmichLink
@@ -60,8 +61,9 @@ object Hub {
     const val CARRY_ON = 0
     const val LIVE = 1
     const val LIBRARY = 2
-    const val APPS = 3
-    val TABS = listOf("Carry on", "Live TV", "Films & shows", "Apps")
+    const val GAMES = 3
+    const val APPS = 4
+    val TABS = listOf("Carry on", "Live TV", "Films & shows", "Games", "Apps")
 
     lateinit var app: Context private set
     lateinit var prefs: SharedPreferences private set
@@ -72,6 +74,7 @@ object Hub {
     lateinit var tags: TagLink private set
     lateinit var house: HouseLink private set
     lateinit var immich: ImmichLink private set
+    lateinit var games: GamesLink private set
     lateinit var apps: Apps private set
     lateinit var packs: IconPacks private set
     lateinit var art: Art private set
@@ -87,9 +90,9 @@ object Hub {
     val shelves = Array(TABS.size) { emptyList<Row>() }
     /** Silo's own, before it's said what is leaving. */
     private val plain = Array(TABS.size) { emptyList<Row>() }
-    private val others = setOf(LIVE, APPS)
-    /** Tabs the person watching doesn't have: everything but Silo, on a child's profile, if you've chosen that. Until a PIN is entered it could be anyone. */
-    val gone: Set<Int> get() = if (silo.young && prefs.getBoolean("child.only", false)) others else if (silo.locked && live.limited) setOf(LIVE) else emptySet()
+    private val others = setOf(LIVE, GAMES, APPS)
+    /** Tabs the person watching doesn't have: everything but Silo, on a child's profile, if you've chosen that. Until a PIN is entered it could be anyone. And there are games only with a PC to play them on. */
+    val gone: Set<Int> get() = if (silo.young && prefs.getBoolean("child.only", false)) others else setOfNotNull(LIVE.takeIf { silo.locked && live.limited }, GAMES.takeIf { !games.here })
     /**
      * A child is watching, or could be, as nobody has entered the PIN. So how the TV is set up is for somebody else, who has a profile of
      * their own to do it from. It's for anyone when there's no such profile, or when all of them need a PIN and Silo isn't there to check
@@ -147,6 +150,8 @@ object Hub {
     val pages: ExecutorService = pool(3, "pages", Process.THREAD_PRIORITY_DEFAULT)
     /** One more for the background store, so a long download never holds up a row. */
     val slow: ExecutorService = pool(1, "backdrops")
+    /** The gaming PC. Waking it takes a while, and shouldn't hold up asking it anything else. */
+    val gaming: ExecutorService = pool(2, "gaming", Process.THREAD_PRIORITY_DEFAULT)
     /** Finding pictures for behind a child's cards. */
     val scenery: ExecutorService = pool(1, "scenery")
     /** Reading one back: someone is looking at the screen. */
@@ -163,6 +168,7 @@ object Hub {
         tags = TagLink()
         house = HouseLink()
         immich = ImmichLink()
+        games = GamesLink(context)
         packs = IconPacks(context)
         apps = Apps(context)
         backdrops = Store(context, gate)
@@ -177,6 +183,7 @@ object Hub {
         // Last time's rows straight away; fresh ones replace them when they land.
         live.restore()
         apps.restore()
+        games.restore()
         silo.restore()
         leaving.restore()
         // Left on from last time.
@@ -241,6 +248,7 @@ object Hub {
         wishes.refresh()
         wishes.watch(soon = true)
         leaving.refresh()
+        games.refresh()
         tags.fill()
         updates.look()
     }

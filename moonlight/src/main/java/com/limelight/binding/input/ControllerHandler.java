@@ -495,9 +495,17 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     /** How many there are to play with, for the PC to know before the game begins. */
     public static int count() {
-        int count = 0;
-        for (int id : InputDevice.getDeviceIds()) if (isPad(InputDevice.getDevice(id))) count++;
-        return count;
+        return here().size();
+    }
+
+    /** What each controller that's connected calls itself. */
+    public static List<String> here() {
+        List<String> names = new ArrayList<>();
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice dev = InputDevice.getDevice(id);
+            if (isPad(dev)) names.add(dev.getName());
+        }
+        return names;
     }
 
     private void releaseControllerNumber(GenericControllerContext context) {

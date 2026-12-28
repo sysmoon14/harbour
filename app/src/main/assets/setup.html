@@ -34,6 +34,16 @@
 
 <a class="on" href="/live"><h2>Live TV</h2><span class="tag" id="t-live"></span></a>
 
+<details id="d-games"><summary><h2>Gaming PC</h2><span class="tag" id="t-games"></span></summary><div>
+<p>Play the games on a PC in the house, on this TV. The PC needs Sunshine on it, and to be awake while you set this up. After that Harbour wakes it.</p>
+<div id="g-have" hidden><p id="g-line"></p><label class="pick" id="g-child-l" hidden><input type="checkbox" id="g-child"><span>Show games on a child's profile</span></label><button id="g-none" class="plain" type="button">Forget this PC</button><h3>Use a different one</h3></div>
+<button id="g-find" class="plain" type="button">Look for PCs</button>
+<div id="g-found"></div>
+<form id="games"><label>Or type its address<input id="g-at" placeholder="192.168.1.20" autocapitalize="none" autocomplete="off" required></label><button>Find it</button><p class="err" role="alert"></p></form>
+<div id="g-pin" hidden><p id="g-ask"></p><div class="code" id="g-code"></div><p>In the Decky Sunshine panel on the PC, or <a id="g-link" target="_blank" rel="noopener">on Sunshine's own page</a>. Your browser will warn you about that page the first time, as Sunshine makes its own certificate.</p><button id="g-stop" class="plain" type="button">Stop</button></div>
+<p class="err" id="g-x" role="alert"></p>
+<h3>Controllers</h3><p>Pair them with the TV in its own settings, as many as you like. Everyone's is a player of their own, and more can join while a game is on. In a game, hold Guide or press Back on the remote for the menu.</p></div></details>
+
 <details id="d-cards"><summary><h2>Cards you tap</h2><span class="tag" id="t-cards"></span></summary><div>
 <p>With a card reader by this TV that Home Assistant knows about, a tap of a card plays a film or show, over whatever is on.</p>
 <label class="pick first"><input type="checkbox" id="play-cards"><span>Play cards on this TV</span></label>
@@ -101,7 +111,7 @@
 <div id="toast" role="status"></div></main>
 <script src="/page.js"></script>
 <script>
-let areas = [], items = [], mine = null, views = [], callers = [], spares = false;
+let none = '', areas = [], items = [], mine = null, views = [], callers = [], spares = false;
 const KIND = {light: 'Light', climate: 'Heating', water_heater: 'Hot water', cover: 'Door or blind', switch: 'Switch', fan: 'Fan', scene: 'Scene', script: 'Script', input_boolean: 'Toggle', binary_sensor: 'Sensor', sensor: 'Reading'};
 
 function show(s) {
@@ -145,6 +155,15 @@ function show(s) {
   if (!$('sc-url').value) $('sc-url').value = sc.url;
   $('sc-key').placeholder = sc.key ? 'Saved. Leave empty to keep it.' : ''; $('sc-none').hidden = !sc.key;
   $('sc').textContent = !sc.key ? '' : sc.note ? sc.note[0].toUpperCase() + sc.note.slice(1) + '.' : !sc.heard ? 'Asking Scryer what\u2019s leaving.' : !sc.count ? 'Scryer isn\u2019t about to delete anything.' : many(sc.count, 'title') + (sc.count === 1 ? ' is' : ' are') + ' leaving.' + (sc.found < 0 ? '' : sc.found === sc.count ? ' Silo has ' + (sc.count === 1 ? 'it' : 'them all') + '.' : ' Silo has ' + sc.found + ' of them for this profile. The rest are only in the list you get from the row\u2019s first card.');
+
+  const g = s.games, had = !!g.name;
+  tag('t-games', had && g.known, g.name, had ? 'Needs pairing again' : 'Not set up');
+  $('g-have').hidden = !had; $('g-line').textContent = !had ? '' : !g.known ? g.name + ' doesn\u2019t know this TV any more. Look for it below and pair them again.' : g.name + (g.awake === false ? ' is asleep.' : ' is ready.') + ' It has ' + many(g.count, 'game') + '.';
+  $('g-child-l').hidden = !s.silo.profiles.some(p => p.child); $('g-child').checked = g.child;
+  $('g-pin').hidden = !g.pin; $('g-found').hidden = $('g-find').hidden = $('games').hidden = !!g.pin;
+  if (g.pin) { $('g-code').textContent = g.pin; $('g-ask').textContent = 'Type this PIN into Sunshine on ' + g.to + ':'; $('g-link').href = g.page }
+  $('g-x').textContent = g.trouble || none;
+  $('g-found').replaceChildren(...g.found.map(p => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Pair'}); b.dataset.pc = p.id; b.setAttribute('aria-label', 'Pair with ' + p.name); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: p.name}), el('small', {textContent: p.address})), b) }));
 
   const packs = s.icons.packs, pack = packs.find(p => p.id === s.icons.pack);
   options($('pack'), [['', 'None: each app\u2019s own picture'], ...listed(packs)], s.icons.pack); $('pack').disabled = !packs.length;
@@ -285,9 +304,12 @@ async function shrink(file) {
   return file.type === 'image/jpeg' ? c.toDataURL('image/jpeg', .9) : c.toDataURL('image/png');
 }
 
+// The TV's own code for this comes straight to it.
+const straight = location.pathname === '/games';
 start('/api/state', async () => {
   follow('/api/state', () => 3000);
   apps().catch(() => { });
+  if (straight) { $('d-games').open = true; $('d-games').scrollIntoView(); return }
   // The way here from a new TV is a card that says Connect Silo.
   if (!state.silo.ready) $('d-silo').open = true; else if (!state.house.token) $('d-house').open = true;
   if (state.house.token) try { filled(await call('/api/house/look', {})) } catch (f) { $('house-x').textContent = why(f); $('d-house').open = true }
@@ -295,6 +317,11 @@ start('/api/state', async () => {
 
 form('house', async () => { const f = await call('/api/house', {url: $('ha-url').value, token: $('ha-token').value}); $('ha-token').value = ''; show(await call('/api/state')); filled(f); $('d-room').open = true });
 form('silo', async () => show(await call('/api/silo', {url: $('silo-url').value})));
+form('games', async () => { show(await call('/api/games/find', {address: $('g-at').value})); const one = state.games.found; if (one.length === 1) show(await call('/api/games/pair', {id: one[0].id})) });
+on('g-find', 'click', async e => { const b = e.target; b.disabled = true; b.textContent = 'Looking'; none = ''; try { const s = await call('/api/games/find', {}); if (!s.games.found.length) none = 'None found. It has to be awake, with Sunshine running, on the same network as the TV.'; show(s) } catch (f) { $('g-x').textContent = none = why(f) } b.disabled = false; b.textContent = 'Look for PCs' });
+on('g-found', 'click', e => { const id = e.target.dataset.pc; if (id) set('/api/games/pair', {id}) });
+on('g-stop', 'click', () => set('/api/games/stop', {}));
+on('g-none', 'click', () => { if (confirm('Forget this PC? Nothing on it changes.')) set('/api/games/forget', {}) });
 form('immich', async () => { const f = await call('/api/immich', {url: $('im-url').value, key: $('im-key').value}); $('im-key').value = ''; show(await call('/api/state')); picks(f) });
 form('tmdb', async () => { const k = $('tm-key').value.trim(); if (!k) return; const s = await call('/api/tmdb', {key: k}); $('tm-key').value = ''; show(s) });
 form('scryer', async () => { const s = await call('/api/scryer', {url: $('sc-url').value, key: $('sc-key').value}); $('sc-key').value = ''; $('sc-url').value = s.scryer.url; show(s) });
@@ -315,6 +342,7 @@ saves('cards-who', '/api/cards', e => ({who: e.value}));
 saves('cards-wait', '/api/cards', e => ({wait: +e.value}));
 saves('unless', '/api/cards', e => ({unless: e.value}));
 on('deck', 'click', e => { const id = e.target.dataset.card; if (id) set('/api/cards', {remove: id}) });
+saves('g-child', '/api/games/child', e => ({on: e.checked}));
 saves('sky', '/api/weather', e => ({entity: e.value}));
 saves('mode', '/api/backgrounds', e => ({mode: e.value}));
 saves('idle', '/api/idle', e => ({mode: e.value}));

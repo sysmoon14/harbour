@@ -14,6 +14,8 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
 import dev.sysmoon.harbour.core.Post
+import com.limelight.binding.input.ControllerHandler
+import dev.sysmoon.harbour.game.Line
 import dev.sysmoon.harbour.link.FrontDoor
 import dev.sysmoon.harbour.ui.Dock
 import dev.sysmoon.harbour.ui.Doorstep
@@ -50,6 +52,8 @@ class RemoteService : AccessibilityService() {
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
         if (e.keyCode != KeyEvent.KEYCODE_HOME) return false
+        // The TV makes Home of a controller's own button. In a game that button belongs to the game, and the remote still has one.
+        if (e.device?.let(ControllerHandler::isPad) == true && Line.guide(e.deviceId, e.action == KeyEvent.ACTION_DOWN)) return true
         when {
             e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 -> { holding = false; Hub.main.postDelayed(raise, HOLD_MS) }
             e.action == KeyEvent.ACTION_UP -> {

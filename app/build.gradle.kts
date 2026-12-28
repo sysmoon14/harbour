@@ -48,6 +48,8 @@ android {
         // Google's own copy of Maven Central, for the Android the tests run on: Central turns GitHub's machines away when they are busy.
         it.systemProperty("robolectric.dependency.repo.id", "maven-central-mirror")
         it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+        // Moonlight's native half, built for this machine: see testing/moonlight-here.sh.
+        System.getenv("MOONLIGHT")?.let { where -> it.jvmArgs("-Djava.library.path=$where") }
         it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
         // So a failure on GitHub says why in the log.
         it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

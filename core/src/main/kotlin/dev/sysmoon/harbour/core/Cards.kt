@@ -11,8 +11,8 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** A [COLLECTION] opens into its own titles rather than playing. A [WISH] is something Silo hasn't got. A [MATCH] is football. */
-enum class CardKind { TITLE, CHANNEL, APP, LINK, COLLECTION, INPUT, WISH, MATCH }
+/** A [COLLECTION] opens into its own titles rather than playing. A [WISH] is something Silo hasn't got. A [MATCH] is football. A [GAME] is on a PC: see [GameCards]. */
+enum class CardKind { TITLE, CHANNEL, APP, LINK, COLLECTION, INPUT, WISH, MATCH, GAME }
 
 /** What a card has in its corner: it could be asked for, it has been, or a reminder is set. */
 enum class Sign { NONE, WANT, ASKED, BELL }

@@ -246,6 +246,9 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         private const val TALL = 84f
         private const val START = "Films and shows on Silo"
         /** What a search looks through, for whoever is watching. */
-        fun start(live: Boolean, apps: Boolean) = START + if (live && apps) ", your channels and your apps" else if (live) " and your channels" else if (apps) " and your apps" else ""
+        fun start(live: Boolean, games: Boolean, apps: Boolean): String {
+            val also = listOfNotNull("your channels".takeIf { live }, "your games".takeIf { games }, "your apps".takeIf { apps })
+            return START + if (also.isEmpty()) "" else also.dropLast(1).joinToString("") { ", $it" } + " and " + also.last()
+        }
     }
 }

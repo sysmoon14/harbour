@@ -87,6 +87,7 @@ class SetupActivity : Activity() {
         /** Which of the phone's pages the code goes to. */
         const val PAGE = "page"
         const val LIVE = "live"
+        const val GAMES = "games"
         /** Tests are on whatever network they're on. */
         internal var where: () -> String? = SetupPage::address
     }

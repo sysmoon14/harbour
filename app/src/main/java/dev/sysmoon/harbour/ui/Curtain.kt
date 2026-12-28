@@ -37,6 +37,9 @@ class Curtain(context: Context) : Layer(context) {
     /** Something is still on its way. */
     var busy = true
         set(v) { if (field != v) { field = v; invalidate() } }
+    /** What's happening, under the line that says something is. */
+    var line = ""
+        set(v) { if (field != v) { field = v; invalidate() } }
     var up = false
         private set
     /** The picture has come, or there turned out not to be one. */
@@ -52,6 +55,7 @@ class Curtain(context: Context) : Layer(context) {
     private val there = Glide(this, 0f, 180, fades = true)
 
     private val name = Kit.text(Kit.display, 96f, Kit.TEXT, -1.5f).apply { textAlign = Paint.Align.CENTER }
+    private val quiet = Kit.text(Kit.strong, 30f, 0xFFD5DDE6.toInt()).apply { textAlign = Paint.Align.CENTER }
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
     private val dim = Paint()
     private val track = Kit.fill(0x40FFFFFF)
@@ -125,7 +129,7 @@ class Curtain(context: Context) : Layer(context) {
         // Nothing needs dimming where there's nothing.
         if (b != null || t < 1f) { dim.color = 0xFF04080F.toInt(); dim.alpha = (DIM * a * (if (solid && b != null) t else 1f)).toInt(); c.drawRect(0f, 0f, 1920f, 1080f, dim) }
         if (bare) return
-        val all = if (a < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 700f, (255 * a).toInt()) else c.save()
+        val all = if (a < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 730f, (255 * a).toInt()) else c.save()
         val l = logo
         if (l != null) {
             val by = minOf(760f / l.width, 200f / l.height, 1.15f)
@@ -134,6 +138,7 @@ class Curtain(context: Context) : Layer(context) {
             c.drawBitmap(l, null, box, smooth)
         } else if (!hold) c.drawText(Kit.cut(title, name, 1600f), 960f, MIDDLE + 34f, name)
         if (busy) going(c)
+        if (line.isNotEmpty()) c.drawText(Kit.cut(line, quiet, 1400f), 960f, 712f, quiet)
         who?.let { badge.draw(c, it, face, !hold || it.picture.isEmpty()) }
         c.restoreToCount(all)
     }
