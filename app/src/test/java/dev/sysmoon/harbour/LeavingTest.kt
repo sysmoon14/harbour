@@ -297,15 +297,16 @@ class LeavingTest {
 
     @Test fun `the row is last until something is close, and never moves while they're on it`() {
         titles = titles.map { Title(it.id, it.name, if (it.days == 8L) 3 else it.days, it.source, it.number, it.show) }
-        val order = { Hub.shelves[Hub.LIBRARY].map { it.title } }; val nav = { its<dev.sysmoon.harbour.core.HomeNav>(a, "nav") }; val on = { Hub.shelves[Hub.LIBRARY][nav().shelf].title }
+        val order = { Hub.shelves[Hub.LIBRARY].map { it.title } }; val nav = { its<dev.sysmoon.harbour.core.HomeNav>(a, "nav") }; val on = { its<Array<List<dev.sysmoon.harbour.core.Row>>>(a, "shown")[Hub.LIBRARY][nav().shelf].title }
         val near = listOf("Recently added", "Leaving soon", "Drama"); val far = listOf("Recently added", "Drama", "Leaving soon")
         home(); assertEquals(near, order()); onto(Hub.LIBRARY); key(down); assertEquals("Leaving soon", on())
         titles.filter { it.days == 3L }.forEach { Hub.leaving.keep(it.id, true) {} }
         until("they're all kept") { titles.count { "keep" in it.tags } == 9 }; rest(65_000); assertEquals("not from under them", near, order())
-        key(down); assertEquals("Drama", on()); until("out of the way") { order() == far }; rest(); assertEquals("they're where they were", "Drama", on())
-        Hub.leaving.keep("t-2", false) {}; until("one is going after all") { order() == near }; rest(); assertEquals("Drama", on())
+        // It's put right the moment they've left it. The screen waits until they've stopped pressing.
+        key(down); Hub.dress(); assertEquals(far, order()); assertEquals("Drama", on()); rest(1_000); assertEquals("they're where they were", "Drama", on())
+        Hub.leaving.keep("t-2", false) {}; until("one is going after all") { order() == near }; rest(1_000); assertEquals("Drama", on())
         // The rest of them have longer than that.
-        Hub.leaving.keep("t-2", true) {}; until("and not") { order() == far }; key(down); assertEquals("Leaving soon", on())
+        Hub.leaving.keep("t-2", true) {}; until("and not") { order() == far }; rest(1_000); key(down); assertEquals("Leaving soon", on())
     }
 
     @Test fun `in search, and on its own page`() {
