@@ -28,15 +28,13 @@ import dev.sysmoon.harbour.tv.home.home
 import dev.sysmoon.harbour.tv.home.keep
 import dev.sysmoon.harbour.tv.home.known
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Live TV in Home Assistant: what's on, as things to see there, and buttons that change it. Off until it's told where Home Assistant's
- * broker is, and then the same TV there that Ferry made, if it did. What Harbour hears from Home Assistant is another matter: see [HouseLink].
+ * broker is. What Harbour hears from Home Assistant is another matter: see [HouseLink].
  */
 class HomeControls(private val context: Context, private val tv: Tv, private val scope: CoroutineScope) : Self, Hands {
     private val net = context.getSystemService(ConnectivityManager::class.java)
@@ -60,8 +58,6 @@ class HomeControls(private val context: Context, private val tv: Tv, private val
     override suspend fun kept() = tv.known()
     override suspend fun keep(me: Known) = tv.keep(me)
     override val name get() = Follow.name
-    override val was get() = Hub.prefs.getString(WAS, null)
-    override suspend fun alone() = withContext(Dispatchers.IO) { !Ferry.installed || Ferry.hush() }
 
     // What there is to say.
 
@@ -94,8 +90,6 @@ class HomeControls(private val context: Context, private val tv: Tv, private val
     }
 
     companion object {
-        /** What Ferry called this TV. */
-        const val WAS = "live.was"
         /** With nothing on, these put on what was on last. */
         private val OPENS = setOf("up", "down", "previous_channel")
         private val FELL = setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR, ApplicationExitInfo.REASON_LOW_MEMORY)

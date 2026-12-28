@@ -15,7 +15,7 @@ class Caller : Activity() {
         finish()
     }
 
-    /** The other way Ferry could be asked, from a command line. */
+    /** The other way of asking that Ferry had, from a command line. */
     private fun played(i: Intent): Called {
         val said = i.getStringExtra("channel_id")?.let { if (i.getBooleanExtra("exact", false)) "id:=$it" else "id:$it" } ?: i.getStringExtra("tvg_id")?.let { "tvg:$it" } ?: i.getStringExtra("name")?.let { "name:$it" }
             ?: i.getIntExtra("number", 0).takeIf { it > 0 }?.let { "number:$it" }

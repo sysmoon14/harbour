@@ -22,7 +22,6 @@ import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Station
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.tv.Feed
-import dev.sysmoon.harbour.tv.Adopted
 import dev.sysmoon.harbour.tv.OnNow
 import dev.sysmoon.harbour.tv.OnScreen
 import dev.sysmoon.harbour.tv.clubs
@@ -45,8 +44,6 @@ import dev.sysmoon.harbour.tv.play.PlaybackState
 import dev.sysmoon.harbour.tv.Tv
 import dev.sysmoon.harbour.tv.playlistsAsTheyChange
 import dev.sysmoon.harbour.tv.playlists
-import dev.sysmoon.harbour.tv.adopt
-import dev.sysmoon.harbour.tv.bring
 import dev.sysmoon.harbour.tv.categories
 import dev.sysmoon.harbour.tv.feeds
 import dev.sysmoon.harbour.tv.hide
@@ -74,9 +71,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -168,8 +163,6 @@ enum class Stage {
     STARTING,
     /** There's nothing set up. */
     EMPTY,
-    /** What was set up in Ferry is on its way here. */
-    MOVING,
     /** There are playlists, and none of their channels has come yet. */
     LOADING,
     READY,
@@ -186,10 +179,6 @@ class OwnTv(private val context: Context) : Telly {
         private set
     /** There are channels here to watch. */
     val ready get() = stage == Stage.READY
-    /** What's holding it up, if something is. */
-    @Volatile var note = ""
-        private set
-    @Volatile private var moving = false
 
     /** On the main thread, and returns at once. */
     fun start() {
@@ -204,10 +193,8 @@ class OwnTv(private val context: Context) : Telly {
             // Something about the channels or the guide is different, whoever asked for it.
             launch { t.worked.collect { Hub.main.post { Hub.live.changed() } } }
             launch { t.playlistsAsTheyChange().collect(::look) }
-            launch { moveIn(t) }
             controls = HomeControls(context, t, this).also { it.start() }
             launch { onNow.follow(t.playing) }
-            runCatching { FrontDoor.standIn(context) }.onFailure { Log.w("Harbour", "Ferry's addresses", it) }
             Follow.keep(this, t, busy)
         }
     }
@@ -222,7 +209,6 @@ class OwnTv(private val context: Context) : Telly {
     private fun look(sources: List<SourceEntity>) {
         val next = when {
             sources.any { it.channelCount > 0 } -> Stage.READY
-            moving -> Stage.MOVING
             sources.isEmpty() -> Stage.EMPTY
             else -> Stage.LOADING
         }
@@ -230,41 +216,6 @@ class OwnTv(private val context: Context) : Telly {
         stage = next
         Hub.main.post { Hub.live.changed() }
     }
-
-    /** What was set up in Ferry, the first time there's a Harbour that doesn't need it. After that this is where it's changed. */
-    private suspend fun moveIn(t: Tv) {
-        if (Hub.prefs.getBoolean(MOVED, false) || !Ferry.paired) return
-        while (t.playlists().isEmpty() && !Hub.prefs.getBoolean(MOVED, false)) {
-            try { bring(); return } catch (e: Exception) {
-                currentCoroutineContext().ensureActive()
-                Log.w("Harbour", "Bringing channels across: ${e.message}")
-                note = "Ferry isn\u2019t answering"
-            }
-            // It may still be waking up with the TV.
-            delay(30_000)
-        }
-        Hub.prefs.edit().putBoolean(MOVED, true).apply()
-    }
-
-    /** Has everything here as it is in Ferry. What was here before can be had back. */
-    suspend fun bring(): Adopted {
-        val t = made.await()
-        moving = true
-        note = ""
-        look(t.playlists())
-        val done = try { t.adopt(Ferry.setup().also { Hub.prefs.edit().putString(HomeControls.WAS, it.from).apply() }).also { Hub.prefs.edit().putBoolean(MOVED, true).putString(WITH, Ferry.following()).apply() } } finally { moving = false; look(t.playlists()) }
-        // They're about channels, which take a few seconds to come.
-        scope.launch {
-            var tries = 0
-            while (!t.ready() && tries++ < 300) delay(1_000)
-            runCatching { val told = Ferry.reminders(); t.bring(told); Hub.prefs.edit().putStringSet(BELLS, told.map { it.match ?: "${it.channel}@${it.start}" }.toSet()).apply() }
-                .onSuccess { Hub.main.post { Hub.live.changed() } }.onFailure { Log.w("Harbour", "Ferry's reminders: ${it.message}") }
-        }
-        return done
-    }
-
-    /** Set in Ferry, and brought here, so Ferry saying it too is one time too many. */
-    fun brought(b: LiveCards.Bell) = b.key in Hub.prefs.getStringSet(BELLS, null).orEmpty()
 
     /** Someone is watching something, here or in any other app, or has just pressed a button, so the guide can wait. */
     private val busy: Flow<Boolean> = flow {
@@ -391,10 +342,6 @@ class OwnTv(private val context: Context) : Telly {
     companion object {
         /** Tests that have no use for it leave it that way. */
         @Volatile var asleep = false
-        private const val MOVED = "live.moved"
-        private const val BELLS = "live.bells"
-        /** Who this TV's Ferry was kept in step with, as that isn't something that can be brought across. */
-        const val WITH = "live.with"
         /** Rows on the home screen, and channels in each. The guide has the rest. */
         private const val ROWS = 16
         private const val EACH = 16

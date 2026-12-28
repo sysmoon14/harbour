@@ -213,8 +213,6 @@ Harbour looks at Home Assistant's history to tell a card that turned the TV on f
 
 Harbour plays your channels itself, from an M3U playlist or an Xtream login, and BBC iPlayer's live channels if you add them. Press OK on **Set up live TV** and point your phone at the code. Everything about it is on that page, and changes show on the TV straight away.
 
-If Ferry is already on the TV and paired, Harbour brings everything across from it once, and Ferry can then be uninstalled.
-
 ### On the home screen
 
 * Your channels come first, with their badges, what's on, how far through it is and what's next. Hold OK on one for what's on later, and OK on a programme there sets a reminder.
@@ -260,13 +258,13 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 
 ### Two TVs
 
-Set one to follow the other, under **Another TV** on the live TV page. It then takes the other's playlists, channels, order and groups, and any change to them, every quarter of an hour. **Backup** saves all of it to a file. Files saved from Ferry work too.
+Set one to follow the other, under **Another TV** on the live TV page. It then takes the other's playlists, channels, order and groups, and any change to them, every quarter of an hour. **Backup** saves all of it to a file.
 
 ### In Home Assistant
 
-Turn on **Show live TV in Home Assistant** on the live TV page, with the address of your MQTT broker. The TV then appears there by itself, with what's on, what's next, your channels as a list, the sleep timer, the next match and reminder, how good the picture is, and buttons for changing channel, pausing and stopping. If Ferry was connected before, everything keeps its name and its history, and Ferry's own connection is turned off.
+Turn on **Show live TV in Home Assistant** on the live TV page, with the address of your MQTT broker. The TV then appears there by itself, with what's on, what's next, your channels as a list, the sleep timer, the next match and reminder, how good the picture is, and buttons for changing channel, pausing and stopping.
 
-The topics begin with whatever is under **Topics**, `harbour` unless you brought them from Ferry, and then the TV's own ID. Send a channel's name, number, `tvg:<guide ID>` or `id:<channel ID>` to `<base>/<id>/cmd/play` to put it on.
+The topics begin with whatever is under **Topics**, `harbour` unless you change it, and then the TV's own ID. Send a channel's name, number, `tvg:<guide ID>` or `id:<channel ID>` to `<base>/<id>/cmd/play` to put it on.
 
 ### Links
 
@@ -287,7 +285,7 @@ harbour://football          the football, or with /<id> one match
 adb shell am start -a android.intent.action.VIEW -d "harbour://tvg/BBCOne.uk"
 ```
 
-Ferry's `ferry://` links do the same once Ferry isn't installed.
+Links that begin `ferry://` do the same. Live TV used to be an app of its own by that name.
 
 ## Your apps
 

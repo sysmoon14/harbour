@@ -21,7 +21,7 @@ import java.security.MessageDigest
 
 /**
  * Everything set up for live TV: playlists, options, the Sky layout, which groups are used, My teams, and each channel's star, place,
- * and picked stream. The guide isn't in it, as each TV downloads its own. It's the same file Ferry made, so its backups still work.
+ * and picked stream. The guide isn't in it, as each TV downloads its own. The first word in it is from when this was an app called Ferry, and says which version of the file it is.
  */
 @Serializable
 data class LiveSetup(
@@ -157,7 +157,7 @@ object Backup {
         val mqtt = e.settings.mqtt
         if (mqtt != null && (mqtt.username.isNotEmpty() || mqtt.password.isNotEmpty())) leftOut += "MQTT username and password"
         return e.copy(
-            // A version that an older Ferry doesn't know. It would take a source without its link for a different one, and delete its own.
+            // A version of its own, which anything too old to know it turns down. That would take a source without its link for a different one, and delete its own.
             ferryExport = LOGINS_LEFT_OUT,
             includesPasswords = false,
             sources = sources,

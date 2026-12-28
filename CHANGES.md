@@ -1,5 +1,10 @@
 # Changes
 
+## Next: Moved in
+
+- Harbour no longer looks for the Ferry app or brings anything across from it, as every TV that had it has moved. Its part of the live TV page has gone.
+- What came from Ferry stays as it is: your channels and reminders, everything in Home Assistant with its name and history, and `ferry://` links. Backups work as before, and so do old ones.
+
 ## 0.17.2: A head start for every film
 
 - **Give the sound a head start** now works with Dolby TrueHD and DTS, which is what most films copied from a Blu-ray have, with or without Atmos. Before, they started straight away whatever it was set to, and the first words could be missed.

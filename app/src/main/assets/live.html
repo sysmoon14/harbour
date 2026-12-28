@@ -11,8 +11,6 @@
 <form id="lock" hidden><p>Scan the code on the TV to come straight in, or enter the PIN next to it.</p><label>PIN<input id="pin" inputmode="numeric" autocomplete="off" maxlength="4" required></label><button>Continue</button><p class="err" role="alert"></p></form>
 <div id="all" hidden>
 <p id="how"></p>
-<div id="moving" class="first-time" hidden><h2>Bring everything from Ferry</h2><p id="ferry-say"></p>
-<form id="ferry"><label id="ferry-pin-l">PIN from Ferry&#8217;s settings screen<input id="ferry-pin" inputmode="numeric" autocomplete="off"></label><button>Bring it across</button><p class="err" role="alert"></p></form></div>
 
 <details id="d-lists"><summary><h2>Playlists</h2><span class="tag" id="t-lists"></span></summary><div>
 <div id="lists"></div>
@@ -103,7 +101,7 @@
 <label class="pick first"><input type="checkbox" id="logins"><span>Put my provider logins in it</span></label>
 <p>Without them, you type them in again after putting it back. With them, keep the file somewhere safe: anyone who has it can use your account.</p>
 <button id="backup" type="button">Save a backup to this phone</button>
-<h3>Put one back</h3><p>Everything set up for live TV on this TV becomes as it is in the backup. One saved from Ferry works too.</p>
+<h3>Put one back</h3><p>Everything set up for live TV on this TV becomes as it is in the backup.</p>
 <label class="button plain" style="display:block;text-align:center" for="restore">Choose a backup</label><input id="restore" type="file" accept=".json,application/json" hidden>
 <p class="err" id="restore-x" role="alert"></p>
 <div id="undone" hidden><h3>Go back</h3><p id="undo-note"></p><button id="undo" class="plain" type="button">Put it back as it was</button></div></div></details>
@@ -129,11 +127,6 @@ function show(s) {
   $('title').textContent = 'Live TV on ' + s.tv;
   const ready = s.stage === 'READY', none = !s.sources.length, led = s.follow.name;
   $('how').textContent = led ? 'This TV follows ' + led + ', so change things there. What you change here lasts until something changes on ' + led + '.' : none ? 'Add a playlist and your channels appear on the TV within a minute or so.' : 'Changes are saved as you make them and show on the TV straight away.';
-
-  const f = s.ferry;
-  $('moving').hidden = !(f.here && none || s.stage === 'MOVING');
-  $('ferry-say').textContent = s.stage === 'MOVING' ? 'Your channels are on their way across.' : (s.note ? s.note + '. Open it on this TV and try again. ' : '') + 'Your playlists, channels, favourites and reminders are in the Ferry app on this TV. Harbour can take all of it over, and then you can remove Ferry.';
-  $('ferry').hidden = s.stage === 'MOVING'; $('ferry-pin-l').hidden = f.paired; $('ferry-pin').required = !f.paired;
 
   const total = s.sources.reduce((a, x) => a + x.count, 0), wrong = s.sources.some(x => x.error || x.needs);
   tag('t-lists', !none && !wrong, many(s.sources.length, 'playlist'), none ? 'None yet' : 'Needs a look');
@@ -192,7 +185,6 @@ function show(s) {
   tag('t-follow', !!led || w.followers.length > 0, led ? 'Follows ' + led : 'Followed by ' + w.followers.map(x => x.name).join(', '), '');
   $('following').hidden = !led; $('follow').hidden = !!led;
   $('following-note').textContent = led ? 'Following ' + led + '. ' + (w.trouble ? w.trouble + '.' : w.at ? 'Last looked ' + at(w.at) + '.' : '') : '';
-  if (!led && f.with && !$('follow-url').value) $('follow-url').placeholder = 'The address on ' + f.with;
   fill('followers', w.followers, () => w.followers.length ? [el('h3', {textContent: 'TVs that follow this one'}), ...w.followers.map(x => item(x.name, [], button('Stop', 'Stop ' + x.name + ' following this TV', async () => show(await call('/api/tv/followers', {remove: x.id})))))] : []);
   $('undone').hidden = !s.undo;
   if (s.undo) $('undo-note').textContent = 'What was here before ' + at(s.undo.at) + ' has been kept.';
@@ -332,7 +324,6 @@ on('raw-list', 'change', async e => { $('raw-q').value = ''; if (e.target.value)
 form('follow', async () => { show(await call('/api/tv/follow', {url: $('follow-url').value, pin: $('follow-pin').value})); $('follow-pin').value = ''; toast('This TV follows ' + state.follow.name) });
 on('follow-now', 'click', async () => { try { show(await call('/api/tv/follow', {now: true})) } catch (f) { toast(why(f), true) } });
 on('follow-stop', 'click', async () => { try { show(await call('/api/tv/follow', {stop: true})); toast('Everything stays as it is now') } catch (f) { toast(why(f), true) } });
-form('ferry', async () => did(await call('/api/tv/ferry', state.ferry.paired ? {} : {pin: $('ferry-pin').value})));
 function did(s) { show(s); if (s.did) { toast(s.did); $('how').textContent = s.did } }
 const broker = () => ({on: $('h-on').checked, host: $('h-host').value, port: +$('h-port').value, username: $('h-user').value, password: $('h-pass').value, tls: $('h-tls').checked, prefix: $('h-prefix').value, base: $('h-base').value});
 form('home', async () => { drawn.home = null; document.activeElement?.blur(); show(await call('/api/tv/home', broker())); toast('Saved') });

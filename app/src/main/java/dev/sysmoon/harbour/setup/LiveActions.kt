@@ -3,12 +3,9 @@ package dev.sysmoon.harbour.setup
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.bg.Live
 import dev.sysmoon.harbour.core.LiveCards
-import dev.sysmoon.harbour.link.Ferry
 import dev.sysmoon.harbour.link.Follow
 import dev.sysmoon.harbour.link.FrontDoor
-import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.OwnTv
-import dev.sysmoon.harbour.link.Stage
 import dev.sysmoon.harbour.tv.Adopted
 import dev.sysmoon.harbour.tv.Backup
 import dev.sysmoon.harbour.tv.GuideJobs
@@ -76,17 +73,9 @@ class LiveActions {
         when (path) {
             // Asked by another TV, and not by a phone.
             "/meet" -> JSONObject().put("token", Follow.welcome(o.getString("name"))).put("name", Follow.name).put("playlists", own.ask { playlists().size })
-            "/ferry" -> {
-                if (o.has("pin")) Ferry.pair(o.getString("pin").trim())
-                done(own.ask { own.bring() })
-            }
             else -> own.ask { act(path, o) }
         }
-    } catch (e: HttpFailure) {
-        throw Said(if (path == "/ferry" && e.code in 401..403) "That isn\u2019t the PIN on Ferry\u2019s settings screen" else e.message.orEmpty())
-    } catch (e: java.io.IOException) {
-        throw Said(if (path == "/ferry") "Ferry isn\u2019t answering. Open it on this TV, and try again." else e.message.orEmpty())
-    } catch (e: IllegalArgumentException) { throw Said(tell(e)) } catch (e: IllegalStateException) { throw Said(tell(e)) }
+    } catch (e: java.io.IOException) { throw Said(e.message.orEmpty()) } catch (e: IllegalArgumentException) { throw Said(tell(e)) } catch (e: IllegalStateException) { throw Said(tell(e)) }
 
     private fun tell(e: Exception) = e.message.orEmpty().ifEmpty { "That didn\u2019t work" }.replaceFirstChar { it.uppercase() }
 
@@ -172,7 +161,7 @@ class LiveActions {
         val user = o.optString("username", was.username).trim()
         return MqttConfig(on, host, port, user, o.optString("password").ifEmpty { if (user.isNotEmpty() && host == was.host) was.password else "" }, topic("prefix", was.discoveryPrefix), topic("base", base(was)), o.optBoolean("tls", was.tls))
     }
-    /** Ferry's topics begin with its own name, and whatever listens to those still can. */
+    /** A new one's topics begin with Harbour's name. One that came from Ferry has Ferry's, and whatever listens to those still can. */
     private fun base(c: MqttConfig) = if (c.host.isEmpty()) "harbour" else c.baseTopic
 
     private suspend fun Tv.homeState() = home().let { c ->
@@ -204,8 +193,8 @@ class LiveActions {
         val before = before()
         val chosen = settings.competitions()
         return JSONObject()
-            .put("tv", Follow.name).put("stage", own.stage.name).put("note", own.note)
-            .put("busy", !now.none || own.stage == Stage.MOVING)
+            .put("tv", Follow.name).put("stage", own.stage.name)
+            .put("busy", !now.none)
             .put("sources", JSONArray(playlists().map { s ->
                 JSONObject().put("id", s.id).put("name", s.name).put("type", s.type.name).shown("url", "kept", s.url).put("username", s.username).put("password", !s.password.isNullOrEmpty()).shown("epgUrl", "epgKept", s.epgUrl).put("hours", s.refreshHours)
                     .put("at", s.lastRefreshed).put("error", s.lastError).put("count", s.channelCount).put("needs", s.needsLogin).put("busy", s.id in now.sources || s.id in now.guides).put("waiting", s.id in next.sources || s.id in next.guides)
@@ -225,7 +214,6 @@ class LiveActions {
             .put("home", homeState())
             .put("undo", before?.let { JSONObject().put("at", it.at).put("from", it.from) })
             .put("follow", JSONObject().put("name", Follow.leader).put("url", Follow.url).put("at", Follow.at).put("trouble", Follow.trouble).put("followers", JSONArray(Follow.followers.map { JSONObject().put("id", it.id).put("name", it.name) })))
-            .put("ferry", JSONObject().put("here", Ferry.installed).put("paired", Ferry.paired).put("with", Hub.prefs.getString(OwnTv.WITH, "")))
     }
 
     private companion object {

@@ -560,20 +560,19 @@ class AskingTest {
         val soon = System.currentTimeMillis() + 118_000
         fun ring() { due += JSONObject().put("channelId", "one").put("channel", "Sport One").put("title", "City v Rovers").put("start", soon).put("stop", soon + 7_200_000) }
         // Nothing to show it with, so it is kept.
-        ring(); LiveLink.Due().onReceive(a0(), Intent()); Thread.sleep(200); looper.idle(); assertEquals(1, due.size)
+        ring(); Hub.live.take(); Thread.sleep(200); looper.idle(); assertEquals(1, due.size)
         home(); until("shown on the home screen") { find(Doorstep::class.java).notice != null }
         find(Doorstep::class.java).notice!!.let { assertEquals("City v Rovers", it.title); assertEquals("In 2 minutes on Sport One", it.message); assertEquals("live://channel/one", it.opens) }
         assertTrue(due.isEmpty()); shot("b4-due-home")
         looper.idleFor(Duration.ofSeconds(31)); assertNull("it goes by itself", find(Doorstep::class.java).notice)
         // Over anything, by the service that sees the Home button.
         val said = ArrayList<Post>(); Hub.overlay = { said += it }
-        ring(); LiveLink.Due().onReceive(a0(), Intent()); until("said") { said.size == 1 }
+        ring(); Hub.live.take(); until("said") { said.size == 1 }
         // A child is told it's nearly time, but can't be taken there.
         Hub.silo.choose("kid"); until("the child") { Hub.silo.young }
-        ring(); LiveLink.Due().onReceive(a0(), Intent()); until("said again") { said.size == 2 }
+        ring(); Hub.live.take(); until("said again") { said.size == 2 }
         assertEquals(listOf("live://channel/one", ""), said.map { (it as Post.Say).notice.opens })
     }
-    private fun a0() = Hub.app
 
     @Test fun `the corner note over a film has its button on a line of its own`() {
         val s = Robolectric.setupService(RemoteService::class.java)

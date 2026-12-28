@@ -80,7 +80,7 @@
             android:theme="@style/Harbour.Film" />
         <provider android:name=".play.Booth" android:authorities="dev.sysmoon.harbour.player" android:exported="false" />
 
-        <!-- harbour://tvg/BBCOne.uk and the rest of what's in Called.kt. -->
+        <!-- harbour://tvg/BBCOne.uk and the rest of what's in Called.kt. ferry:// and its action are from when live TV was an app of its own. -->
         <activity
             android:name=".link.Caller"
             android:excludeFromRecents="true"
@@ -93,21 +93,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="harbour" />
-            </intent-filter>
-        </activity>
-        <!-- Ferry's own addresses. Turned on once there's no Ferry here to open them. -->
-        <activity-alias android:name=".link.FerryCaller" android:enabled="false" android:exported="true" android:targetActivity=".link.Caller">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="ferry" />
             </intent-filter>
             <intent-filter>
                 <action android:name="dev.sysmoon.ferry.action.PLAY" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
         <activity android:name=".setup.SetupActivity" android:exported="false" android:screenOrientation="landscape" />
 
@@ -133,11 +125,6 @@
         <provider android:name=".setup.ShellProvider" android:authorities="dev.sysmoon.harbour.setup" android:exported="true" android:permission="android.permission.DUMP" />
 
         <receiver android:name=".link.Updates$Answer" android:exported="false" />
-
-        <!-- Ferry saying a reminder is due. It carries nothing: Harbour then asks Ferry which, with its own key. -->
-        <receiver android:name=".link.LiveLink$Due" android:exported="true">
-            <intent-filter><action android:name="dev.sysmoon.harbour.REMINDER" /></intent-filter>
-        </receiver>
 
         <service android:name=".bg.NightJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>

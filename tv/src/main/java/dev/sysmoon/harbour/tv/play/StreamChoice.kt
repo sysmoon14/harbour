@@ -14,7 +14,7 @@ object StreamChoice {
     /** Failures kept per stream; more than this changes nothing. */
     const val MAX_FAILURES = 5
 
-    /** Option for "let Ferry choose" in Home Assistant's stream select. */
+    /** Option for "let Harbour choose" in Home Assistant's stream select. */
     const val AUTOMATIC = "Automatic"
 
     fun order(
