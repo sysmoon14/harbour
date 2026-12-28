@@ -1,0 +1,292 @@
+package dev.sysmoon.harbour
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import dev.sysmoon.harbour.core.Aisle
+import dev.sysmoon.harbour.core.Aisle.Part
+import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.HomeNav
+import dev.sysmoon.harbour.core.Library
+import dev.sysmoon.harbour.core.Order
+import dev.sysmoon.harbour.core.Sieve
+import dev.sysmoon.harbour.core.Wing
+import dev.sysmoon.harbour.link.Profile
+import dev.sysmoon.harbour.ui.Browse
+import dev.sysmoon.harbour.ui.DetailsPage
+import dev.sysmoon.harbour.ui.LibraryPage
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.URLDecoder
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Going through everything in Silo, on the real home screen, against a Silo that is as strict as its own rules say. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [30], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class LibraryScreensTest {
+    private val looper = shadowOf(Looper.getMainLooper())
+    private val asked = CopyOnWriteArrayList<Asked>()
+    private val wrong = CopyOnWriteArrayList<String>()
+    private lateinit var web: StandIn
+    @Volatile private var gone = false
+
+    private val genres = listOf("Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "Horror", "Mystery", "Romance", "Science Fiction", "Thriller")
+    private val names = listOf("Paddington", "Quiet Hours", "River Road", "The Lighthouse Keeper", "Small Hours", "Harbour Lights", "North", "Winter Garden", "A Long Way Down", "Open Water", "The Third Bell", "Marlow", "Evening Class", "Kite", "Under Glass", "Bright Side", "Zero Hour", "Foxglove", "The Understudy", "Lantern Street", "Iron Coast", "Jubilee", "Yellow Room", "Copper Beech", "Tall Ships")
+    private fun work(kind: String, i: Int): JSONObject = names[i % names.size].let { n -> n + if (i < names.size) "" else " ${i / names.size + 1}" }.let { t ->
+        JSONObject().put("content_id", "$kind:$i").put("type", kind).put("title", t).put("sort", t.removePrefix("The ").removePrefix("A ")).put("year", 1961 + i * 17 % 65).put("runtime", 82 + i * 13 % 80).put("rating", i * 7 % 83).put("content_rating", listOf("U", "PG", "12", "15", "18")[i % 5])
+            .put("genres", JSONArray(listOf(genres[i % 14], genres[(i * 5 + 3) % 14]).distinct())).put("poster_url", "/poster/$i.png?w=1").put("backdrop_url", "/wide/${i % 6}.png").put("status", "matched").put("play_content_id", if (kind == "series") "ep:$i" else "")
+            .put("user_state", JSONObject().put("played", i % 6 == 1)).put("overlay_summary", JSONObject().put("resolution", if (i % 4 == 0) "2160p" else "1080p"))
+    }
+    private val films = List(62) { work("movie", it) }
+    private val shows = List(17) { work("series", it) }
+    private val boxes = mapOf("c1" to films.take(8), "c2" to films.drop(20).take(3), "u1" to films.drop(5).take(14))
+
+    private fun paint(n: Int, w: Int, h: Int): ByteArray {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val hue = n * 47f % 360
+        Canvas(b).apply {
+            drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), Color.HSVToColor(floatArrayOf(hue, .55f, .6f)), Color.HSVToColor(floatArrayOf((hue + 50) % 360, .7f, .22f)), Shader.TileMode.CLAMP) })
+            drawCircle(w * .5f, h * .36f, w * .27f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.HSVToColor(floatArrayOf((hue + 180) % 360, .35f, .92f)) })
+        }
+        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    private fun JSONArray.words() = List(length()) { getString(it) }
+    private fun JSONArray.each() = List(length()) { getJSONObject(it) }
+    private fun so(f: JSONObject, r: JSONObject): Boolean = when (r.getString("field") + " " + r.getString("op")) {
+        "genre contains" -> r.getString("value") in f.getJSONArray("genres").words()
+        "year between" -> f.getInt("year") in r.getJSONArray("value").let { it.getInt(0)..it.getInt(1) }
+        "year gte" -> f.getInt("year") >= r.getInt("value")
+        "content_rating is" -> f.getString("content_rating") == r.getString("value")
+        "watched is" -> f.getJSONObject("user_state").getBoolean("played") == r.getBoolean("value")
+        "resolution is" -> f.getJSONObject("overlay_summary").getString("resolution") == r.getString("value")
+        else -> error("no such rule: $r")
+    }
+    private fun some(o: JSONObject): List<JSONObject> {
+        val all = when (o.optString("source", "query")) {
+            "library_collection", "user_collection" -> boxes.getValue(o.getString("collection_id"))
+            "section" -> { check(o.getString("scope") == "home" && !o.has("groups") && !o.has("sort") && !o.has("type")) { "a row takes nothing but which it is" }; films }
+            else -> if (o.getString("type") == "movie") films else shows
+        }
+        val left = all.filter { f -> o.optJSONArray("groups")?.each().orEmpty().all { g -> g.getJSONArray("rules").each().let { rs -> if (g.getString("match") == "all") rs.all { so(f, it) } else rs.any { so(f, it) } } } }
+        val by = when (o.optString("sort")) { "" -> null; "title" -> compareBy<JSONObject> { it.getString("sort") }; "added_at" -> compareBy { it.getString("content_id").substringAfter(':').toInt() }; "release_date", "year" -> compareBy { it.getInt("year") }; "rating_imdb" -> compareBy { it.getInt("rating") }; "runtime" -> compareBy { it.getInt("runtime") }; else -> error("no such order: ${o.getString("sort")}") }
+        return if (by == null) left else left.sortedWith(if (o.getString("order") == "desc") by.reversed() else by)
+    }
+    /** Whatever Silo would refuse is refused, and noted. */
+    private fun strict(a: Asked, fields: Set<String>, params: Set<String>, answer: (JSONObject) -> JSONObject): Answer = runCatching {
+        val o = JSONObject(a.body)
+        check(o.keys().asSequence().all { it in fields }) { "no such field in ${o.names()}" }
+        check(a.query.split('&').filter { it.isNotEmpty() }.all { it.substringBefore('=') in params }) { "no such parameter in ${a.query}" }
+        check(!o.has("limit") || o.getInt("limit") in 1..100) { "limit ${o.getInt("limit")}" }
+        Answer(200, answer(o).toString())
+    }.getOrElse { wrong += "${a.path}: ${it.message}"; Answer(422, "{}") }
+
+    private fun silo(a: Asked): Answer {
+        val path = a.path.removePrefix("/api/v2")
+        val q = a.query.split('&').filter { '=' in it }.associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+        val group = { id: String, title: String -> JSONObject().put("id", id).put("title", title).put("item_count", boxes.getValue(id).size).put("poster_url", "/poster/${boxes.getValue(id)[0].getString("content_id").substringAfter(':')}.png") }
+        return when {
+            gone -> Answer(503)
+            path.startsWith("/poster/") -> Answer(200, file = paint(path.filter(Char::isDigit).toInt(), 240, 360))
+            path.startsWith("/wide/") -> Answer(200, file = paint(path.filter(Char::isDigit).toInt(), 640, 360))
+            path == "/profiles" -> Answer(200, """{"items":[{"id":"ana","name":"Ana","has_pin":false},{"id":"kit","name":"Kit","has_pin":false,"is_child":true}]}""")
+            path == "/home/sections" -> Answer(200, JSONObject().put("sections", JSONArray(listOf(
+                JSONObject().put("id", "cw").put("section_type", "continue_watching").put("title", "Continue Watching").put("total_count", 1).put("items", JSONArray(listOf(JSONObject(films[3].toString()).put("position_seconds", 600).put("duration_seconds", 5400)))),
+                JSONObject().put("id", "new").put("section_type", "recently_added").put("title", "New films").put("total_count", 62).put("items", JSONArray(films.takeLast(9).reversed())),
+                JSONObject().put("id", "crime").put("section_type", "custom_filter").put("title", "Crime").put("total_count", 3).put("items", JSONArray(films.filter { "Crime" in it.getJSONArray("genres").words() }.take(3)))))).toString())
+            path == "/user/libraries" -> Answer(200, """{"items":[{"id":"1","name":"Films","type":"movies"},{"id":"2","name":"Books","type":"ebooks"}]}""")
+            path == "/collections" -> Answer(200, """{"groups":[],"items":[{"id":"u1","name":"Rainy days","item_count":14,"poster_url":"/poster/5.png"}]}""")
+            path == "/library/1/collections" -> Answer(200, JSONObject().put("library_id", "1").put("collections", JSONArray(listOf(group("c1", "Heists").put("backdrop_url", "/wide/2.png"), group("c2", "Short ones")))).put("groups", JSONArray(listOf(JSONObject().put("id", "g").put("name", "Seasonal").put("kind", "admin").put("collections", JSONArray(listOf(group("c1", "Heists")))))))
+                .put("ungrouped", JSONObject().put("collections", JSONArray(listOf(group("c2", "Short ones"))))).toString())
+            path == "/catalog/filters" -> Answer(200, JSONObject().put("genres", JSONArray(genres.shuffled())).put("content_ratings", JSONArray(listOf("18", "U", "PG", "15", "12"))).toString()).also { if (q.keys.any { it !in setOf("source", "type", "collection_id", "library_id", "skip_technical") }) wrong += "filters: ${a.query}" }
+            path == "/catalog/query" -> strict(a, setOf("source", "type", "scope", "section_id", "library_id", "collection_id", "match", "groups", "sort", "order", "limit", "seek", "skip_total"), setOf("poster_width", "backdrop_width", "logo_width")) { o ->
+                val all = some(o)
+                JSONObject().put("items", JSONArray(all.drop(o.optInt("seek")).take(o.getInt("limit")))).put("total", if (o.optBoolean("skip_total")) 0 else all.size).put("total_exact", !o.optBoolean("skip_total"))
+            }
+            path == "/catalog/letters" -> strict(a, setOf("type", "library_id", "match", "groups", "order"), emptySet()) { o ->
+                val all = some(JSONObject(o.toString()).put("sort", "title")).map { it.getString("sort").take(1) }
+                JSONObject().put("total", all.size).put("letters", JSONArray(all.distinct().map { l -> JSONObject().put("letter", l).put("count", all.count { it == l }).put("position", all.indexOf(l)) }))
+            }
+            path == "/catalog" -> Answer(200, JSONObject().put("items", JSONArray(boxes.getValue(q.getValue("collection_id")))).toString())
+            path.startsWith("/catalog/items/") -> Answer(200, films.first { it.getString("content_id") == URLDecoder.decode(path.substringAfterLast('/'), "UTF-8") }.toString())
+            else -> Answer(404)
+        }
+    }
+
+    @Before fun open() {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(Hub.app.cacheDir, "warm.png").apply { writeBytes(paint(1, 2, 2)) })).recycle()
+        Later.start(looper)
+        web = StandIn { a -> asked += a; silo(a) }
+        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        Hub.prefs.edit().putString("bg.mode", "PLAIN").putString("silo.url", web.url).putString("silo.refresh", "r").putString("silo.access", "a").putString("silo.profile", "ana").commit()
+        Hub.silo.loadProfiles()
+        until("the ways in") { Hub.shelves[Hub.LIBRARY].size == 3 }
+        Hub.askWho = false
+        dev.sysmoon.harbour.ui.Glass.behind(null)
+    }
+
+    @After fun close() {
+        web.close()
+        Hub.prefs.edit().clear().commit()
+        looper.idleFor(Duration.ofSeconds(61))
+        for ((name, v) in listOf("profiles" to emptyList<Profile>(), "profile" to null, "at" to 0L)) Hub.silo.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(Hub.silo, v)
+        for (name in listOf("kept", "all")) (Hub.silo.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(Hub.silo) as MutableMap<*, *>).clear()
+        Hub.art.retryFailed()
+        assertEquals("nothing Silo wouldn't have understood", emptyList<String>(), wrong)
+    }
+
+    private fun until(what: String, ok: () -> Boolean) {
+        repeat(PATIENCE) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
+        throw AssertionError("Never happened: $what. $wrong\n" + asked.takeLast(12).joinToString("\n") { "${it.method} ${it.path}?${it.query} ${it.body}" } + org.robolectric.shadows.ShadowLog.getLogsForTag("Harbour").takeLast(6).joinToString("\n", "\n") { it.msg })
+    }
+    private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
+
+    private lateinit var home: HomeActivity
+    private val page get() = seek(home.window.decorView, LibraryPage::class.java)!!
+    private val aisle get() = (LibraryPage::class.java.getDeclaredField("library").apply { isAccessible = true }.get(page) as Library).aisle!!
+    private val nav get() = HomeActivity::class.java.getDeclaredField("nav").apply { isAccessible = true }.get(home) as HomeNav
+    private fun key(vararg codes: Int, holdMs: Long = 40) = codes.forEach { code ->
+        val t = android.os.SystemClock.uptimeMillis()
+        home.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        if (holdMs >= 500) home.dispatchKeyEvent(KeyEvent(t, t + holdMs, KeyEvent.ACTION_DOWN, code, 1))
+        home.dispatchKeyEvent(KeyEvent(t, t + holdMs, KeyEvent.ACTION_UP, code, 0))
+    }
+    private val ok = KeyEvent.KEYCODE_DPAD_CENTER; private val left = KeyEvent.KEYCODE_DPAD_LEFT; private val right = KeyEvent.KEYCODE_DPAD_RIGHT
+    private val up = KeyEvent.KEYCODE_DPAD_UP; private val down = KeyEvent.KEYCODE_DPAD_DOWN; private val back = KeyEvent.KEYCODE_BACK
+
+    private fun shot(name: String) {
+        val view = home.window.decorView
+        System.getenv("HARBOUR_SCENE")?.let { f -> val b = android.graphics.BitmapFactory.decodeFile(f); seek(view, dev.sysmoon.harbour.bg.Backdrop::class.java)!!.show(b, dev.sysmoon.harbour.link.Art.frosted(b, dev.sysmoon.harbour.ui.Shade.DARK)) }
+        view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, 1920, 1080)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        repeat(6) { view.draw(Canvas(b)); Thread.sleep(150); looper.idleFor(Duration.ofMillis(400)) }
+        b.eraseColor(0)
+        view.draw(Canvas(b))
+        File("build/screens").mkdirs()
+        File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** On Films & shows, on the card the highlight starts on. */
+    private fun start(then: () -> Unit) {
+        val c = Robolectric.buildActivity(HomeActivity::class.java).setup(); home = c.get()
+        // Closed even if it goes wrong, or it's still there, listening, for whatever is tested next.
+        try {
+            looper.idleFor(Duration.ofSeconds(1))
+            key(up); press(right) { nav.tab == Hub.LIBRARY }; key(down)
+            then()
+        } finally { c.pause().stop().destroy() }
+    }
+    private fun go(vararg codes: Int) { key(*codes); looper.idleFor(Duration.ofMillis(300)) }
+    /** Presses [code] until [there], and not for ever. */
+    private fun press(code: Int, there: () -> Boolean) { repeat(40) { if (there()) return; go(code) }; throw AssertionError("never got there: ${nav.focus} on tab ${nav.tab}" + if (page.open) ", ${aisle.spot}" else "") }
+    private fun at(part: Part, at: Int) = assertEquals(Aisle.Spot(part, at), aisle.spot)
+
+    @Test fun `from the home screen, through the films, and back`() = start {
+        val row = Hub.shelves[Hub.LIBRARY]
+        assertEquals(listOf("New films", "Collections", "Crime"), row.map { it.title })
+        assertEquals("62 films, 17 shows and 3 collections", row[0].cards[0].meta); assertEquals("62 titles" to "See them all", row[0].cards.last().let { it.meta to it.title })
+        assertEquals("Rainy days", row[1].cards[0].title); assertEquals("nothing more to see", CardKind.TITLE, row[2].cards.last().kind)
+        assertEquals("the first title, not the card before it", 1, nav.card); shot("lib-home-row")
+        go(left); shot("lib-home-door"); go(ok); assertTrue(page.open)
+        until("films") { aisle.total == 62 }; at(Part.CARD, 0); shot("lib-films")
+        assertEquals("the newest first, as Silo has them", "movie:61", page.picked!!.silo!!.id)
+        go(right, right, down); at(Part.CARD, 10); shot("lib-films-second")
+        go(ok); until("its page") { seek(home.window.decorView, DetailsPage::class.java)!!.open }; go(back); assertTrue("and back where they were", page.open); at(Part.CARD, 10)
+        go(back); at(Part.CHIP, 0); go(back); assertFalse(page.open); looper.idleFor(Duration.ofSeconds(1)); shot("lib-back-home")
+        assertEquals("on the card they came in by", 0, nav.card)
+    }
+
+    @Test fun `choosing by genre, year and age`() = start {
+        go(left, ok); until("what there is to choose from") { aisle.total == 62 }
+        go(up); at(Part.CHIP, 0); shot("lib-chips"); go(ok); until("genres") { aisle.options != null }
+        assertEquals(genres, aisle.options); go(right, right, right); go(ok); until("comedies") { aisle.total in 1..61 }; val some = aisle.total
+        go(right, ok); until("more") { aisle.total > some }; shot("lib-genres")
+        go(down, down, down, right); assertEquals(Part.JOIN, aisle.spot.part); go(ok); until("both at once") { aisle.total < some }; shot("lib-genres-all")
+        go(back); at(Part.CHIP, Sieve.GENRE.ordinal); go(right, ok); assertEquals(listOf("2020s", "1960s"), aisle.options!!.let { listOf(it.first(), it.last()) }); go(back)
+        go(right, ok); assertEquals(listOf("U", "PG", "12", "15", "18"), aisle.options); go(back)
+        go(right, right, ok); until("nothing, or not much") { aisle.count.startsWith("${aisle.total} of 62") }
+        go(right); assertEquals(Sieve.CLEAR.ordinal, aisle.spot.at); go(ok); until("all of them again") { aisle.total == 62 }; at(Part.CHIP, 0)
+    }
+
+    @Test fun `nothing left, and a way back from that`() = start {
+        go(left, ok); until("genres") { aisle.total == 62 }
+        go(up, ok); until("genres") { aisle.spot.part == Part.OPTION }
+        for (n in 0 until 3) go(ok, right); go(down, down, down, right, ok); until("nothing") { aisle.total == 0 }
+        go(back, down); at(Part.WIPE, 0); shot("lib-nothing"); go(ok); until("everything") { aisle.total == 62 }; at(Part.CHIP, 0)
+    }
+
+    @Test fun `in order of the alphabet there are letters to go by`() = start {
+        go(left, ok); until("films") { aisle.total == 62 }
+        go(up); press(right) { aisle.spot.at == Sieve.SORT.ordinal }; go(ok); shot("lib-sorts"); assertEquals(Order.TITLE.label, aisle.options!![1])
+        go(right, ok); assertEquals(Order.TITLE, aisle.sift.order); until("letters") { aisle.strip.isNotEmpty() }
+        go(down); press(right) { aisle.spot.part == Part.LETTER }; press(down) { aisle.strip[aisle.spot.at].name == "P" }; shot("lib-letters")
+        go(ok); until("it's fetched") { page.picked != null }; assertTrue(page.picked!!.title, page.picked!!.title.startsWith("Paddington")); shot("lib-letters-there")
+        go(back); at(Part.CHIP, 0)
+    }
+
+    @Test fun `along to shows and collections, and into one`() = start {
+        go(left, ok, up, up); at(Part.HEAD, 0); go(right); until("shows") { aisle.source.wing == Wing.SHOWS && aisle.total == 17 }; shot("lib-shows")
+        go(right); until("collections") { aisle.total == 3 }; assertEquals(listOf("Yours", "Seasonal", "Films"), aisle.names); shot("lib-collections-head")
+        go(down); assertEquals(Part.CARD, aisle.spot.part); shot("lib-collections")
+        go(ok); until("inside") { aisle.total == 14 }; assertEquals("Rainy days", aisle.source.title); assertEquals("in its own order", "movie:5", page.picked!!.silo!!.id); shot("lib-inside")
+        assertTrue(aisle.chips.isNotEmpty()); assertEquals("14 titles \u00b7 2 seen", aisle.count); go(back); assertEquals(Wing.COLLECTIONS, aisle.source.wing)
+        go(down, down, ok); until("the short one") { aisle.total == 3 }; assertTrue(aisle.chips.isEmpty()); shot("lib-inside-short"); go(back, back, back); assertFalse(page.open)
+    }
+
+    @Test fun `straight into a collection, or all of a row, from the home screen`() = start {
+        go(down); shot("lib-home-collections"); go(ok); assertTrue(page.open); until("inside") { aisle.total == 14 }; go(back); assertFalse(page.open); assertEquals(1, nav.shelf)
+        go(right, right, right); go(ok); until("all of them") { aisle.source.wing == Wing.COLLECTIONS && aisle.total == 3 }; go(back); assertFalse(page.open)
+        go(up); repeat(12) { go(right) }; go(ok); until("the whole row") { aisle.total == 62 }; assertEquals("New films", aisle.source.title); assertTrue(aisle.chips.isEmpty())
+        repeat(7) { go(down) }; until("further down, too") { page.picked != null }; shot("lib-row"); go(back, back); assertFalse(page.open)
+    }
+
+    @Test fun `Silo not answering says so, and can be asked again`() = start {
+        gone = true; go(left, ok); until("it says so") { aisle.failed }; at(Part.WIPE, 0); shot("lib-silent")
+        gone = false; go(ok); until("films") { aisle.total == 62 }; at(Part.CARD, 0)
+    }
+
+    @Test fun `a child's screen has no way into all of it, and its collections open as they did`() {
+        Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.LIBRARY].size == 2 }
+        assertTrue(Hub.cards(Hub.LIBRARY).none { it.id.startsWith("library:") })
+        start { assertNull(seek(home.window.decorView, Browse::class.java)!!.picked); assertFalse(page.open) }
+        Hub.silo.choose("ana")
+    }
+
+    @Test fun `marked as watched from its page, it's ticked in the library`() = start {
+        go(left, ok); until("films") { aisle.total == 62 }
+        go(right); val card = page.picked!!; assertFalse(card.silo!!.seen)
+        page.swap(card.copy(silo = card.silo!!.copy(seen = true))); assertTrue(page.picked!!.silo!!.seen); assertTrue("and still has its poster", page.picked!!.tall.isNotEmpty()); shot("lib-ticked")
+    }
+
+    @Test fun `leaving it, or the screensaver, forgets what was chosen`() = start {
+        go(left, ok); until("films") { aisle.total == 62 }; go(up); press(right) { aisle.spot.at == Sieve.UHD.ordinal }; go(ok); until("only 4K") { aisle.total == 16 }; shot("lib-4k")
+        go(KeyEvent.KEYCODE_MENU); assertTrue(page.open); go(back); looper.idleFor(Duration.ofMinutes(30)); assertFalse(page.open)
+        key(ok); Hub.askWho = false; key(back); key(back)
+    }
+}

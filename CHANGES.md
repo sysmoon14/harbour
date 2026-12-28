@@ -8,6 +8,23 @@
 - The three dots on a title's page are only there when there's something behind them.
 - **From the beginning** is in the player's own list now, rather than under **More**.
 
+## 0.18.0: Everything in Silo, to look through
+
+**Browse everything**
+
+- Films & shows has a new card at the very front, **Browse everything**. It opens all your films as posters, eight across, with TV shows and Collections beside them at the top.
+- Choose by genre, decade and age rating, or only what you haven't seen or have in 4K. The posters change as you choose, and it says how many are left.
+- With more than one genre, **Any of these** or **All of these** says whether a title needs one of them or every one.
+- Put them in order: just added, A to Z, newest, highest rated, shortest or shuffled. In A to Z there are letters down the side to jump by.
+- OK on a poster opens the title's page, and Back comes back to where you were.
+
+**Collections**
+
+- Films & shows has a row of your collections, if Silo's own rows don't already. **See them all** at the end has every one, in the groups they're in.
+- Inside a collection is posters too, and one with more than five titles can be narrowed down the same way.
+- A row that Silo has more of than it shows ends with **See them all**.
+- A child's screen is as it was.
+
 ## 0.17.2: A head start for every film
 
 - **Give the sound a head start** now works with Dolby TrueHD and DTS, which is what most films copied from a Blu-ray have, with or without Atmos. Before, they started straight away whatever it was set to, and the first words could be missed.

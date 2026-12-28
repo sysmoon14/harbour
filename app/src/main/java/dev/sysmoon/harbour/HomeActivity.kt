@@ -37,6 +37,7 @@ import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.Leaver
 import dev.sysmoon.harbour.core.Leaving
+import dev.sysmoon.harbour.core.Library
 import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.MatchCards
 import dev.sysmoon.harbour.core.Finding
@@ -48,8 +49,10 @@ import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.SiloFacts
+import dev.sysmoon.harbour.core.Source
 import dev.sysmoon.harbour.core.Tag
 import dev.sysmoon.harbour.core.Wanted
+import dev.sysmoon.harbour.core.Wing
 import dev.sysmoon.harbour.core.Zone
 import dev.sysmoon.harbour.link.Apps
 import dev.sysmoon.harbour.link.Ears
@@ -74,6 +77,7 @@ import dev.sysmoon.harbour.ui.FootballPage
 import dev.sysmoon.harbour.ui.GuidePage
 import dev.sysmoon.harbour.ui.Headline
 import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.LibraryPage
 import dev.sysmoon.harbour.ui.Nook
 import dev.sysmoon.harbour.ui.OK
 import dev.sysmoon.harbour.ui.Others
@@ -110,6 +114,7 @@ class HomeActivity : Activity() {
     private lateinit var rail: Rail
     private lateinit var dock: Dock
     private lateinit var browse: Browse
+    private lateinit var stacks: LibraryPage
     private lateinit var page: WishPage
     private lateinit var details: Details
     private lateinit var rest: Rest
@@ -168,9 +173,11 @@ class HomeActivity : Activity() {
         rest = Rest(this).apply { alpha = 0f; visibility = View.INVISIBLE }
         toast = Toast(this)
         browse = Browse(this, Hub.art)
+        stacks = LibraryPage(this, Hub.art, Hub.silo.stock) { Hub.art.shelved() }
         chooser = Chooser(this)
         // Whatever is under a screenful of glass needn't be drawn.
         browse.covering = { cover(browsing = it) }
+        stacks.covering = { cover(shelving = it) }
         details = Details(this, looking)
         details.page.covering = { cover(telling = it) }
         page = WishPage(this)
@@ -192,7 +199,7 @@ class HomeActivity : Activity() {
         curtain = Curtain(this)
         corner = Corner(this)
         val on = Viewer.Views(Banner(this, Hub.art) { time.format(Date(it)) }, Others(this, Hub.art), Panel(this), Lines(this), Typed(this), GuidePage(this, Hub.live.guide), FootballPage(this, Hub.live.matches, Hub.art), corner)
-        listOf(backdrop, on.lines, on.banner, on.others, on.panel, menu, corner, on.football, on.guide, on.typed, browse, details.page, details.bill, page, chooser, curtain, rest, toast).forEach(root::addView)
+        listOf(backdrop, on.lines, on.banner, on.others, on.panel, menu, corner, on.football, on.guide, on.typed, stacks, browse, details.page, details.bill, page, chooser, curtain, rest, toast).forEach(root::addView)
         val k = resources.displayMetrics.widthPixels / 1920f
         root.addView(doorstep, FrameLayout.LayoutParams((Doorstep.W * k).toInt(), (Doorstep.H * k).toInt(), Gravity.TOP or Gravity.END).apply { topMargin = (Doorstep.TOP * k).toInt(); rightMargin = (Doorstep.RIGHT * k).toInt() })
         root.isFocusable = true
@@ -208,7 +215,7 @@ class HomeActivity : Activity() {
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
         viewer = Viewer(screen, director, backdrop, on)
         viewer.covering = { cover(guiding = it) }
-        director.clear = { !browse.open && !details.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up && !viewer.football }
+        director.clear = { !browse.open && !stacks.open && !details.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up && !viewer.football }
         window.addOnFrameMetricsAvailableListener(Frames(), Handler(frames.looper))
         takeData()
         Hub.main.post { NightJob.plan(this); summoned(intent) || arrived(intent) }
@@ -323,7 +330,7 @@ class HomeActivity : Activity() {
         if (resting) { setResting(false); return askWho() }
         if (aside) setAside(false)
         if (Hub.askWho || chooser.open && chooser.kind in WHO) return
-        if (viewer.small && !chooser.open && !page.open && !details.open && !browse.open && !moving) return viewer.grow()
+        if (viewer.small && !chooser.open && !page.open && !details.open && !browse.open && !stacks.open && !moving) return viewer.grow()
         viewer.shut()
         closeAll()
         moving = false
@@ -335,7 +342,7 @@ class HomeActivity : Activity() {
     private var backAt = 0L
 
     /** Whatever is open over the menus. */
-    private fun closeAll() { chooser.close(); page.close(); details.close(); deafen(); browse.close() }
+    private fun closeAll() { chooser.close(); page.close(); details.close(); deafen(); browse.close(); stacks.close() }
 
     /** Home was held on a reminder, or on a goal: here is its channel, or its match. */
     private fun summoned(intent: Intent): Boolean {
@@ -392,17 +399,20 @@ class HomeActivity : Activity() {
     private var underPage = false
     private var underGuide = false
     private var underDetails = false
-    private fun cover(browsing: Boolean = underBrowse, choosing: Boolean = underChooser, paging: Boolean = underPage, guiding: Boolean = underGuide, telling: Boolean = underDetails) {
+    private var underLibrary = false
+    private fun cover(browsing: Boolean = underBrowse, choosing: Boolean = underChooser, paging: Boolean = underPage, guiding: Boolean = underGuide, telling: Boolean = underDetails, shelving: Boolean = underLibrary) {
         underBrowse = browsing
         underChooser = choosing
         underPage = paging
         underGuide = guiding
         underDetails = telling
+        underLibrary = shelving
         // While a channel is on they stay away, whatever closes behind it.
-        menu.visibility = if (browsing || choosing || guiding || telling || away && menu.alpha == 0f) View.INVISIBLE else View.VISIBLE
+        menu.visibility = if (browsing || shelving || choosing || guiding || telling || away && menu.alpha == 0f) View.INVISIBLE else View.VISIBLE
         browse.alpha = if (choosing || paging || telling) 0f else 1f
+        stacks.alpha = if (browsing || choosing || paging || telling) 0f else 1f
         for (v in arrayOf(details.page, details.bill)) v.alpha = if (choosing || paging) 0f else 1f
-        if (browsing || telling) director.hush() else if (!choosing) director.again()
+        if (browsing || shelving || telling) director.hush() else if (!choosing) director.again()
     }
 
     override fun onTrimMemory(level: Int) {
@@ -459,6 +469,7 @@ class HomeActivity : Activity() {
             else if (down && page.open) { if (page.move(dir)) timed(e) }
             else if (down && details.open) { if (details.move(dir)) timed(e) }
             else if (down && browse.open) { if (browse.move(dir)) timed(e) }
+            else if (down && stacks.open) { if (stacks.move(dir)) timed(e) }
             else if (down && moving) { if (dir == Dir.LEFT || dir == Dir.RIGHT) shift(dir) }
             // Inside the controls their own highlight moves. Up from the top row falls through, and leaves them.
             else if (down && dock.up && dock.move(dir)) timed(e)
@@ -488,6 +499,7 @@ class HomeActivity : Activity() {
                     if (browse.kind != Browse.Kind.COLLECTION && !browse.typing) browse.letters()
                     else { browse.close(); if (browse.kind == Browse.Kind.ICONS) facing?.let(::chooseFace) }
                 }
+                else if (stacks.open) { if (!stacks.back()) stacks.close() }
                 else if (moving) settle()
                 else if (nav.focus.zone == Zone.CORNER || viewer.offered) { swallowed = e.keyCode; viewer.stop() }
                 else if (dock.up) { if (!dock.back()) lower() }
@@ -535,6 +547,7 @@ class HomeActivity : Activity() {
     /** The title or app the highlight is on, wherever that is. */
     private fun highlighted(): Card? = when {
         browse.open -> browse.picked
+        stacks.open -> stacks.picked
         nav.focus.zone == Zone.RAIL -> row()?.cards?.getOrNull(nav.card)
         else -> null
     }
@@ -550,6 +563,8 @@ class HomeActivity : Activity() {
             else browse.picked?.let { deafen(); if (browse.kind == Browse.Kind.ICONS) { browse.close(); wear(it.art) } else if (long) more(it) else if (!remind(it)) look(it) }
             return
         }
+        // Holding OK is only for titles. Anywhere else it's a press like any other.
+        if (stacks.open) return if (long && stacks.picked?.kind == CardKind.TITLE) more(stacks.picked!!) else stacks.act()?.let(::look) ?: Unit
         if (moving) { if (!long) settle(); return }
         val f = nav.focus
         when (f.zone) {
@@ -666,6 +681,7 @@ class HomeActivity : Activity() {
         page.close()
         details.close()
         browse.close()
+        stacks.close()
         if (moving) settle()
         if (dock.up) lower()
         nav.reset()
@@ -704,6 +720,7 @@ class HomeActivity : Activity() {
         page.close()
         details.close()
         browse.close()
+        stacks.close()
         // What somebody else had on isn't for a child.
         if (Hub.silo.young) viewer.leave(quietly = true)
         takeData(now = true)
@@ -904,7 +921,9 @@ class HomeActivity : Activity() {
         if (browse.open) lookFor(Heard.plain(said))
     }
 
+    /** A child's collections open as they always have. Anybody else's are part of the library, with what there is to choose by. */
     private fun lookInside(card: Card) {
+        if (!Hub.silo.young) return stacks.open(Source.inside(card))
         val mine = ++asked
         browse.collection(card.title, "Opening")
         Hub.silo.inside(card) { found ->
@@ -1068,7 +1087,7 @@ class HomeActivity : Activity() {
         }
         override fun choose(kind: String, title: String, choices: List<Choice>, start: Int) = chooser.show(kind, title, "", Chooser.Shape.LIST, choices, start)
         override fun say(what: String) = toast.say(what)
-        override fun changed(card: Card) { browse.swap(Hub.leaving.mark(listOf(card)).first()); Hub.leaving.marked(card) }
+        override fun changed(card: Card) { Hub.leaving.mark(listOf(card)).first().let { browse.swap(it); stacks.swap(it) }; Hub.leaving.marked(card) }
         override fun keep(card: Card) = this@HomeActivity.keep(card)
 
         override fun seldom(card: Card?, whole: Card) = dots(card, whole).isNotEmpty()
@@ -1167,7 +1186,7 @@ class HomeActivity : Activity() {
         val f = card.silo ?: return
         fun said(yes: String, next: SiloFacts?): (Boolean) -> Unit = { ok ->
             toast.say(if (ok) yes else "Silo didn't answer")
-            if (ok && next != null) { browse.swap(card.copy(silo = next)); Hub.leaving.marked(card.copy(silo = next)) }
+            if (ok && next != null) { browse.swap(card.copy(silo = next)); stacks.swap(card.copy(silo = next)); Hub.leaving.marked(card.copy(silo = next)) }
             if (ok) details.again()
         }
         when (what) {
@@ -1236,6 +1255,9 @@ class HomeActivity : Activity() {
     private fun open(card: Card, fresh: Boolean = false, file: String = "") {
         if (card.id == Apps.CHOOSE.id) return chooseApps()
         if (card.id == Leaving.ALL) return goThrough()
+        if (card.id == Library.DOOR) return stacks.open(Wing.FILMS)
+        if (card.id == Library.SHELVES) return stacks.open(Wing.COLLECTIONS)
+        if (card.id.startsWith(Library.MORE)) return stacks.open(Source.row(card.target, row()?.title.orEmpty()))
         if (card.kind == CardKind.COLLECTION) return lookInside(card)
         if (card.kind == CardKind.WISH) return wish(card)
         if (Hub.live.here && (card.kind == CardKind.CHANNEL || card.id == LAST)) (if (card.id == LAST) lastWatched() else card)?.let { return watch(it) }
@@ -1325,12 +1347,12 @@ class HomeActivity : Activity() {
         curtain.who = who
         curtain.face = Hub.art.face(who)
         curtain.show(files, ready)
-        for (v in arrayOf(menu, browse, details.page, details.bill, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
+        for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
     }
 
     private fun uncover() {
         curtain.away()
-        for (v in arrayOf(menu, browse, details.page, details.bill, chooser)) { v.animate().cancel(); v.alpha = 1f }
+        for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) { v.animate().cancel(); v.alpha = 1f }
         cover()
     }
 
@@ -1366,6 +1388,7 @@ class HomeActivity : Activity() {
             nav.setRows(tab, next)
         }
         browse.mark(Hub.leaving::mark)
+        stacks.mark(Hub.leaving::mark)
         ticked()
         draw()
         if (!resting && !chooser.open && !Hub.askWho) { Hub.updates.news()?.let(toast::say); if (!away) Hub.leaving.tell() }
@@ -1380,7 +1403,7 @@ class HomeActivity : Activity() {
         if (child == dressed && child == Kit.young) return
         dressed = child
         Kit.dress(child)
-        for (layer in listOf(top, headline, tabs, rail, dock, browse, details.page, details.bill, page, chooser, curtain, rest, toast, corner)) layer.dress()
+        for (layer in listOf(top, headline, tabs, rail, dock, browse, stacks, details.page, details.bill, page, chooser, curtain, rest, toast, corner)) layer.dress()
         director.young = child
     }
 
@@ -1490,7 +1513,7 @@ class HomeActivity : Activity() {
      * for two frames it's a shade less than solid, which takes the graphics chip some work the first time and can't be seen.
      */
     private val rehearse = Runnable {
-        if (resting || aside || moving || chooser.open || details.open || browse.open || !dock.rehearse()) return@Runnable
+        if (resting || aside || moving || chooser.open || details.open || browse.open || stacks.open || !dock.rehearse()) return@Runnable
         val all = listOf(headline, tabs, rail, top).filter { it.alpha == 1f }
         for (v in all) v.alpha = .99f
         rail.postOnAnimation { rail.postOnAnimation { for (v in all) if (v.alpha == .99f) v.alpha = 1f } }
@@ -1499,7 +1522,7 @@ class HomeActivity : Activity() {
     /** Left alone for a few seconds, everything dims where it is, the picture too, as if the lights had gone down. It comes back quicker than it went. */
     private fun setAside(on: Boolean) {
         if (on == aside) return
-        if (on && (resting || chooser.open || details.open || browse.open || dock.up || moving || viewer.guide || Hub.askWho)) return
+        if (on && (resting || chooser.open || details.open || browse.open || stacks.open || dock.up || moving || viewer.guide || Hub.askWho)) return
         // Nothing to see yet. There may be in a moment.
         if (on && !director.scenic) { Hub.main.postDelayed(drift, 5_000); return }
         aside = on
@@ -1528,7 +1551,7 @@ class HomeActivity : Activity() {
         resting = on
         // Left alone this long, whoever ends it may be someone else, however they do it.
         if (!on) Hub.askWho = true
-        if (on) { chooser.close(); page.close(); details.close(); browse.close(); if (moving) settle(); if (dock.up) lower() }
+        if (on) { chooser.close(); page.close(); details.close(); browse.close(); stacks.close(); if (moving) settle(); if (dock.up) lower() }
         if (!on) standUp()
         director.rest(on)
         rest.visibility = View.VISIBLE

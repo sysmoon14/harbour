@@ -232,7 +232,7 @@ class ConnectionsTest {
         assertEquals("ABCD-1234", page("/api/silo", JSONObject().put("url", silo())).second.getJSONObject("silo").getString("code"))
         approved = true
         until("signed in") { Hub.silo.ready && Hub.silo.profiles.size == 2 }
-        until("rows") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p1" && Hub.cards(Hub.LIBRARY).singleOrNull()?.title == "New film" }
+        until("rows") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p1" && Hub.cards(Hub.LIBRARY).map { it.title } == listOf("Browse everything", "New film") }
         goodToken = "expired"
         page("/api/profile", JSONObject().put("id", "p2"))
         until("the other profile's rows, after renewing") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p2" }

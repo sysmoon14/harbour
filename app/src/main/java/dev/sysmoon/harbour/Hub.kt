@@ -204,10 +204,10 @@ object Hub {
         if (save != null) keep(save, rows)
     }
 
-    /** Says on Silo's rows what is leaving. They're the same rows as before unless something has changed. */
+    /** Puts the ways into the whole library on Silo's rows, and then says what is leaving, as that has its own place among them. They're the same rows as before unless something has changed. */
     fun dress() {
         var any = false
-        for (tab in SILOS) leaving.onto(tab, plain[tab], plain[CARRY_ON]).let { if (shelves[tab] != it) { shelves[tab] = it; any = true } }
+        for (tab in SILOS) leaving.onto(tab, if (tab == LIBRARY) silo.onto(plain[tab]) else plain[tab], plain[CARRY_ON]).let { if (shelves[tab] != it) { shelves[tab] = it; any = true } }
         if (any) changed()
     }
     private val SILOS = intArrayOf(CARRY_ON, LIBRARY)

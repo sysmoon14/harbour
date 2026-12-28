@@ -58,8 +58,24 @@ The phone page can also give a child's profile only Silo: no Live TV, no Apps, a
 ## Silo's rows
 
 * **Carry on** is what each person is part way through.
-* **Films & shows** has the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. A collection opens into a grid of everything in it.
+* **Films & shows** has the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. If Silo doesn't put your collections there, Harbour adds a row of them, second.
+* **See them all**, at the end of a row, has the rest of it, where Silo has more than it shows there.
 * OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row.
+
+### Going through everything
+
+**Browse everything** is the card at the front of the first row in Films & shows. The highlight starts on the title after it, so it's one press left. It opens your films, with TV shows and Collections beside them at the top.
+
+* The buttons under those choose what's shown: genre, decade, age rating, only what this person hasn't seen, and only 4K. The posters change as you choose, and the top says how many are left. **Clear** takes it all off.
+* With more than one genre, **Any of these** is everything with at least one of them, and **All of these** only what has every one.
+* The button on the right is the order: just added, A to Z, newest, highest rated, shortest or shuffled. TV shows have no shortest, as Silo mostly doesn't know how long they are. In A to Z there are letters to the right of the posters, and OK on one goes to the first title under it.
+* A tick is something this person has seen.
+* OK opens a title's page, and holding OK does what it does on the home screen. Back goes to the buttons, and then home.
+* Collections are in the groups Silo has them in, with the person's own first. One opens into posters, in its own order to begin with. With more than five titles it has the same buttons.
+* What was chosen is forgotten when you leave.
+* A child's screen doesn't have it. Their collections open as a plain grid.
+
+It needs a Silo recent enough to answer these questions. If it isn't, or it's off, the page says Silo isn't answering, and OK tries again.
 
 ### A title's page
 
