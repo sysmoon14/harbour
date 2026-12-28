@@ -117,6 +117,37 @@ class ListingWriterTest {
         assertEquals(6, table.rows.size)
     }
 
+    @Test fun aFilmMadeLongerClearsWhatAnotherPlaylistHadUnderIt() {
+        val table = Table(listOf(show("one", 20, "Film"), show("one", 21, "Weather"), show("one", 22, "News"), show("one", 23, "Late show")))
+        val longer = listOf(show("one", 20, "Film", source = 2, hours = 3), show("one", 23, "Late show", source = 2))
+        table.refresh(longer, source = 2)
+        assertEquals(listOf("Film", "Late show"), table.titles("one"))
+        // The first playlist's guide catches up, and there's nothing left to do.
+        assertEquals(0, table.refresh(longer.map { it.copy(sourceId = 1) }).changes)
+    }
+
+    @Test fun aLongerFilmClearsNothingWhenPartOfTheGuideIsMissing() {
+        val table = Table(listOf(show("one", 20, "Film"), show("one", 21, "Weather")))
+        table.refresh(listOf(show("one", 20, "Film", source = 2, hours = 3)), source = 2, incomplete = setOf("one"))
+        assertEquals(listOf("Film", "Weather"), table.titles("one"))
+    }
+
+    @Test fun aVagueGuideDoesNotClearAnotherPlaylistsPreciseOne() {
+        val table = Table((18..23).map { show("one", it, "Show $it") })
+        table.refresh(listOf(show("one", 17, "To be announced", source = 2, hours = 7)), source = 2)
+        assertEquals(listOf("To be announced") + (18..23).map { "Show $it" }, table.titles("one"))
+        // Nor when it starts at the same minute as something.
+        table.refresh(listOf(show("one", 18, "To be announced", source = 2, hours = 6)), source = 2)
+        assertEquals((19..23).map { "Show $it" }, table.titles("one").takeLast(5))
+    }
+
+    @Test fun gapFillingClearsNothingOfTheProviders() {
+        val table = Table(listOf(show("one", 20, "Film"), show("one", 21, "Weather")))
+        table.refresh(listOf(show("one", 20, "Film", source = -2, hours = 3)), source = -2)
+        assertEquals(listOf("Film", "Weather"), table.titles("one"))
+        assertEquals(21 * 60L, table.rows.values.first { it.title == "Film" }.stop)
+    }
+
     @Test fun aListingGivenTwiceSettles() {
         val guide = listOf(show("one", 18, "First"), show("one", 18, "Second"))
         val table = Table()

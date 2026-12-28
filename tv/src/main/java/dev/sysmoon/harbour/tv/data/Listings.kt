@@ -46,9 +46,10 @@ class ListingWriter(private val store: ListingStore, private val sourceId: Long)
     }
 
     /**
-     * The guide is complete: removes this source's listings it no longer has. Those from before
-     * the guide begins stay (they are the catch-up archive), and so does everything on the
-     * channels in [incomplete], for which part of the guide couldn't be fetched.
+     * The guide is complete: removes this source's listings it no longer has, and another
+     * playlist's that a programme made longer now runs over. Those from before the guide begins
+     * stay (they are the catch-up archive), and so does everything on the channels in
+     * [incomplete], for which part of the guide couldn't be fetched.
      */
     suspend fun finish(incomplete: Set<String> = emptySet()) {
         flush()
@@ -79,6 +80,8 @@ class ListingWriter(private val store: ListingStore, private val sourceId: Long)
         private val marks: ByteArray
         private var first = Long.MAX_VALUE
         private var lastNew = Long.MIN_VALUE
+        /** Where another playlist's programmes were made longer: from when each used to end until it does now. */
+        private var longer: ArrayList<LongRange>? = null
 
         init {
             val sorted = rows.sortedBy { it.start }
@@ -106,17 +109,31 @@ class ListingWriter(private val store: ListingStore, private val sourceId: Long)
                 mark and MINE != 0 -> !same
                 // Another playlist's guide. Gap-filling never overwrites one, and two playlists
                 // with the same guide shouldn't take turns to rewrite it.
-                mark and PROVIDER != 0 -> sourceId >= 0 && !same
+                mark and PROVIDER != 0 -> {
+                    // The same programme only: a guide that says "To be announced" all evening clears nothing.
+                    if (sourceId >= 0 && p.stop > stops[i] && titled(texts[i]) == p.title.hashCode()) longer = (longer ?: ArrayList()).apply { add(stops[i] until p.stop) }
+                    sourceId >= 0 && !same
+                }
                 else -> true
             }
         }
 
         fun gone(): List<Long> = starts.indices
-            .filter { marks[it].toInt() and (SEEN or MINE) == MINE && stops[it] > first }
+            .filter { i ->
+                when (marks[i].toInt() and (SEEN or MINE or PROVIDER)) {
+                    MINE -> stops[i] > first
+                    // What used to follow a film that's now longer would hide it: the last to start counts as what's on.
+                    PROVIDER -> longer?.any { starts[i] in it } ?: false
+                    else -> false
+                }
+            }
             .map { starts[it] }
 
         private fun text(title: String, description: String?): Long =
             (title.hashCode().toLong() shl 32) or ((description?.hashCode() ?: 1).toLong() and 0xffffffffL)
+
+        /** The title's part of [text]. */
+        private fun titled(text: Long): Int = (text shr 32).toInt()
     }
 
     private companion object {
