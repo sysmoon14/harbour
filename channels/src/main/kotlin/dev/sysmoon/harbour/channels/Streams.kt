@@ -20,11 +20,13 @@ class Streams(
     private val usage: suspend (ChannelEntity) -> XtreamClient.Usage?,
     private val failed: suspend (channel: String, stream: String) -> Unit,
     private val ask: () -> Boolean,
+    /** Where Silo should be sent for an address, given what it calls itself. */
+    private val onward: suspend (url: String, agent: String?) -> String = { url, _ -> url },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     constructor(tv: Tv, ask: () -> Boolean) : this(
         streams = tv::streams, address = { tv.choose(Tv.EXACTLY + it.id).stream?.url },
-        usage = { tv.repository.accountUsage(it.streamUrl) }, failed = tv::failed, ask = ask,
+        usage = { tv.repository.accountUsage(it.streamUrl) }, failed = tv::failed, ask = ask, onward = Onward()::from,
     )
 
     sealed interface Answer {
@@ -39,7 +41,7 @@ class Streams(
     private val tried = HashMap<String, Set<String>>()
     private val doubted = HashSet<String>()
 
-    suspend fun open(channel: ChannelEntity): Answer {
+    suspend fun open(channel: ChannelEntity, agent: String? = null): Answer {
         val row = channel.primaryId ?: channel.id
         took(row)?.let { (stream, sure) ->
             Logs.i(TAG, "${channel.displayName}: Silo is back already, so on to another stream")
@@ -52,7 +54,7 @@ class Streams(
         for (s in left) {
             val bbc = BbcIplayer.isBbc(s.streamUrl)
             if (!bbc && (s.sourceId in full || !free(s))) { full += s.sourceId; continue }
-            val url = address(s) ?: continue
+            val url = (address(s) ?: continue).let { if (bbc) it else onward(it, agent) }
             synchronized(this) { last = Given(row, s.id, clock()) }
             Logs.i(TAG, "${channel.displayName}: sent to ${s.name}" + if (all.size > 1) ", one of ${all.size}" else "")
             return Answer.Go(url)

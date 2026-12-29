@@ -15,7 +15,7 @@ class StreamsTest {
     private val dead = HashSet<String>()
     private fun stream(id: String, source: Long = 1) = ChannelEntity(id, source, id, null, null, null, "http://tv$source.example/live/u/p/$id.ts", 0, null, primaryId = id.first().toString().takeIf { it != id })
     private val all = mapOf("a" to listOf(stream("a"), stream("a2"), stream("a3")), "b" to listOf(stream("b")), "c" to listOf(stream("c"), stream("c2", source = 2)))
-    private val streams = Streams({ all.getValue(it.id) }, { s -> s.streamUrl.takeIf { s.id !in dead } }, { s -> if (s.sourceId == 2L) null else XtreamClient.Usage(if (inUse.size > 1) inUse.removeFirst() else inUse.first(), 2) }, { _, s -> failures += s }, { asking }, { now })
+    private val streams = Streams({ all.getValue(it.id) }, { s -> s.streamUrl.takeIf { s.id !in dead } }, { s -> if (s.sourceId == 2L) null else XtreamClient.Usage(if (inUse.size > 1) inUse.removeFirst() else inUse.first(), 2) }, { _, s -> failures += s }, { asking }, clock = { now })
     private fun open(id: String) = runBlocking { streams.open(stream(id)) }.let { if (it is Streams.Answer.Go) it.url.substringAfterLast('/').removeSuffix(".ts") else it.toString() }
 
     @Test fun theBestStreamFirst() = assertEquals("a", open("a"))
@@ -78,6 +78,13 @@ class StreamsTest {
     @Test fun theProviderIsntAskedWhenThatsTurnedOff() {
         inUse = ArrayDeque(listOf(2)); asking = false
         assertEquals("a", open("a"))
+    }
+
+    @Test fun siloIsSentWhereTheAddressLeads() {
+        val led = Streams({ listOf(it) }, { it.streamUrl.replace("bbc:", "https://bbc.example/") }, { null }, { _, _ -> }, { true }, { url, agent -> "$url?for=$agent" })
+        fun url(s: ChannelEntity) = runBlocking { (led.open(s, "Silo") as Streams.Answer.Go).url }
+        assertEquals("http://tv1.example/live/u/p/a.ts?for=Silo", url(stream("a")))
+        assertEquals("The BBC's are looked up as they're asked for", "https://bbc.example/bbc_two_hd", url(stream("b").copy(streamUrl = "bbc:bbc_two_hd")))
     }
 
     @Test fun oneThatCantBeHadIsPassedOver() {

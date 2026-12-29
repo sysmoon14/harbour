@@ -71,7 +71,7 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
                 // Only a look, which shouldn't count as a stream that didn't work.
                 if (head) return x.say(200, "video/mp2t", "")
                 visits.at["play"] = System.currentTimeMillis()
-                when (val a = streams.open(channel)) {
+                when (val a = streams.open(channel, x.requestHeaders.getFirst("User-Agent"))) {
                     is Streams.Answer.Go -> { x.responseHeaders.set("Location", a.url); x.say(302, "text/plain", "") }
                     // How a provider says that all its streams are taken. Silo tells whoever is watching just that, and leaves what's playing alone.
                     Streams.Answer.Full -> x.say(509, "text/plain", "Every stream the provider allows is in use")
