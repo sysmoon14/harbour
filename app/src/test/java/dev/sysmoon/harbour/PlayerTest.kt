@@ -309,8 +309,8 @@ class PlayerTest {
         anything = true
         c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(Card("mix:1", CardKind.TITLE, "Films", "Silo"), Hub.silo.profile!!, false, mix = Mix("library", "1"))).setup()
         until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }; assertEquals("library", JSONObject(said("/shuffles", "POST").single().body).getJSONObject("scope").getString("kind"))
-        assertEquals("what it turned out to be", "Some Show", find(Curtain::class.java)!!.title); p.picture(); until("what's next") { said("/shuffles/mix-1", "GET").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1))
-        key(down); while (panel.picked!!.id != "next") key(down); assertEquals("Next film" to "The Lantern", panel.picked!!.let { it.label to it.note }); key(back)
+        assertEquals("what it turned out to be", "Some Show", find(Curtain::class.java)!!.title); p.picture(); until("what's next") { said("/shuffles/mix-1", "GET").isNotEmpty() && follows() }; looper.idleFor(Duration.ofSeconds(1))
+        key(down); onto("next"); assertEquals("Next film" to "The Lantern", panel.picked!!.let { it.label to it.note }); key(back)
         p.position = 1_410_000; until("offered") { looper.idleFor(Duration.ofMillis(300)); controls.next != null }; assertEquals("The Lantern" to "2021", controls.next!!.let { it.name to it.number }); shot("player-next-film")
         p.position = 1_500_000; p.become(Player.STATE_ENDED); until("the film") { players.size == 2 && p.played.isNotEmpty() }
         assertEquals("The Lantern", find(Curtain::class.java)!!.title); until("in its own lettering") { find(Curtain::class.java)!!.logo != null }
@@ -789,17 +789,21 @@ class PlayerTest {
         c.pause().stop(); until("and now they've gone somewhere else") { Hub.askWho }
     }
 
-    private fun menuNote(id: String): String { key(down); val n = panel.run { while (picked!!.id != id) key(down); picked!!.note }; return n }
+    private fun menuNote(id: String): String { key(down); onto(id); return panel.picked!!.note }
+    /** Down the menu to one of what's on it. */
+    private fun onto(id: String) { repeat(40) { if (panel.picked!!.id == id) return; key(down) }; throw AssertionError("$id isn't on the menu") }
+    /** Silo has been asked what's next, and has answered. */
+    private fun follows() = PlayerActivity::class.java.getDeclaredField("next").apply { isAccessible = true }.get(a) != null
 
     @Test fun `a shuffle goes on to any of the others, until it's turned off`() {
         c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card.copy(meta = ""), Hub.silo.profile!!, false, mix = Mix("series", "show"))).setup()
         until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }; p.picture(); looper.idleFor(Duration.ofMillis(400))
         assertTrue("the one it picked", said("/watch/m1").isNotEmpty()); assertEquals(0.0, JSONObject(said("/playback/start").single().body).getDouble("start_position"), 0.0)
-        until("which is next") { said("/shuffles/mix-1").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1)); assertTrue("not the one after it", said("/episodes").isEmpty())
+        until("which is next") { said("/shuffles/mix-1").isNotEmpty() && follows() }; looper.idleFor(Duration.ofSeconds(1)); assertTrue("not the one after it", said("/episodes").isEmpty())
         p.position = 1_410_000; until("offered") { looper.idleFor(Duration.ofMillis(300)); controls.next != null }; assertEquals("Anywhere", controls.next!!.name); assertEquals("Series 7, episode 2", controls.next!!.number)
         p.position = 1_500_000; p.become(Player.STATE_ENDED); until("the next one") { players.size == 2 && p.played.isNotEmpty() }
         assertEquals("Silo knows that one is over", "m1", JSONObject(said("/shuffles/mix-1/advance").single().body).getString("from_content_id")); assertTrue(said("/watch/m2").isNotEmpty())
-        p.picture(); until("and the one after that") { said("/shuffles/mix-1", "GET").size == 2 }; looper.idleFor(Duration.ofSeconds(1))
+        p.picture(); until("and the one after that") { said("/shuffles/mix-1", "GET").size == 2 && follows() }; looper.idleFor(Duration.ofSeconds(1))
         assertEquals("On", menuNote("shuffle")); shot("player-shuffle"); key(ok); until("in order again") { said("/episodes").isNotEmpty() }
         until("Silo can forget it") { said("/shuffles/mix-1", "DELETE").size == 1 }; assertEquals("Off", menuNote("shuffle")); assertFalse(a.isFinishing)
         // And on again, from here.

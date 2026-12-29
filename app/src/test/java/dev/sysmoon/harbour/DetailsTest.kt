@@ -412,7 +412,7 @@ class DetailsTest {
         showPage(); c.pause(); next = 8; c.resume(); until("on to the next") { names.first() == "Resume episode 8" }
         Hub.silo.javaClass.getDeclaredField("at").apply { isAccessible = true }.set(Hub.silo, 0L); Hub.silo.refresh()
         until("the row too") { Hub.shelves[Hub.CARRY_ON].single().cards.any { it.silo?.id == "s2e8" } }; rest(1_000)
-        key(up); while (on != "more") key(right); key(ok); assertTrue(chooser.open); repeat(6) { key(down) }; assertEquals("drop", chooser.picked!!.id); key(ok)
+        key(up); along("more"); key(ok); assertTrue(chooser.open); repeat(6) { key(down) }; assertEquals("drop", chooser.picked!!.id); key(ok)
         until("told Silo") { asked.any { "s2e8" in it.path + it.query + it.body && it.method != "GET" } }
         assertFalse(asked.any { "s2e7" in it.path + it.query + it.body && it.method != "GET" })
     }
@@ -440,13 +440,17 @@ class DetailsTest {
         key(back, back, back); rest(); assertFalse(page.open)
     }
 
+    /** Along the buttons, or down a list, to one of them. */
+    private fun along(id: String) { repeat(40) { if (on == id) return; key(right) }; throw AssertionError("$id isn't one of the buttons") }
+    private fun onto(id: String) { repeat(40) { if (chooser.picked!!.id == id) return; key(down) }; throw AssertionError("$id isn't on the list") }
+
     /** Signing in asks Silo what it can do, and an answer that came after this would undo it. */
     private fun able(vararg what: String) { until("Silo has said what it can do") { Hub.prefs.contains("silo.can.${Hub.silo.profile?.id}.at") }; newer = true; for (who in listOf("dad", "nell")) Hub.prefs.edit().putStringSet("silo.can.$who", what.toSet()).putLong("silo.can.$who.at", System.currentTimeMillis()).commit() }
 
     @Test fun `a favourite, and so many stars`() {
         able("ratings", "not-interested"); filmPage()
         assertEquals(listOf("Resume", "From the start", "Trailer", "Watchlist", "Mark as watched", "Favourite", "Rate it"), names); shot("details-quiet")
-        while (on != "love") key(right); shot("details-favourite"); key(ok); assertTrue(page.now!!.about!!.loved!!); assertTrue(page.now!!.buttons.single { it.id == "love" }.on)
+        along("love"); shot("details-favourite"); key(ok); assertTrue(page.now!!.about!!.loved!!); assertTrue(page.now!!.buttons.single { it.id == "love" }.on)
         until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/favorites/lantern" && it.headers["x-profile-id"] == "dad" } }; loved = true; rest(1_000)
         key(right); assertEquals("rate", on); key(ok); assertEquals(6, page.now!!.stars); key(down, up); assertEquals("nowhere else to go until it's settled", "rate", on)
         key(right, right, right); assertEquals(9, page.now!!.stars); shot("details-stars"); key(ok); assertNull(page.now!!.stars); assertEquals(9, page.now!!.about!!.rated); assertEquals("4\u00bd stars", page.now!!.buttons.last { it.id == "rate" }.label)
@@ -474,7 +478,7 @@ class DetailsTest {
 
     @Test fun `not interested, from holding OK`() {
         able("not-interested"); onto(Hub.LIBRARY); key(ok, holdMs = 700); assertEquals(listOf("Play", "Mark as watched", "Add to your watchlist", "Add to your favourites", "Not interested"), offered); shot("hold-not-interested")
-        while (chooser.picked!!.id != "spurn") key(down); key(ok); until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/not-interested/snow" } }
+        onto("spurn"); key(ok); until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/not-interested/snow" } }
     }
 
     @Test fun `the rest of a box set is on its page`() {
@@ -558,8 +562,8 @@ class DetailsTest {
         ticks = true; key(down, ok); until("told Silo") { asked.count { it.method == "POST" && it.path == "/api/v2/watched/hs2" } == 2 }; until("and it agrees") { page.now!!.season!!.done }; rest(1_000)
 
         // And all of it, from the dots.
-        key(up); while (on != "more") key(right); key(ok); assertTrue("$offered", "Mark series 2 as not watched" in offered)
-        while (chooser.picked!!.id != "seen harbour") key(down); shot("details-dots"); key(ok); assertTrue(page.now!!.about!!.seen); assertTrue(page.now!!.seasons.all { it.done })
+        key(up); along("more"); key(ok); assertTrue("$offered", "Mark series 2 as not watched" in offered)
+        onto("seen harbour"); shot("details-dots"); key(ok); assertTrue(page.now!!.about!!.seen); assertTrue(page.now!!.seasons.all { it.done })
         until("told Silo that") { asked.any { it.method == "POST" && it.path == "/api/v2/watched/harbour" } }
     }
 
