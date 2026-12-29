@@ -1463,7 +1463,7 @@ class HomeActivity : Activity() {
         game = card
         val on = GameCards.on(card)
         if (GameCards.id(card) == null || stacks.open) return details.open(card)
-        chooser.show("game", card.title, card.meta, Chooser.Shape.LIST, listOfNotNull(Choice("play", if (on) "Resume" else "Play"), if (on) Choice("close", "Close it", "Anything not saved is lost") else null, Choice("more", "More about it"), Choice("looks", "Picture and sound", "Picture, sound")))
+        chooser.show("game", card.title, card.meta, Chooser.Shape.LIST, listOfNotNull(Choice("play", if (on) "Resume" else "Play"), if (on) Choice("close", "Close it", "Anything not saved is lost") else null, Choice("more", "More about it"), Choice("looks", "Picture and sound")))
     }
 
     private fun closeGame(card: Card) = Hub.games.close { ok -> toast.say(if (ok) "${card.title} is closed" else "${Hub.games.pc?.name ?: "The PC"} didn\u2019t close it") }

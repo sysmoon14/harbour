@@ -100,7 +100,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
             "pads" -> return pads()
             "pair" -> return pair(g.pc!!)
             "else" -> return find()
-            "forget" -> return chooser.show(FORGET, "Forget ${g.pc?.name}?", "Nothing changes on the PC.", Chooser.Shape.LIST, listOf(Choice("stay", "Keep it"), Choice("forget", "Forget it")))
+            "forget" -> return chooser.show(FORGET, "Remove ${g.pc?.name}?", "Nothing changes on the PC.", Chooser.Shape.LIST, listOf(Choice("stay", "Keep it"), Choice("forget", "Remove it")))
             "wake" -> { say("Waking ${g.pc?.name}"); g.wake { up -> if (up) say("${g.pc?.name} is awake") else say("${g.pc?.name} isn't answering"); redraw() } }
         }
         redraw()
