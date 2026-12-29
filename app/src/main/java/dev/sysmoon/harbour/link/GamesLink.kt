@@ -384,7 +384,8 @@ class GamesLink(private val context: Context) {
         if (!mode.on || mode.kind != TvMode.Kind.SHIELD) return then()
         var gone = false
         val go = Runnable { if (!gone) { gone = true; then() } }
-        Hub.background("Game mode") { mode.before(); Hub.main.post(go) }
+        // Not behind whatever else is being fetched.
+        Thread({ mode.before(); Hub.main.post(go) }, "game mode").start()
         Hub.main.postDelayed(go, TvMode.WORTH)
     }
     /** Some while after a game, with [bright] when what's on is in HDR: whatever the TV wasn't told then. */
