@@ -194,7 +194,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         // Unless something else has been asked for since.
         if (asked.containsKey(id)) playing = setOf(wanted, film, f.series)
         // The name of its series, if it has one, while Silo works out how to play it.
-        val names = FutureTask { silo.names(f.series, person, proof) }
+        val names = FutureTask { silo.names(f.series, f.title, person, proof) }
         if (f.series.isNotEmpty()) Thread(names, "series names").start()
         val skills = Talents.of(context)
         fun start(home: String) = silo.call("/playback/start", person, skills.join(Attempt(id, home, person) { UUID.randomUUID().toString() }.start(f.file, at ?: Film.again(about), cue?.sound, exact = cue != null)), proof = proof)

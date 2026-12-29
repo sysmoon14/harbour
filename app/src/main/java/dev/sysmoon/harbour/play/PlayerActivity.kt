@@ -883,7 +883,7 @@ class PlayerActivity : Activity() {
 
     /** It goes on somewhere else, or not at all. Silo has to have been told where it got to before that's said to have happened. */
     private fun yields(c: Command, n: Now, r: Remote) {
-        val at = playing()?.copy(paused = true)
+        val at = Playing(n.plan.session, n.film.id, place(), true, SystemClock.elapsedRealtime())
         val body = n.attempt.stop(place())
         val said = note
         end(stops = false)

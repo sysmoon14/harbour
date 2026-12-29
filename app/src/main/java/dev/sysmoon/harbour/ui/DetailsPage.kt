@@ -223,6 +223,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     /** Away from the top, where the picture is for looking at. */
     private val deep = Glide(this, 0f, 260, fades = true)
     private val slide = Glide(this, 0f, 280)
+    private val along = Glide(this, 0f, 150)
     /** The picture on its way in, and what's there meanwhile. */
     private val clear = Glide(this, 1f, 240, fades = true)
     private var under: Bitmap? = null
@@ -559,6 +560,10 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         // There's always room for one of the quiet ones to say what it is, so that nothing moves when it does.
         val more = s.buttons.filter { it.quiet }.maxOfOrNull { (if (it.id == RATE) maxOf(STARS, wide(it, true)) else wide(it, true)) - wide(it, false) } ?: 0f
         val gap = ((1824f - 96f - more - s.buttons.sumOf { wide(it, false).toDouble() }.toFloat()) / (s.buttons.size - 1).coerceAtLeast(1)).coerceIn(8f, 20f)
+        fun wide(i: Int) = if (hot(i) && s.stars != null) STARS else wide(s.buttons[i], hot(i))
+        // With all there can be, that's more than fits, so the row goes along with the highlight.
+        along.to(if (s.focus != null || s.buttons.isEmpty()) 0f else maxOf(0f, 96f + (0..s.at).sumOf { wide(it).toDouble() }.toFloat() + s.at * gap - 1824f))
+        x -= along.step()
         s.buttons.forEachIndexed { i, b -> val n = s.stars; x += (if (n != null && hot(i)) stars(c, n, x, 768f) else button(c, b, x, 768f, hot(i))) + gap }
     }
 

@@ -117,16 +117,16 @@ class SiloLink(context: Context) {
     /** On a worker. True if that's news. */
     private fun named(show: String, all: List<Series>): Boolean = names.learn(show, all, System.currentTimeMillis()).also { val said = names.toJson().toString(); Hub.io.execute { runCatching { namesFile.writeText(said) } } }
 
-    /** On a worker. The names of a show's series, asked for if they aren't known. */
-    fun names(show: String, who: String, proof: String? = null): Map<Int, String> {
-        if (names.wants(show, System.currentTimeMillis())) named(show, Series.list(call("/catalog/series/${Uri.encode(show)}/seasons", who, null, proof = proof)))
+    /** On a worker. The names of a show's series, asked for if they aren't known. [title] is the show's, which isn't a name for any of them. */
+    fun names(show: String, title: String, who: String, proof: String? = null): Map<Int, String> {
+        if (names.wants(show, System.currentTimeMillis())) named(show, Series.list(call("/catalog/series/${Uri.encode(show)}/seasons", who, null, proof = proof), title))
         return names.of(show)
     }
 
     /** On a worker. Learns the names in shows that somebody is part way through, once for each show, and puts them on their cards. */
     private fun name(who: Profile, carry: List<Row>) {
-        val new = carry.flatMap { it.cards }.mapNotNull { it.silo }.filter { it.type == "episode" }.map { it.series }.distinct().filter { names.wants(it, System.currentTimeMillis()) }
-        val any = new.count { show -> runCatching { names(show, who.id).isNotEmpty() }.getOrDefault(false) } > 0
+        val new = carry.flatMap { it.cards }.filter { it.silo?.type == "episode" }.associate { it.silo!!.series to it.title }.filterKeys { names.wants(it, System.currentTimeMillis()) }
+        val any = new.count { (show, title) -> runCatching { names(show, title, who.id).isNotEmpty() }.getOrDefault(false) } > 0
         if (any) Hub.main.post {
             val had = kept[who.id] ?: return@post
             val now = Rows(called(had.carry), called(had.library)).also { kept[who.id] = it }

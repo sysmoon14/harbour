@@ -27,13 +27,15 @@ class PhoneLink(private val silo: SiloLink) {
     fun listen() {
         val who = silo.profile
         if (play == null || who == null || !silo.ready || silo.locked || !silo.can("remote")) return hush()
-        if (on > 0 && asking == who.id) return
+        if (on > 0 && asking == who.id || SystemClock.elapsedRealtime() < refused) return
         val mine = ++turn
         on = mine
         asking = who.id
         Thread({ runCatching { wait(mine, who) }.onFailure { Log.w("Harbour", "Phones: ${it.message}") }; Hub.main.post { if (on == mine) hush() } }, "phones").apply { isDaemon = true; priority = Thread.MIN_PRIORITY + 1 }.start()
     }
     private var asking = ""
+    /** It has been turned down, and isn't asked again before this. */
+    @Volatile private var refused = 0L
     /** Main thread. */
     fun hush() { on = 0; asking = "" }
 
@@ -45,8 +47,9 @@ class PhoneLink(private val silo: SiloLink) {
         while (on == mine) {
             val sent = SystemClock.elapsedRealtime()
             val said = try { silo.call("/playback/remote/sync", who.id, set.sync(null, sent, wait)) } catch (e: Exception) {
+                if (e is HttpFailure && set.simpler(e.code)) continue
                 // It has gone away, or won't have this from this TV: that's found out again with everything else it can do.
-                if (e is HttpFailure && e.code in 400..499 && e.code != 429) return
+                if (e is HttpFailure && e.code in 400..499 && e.code != 409 && e.code != 429) { refused = SystemClock.elapsedRealtime() + LONG; return }
                 set.forget()
                 wait = 0
                 Thread.sleep(rest)
@@ -95,5 +98,6 @@ class PhoneLink(private val silo: SiloLink) {
     private companion object {
         /** Less than any answer is waited for. */
         const val WAIT = 10_000
+        const val LONG = 10 * 60_000L
     }
 }

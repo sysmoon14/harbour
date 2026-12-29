@@ -39,6 +39,12 @@ class PhoneTest {
         assertEquals(setOf("command_id", "result"), h.answer("c1", "ready").keySet())
     }
 
+    @Test fun `an older Silo is told no more than it understands`() {
+        val h = Handset("Den"); h.heard(snapshot(1, 500_000), 0, 10, 0); val on = Playing("s1", "f1", 60.0, false, 1_000)
+        assertTrue(h.sync(on, 1_000, 0).let { it.has("features") && it.has("sampled_at_ms") }); assertFalse("that's something else", h.simpler(409)); assertTrue(h.simpler(422)); assertFalse("once is enough", h.simpler(422))
+        assertFalse(h.sync(on, 1_000, 0).let { it.has("features") || it.has("sampled_at_ms") }); assertFalse(h.answer("c", "applied", on, 1_000).has("sampled_at_ms"))
+    }
+
     @Test fun `an old answer is let go, and so is one with nobody in it`() {
         val h = Handset("Den"); assertEquals(7L, h.heard(snapshot(7, 1_000), 0, 10, 0)!!.revision); assertNull(h.heard(snapshot(6, 1_000), 0, 10, 0)); assertNull(h.heard(JSONObject(), 0, 10, 0)); assertEquals(7L, h.revision)
         h.forget(); assertEquals(6L, h.heard(snapshot(6, 1_000), 0, 10, 0)!!.revision)

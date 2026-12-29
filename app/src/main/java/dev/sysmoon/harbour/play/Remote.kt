@@ -56,7 +56,8 @@ class Remote(name: String, private val main: Handler, private val ask: (path: St
 
     private fun sync(wait: Int): Roster? {
         val sent = SystemClock.elapsedRealtime()
-        val said = ask("/playback/remote/sync", set.sync(playing, sent, wait))
+        fun say() = ask("/playback/remote/sync", set.sync(playing, sent, wait))
+        val said = try { say() } catch (e: HttpFailure) { if (set.simpler(e.code)) say() else throw e }
         val got = SystemClock.elapsedRealtime()
         val r = set.heard(said, sent, got, wait) ?: return null
         val next = r.commands.firstOrNull()

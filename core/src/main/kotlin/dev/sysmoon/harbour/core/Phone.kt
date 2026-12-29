@@ -83,19 +83,24 @@ class Handset(private val name: String) {
     private var ahead: Long? = null
     var revision = 0L
         private set
+    /** Only what the first Silo to do this understood. A server turns down anything it hasn't heard of. */
+    private var plain = false
+
+    /** The server wouldn't have it, going by its [code]. True if it's worth saying again, more simply. */
+    @Synchronized fun simpler(code: Int): Boolean = ((code == 400 || code == 422) && !plain).also { if (it) plain = true }
 
     /** The server's clock, when this TV's says [now]. */
     @Synchronized fun server(now: Long): Long? = ahead?.let { now + it }
 
     /** Where this TV is with what it's playing, if anything, waiting up to [wait] for something to change. */
-    @Synchronized fun sync(playing: Playing?, now: Long, wait: Int): JSONObject = JSONObject().put("name", name.trim().take(120)).put("platform", "android_tv").put("features", JSONArray().put("direct_start"))
-        .put("revision", revision).put("wait_ms", wait).also { if (playing != null) place(it, playing, now).put("content_id", playing.content).put("paused", playing.paused)
+    @Synchronized fun sync(playing: Playing?, now: Long, wait: Int): JSONObject = JSONObject().put("name", name.trim().take(120)).put("platform", "android_tv")
+        .put("revision", revision).put("wait_ms", wait).also { if (!plain) it.put("features", JSONArray().put("direct_start")) }.also { if (playing != null) place(it, playing, now).put("content_id", playing.content).put("paused", playing.paused)
             .also { o -> if (playing.sound.isNotEmpty()) o.put("audio_track_id", playing.sound); if (playing.words.isNotEmpty()) o.put("subtitle_track_id", playing.words) else o.put("subtitles_off", true) } }
 
     /** "ready", "declined", "failed", "ended", "started" or "applied". */
     @Synchronized fun answer(to: String, result: String, playing: Playing? = null, now: Long = 0L): JSONObject = JSONObject().put("command_id", to).put("result", result).also { if (playing != null) place(it, playing, now) }
 
-    private fun place(o: JSONObject, p: Playing, now: Long) = o.put("session_id", p.session).put("position", p.position(now).coerceAtLeast(0.0)).also { server(now)?.let { t -> o.put("sampled_at_ms", t) } }
+    private fun place(o: JSONObject, p: Playing, now: Long) = o.put("session_id", p.session).put("position", p.position(now).coerceAtLeast(0.0)).also { if (!plain) server(now)?.let { t -> o.put("sampled_at_ms", t) } }
 
     /** Null for one that's older than what's known already. An answer that didn't [wait] says what the server's time is, and the quicker it came the better. */
     @Synchronized fun heard(o: JSONObject, sent: Long, got: Long, wait: Int): Roster? {
