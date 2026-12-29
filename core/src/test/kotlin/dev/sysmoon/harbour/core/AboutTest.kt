@@ -82,6 +82,13 @@ class AboutTest {
         assertEquals(listOf("First shown 3 April 2024", "Shown on Channel 9"), show.lines)
         assertEquals("e4" to "s1", show.card().let { it.target to it.silo?.series })
         assertEquals(listOf("Series 1", "Series 2", "Specials"), Series.list(JSONObject("""{"items":[{"season_number":0},{"season_number":2},{"season_number":1}]}""")).map { it.name })
+        val far = Series.list(JSONObject("""{"items":[
+            {"content_id":"a","season_number":1,"episode_count":8,"user_data":{"watched_count":8,"unplayed_count":0,"played":true}},
+            {"content_id":"b","season_number":2,"episode_count":10,"user_data":{"watched_count":3,"unplayed_count":5}},
+            {"content_id":"c","season_number":3,"episode_count":6},{"content_id":"d","season_number":0,"episode_count":1,"user_data":{"watched_count":0,"unplayed_count":1}},{"season_number":4}]}"""))
+        assertEquals("only those that are here count", listOf("Watched", "3 of 8 watched", "6 episodes", "", "1 episode"), far.map { it.far })
+        assertEquals(listOf("a", "b", "c", "", "d"), far.map { it.id }); assertEquals(listOf(true, false, false, false, false), far.map { it.done })
+        assertEquals("series 1" to "the specials", far.first().inside to far.last().inside)
     }
 
     @Test fun `its episodes`() {

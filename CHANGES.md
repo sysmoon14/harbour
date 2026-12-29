@@ -1,6 +1,14 @@
 # Changes
 
-## 0.21.0: Buttons that look like buttons
+## 0.21.0: Shuffle, and marking anything as watched
+
+**Films & shows**
+
+- Shows have a **Shuffle** button. It plays any episode, then another when that ends, without repeats until they've all been on. You can shuffle one series too, and turn it on or off from the menu while an episode plays.
+- Hold OK on a film or a show for the quick things: resume, from the start, shuffle, mark as watched, your watchlist and Carry on.
+- Hold OK on any episode to mark it as watched or not watched, or to mark or shuffle its whole series.
+- The list of series says how far you've got with each. Hold OK on one to shuffle or mark it.
+- The three dots on a show's page mark the next episode, the series or the whole show.
 
 **Wording**
 

@@ -65,6 +65,8 @@ class DetailsTest {
     /** The one of the third series they've watched. */
     @Volatile private var watched = 0
     @Volatile private var listed = false
+    /** What Silo has been told of the second series: null for as it was. */
+    @Volatile private var ticks: Boolean? = null
     @Volatile private var copies = 2
     @Volatile private var more = true
 
@@ -106,7 +108,8 @@ class DetailsTest {
                 ${item("hs3", "season", "Season 3", 2024, ""","series_id":"harbour","series_title":"Harbour Lights","season_number":3,"play_content_id":"s3e4"""")},${part(3, 2)},${item("bare", "series", "Nothing Yet", 2024)}]}]}""")
             path.startsWith("/art/") -> Answer(200, file = art(path.hashCode() and 7, if ("face" in path) 320 else 640, if ("face" in path) 400 else 360))
             path.startsWith("/catalog/items/") -> about(path.substringAfterLast('/'))?.let { Answer(200, it) } ?: Answer(404, "")
-            path == "/catalog/series/harbour/seasons" -> Answer(200, """{"items":[{"season_number":1,"title":"Season 1"},{"season_number":2,"title":"Season 2"},{"season_number":3,"title":"Season 3"}]}""")
+            path == "/catalog/series/harbour/seasons" -> Answer(200, """{"items":[${listOf(8, when (ticks) { null -> 6; true -> 8; false -> 0 }, 0).mapIndexed { i, n -> """{"content_id":"hs${i + 1}","season_number":${i + 1},"title":"Season ${i + 1}","episode_count":9,"user_data":{"watched_count":$n,"unplayed_count":${8 - n},"played":${n == 8}}}""" }.joinToString(",")}]}""")
+            path == "/shuffles" -> if (refuses) Answer(500, "") else Answer(201, """{"id":"mix-1","current":${part(3, 5)},"next":${part(1, 2)}}""")
             path == "/catalog/series/bare/seasons" -> Answer(200, """{"items":[]}""")
             path.startsWith("/catalog/series/harbour/seasons/") -> path.split('/')[5].toInt().let { n -> Answer(200, """{"items":[${(1..8).joinToString(",") { part(n, it) }}]}""") }
             path.startsWith("/recommendations/similar/") -> if (more) Answer(200, """{"items":[$lantern,${item("snow", "movie", "Snowbound", 2019)},${item("harbour", "series", "Harbour Lights", 2023)}]}""") else Answer(200, """{"items":[]}""")
@@ -288,17 +291,18 @@ class DetailsTest {
     @Test fun `what's seldom wanted is behind the dots`() {
         filmPage(); assertFalse("there's nothing to put there", "more" in names); key(back); rest()
         showPage()
-        repeat(5) { key(right) }; assertEquals("more", on); key(ok)
+        repeat(6) { key(right) }; assertEquals("more", on); key(ok)
         assertTrue(chooser.open); assertEquals("title", chooser.kind); shot("details-more")
         val all = ArrayList<String>(); repeat(6) { chooser.picked!!.id.let { if (it !in all) all += it }; key(down) }
-        assertEquals("nothing that's on the page already", listOf("seen", "drop"), all)
+        assertEquals("nothing that's on the page already", listOf("seen s2e7", "seen hs2", "seen harbour", "unseen harbour", "drop"), all)
+        assertEquals(listOf("Mark episode 7 as watched", "Mark series 2 as watched", "Mark the whole show as watched", "Mark the whole show as not watched", "Remove from Carry on"), offered)
         key(back); assertFalse(chooser.open); assertTrue("back to the page", page.open); assertEquals("more", on)
     }
 
     @Test fun `a show starts at the episode they're on`() {
         onto(Hub.CARRY_ON, 1); key(ok); told()
         until("episodes") { page.now!!.episodes?.size == 8 }
-        assertEquals("Resume episode 7", names.first()); assertEquals(listOf("From the start", "Watchlist", "more"), names.drop(1))
+        assertEquals("Resume episode 7", names.first()); assertEquals(listOf("From the start", "Shuffle", "Watchlist", "more"), names.drop(1))
         assertEquals("Harbour Lights", page.now!!.about!!.title)
         shot("details-show")
         key(down); assertEquals("s2e7", (page.pick as Pick.Watch).episode.id); shot("details-episodes")
@@ -431,8 +435,56 @@ class DetailsTest {
         assertEquals("Resume episode 7", names.first()); key(ok); assertEquals("s2e7", films().single().getStringExtra("film"))
     }
 
-    @Test fun `holding OK is the same page`() {
-        onto(Hub.CARRY_ON); key(ok, holdMs = 700); assertTrue(page.open); assertFalse(chooser.open); key(back); rest(); assertFalse(page.open)
+    @Test fun `holding OK on a film or a show has what's wanted most`() {
+        onto(Hub.CARRY_ON); shot("hold-home"); key(ok, holdMs = 700); assertFalse(page.open); assertEquals("title", chooser.kind)
+        assertEquals("a film", listOf("Resume", "From the start", "Mark as watched", "Add to your watchlist"), offered); shot("hold-film")
+        key(down, ok); films().single().let { assertEquals("lantern", it.getStringExtra("film")) }; until("from the start") { asked.any { it.path.endsWith("/playback/start") } }
+        assertEquals(0.0, JSONObject(asked.last { it.path.endsWith("/playback/start") }.body).getDouble("start_position"), 0.0)
+        c.pause().resume(); rest(); key(right); key(ok, holdMs = 700)
+        assertEquals("an episode, which stands for its show", listOf("Resume", "From the start", "Shuffle", "Mark episode 7 as watched", "Remove from Carry on"), offered); shot("hold-show")
+        key(down, down, down, ok); until("told Silo") { asked.any { it.method == "POST" && it.path == "/api/v2/watched/s2e7" } }
+        // From the library it's the show itself.
+        onto(Hub.LIBRARY, 1); key(ok, holdMs = 700); assertEquals(listOf("Play the next episode", "Shuffle", "Mark as watched", "Add to your watchlist"), offered); key(back)
+        // And one series of it is only that.
+        key(right); key(ok, holdMs = 700); key(down); assertEquals("mix", chooser.picked!!.id); key(ok)
+        until("only that series") { asked.any { it.path == "/api/v2/shuffles" && JSONObject(it.body).getJSONObject("scope").let { s -> s.getString("kind") == "season" && s.getString("id") == "hs3" } } }
+    }
+
+    @Test fun `shuffle plays any of them, from the start`() {
+        showPage(); key(right, right); assertEquals("mix", on); shot("details-shuffle"); key(ok)
+        films().single().let { assertEquals("harbour", it.getStringExtra("film")); assertEquals("dad", it.getStringExtra("person")); assertEquals("Harbour Lights", it.getStringExtra("title")); assertEquals("not which it might have been", "", it.getStringExtra("line")) }
+        until("Silo has picked") { asked.any { it.path == "/api/v2/watch/s3e5" } && asked.any { it.path.endsWith("/playback/start") } }
+        JSONObject(asked.single { it.path == "/api/v2/shuffles" }.body).getJSONObject("scope").let { assertEquals("series", it.getString("kind")); assertEquals("harbour", it.getString("id")) }
+        assertEquals("however far they'd got", 0.0, JSONObject(asked.last { it.path.endsWith("/playback/start") }.body).getDouble("start_position"), 0.0)
+        assertTrue("it goes on", asked.none { it.method == "DELETE" && "/shuffles" in it.path })
+    }
+
+    @Test fun `any episode, a whole series and the whole show can be marked`() {
+        showPage(); key(down, left, left); assertEquals("s2e5", (page.pick as Pick.Watch).episode.id); shot("details-hold-prompt")
+        key(ok, holdMs = 700); nothing("it's only held"); assertEquals(Details.PART, chooser.kind)
+        assertEquals(listOf("Play", "Mark as not watched", "Mark series 2 as watched", "Shuffle series 2"), offered); assertEquals("unseen s2e5", chooser.picked!!.id); shot("details-hold-episode")
+        slow = 300; key(ok); assertFalse(chooser.open); assertFalse("at once", page.now!!.episodes!![4].seen); assertEquals(5, page.now!!.season!!.seen); assertEquals("nor has it moved", "s2e5", (page.pick as Pick.Watch).episode.id)
+        until("told Silo") { asked.any { it.method == "DELETE" && it.path == "/api/v2/watched/s2e5" && it.headers["x-profile-id"] == "dad" } }; rest(1_000)
+
+        // One they're part way through can be started again from here too.
+        key(right, right); key(ok, holdMs = 700); assertEquals(listOf("Resume", "From the start", "Mark as watched", "Mark series 2 as watched", "Shuffle series 2"), offered)
+        // The whole series, and Silo won't have it.
+        refuses = true; key(down); assertEquals("seen hs2", chooser.picked!!.id); key(ok); assertTrue(page.now!!.episodes!!.all { it.seen }); assertTrue(page.now!!.season!!.done)
+        until("put back") { page.now!!.episodes!!.any { !it.seen } }; assertFalse(page.now!!.season!!.done); refuses = false; slow = 0
+        until("as Silo has it") { page.now!!.season!!.seen == 6 }; rest(1_000)
+
+        // From the list of them, any of them.
+        key(up); assertEquals(Pick.Seasons, page.pick); key(ok); assertEquals(Details.SEASONS, chooser.kind)
+        assertEquals(listOf("Series 1", "Series 2", "Series 3"), offered); assertEquals("6 of 8 watched", chooser.picked!!.note); shot("details-seasons-far")
+        key(up); assertEquals("Watched", chooser.picked!!.note); key(ok, holdMs = 700); assertEquals(Details.PART, chooser.kind); assertEquals(listOf("Shuffle series 1", "Mark as not watched"), offered); key(back)
+        assertTrue(page.open); assertFalse(chooser.open)
+        key(ok, holdMs = 700); assertEquals("held where it stands, it's the one that's there", listOf("Shuffle series 2", "Mark as watched", "Mark as not watched"), offered); shot("details-hold-series")
+        ticks = true; key(down, ok); until("told Silo") { asked.count { it.method == "POST" && it.path == "/api/v2/watched/hs2" } == 2 }; until("and it agrees") { page.now!!.season!!.done }; rest(1_000)
+
+        // And all of it, from the dots.
+        key(up); while (on != "more") key(right); key(ok); assertTrue("$offered", "Mark series 2 as not watched" in offered)
+        while (chooser.picked!!.id != "seen harbour") key(down); shot("details-dots"); key(ok); assertTrue(page.now!!.about!!.seen); assertTrue(page.now!!.seasons.all { it.done })
+        until("told Silo that") { asked.any { it.method == "POST" && it.path == "/api/v2/watched/harbour" } }
     }
 
     private fun nell() { Hub.silo.choose("nell"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.CARRY_ON].isNotEmpty() }; rest(); started() }
@@ -450,7 +502,7 @@ class DetailsTest {
         // The file and its sizes are for whoever looks after the TV.
         repeat(14) { key(down) }; assertTrue(Kind.DETAILS !in seen()); shot("child-film-down")
         key(back, back); rest(); assertFalse(page.open)
-        onto(Hub.CARRY_ON); key(ok, holdMs = 700); assertTrue("holding OK is the same page", page.open); assertFalse(chooser.open); told()
+        onto(Hub.CARRY_ON); key(ok, holdMs = 700); assertTrue("holding OK on a film is the same page", page.open); assertFalse(chooser.open); told()
         key(ok); films().single().let { assertEquals("lantern", it.getStringExtra("film")); assertEquals("nell", it.getStringExtra("person")) }
     }
 
@@ -459,7 +511,8 @@ class DetailsTest {
         assertTrue("$names", names.none { "watched" in it })
         repeat(6) { if (on != "more") key(right) }; key(ok); assertTrue(chooser.open)
         assertEquals("only what's done here", listOf("Remove from Carry on"), offered); shot("child-show-more"); key(back)
-        row(Kind.EPISODES); key(right); key(ok); val i = films().single()
+        row(Kind.EPISODES); key(ok, holdMs = 700); assertEquals("no marking", listOf("Resume", "From the start", "Shuffle series 2"), offered); assertEquals("Resume", chooser.picked!!.label); shot("child-hold"); key(back)
+        key(right); key(ok); val i = films().single()
         assertEquals("nell", i.getStringExtra("person")); assertTrue(i.getStringExtra("film")!!.startsWith("s2e")); assertNotEquals("s2e$next", i.getStringExtra("film"))
         c.pause().resume(); rest()
         // One with nothing in it yet says so here, and doesn't go and look in Silo.

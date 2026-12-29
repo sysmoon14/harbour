@@ -298,7 +298,12 @@ class Attempt(val id: String, private val installation: String, private val pers
     }
 }
 
-/** The episode after this one, out of a season's list. */
+/** A show, or one series of it, in any order. [kind] is "series" or "season", as Silo has it. */
+data class Mix(val kind: String, val id: String) {
+    fun ask(): JSONObject = JSONObject().put("scope", JSONObject().put("kind", kind).put("id", id))
+}
+
+/** The episode after this one, out of a season's list or a shuffle. */
 object Following {
     /** [name] may not be known, and [number] says which it is without it. */
     data class Episode(val id: String, val name: String, val number: String, val picture: String = "") {
@@ -313,6 +318,14 @@ object Following {
         val seen = all.firstOrNull { it.optInt("episode_number") == after }?.optInt("episode_number_end", after)?.coerceAtLeast(after) ?: after
         return all.filter { it.optInt("episode_number") > seen && (it.optJSONArray("files")?.length() ?: 0) > 0 }.minByOrNull { it.optInt("episode_number") }
             ?.let { Episode(it.getString("content_id"), it.said("title"), "Series ${it.optInt("season_number")}, episode ${it.optInt("episode_number")}", it.said("still_url").let { p -> if (p.isEmpty()) "" else Plan.address(base, p) }) }
+    }
+
+    /** What a shuffle plays after the one called [on]. Null when there's only the one. */
+    fun shuffled(o: JSONObject, on: String, base: String = ""): Episode? {
+        val e = (if (o.getJSONObject("current").getString("content_id") == on) o.getJSONObject("next") else o.getJSONObject("current")).takeIf { it.getString("content_id") != on } ?: return null
+        val still = listOf("poster", "backdrop").firstOrNull { e.optBoolean("${it}_is_episode_still") }
+        val picture = listOf("${still}_url", "backdrop_url", "series_backdrop_url").firstNotNullOfOrNull { k -> e.said(k).ifEmpty { null } }.orEmpty()
+        return Episode(e.getString("content_id"), e.said("title"), "Series ${e.optInt("season_number")}, episode ${e.optInt("episode_number")}", if (picture.isEmpty()) "" else Plan.address(base, picture))
     }
 
     /** The season after [season], leaving out specials. */

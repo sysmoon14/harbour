@@ -160,7 +160,7 @@ object SiloCards {
             title = title,
             source = "Silo",
             meta = meta.joinToString(" \u00b7 "),
-            hint = "[OK] Details",
+            hint = Prompt.line("[OK] Details", "Hold [OK] More"),
             art = address(base, art.orEmpty()),
             progress = if (started) (at / length).toFloat() else -1f,
             // A series that doesn't say what's next has it looked up when it's wanted.

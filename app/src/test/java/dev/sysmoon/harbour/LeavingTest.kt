@@ -337,7 +337,7 @@ class LeavingTest {
         onto(Hub.LIBRARY); key(down, down, right, right, right, right, right); key(ok); until("the lot") { page.now?.buttons?.size == 6 }
         assertEquals(listOf("play", "start", "keep", "trailer", "want", "seen"), page.now!!.buttons.map { it.id }); shot("leaving-page-full"); key(back); rest(); key(up, up)
         // Nothing for something that's staying.
-        onto(Hub.CARRY_ON, 1); key(ok); until("its page") { page.now?.told == true }; assertTrue(page.now!!.buttons.none { it.id == "keep" }); key(back); rest(); hold(); assertFalse("and that is held for its page as ever", chooser.open); assertTrue(page.open)
+        onto(Hub.CARRY_ON, 1); key(ok); until("its page") { page.now?.told == true }; assertTrue(page.now!!.buttons.none { it.id == "keep" }); key(back); rest(); hold(); assertTrue(chooser.open); assertFalse(page.open); assertTrue(choices.none { it.id == "keep" }); key(back)
     }
 
     @Test fun `setting it up from a phone`() {

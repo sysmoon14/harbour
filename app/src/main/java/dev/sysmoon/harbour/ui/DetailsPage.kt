@@ -570,7 +570,8 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
             x = place.right
         } else Kit.cut(s.about?.title ?: s.card.title, small, 900f).let { c.drawText(it, x, 107f, small); x += small.measureText(it) }
         s.about?.let { c.drawText(it.facts(brief = true), x + 28f, 101f, brief) }
-        if (!aside) Prompts.draw(c, BACK, 1824f - Prompts.width(BACK, brief), 101f, brief)
+        val does = if (s.focus == Kind.EPISODES || s.focus == Kind.ALIKE) MORE else BACK
+        if (!aside) Prompts.draw(c, does, 1824f - Prompts.width(does, brief), 101f, brief)
         c.restoreToCount(all)
     }
 
@@ -697,6 +698,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     companion object {
         const val PLAY = "play"
         private const val BACK = "[Back] Top"
+        private const val MORE = "Hold [OK] More   $BACK"
         private const val SOFT = 0xFFD5DDE6.toInt()
         private const val WIDE = 1100f
         /** Where the name of the first row stands when the page opens, and where any row's does once it's the one they're on. */

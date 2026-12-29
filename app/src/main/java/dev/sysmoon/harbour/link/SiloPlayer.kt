@@ -17,6 +17,7 @@ import dev.sysmoon.harbour.core.Actor
 import dev.sysmoon.harbour.core.Fame
 import dev.sysmoon.harbour.core.Film
 import dev.sysmoon.harbour.core.HeadStart
+import dev.sysmoon.harbour.core.Mix
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.SiloCards
 import dev.sysmoon.harbour.core.Tag
@@ -67,7 +68,8 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     fun fame(who: Profile) = tmdb.isNotEmpty() && !who.child
 
     /** Main thread. Silo is asked at once, while the player is still getting itself on screen. [behind] is where there may be a picture for it to open with, and [file] is the copy to play if they've chosen one. A show that came without saying which episode is next has that looked up. */
-    fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList(), file: String = ""): Intent {
+    fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList(), file: String = "", mix: Mix? = null): Intent {
+        if (mix != null) return PlayerActivity.of(context, begin(mix.id, who.id, 0.0, any = mix.kind, on = true), mix.id, who, card.title, "", card.logo, rewind, lead, behind, silo.base, faces, fame(who))
         val film = card.target.ifEmpty { checkNotNull(card.silo).id }
         val id = begin(film, who.id, if (fresh) 0.0 else null, file = file, show = card.target.isEmpty())
         return PlayerActivity.of(context, id, film, who, card.title, card.meta, card.logo, rewind, lead, behind, silo.base, faces, fame(who))
@@ -87,11 +89,16 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** On a worker. The film's own lettering and the face of whoever is watching, which the home screen has already. */
     fun look(person: String, logo: String): Pair<File?, File?> = Hub.art.lettering(logo) to silo.profiles.firstOrNull { it.id == person }?.let(Hub.art::faceFile)
 
-    /** Asks for [film] on [person]'s behalf, and gives the name to collect the answer by. [at] null carries on from where they were, and [file] empty is whichever Silo would choose. With [show] it's the next episode of one, and with [any], a "series" or "season", whichever comes up. */
-    fun begin(film: String, person: String, at: Double?, proof: String? = null, file: String = "", show: Boolean = false, any: String = ""): String {
+    /** Asks for [film] on [person]'s behalf, and gives the name to collect the answer by. [at] null carries on from where they were, and [file] empty is whichever Silo would choose. With [show] it's the next episode of one, and with [any], a "series" or "season", whichever comes up. It goes [on] to the others after that, or it was only the one. */
+    fun begin(film: String, person: String, at: Double?, proof: String? = null, file: String = "", show: Boolean = false, any: String = "", on: Boolean = false): String {
         val id = UUID.randomUUID().toString()
         playing = setOf(film)
-        val task = FutureTask { opening(id, if (any.isNotEmpty()) draw(film, any, person, proof) else if (show) episode(film, person, proof) else film, person, at, proof, file, film) }
+        val task = FutureTask {
+            val drawn = if (any.isEmpty()) null else draw(film, any, person, proof)
+            // Only the one was wanted, and nothing waits for this.
+            if (drawn != null && !on) Hub.background("Finished choosing") { silo.call("/shuffles/${Uri.encode(drawn.first)}", person, null, "DELETE", proof) }
+            opening(id, drawn?.second ?: if (show) episode(film, person, proof) else film, person, at, proof, file, film).also { if (drawn != null && on) it.put("shuffle", drawn.first).put("drawn", drawn.second) }
+        }
         asked.clear()
         asked[id] = task
         Thread(task, "silo film").start()
@@ -107,13 +114,9 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     private fun episode(show: String, person: String, proof: String?): String =
         silo.call("/catalog/items/${Uri.encode(show)}", person, null, proof = proof).optString("play_content_id").ifEmpty { show }
 
-    /** Any one of a show, which is Silo's to pick: it doesn't pick the same one twice running. */
-    private fun draw(show: String, kind: String, person: String, proof: String?): String {
-        val o = silo.call("/shuffles", person, JSONObject().put("scope", JSONObject().put("kind", kind).put("id", show)), proof = proof)
-        // Only the one was wanted, and nothing waits for this.
-        Hub.background("Finished choosing") { silo.call("/shuffles/${Uri.encode(o.getString("id"))}", person, null, "DELETE", proof) }
-        return o.getJSONObject("current").getString("content_id")
-    }
+    /** Shuffles a show, and gives what Silo calls that and the one to play first. It doesn't pick the same one twice until they've all been on. */
+    private fun draw(show: String, kind: String, person: String, proof: String?): Pair<String, String> =
+        silo.call("/shuffles", person, Mix(kind, show).ask(), proof = proof).let { it.getString("id") to it.getJSONObject("current").getString("content_id") }
 
     // On a worker, both. Silo says far more about each than would fit through to the player, so only what it shows is sent on.
 

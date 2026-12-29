@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.SeekParameters
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Fame
+import dev.sysmoon.harbour.core.Mix
 import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.link.Profile
@@ -227,6 +228,9 @@ class PlayerTest {
             path.endsWith("/progress") -> Answer(progress, "{}")
             path == "/playback/s1" -> Answer(200, "{}")
             path == "/catalog/series/show/seasons/1/episodes" -> Answer(200, """{"items":[{"content_id":"e4","season_number":1,"episode_number":4,"title":"The One","files":[{}]},{"content_id":"e5","season_number":1,"episode_number":5,"title":"The Next One","still_url":"/api/v2/still/7.jpg?sig=1","files":[{}]}]}""")
+            path == "/shuffles" || path == "/shuffles/mix-1/advance" || path == "/shuffles/mix-1" -> if (x.method == "DELETE") Answer(204, "") else { if (path.endsWith("advance")) drawn++
+                fun one(n: Int) = """{"content_id":"m$n","type":"episode","title":"${if (n == 2) "Anywhere" else "Somewhere $n"}","season_number":7,"episode_number":$n,"backdrop_url":"/api/v2/still/8.jpg?sig=1"}"""
+                Answer(200, """{"id":"mix-1","current":${one(drawn)},"next":${one(drawn + 1)}}""") }
             path == "/catalog/series/show/seasons" -> Answer(200, """{"items":[{"season_number":1}]}""")
             path.endsWith(".vtt") -> Answer(200, "WEBVTT\n\n00:00.000 --> 20:00.000\nHello there,\nit's snowing\n")
             path.startsWith("/subtitle-prefs/") || path.startsWith("/audio-prefs/") -> Answer(204, "")
@@ -297,6 +301,8 @@ class PlayerTest {
     /** Long enough for something to have gone wrong, if it was going to. */
     private fun rest(ms: Long = 900) { repeat(10) { looper.idleFor(Duration.ofMillis(ms / 10)); Thread.sleep(10) } }
 
+    /** Which of a shuffle is on. */
+    @Volatile private var drawn = 1
     private val card = Card("m", CardKind.TITLE, "Some Show", "Silo", "Series 1, episode 4", target = "e4", position = 61.0, silo = SiloFacts("e4", "episode", "show", "in_progress"))
 
     @Before fun start() {
@@ -663,6 +669,24 @@ class PlayerTest {
         // That was the last.
         p.picture(); until("looked for") { said("/seasons").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1)); p.become(Player.STATE_ENDED); assertTrue(a.isFinishing)
         c.pause().stop(); until("and now they've gone somewhere else") { Hub.askWho }
+    }
+
+    private fun menuNote(id: String): String { key(down); val n = panel.run { while (picked!!.id != id) key(down); picked!!.note }; return n }
+
+    @Test fun `a shuffle goes on to any of the others, until it's turned off`() {
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card.copy(meta = ""), Hub.silo.profile!!, false, mix = Mix("series", "show"))).setup()
+        until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }; p.picture(); looper.idleFor(Duration.ofMillis(400))
+        assertTrue("the one it picked", said("/watch/m1").isNotEmpty()); assertEquals(0.0, JSONObject(said("/playback/start").single().body).getDouble("start_position"), 0.0)
+        until("which is next") { said("/shuffles/mix-1").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1)); assertTrue("not the one after it", said("/episodes").isEmpty())
+        p.position = 1_410_000; until("offered") { looper.idleFor(Duration.ofMillis(300)); controls.next != null }; assertEquals("Anywhere", controls.next!!.name); assertEquals("Series 7, episode 2", controls.next!!.number)
+        p.position = 1_500_000; p.become(Player.STATE_ENDED); until("the next one") { players.size == 2 && p.played.isNotEmpty() }
+        assertEquals("Silo knows that one is over", "m1", JSONObject(said("/shuffles/mix-1/advance").single().body).getString("from_content_id")); assertTrue(said("/watch/m2").isNotEmpty())
+        p.picture(); until("and the one after that") { said("/shuffles/mix-1", "GET").size == 2 }; looper.idleFor(Duration.ofSeconds(1))
+        assertEquals("On", menuNote("shuffle")); shot("player-shuffle"); key(ok); until("in order again") { said("/episodes").isNotEmpty() }
+        until("Silo can forget it") { said("/shuffles/mix-1", "DELETE").size == 1 }; assertEquals("Off", menuNote("shuffle")); assertFalse(a.isFinishing)
+        // And on again, from here.
+        key(ok); until("another") { said("/shuffles", "POST").count { it.path.endsWith("/shuffles") } == 2 }; assertEquals("show", JSONObject(said("/shuffles", "POST").last { it.path.endsWith("/shuffles") }.body).getJSONObject("scope").getString("id"))
+        looper.idleFor(Duration.ofSeconds(1)); assertEquals("On", menuNote("shuffle")); key(back); key(back); until("home") { a.isFinishing }; until("nothing left on") { said("/shuffles/mix-1", "DELETE").size == 2 }
     }
 
     @Test fun `what can't be decoded is asked for some other way, and then given up on`() {

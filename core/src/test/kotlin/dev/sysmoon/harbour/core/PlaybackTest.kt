@@ -161,6 +161,10 @@ class PlaybackTest {
         assertEquals("that file held two of them", "e6", Following.of(season, 4)?.id); assertEquals("Series 2, episode 7 \u00b7 Part 7", Following.of(season, 6)?.line)
         val pictured = JSONObject("""{"items":[{"content_id":"a","season_number":1,"episode_number":1,"title":"","still_url":"/art/a.jpg?w=1","files":[{}]}]}""")
         Following.of(pictured, 0, "http://silo:1")!!.let { assertEquals("http://silo:1/art/a.jpg?w=1", it.picture); assertEquals("without a name its number does", "Series 1, episode 1", it.line) }
+        val mix = JSONObject("""{"id":"x","current":{"content_id":"e9","title":"Nine","season_number":3,"episode_number":9,"poster_url":"/p.jpg","backdrop_url":"/b.jpg","backdrop_is_episode_still":true},"next":{"content_id":"e2","title":"Two","season_number":1,"episode_number":2,"poster_url":"/p2.jpg","poster_is_episode_still":true}}""")
+        assertEquals("the shuffle began while another was on", "e9", Following.shuffled(mix, "e1")?.id); assertEquals("http://silo:1/b.jpg", Following.shuffled(mix, "e1", "http://silo:1")?.picture)
+        Following.shuffled(mix, "e9", "http://silo:1")!!.let { assertEquals("e2", it.id); assertEquals("Series 1, episode 2 \u00b7 Two", it.line); assertEquals("http://silo:1/p2.jpg", it.picture) }
+        assertNull("there's only the one", Following.shuffled(JSONObject("""{"current":{"content_id":"e9"},"next":{"content_id":"e9"}}"""), "e9"))
         assertNull("listed, but not here to watch", Following.of(season, 7)); assertNull(Following.of(JSONObject(), 1)); assertEquals("e4", Following.of(season, 0)?.id)
         val seasons = JSONObject("""{"items":[{"season_number":0,"is_specials":true},{"season_number":3},{"season_number":2},{"season_number":5}]}""")
         assertEquals(3, Following.season(seasons, 2)); assertEquals(5, Following.season(seasons, 3)); assertNull(Following.season(seasons, 5))

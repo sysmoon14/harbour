@@ -63,6 +63,7 @@ import dev.sysmoon.harbour.core.Actor
 import dev.sysmoon.harbour.core.Film
 import dev.sysmoon.harbour.core.Following
 import dev.sysmoon.harbour.core.Mark
+import dev.sysmoon.harbour.core.Mix
 import dev.sysmoon.harbour.core.Part
 import dev.sysmoon.harbour.core.Parts
 import dev.sysmoon.harbour.core.Plan
@@ -138,6 +139,9 @@ class PlayerActivity : Activity() {
     private var chosen: Words? = null
     private var captions: Captions? = null
     private var next: Following.Episode? = null
+    /** What Silo calls the shuffle that's on, and the one of it that's playing, which is only for [asks]. */
+    private class Shuffled(val id: String, val person: String, val proof: String?, var at: String)
+    private var mix: Shuffled? = null
     /** A picture from [next], fetched as a chapter's is. */
     private var teaser: Part? = null
     private var declined = false
@@ -263,6 +267,7 @@ class PlayerActivity : Activity() {
 
     private fun asked(intent: Intent) {
         left = null
+        inOrder()
         paused = false
         rewind = intent.getIntExtra(REWIND, 0)
         overture.lasting(intent.getIntExtra(LEAD, 0))
@@ -327,6 +332,7 @@ class PlayerActivity : Activity() {
      * plays over whatever is on, and goes back to that, unless it's what turned the TV on: that would only be the input it was last left on.
      */
     private fun leave() {
+        inOrder()
         val behind = runCatching { getSystemService(ActivityManager::class.java).appTasks.map { it.taskInfo } }.getOrNull()
         if (alone || behind != null && behind.none { it.numActivities > 0 && it.baseActivity?.className == HomeActivity::class.java.name })
             startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(HomeActivity.AS_IT_WAS, true))
@@ -377,11 +383,13 @@ class PlayerActivity : Activity() {
             val o = runCatching { counter.answer(id()) }.getOrNull() ?: JSONObject().put("failed", "Harbour was restarting")
             val told = SystemClock.elapsedRealtime() - pressed
             val n = runCatching { read(o) }.getOrNull()
+            val m = o.optString("shuffle").takeIf { n != null && it.isNotEmpty() }?.let { Shuffled(it, n!!.person, n.proof, o.optString("drawn")) }
             main.post {
                 if (mine != turn || gone) { if (n != null) stop(n, null, ""); return@post }
                 if (pressed > 0) steps += ", Silo $told ms"
                 // A show was asked for, and this is the one of it that wouldn't play.
                 if (n == null) o.optJSONObject("film")?.optString("content_id")?.takeIf { it.isNotEmpty() }?.let { intent.putExtra(FILM, it) }
+                if (m != null) mix = m
                 if (n != null) begun(n) else giveUp(o.optString("failed").ifEmpty { no })
             }
         }
@@ -423,10 +431,7 @@ class PlayerActivity : Activity() {
         lines.clear()
         // Only these need asking for: everything else can be shown over the film as it is.
         if (chosen?.burnt == true && n.plan.burnt != chosen?.id) other("track_change", n.plan.start + n.plan.offset) else show(n.plan, back = pressed > 0)
-        if (n.film.series.isNotEmpty()) asks.execute {
-            val e = runCatching { following(n) }.onFailure { Log.w("Harbour", "What comes next: ${it.message}") }.getOrNull()
-            main.post { if (now === n) { next = e; teaser = e?.picture?.takeIf { it.isNotEmpty() }?.let { Part("", 0.0, 0.0, it) } } }
-        }
+        if (n.film.series.isNotEmpty()) after(n)
         // Few films have anything to skip, and then there's nothing to ask.
         if (n.film.marks.any { it.kind != Mark.Kind.PREVIEW }) asks.execute {
             val s = runCatching { Skips.of(counter.ask(Skips.ASK, "GET", null, n.person, n.proof)) }.onFailure { Log.w("Harbour", "What to skip: ${it.message}") }.getOrNull() ?: return@execute
@@ -436,8 +441,17 @@ class PlayerActivity : Activity() {
         main.postDelayed(report, EVERY)
     }
 
-    private fun following(n: Now): Following.Episode? {
+    private fun after(n: Now) {
+        val m = mix
+        asks.execute {
+            val e = runCatching { following(n, m) }.onFailure { Log.w("Harbour", "What comes next: ${it.message}") }.getOrNull()
+            main.post { if (now === n && mix === m) { next = e; teaser = e?.picture?.takeIf { it.isNotEmpty() }?.let { Part("", 0.0, 0.0, it) } } }
+        }
+    }
+
+    private fun following(n: Now, m: Shuffled?): Following.Episode? {
         val f = n.film
+        if (m != null) return Following.shuffled(counter.ask("/shuffles/${Uri.encode(m.id)}?poster_width=${Frames.WIDE}&backdrop_width=${Frames.WIDE}", "GET", null, m.person, m.proof), m.at, n.base)
         fun season(s: Int) = counter.ask("/catalog/series/${Uri.encode(f.series)}/seasons/$s/episodes?still_width=${Frames.WIDE}", "GET", null, n.person, n.proof)
         return Following.of(season(f.season), f.episode, n.base)
             ?: Following.season(counter.ask("/catalog/series/${Uri.encode(f.series)}/seasons", "GET", null, n.person, n.proof), f.season)?.let { Following.of(season(it), 0, n.base) }
@@ -975,7 +989,31 @@ class PlayerActivity : Activity() {
         steps = "next"
         end()
         opening(n.film.title, e.line)
-        collect { counter.begin(e.id, n.person, null, n.proof).orEmpty() }
+        val m = mix ?: return collect { counter.begin(e.id, n.person, null, n.proof).orEmpty() }
+        collect {
+            runCatching { counter.ask("/shuffles/${Uri.encode(m.id)}/advance", "POST", JSONObject().put("from_content_id", m.at), m.person, m.proof) }.onFailure { Log.w("Harbour", "Shuffle: ${it.message}") }
+            m.at = e.id
+            counter.begin(e.id, n.person, 0.0, n.proof).orEmpty()
+        }
+    }
+
+    /** On, from the end of this one, or off again. */
+    private fun shuffle(n: Now) {
+        next = null
+        teaser = null
+        controls.next = null
+        if (mix != null) { inOrder(); after(n); return toast.say("Shuffle off") }
+        asks.execute {
+            val m = runCatching { counter.ask("/shuffles", "POST", Mix("series", n.film.series).ask(), n.person, n.proof).getString("id") }.onFailure { Log.w("Harbour", "Shuffle: ${it.message}") }.getOrNull()
+                ?.let { Shuffled(it, n.person, n.proof, n.film.id) }
+            main.post { if (now === n) { mix = m; after(n); toast.say(if (m == null) "Silo didn't answer" else "Shuffle on") } }
+        }
+    }
+
+    private fun inOrder() {
+        val m = mix ?: return
+        mix = null
+        if (!tells.isShutdown) tells.execute { runCatching { counter.ask("/shuffles/${Uri.encode(m.id)}", "DELETE", null, m.person, m.proof) } }
     }
 
     // Its chapters.
@@ -1131,6 +1169,7 @@ class PlayerActivity : Activity() {
     /** Something else altogether, in place of this. */
     private fun instead(n: Now, card: Card) {
         end()
+        inOrder()
         untouched = 0
         paused = false
         pressed = SystemClock.elapsedRealtime()
@@ -1156,6 +1195,7 @@ class PlayerActivity : Activity() {
             if (n.film.sounds.size > 1) Choice("sound", "Sound", n.film.sounds.getOrNull(n.plan.sound)?.brief.orEmpty()) else null,
             if (n.film.versions.size > 1) Choice("version", "Version", n.film.versions.firstOrNull { it.file == n.film.file }?.label.orEmpty()) else null,
             next?.let { Choice("next", "Next episode", it.name) },
+            if (n.film.series.isEmpty()) null else Choice("shuffle", "Shuffle", if (mix == null) "Off" else "On"),
             Choice("sleep", "Sleep timer", if (bedtime == 0L) "Off" else if (bedtime == LAST) "Last one" else "${(bedtime - SystemClock.elapsedRealtime() + 59_999) / 60_000} min left"),
             Choice("start", "From the beginning"))
         panel.show("menu", "", all, all.indexOfFirst { it.id == at }.coerceAtLeast(0))
@@ -1172,6 +1212,7 @@ class PlayerActivity : Activity() {
                 "words" -> Words.offered(n.plan.words, Locale.getDefault().language).let { all -> panel.show("words", "Subtitles", listOf(Choice("", "Off", on = chosen == null)) + all.map { Choice(it.id, it.name, it.note, on = it.id == chosen?.id) }, all.indexOfFirst { it.id == chosen?.id } + 1) }
                 "sound" -> panel.show("sound", "Sound", n.film.sounds.map { Choice("${it.index}", it.label, on = it.index == n.plan.sound) }, n.plan.sound)
                 "next" -> playNext()
+                "shuffle" -> { panel.close(); shuffle(n) }
                 "start" -> { panel.close(); go(0.0) }
             }
             "lack" -> bill.role?.let { panel.close(); ask(n, it, c.id.substringAfter(':', "")) }

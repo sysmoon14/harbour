@@ -21,14 +21,26 @@ data class Extra(val id: String, val kind: String, val name: String, val length:
 /** One of the files a film comes in: which it is, and what can be heard and read in it. */
 data class Copy(val file: String, val name: String, val size: String, val sounds: List<String>, val words: List<String>)
 
-/** One series of a show. */
-data class Series(val number: Int, val specials: Boolean = false) {
+/** One series of a show, and how many of its [count] episodes they've seen. */
+data class Series(val number: Int, val specials: Boolean = false, val id: String = "", val count: Int = 0, val seen: Int = 0) {
     val name: String get() = if (specials) "Specials" else "Series $number"
+    /** The same, part way through a sentence. */
+    val inside: String get() = if (specials) "the specials" else "series $number"
+    val done get() = count > 0 && seen >= count
+    val far: String get() = if (count == 0) "" else if (done) "Watched" else if (seen > 0) "$seen of $count watched" else if (count == 1) "1 episode" else "$count episodes"
 
     companion object {
         /** In order, with the specials last, as nobody starts with those. */
         fun list(o: JSONObject): List<Series> = o.optJSONArray("items").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
-            .map { Series(it.optInt("season_number"), it.optBoolean("is_specials") || it.optInt("season_number") == 0) }.distinct().sortedWith(compareBy({ it.specials }, { it.number }))
+            .map(::of).distinctBy { it.number }.sortedWith(compareBy({ it.specials }, { it.number }))
+
+        private fun of(o: JSONObject): Series {
+            val u = o.optJSONObject("user_data")
+            val seen = u?.optInt("watched_count") ?: 0
+            // Those that are here to be watched, where it says.
+            val count = (seen + (u?.optInt("unplayed_count") ?: 0)).let { if (it > 0) it else o.optInt("episode_count") }
+            return Series(o.optInt("season_number"), o.optBoolean("is_specials") || o.optInt("season_number") == 0, o.said("content_id"), count, if (u?.optBoolean("played") == true) count else seen)
+        }
     }
 }
 

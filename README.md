@@ -75,6 +75,15 @@ If Silo can't be reached, nobody's PIN can be checked. The settings open without
 * **Films & shows** has the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. If Silo doesn't put your collections there, Harbour adds a row of them, second.
 * **See all**, at the end of a row, has the rest of it, where Silo has more than it shows there.
 * OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row.
+* Hold OK on one for the quick things: resume, from the start, shuffle, mark as watched, your watchlist and Carry on.
+
+### Shuffling and marking a show
+
+* **Shuffle**, on a show's page, plays any episode from its start, and another when that ends. Silo picks them, and doesn't repeat one until they've all been on. The menu while one plays turns it on or off.
+* Hold OK on an episode to mark it as watched or not, or to mark or shuffle its series.
+* The list of series, at the right above the episodes, says how far you've got with each. Hold OK on one to shuffle or mark it.
+* The three dots mark the next episode, the series or the whole show.
+* A child can shuffle, but not mark.
 
 ### Going through everything
 

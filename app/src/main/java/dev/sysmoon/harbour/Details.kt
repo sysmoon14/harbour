@@ -10,7 +10,10 @@ import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.Cast
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Extra
+import dev.sysmoon.harbour.core.Episode
 import dev.sysmoon.harbour.core.GameCards
+import dev.sysmoon.harbour.core.Mix
+import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Series
 import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Wanted
@@ -33,13 +36,17 @@ class Details(private val context: Context, private val home: Home) {
         fun behind(card: Card): Pair<File?, Bitmap?>
         /** Something that isn't here, which could be asked for. */
         fun wish(w: Wanted)
-        /** Whatever is wanted too seldom for a button. [card] is what would play, and [whole] the film or the show itself. */
-        fun more(card: Card?, whole: Card)
+        /** Any episode of it, and then the others. */
+        fun shuffle(card: Card, mix: Mix)
+        /** OK was held on something like it. */
+        fun held(card: Card)
+        /** Whatever is wanted too seldom for a button, after [first]. [card] is what would play, and [whole] the film or the show itself. */
+        fun more(card: Card?, whole: Card, first: List<Choice>)
         /** Whether there's any of that just now. */
         fun seldom(card: Card?, whole: Card): Boolean
         /** Something else on this TV shows it: the first of these that can. False if none can. */
         fun elsewhere(ways: List<Intent>): Boolean
-        fun choose(kind: String, title: String, choices: List<Choice>, start: Int)
+        fun choose(kind: String, title: String, hint: String, choices: List<Choice>, start: Int)
         /** Keeps it, or lets it go again, if it's about to be deleted. */
         fun keep(card: Card)
         fun say(what: String)
@@ -106,11 +113,13 @@ class Details(private val context: Context, private val home: Home) {
         if (s.game) return game(s)
         val f = s.card.silo ?: return
         val load = ++s.loads
+        val marks = s.marks
         if (s.show) {
             silo.series(id(s)) { all ->
                 if (!page.has(s)) return@series
                 s.counted = true
-                if (all != null) {
+                // Something was marked while this was on its way, and it'll be asked for again after that.
+                if (all != null && (s.marks == marks || s.seasons.isEmpty())) {
                     s.seasons = all
                     s.season = s.season?.let { had -> all.firstOrNull { it.number == had.number } ?: had }
                     page.lay(s)
@@ -121,7 +130,6 @@ class Details(private val context: Context, private val home: Home) {
             // A card from Carry on knows where it is, so its row needn't wait for anything else.
             if (!again && f.season >= 0) list(s, f.season, s.card.target)
         }
-        val marks = s.marks
         silo.about(id(s)) { said ->
             if (!page.has(s) || s.loads != load) return@about
             s.told = true
@@ -199,10 +207,11 @@ class Details(private val context: Context, private val home: Home) {
         if (!same || s.episodes.isNullOrEmpty()) { s.episodes = null; s.note = "" }
         page.lay(s)
         val list = ++s.lists
+        val marks = s.marks
         silo.episodes(id(s), n) { all ->
             if (!page.has(s) || s.season?.number != n || s.lists != list && !s.episodes.isNullOrEmpty()) return@episodes
             // What's there already is better than nothing.
-            if (all == null && same && !s.episodes.isNullOrEmpty()) return@episodes
+            if ((all == null || s.marks != marks) && same && !s.episodes.isNullOrEmpty()) return@episodes
             val first = s.episodes == null
             s.episodes = all.orEmpty()
             s.note = if (all == null) QUIET else if (all.isEmpty()) BARE else ""
@@ -232,12 +241,13 @@ class Details(private val context: Context, private val home: Home) {
         page.buttons(s, listOfNotNull(
             if (p != null || !s.told || s.show && s.episodes == null) Button("play", (if (started) "Resume" else "Play") + which, DetailsPage.PLAY) else null,
             if (started) Button("start", "From the start", "again") else null,
+            if (s.show && (p != null || !s.told)) Button("mix", "Shuffle", "shuffle") else null,
             if (s.told && going != null) Button("keep", if (going.kept) "Kept" else "Keep it", if (going.kept) "tick" else "clock") else null,
             if (a?.extras?.any { it.trailer } == true) Button("trailer", "Trailer", "film") else null,
             if (a != null) Button("want", "Watchlist", if (a.listed) "tick" else "plus") else null,
             if (a != null && !a.show && !young) Button("seen", if (a.seen) "Watched" else "Mark as watched", "tick") else null,
             // All but the first wait until it's known what there will be, so that nothing arrives under anybody's thumb.
-            if (s.told && home.seldom(p, whole(s))) Button("more", "", "more") else null))
+            if (s.told && (home.seldom(p, whole(s)) || marks(s).isNotEmpty())) Button("more", "", "more") else null))
     }
 
     // Doing what's pressed.
@@ -290,7 +300,99 @@ class Details(private val context: Context, private val home: Home) {
             is Pick.Look -> look(s, p.extra)
             is Pick.Title -> open(p.card)
             is Pick.Take -> { s.file = p.file; s.took = true; page.invalidate() }
-            Pick.Seasons -> home.choose(SEASONS, whole(s).title, s.seasons.map { Choice("${it.number}", it.name) }, s.seasons.indexOfFirst { it.number == s.season?.number }.coerceAtLeast(0))
+            Pick.Seasons -> home.choose(SEASONS, whole(s).title, Prompt.line("[OK] Choose", "Hold [OK] More"), s.seasons.map { Choice("${it.number}", it.name, if (young) "" else it.far) }, s.seasons.indexOfFirst { it.number == s.season?.number }.coerceAtLeast(0))
+        }
+    }
+
+    // Holding OK on part of a show, for whatever can be done with that part.
+
+    fun hold() {
+        val s = page.now ?: return
+        if (bill.open || s.game) return
+        when (val p = page.pick) {
+            is Pick.Watch -> one(s, p.episode)
+            Pick.Seasons -> run(s, s.season)
+            is Pick.Title -> home.held(p.card)
+            else -> Unit
+        }
+    }
+
+    /** From the list of them. */
+    fun hold(series: String) { page.now?.let { s -> run(s, s.seasons.firstOrNull { "${it.number}" == series }) } }
+
+    private fun one(s: Sheet, e: Episode) {
+        val run = s.seasons.firstOrNull { it.number == e.series }?.takeIf { it.id.isNotEmpty() }
+        val all = listOfNotNull(
+            Choice("play ${e.id}", if (e.at > 0) "Resume" else "Play"),
+            if (e.at > 0) Choice("start ${e.id}", "From the start") else null,
+            if (young) null else mark(e.id, "", !e.seen),
+            if (young || run == null) null else mark(run.id, run.inside, !run.done),
+            if (run == null) null else Choice("season ${run.id}", "Shuffle ${run.inside}"))
+        // OK plays it without any of this.
+        home.choose(PART, e.name, "${whole(s).title}, ${Series(e.series, e.series == 0).inside}", all, if (young) 0 else all.indexOfFirst { it.id.endsWith("seen ${e.id}") })
+    }
+
+    private fun run(s: Sheet, r: Series?) {
+        if (r == null || r.id.isEmpty()) return
+        home.choose(PART, r.name, listOf(whole(s).title, if (young) "" else r.far.replaceFirstChar(Char::lowercase)).filter { it.isNotEmpty() }.joinToString(", "), listOfNotNull(
+            Choice("season ${r.id}", "Shuffle ${r.inside}"),
+            if (young || r.done) null else mark(r.id, "", true),
+            if (young || r.seen == 0) null else mark(r.id, "", false)), 0)
+    }
+
+    /** What can be marked from the top: the episode that's next, the series that's showing, and all of it. */
+    private fun marks(s: Sheet): List<Choice> {
+        val a = s.about?.takeIf { s.show && !young && (s.play != null || s.seasons.isNotEmpty()) } ?: return emptyList()
+        val next = s.play?.silo?.takeIf { it.type == "episode" && it.episode >= 0 }
+        val run = s.season?.takeIf { it.id.isNotEmpty() && s.seasons.size > 1 }
+        val seen = s.seasons.sumOf { it.seen }
+        val done = if (s.seasons.any { it.count > 0 }) s.seasons.all { it.done } else a.seen
+        return listOfNotNull(
+            next?.let { mark(it.id, (if (it.season < 0 || run == null || it.season == run.number) "" else "${Series(it.season, it.season == 0).inside}, ") + "episode ${it.episode}", !it.seen) },
+            run?.let { mark(it.id, it.inside, !it.done) },
+            if (done) null else mark(id(s), "the whole show", true),
+            if (done || seen > 0) mark(id(s), "the whole show", false) else null)
+    }
+
+    private fun mark(id: String, what: String, on: Boolean) = Choice((if (on) "seen " else "unseen ") + id, listOf("Mark", what, if (on) "as watched" else "as not watched").filter { it.isNotEmpty() }.joinToString(" "))
+
+    /** One of those was chosen: what to do, and to which. */
+    fun does(what: String) {
+        val s = page.now ?: return
+        val id = what.substringAfter(' ')
+        fun it() = s.episodes?.firstOrNull { it.id == id }?.card(whole(s))
+        when (what.substringBefore(' ')) {
+            "play" -> it()?.let { home.play(it) }
+            "start" -> it()?.let { home.play(it.copy(position = 0.0), fresh = true) }
+            "seen" -> tick(s, id, true)
+            "unseen" -> tick(s, id, false)
+            "season" -> home.shuffle(whole(s), Mix("season", id))
+        }
+    }
+
+    /** Marks one episode, a series, or the whole show. It's shown at once, and put back if Silo didn't agree. */
+    private fun tick(s: Sheet, id: String, on: Boolean) {
+        val was = Triple(s.about, s.seasons, s.episodes)
+        val all = id == id(s)
+        val run = s.seasons.firstOrNull { it.id == id }
+        val one = s.episodes?.firstOrNull { it.id == id }
+        fun put(about: About?, seasons: List<Series>, episodes: List<Episode>?) {
+            s.about = about
+            s.seasons = seasons
+            s.season = s.season?.let { had -> seasons.firstOrNull { it.number == had.number } ?: had }
+            s.episodes = episodes
+            page.lay(s)
+            buttons(s)
+        }
+        val marks = ++s.marks
+        put(if (all) s.about?.copy(seen = on) else s.about,
+            s.seasons.map { if (all || it.id == id) it.copy(seen = if (on) it.count else 0) else if (one != null && one.seen != on && it.number == one.series) it.copy(seen = (it.seen + if (on) 1 else -1).coerceIn(0, it.count)) else it },
+            s.episodes?.map { if (all || it.id == id || run != null && it.series == run.number) it.copy(seen = on, at = 0.0) else it })
+        silo.seen(whole(s).copy(silo = SiloFacts(id, "")), on) { ok ->
+            if (!ok && s.marks == marks && page.has(s)) put(was.first, was.second, was.third)
+            home.say(if (!ok) QUIET else if (on) "Marked as watched" else "Marked as not watched")
+            if (ok && all) home.changed(whole(s))
+            again()
         }
     }
 
@@ -322,7 +424,8 @@ class Details(private val context: Context, private val home: Home) {
             "trailer" -> s.about?.extras?.firstOrNull { it.trailer }?.let { look(s, it) }
             "want" -> mark(s, silo::want, { it.listed }, { a, on -> a.copy(listed = on) }, "Added to your watchlist", "Removed from your watchlist")
             "seen" -> mark(s, silo::seen, { it.seen }, { a, on -> a.copy(seen = on) }, "Marked as watched", "Marked as not watched")
-            "more" -> home.more(p, whole(s))
+            "mix" -> home.shuffle(whole(s), Mix("series", id(s)))
+            "more" -> home.more(p, whole(s), marks(s))
         }
     }
 
@@ -382,6 +485,8 @@ class Details(private val context: Context, private val home: Home) {
     companion object {
         /** What the list of a show's series is called, for whoever hears what was picked from it. */
         const val SEASONS = "seasons"
+        /** And what can be done with one of them, or with an episode. */
+        const val PART = "part"
         private const val QUIET = "Silo isn't answering"
         private const val BARE = "Nothing to watch here"
         private const val NOTHING = "Nothing else with them in your library"

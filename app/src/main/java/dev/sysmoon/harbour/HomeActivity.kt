@@ -49,6 +49,7 @@ import dev.sysmoon.harbour.core.HomeNav
 import dev.sysmoon.harbour.game.GameSettings
 import com.limelight.binding.input.ControllerHandler
 import dev.sysmoon.harbour.core.Idling
+import dev.sysmoon.harbour.core.Mix
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Show
@@ -399,7 +400,7 @@ class HomeActivity : Activity() {
         takeData(now = true)
         Hub.silo.find(title) { found ->
             val card = found?.firstOrNull { it.silo?.id == id }
-            if (card != null) more(card) else toast.say(if (found == null) "Silo isn't answering" else "$title is in Films & shows")
+            if (card != null) look(card) else toast.say(if (found == null) "Silo isn't answering" else "$title is in Films & shows")
         }
         return true
     }
@@ -574,10 +575,10 @@ class HomeActivity : Activity() {
     private fun row() = shown[nav.tab].getOrNull(nav.shelf)
 
     private fun press(long: Boolean) {
-        if (chooser.open) { if (!long) picked(); return }
+        if (chooser.open) { if (!long) picked() else if (chooser.kind == Details.SEASONS) chooser.picked?.let { details.hold(it.id) }; return }
         if (viewer.guide) return viewer.press(long)
         if (page.open) { if (!long) decide(page.press()); return }
-        if (details.open) { if (!long) details.press(); return }
+        if (details.open) { if (long) details.hold() else details.press(); return }
         if (browse.open) {
             if (browse.typing) { if (!long) browse.key?.let { if (it == Finding.SPEAK) speak() else spell(it) } }
             else browse.picked?.let { deafen(); if (browse.kind == Browse.Kind.ICONS) { browse.close(); wear(it.art) } else if (long) more(it) else if (!remind(it)) look(it) }
@@ -1074,8 +1075,9 @@ class HomeActivity : Activity() {
             }
             "title" -> {
                 chooser.close()
-                about?.let { act(choice.id, it) }
+                if (' ' in choice.id) details.does(choice.id) else about?.let { act(choice.id, it) }
             }
+            Details.PART -> { chooser.close(); details.does(choice.id) }
             Details.SEASONS -> { chooser.close(); details.turn(choice.id) }
             "later" -> if (choice.id == "more") tuned?.let(viewer::about) else tune(choice.id)
             "tag" -> if (choice.id == "way") { ways = ways.drop(1) + ways.first(); chooser.update(cardChoices()) } else { chooser.close(); takeData(now = true) }
@@ -1159,7 +1161,9 @@ class HomeActivity : Activity() {
             if (!outing) Hub.errand = false
             return outing
         }
-        override fun choose(kind: String, title: String, choices: List<Choice>, start: Int) = chooser.show(kind, title, "", Chooser.Shape.LIST, choices, start)
+        override fun choose(kind: String, title: String, hint: String, choices: List<Choice>, start: Int) = chooser.show(kind, title, hint, Chooser.Shape.LIST, choices, start)
+        override fun shuffle(card: Card, mix: Mix) = open(card.copy(meta = ""), mix = mix)
+        override fun held(card: Card) = this@HomeActivity.more(card)
         override fun say(what: String) = toast.say(what)
         override fun game(what: String, card: Card) { if (what == "close") closeGame(card) else games() }
         override fun changed(card: Card) { Hub.leaving.mark(listOf(card)).first().let { browse.swap(it); stacks.swap(it) }; Hub.leaving.marked(card) }
@@ -1167,8 +1171,8 @@ class HomeActivity : Activity() {
 
         override fun seldom(card: Card?, whole: Card) = dots(card, whole).isNotEmpty()
 
-        override fun more(card: Card?, whole: Card) {
-            val all = dots(card, whole)
+        override fun more(card: Card?, whole: Card, first: List<Choice>) {
+            val all = first + dots(card, whole)
             // It has come off Carry on since, and that was all there was.
             if (all.isEmpty()) return details.marked()
             about = card ?: whole
@@ -1184,12 +1188,9 @@ class HomeActivity : Activity() {
 
         /** What's behind the three dots. The ones on the page itself aren't said again. A child has only the last. */
         private fun dots(card: Card?, whole: Card): List<Choice> {
-            val f = card?.silo
             val from = carried(whole)
-            val child = Hub.silo.profile?.child == true
             return listOfNotNull(
-                if (f?.type == "episode" && !child) Choice("seen", "Mark episode ${f.episode} as ${if (f.seen) "not watched" else "watched"}") else null,
-                if (Hub.tags.able && !child) Choice("tag", "Put it on a card") else null,
+                if (Hub.tags.able && Hub.silo.profile?.child != true) Choice("tag", "Put it on a card") else null,
                 if (from != null) Choice("drop", "Remove from Carry on") else null)
         }
     }
@@ -1200,18 +1201,22 @@ class HomeActivity : Activity() {
     private var about: Card? = null
 
     private fun aboutTitle(card: Card) {
-        val f = card.silo ?: return open(card)
+        val f = card.silo?.takeIf { it.type in PLAIN && !Hub.silo.locked } ?: return look(card)
+        // There's nothing on a child's list for a film that its page doesn't have.
+        val child = Hub.silo.young
+        if (child && f.type == "movie") return look(card)
         about = card
         leaving = f
         val show = f.type == "series" || f.type == "season"
-        val going = card.leaves
+        val going = card.leaves.takeIf { !child }
         val all = listOfNotNull(
             Choice("play", if (card.position > 0) "Resume" else if (show) "Play the next episode" else "Play"),
             if (going == null) null else Choice("keep", if (going.kept) "Don't keep it" else if (f.type == "movie") "Keep it" else "Keep this show", going.note),
-            if (card.position > 0) Choice("start", "Play from the beginning") else null,
-            if (Hub.tags.able) Choice("tag", "Put it on a card") else null,
-            if (f.type == "movie" || f.type == "series") Choice("want", if (f.listed) "Remove from your watchlist" else "Add to your watchlist") else null,
-            if (show) null else Choice("seen", if (f.seen) "Mark as not watched" else "Mark as watched"),
+            if (card.position > 0) Choice("start", "From the start") else null,
+            if (f.type == "movie" || !show && f.series.isEmpty()) null else Choice("mix", "Shuffle"),
+            if (child) null else Choice("seen", "Mark ${if (f.type == "episode" && f.episode >= 0) "episode ${f.episode} " else ""}as ${if (f.seen) "not watched" else "watched"}"),
+            if (!child && (f.type == "movie" || f.type == "series")) Choice("want", if (f.listed) "Remove from your watchlist" else "Add to your watchlist") else null,
+            if (Hub.tags.able && !child) Choice("tag", "Put it on a card") else null,
             // Silo hides the whole show until you watch some of it again.
             if (f.from == "next_up" && f.series.isNotEmpty() || f.from == "in_progress" && f.stamp.isNotEmpty()) Choice("drop", "Remove from Carry on") else null)
         // Something that's leaving is held to keep it, so that's where it starts.
@@ -1268,6 +1273,7 @@ class HomeActivity : Activity() {
         when (what) {
             "play" -> open(card)
             "start" -> open(card.copy(position = 0.0), fresh = true)
+            "mix" -> open(card.copy(meta = ""), mix = if (f.type == "season") Mix("season", f.id) else Mix("series", f.series.ifEmpty { f.id }))
             "tag" -> putOnCard(card)
             "keep" -> keep(card)
             "want" -> Hub.silo.want(card, !f.listed, said(if (f.listed) "Removed from your watchlist" else "Added to your watchlist", f.copy(listed = !f.listed)))
@@ -1328,7 +1334,7 @@ class HomeActivity : Activity() {
     }
 
     /** Opens it now, whatever it is. A film plays: [fresh] from the beginning, and from [file] if they've chosen a copy. */
-    private fun open(card: Card, fresh: Boolean = false, file: String = "") {
+    private fun open(card: Card, fresh: Boolean = false, file: String = "", mix: Mix? = null) {
         if (card.id == Apps.CHOOSE.id) return grown(::chooseApps)
         if (card.id == Leaving.ALL) return goThrough()
         if (card.id == Library.DOOR) return stacks.open(Wing.FILMS)
@@ -1351,7 +1357,7 @@ class HomeActivity : Activity() {
         director.stop()
         val ok = runCatching {
             when (card.kind) {
-                CardKind.TITLE -> film(card, checkNotNull(Hub.silo.profile), fresh, file)
+                CardKind.TITLE -> film(card, checkNotNull(Hub.silo.profile), fresh, file, mix)
                 CardKind.GAME -> play(card)
                 CardKind.INPUT -> startActivity(Inputs.open(card))
                 CardKind.COLLECTION, CardKind.WISH, CardKind.CHANNEL, CardKind.MATCH, CardKind.LINK -> Unit
@@ -1423,10 +1429,10 @@ class HomeActivity : Activity() {
     }
 
     /** The player takes a moment to come up, so the film's picture and name do now, just as it will have them. */
-    private fun film(card: Card, who: Profile, fresh: Boolean, file: String) {
+    private fun film(card: Card, who: Profile, fresh: Boolean, file: String, mix: Mix?) {
         Hub.errand = true
         val (files, ready) = director.behind(card)
-        startActivity(Hub.silo.player.open(card, who, fresh, files, file))
+        startActivity(Hub.silo.player.open(card, who, fresh, files, file, mix))
         curtain.title = card.title
         curtain.logo = Hub.art.lettering(card)
         curtain.hold = curtain.logo == null && Hub.art.coming(card)
@@ -1478,8 +1484,7 @@ class HomeActivity : Activity() {
     private var playing: Card? = null
 
     private fun more(card: Card) = when {
-        // One that's leaving is quicker to keep from the short list than from its page.
-        card.kind == CardKind.TITLE -> if (card.leaves != null && !Hub.silo.young) aboutTitle(card) else look(card)
+        card.kind == CardKind.TITLE -> aboutTitle(card)
         card.kind == CardKind.APP && !browse.open -> aboutApp(card)
         card.kind == CardKind.GAME -> aboutGame(card)
         card.kind == CardKind.CHANNEL && !Hub.silo.young -> later(card)
@@ -1750,6 +1755,8 @@ class HomeActivity : Activity() {
         /** Whatever was on last. */
         const val LAST = "live:last"
         const val LATER = "[OK] Remind me or watch"
+        /** What Silo has that can be played, shuffled and marked. */
+        private val PLAIN = setOf("movie", "series", "season", "episode")
         const val NO_LIVE = "No live TV on this profile"
         const val TRY = "That didn't work. Try again."
         val DRIFT = AccelerateDecelerateInterpolator()

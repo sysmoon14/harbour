@@ -325,7 +325,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         val card = a.picked
         var left = 96f
         val does = when {
-            card != null -> card.leaves?.hint ?: if (a.wide) card.hint else "[OK] Details"
+            card != null -> card.leaves?.hint ?: if (a.wide || card.kind == CardKind.TITLE) card.hint else "[OK] Details"
             s.part == Part.LETTER -> "[OK] Go   [Up][Down] Letter"
             else -> ""
         }
