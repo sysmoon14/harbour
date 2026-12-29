@@ -1,5 +1,9 @@
 # Changes
 
+## 0.21.1: The right time
+
+- The clock on the home screen and the screensaver could stay a minute behind for a whole minute. It doesn't any more.
+
 ## 0.21.0: Shuffle, and marking anything as watched
 
 **Films & shows**
