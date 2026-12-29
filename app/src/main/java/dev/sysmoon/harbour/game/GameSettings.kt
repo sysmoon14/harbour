@@ -136,7 +136,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
         if (Hub.games.mode.kind == TvMode.Kind.SHIELD) {
             chooser.show(ALLOW, "Allow debugging", "Tick Always allow, then choose Allow", Chooser.Shape.LIST, listOf(Choice("stop", "Not now")))
             // Android's own question comes over this one.
-            return tv({ ready() }, { why -> Log.w("Harbour", "Game mode: $why"); if (chooser.open && chooser.kind == ALLOW) chooser.fill(listOf(Choice("stop", "OK")), "It didn't work. Turn on Network debugging in the TV's Developer options.") }) { it.allow() }
+            return tv({ ready() }, { why -> Log.w("Harbour", "Game mode: $why"); if (chooser.open && chooser.kind == ALLOW) chooser.fill(listOf(Choice("stop", "OK")), if (why == TvMode.FORGOT) "The TV didn't remember it. Try again, and tick Always allow first." else "It didn't work. Turn on Network debugging in the TV's Developer options.") }) { it.allow() }
         }
         code = ""
         tv({ a -> asking = a; chooser.askCode(CODE, "Type the code the TV shows") }, { why -> say(why.ifEmpty { "The TV isn't answering" }) }) { it.ask() }

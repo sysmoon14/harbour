@@ -1,5 +1,10 @@
 # Changes
 
+## 0.21.2: Game mode on a Shield
+
+- On an NVIDIA Shield, the TV stayed in game mode after a game. The Shield had let Harbour in, but Harbour forgot its own key, so it was turned away each time after that. If you'd turned on **TV's game mode**, it goes back to off: turn it on once more, and tick **Always allow**.
+- If the box wasn't ticked, Harbour now says so.
+
 ## 0.21.1: The right time
 
 - The clock on the home screen and the screensaver could stay a minute behind for a whole minute. It doesn't any more.

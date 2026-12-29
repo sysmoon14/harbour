@@ -65,6 +65,7 @@ import dev.sysmoon.harbour.ui.Curtain
 import dev.sysmoon.harbour.ui.Toast
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -178,6 +179,8 @@ abstract class GamesCase {
     /** What the TV's own command line was given, and whether anybody has said yes to that, or would. */
     protected val ran = CopyOnWriteArrayList<String>()
     @Volatile protected var allowed = false
+    /** Said yes to, without ticking the box. */
+    @Volatile protected var once = false
     @Volatile protected var yes = true
     protected lateinit var den: Den
     protected var at: ActivityController<out Activity>? = null
@@ -194,8 +197,8 @@ abstract class GamesCase {
         pc = FakePc(apollo)
         Dial.to = { _, p -> pc.also { if (p.cert.isNotEmpty()) it.pc = p } }
         steam = FakeSteam(pc)
-        tv = FakeTv(); Dial.tv = { tv }; ran.clear(); allowed = false; TvMode.pace = 0
-        Dial.shell = { _, what, patience -> if (!allowed && patience == 0) throw IOException("Nobody has said yes to it"); if (!yes) throw IOException("closed"); allowed = true; ran += what
+        tv = FakeTv(); Dial.tv = { tv }; ran.clear(); allowed = false; once = false; TvMode.pace = 0
+        Dial.shell = { _, what, patience -> if (!allowed && patience == 0) throw dev.sysmoon.harbour.core.Adb.NotAllowed(); if (!yes) throw IOException("closed"); allowed = !once; ran += what
             Regex("settings put system (\\S+) (\\S+)").matchEntire(what)?.let { android.provider.Settings.System.putString(app.contentResolver, it.groupValues[1], it.groupValues[2]) }; "" }
         Dial.steam = { _, _ -> steam }
         Dial.wake = { woken += it.name; pc.awake = true }
@@ -359,7 +362,8 @@ class GamesTest : GamesCase() {
         org.robolectric.shadows.ShadowBuild.setManufacturer("NVIDIA"); android.provider.Settings.System.putString(app.contentResolver, "allm_enable_apps", "com.limelight.noir,dev.sysmoon.harbour")
         home(); key(KeyEvent.KEYCODE_MENU); choose(GameSettings.TOP); until("it can") { rows.any { it.id == "mode" } }
         yes = false; choose("mode"); until("it said no") { list.kind == "gaming-allow" && list.picked!!.label == "OK" }; assertFalse(den.listed); shot("games-mode-no"); key(ok); assertEquals(GameSettings.TOP, list.kind)
-        yes = true; choose("mode"); until("on") { den.listed && list.kind == GameSettings.TOP }
+        yes = true; once = true; choose("mode"); until("only for now") { list.kind == "gaming-allow" && list.picked!!.label == "OK" }; assertFalse(den.listed); shot("games-mode-once"); key(ok)
+        once = false; choose("mode"); until("on") { den.listed && list.kind == GameSettings.TOP }
         fun apps() = android.provider.Settings.System.getString(app.contentResolver, "allm_enable_apps")
         until("only while there's a game") { apps() == "com.limelight.noir" }; key(back, back, back); assertFalse(list.open); looper.idleFor(Duration.ofSeconds(1))
         while (sent() != null) Unit
@@ -824,6 +828,17 @@ class GameScreenTest : GamesCase() {
         // It was only the door.
         at!!.resume(); until("again") { tv.styles[false] == 6 }
         tv.dead = true; key(back); pick("house"); until("home all the same") { a.isFinishing }; assertTrue("for later", den.owes(false))
+    }
+
+    @Test fun `it doesn't say it's on when a Shield won't have it`() {
+        den.listed = true; android.provider.Settings.System.putString(app.contentResolver, "allm_enable_apps", "a.b,dev.sysmoon.harbour")
+        val m = TvMode(app); m.load(); assertTrue(m.on); m.settle(false); assertFalse(m.on); assertFalse(den.listed)
+    }
+
+    @Test fun `a Shield is shown the same key each time`() {
+        // Android's own way with keys, which isn't quite what a computer does.
+        assertTrue(java.security.KeyFactory.getInstance("RSA").provider.toString(), java.security.KeyFactory.getInstance("RSA").provider.name.contains("onscrypt") || java.security.KeyFactory.getInstance("RSA").provider.name.contains("OpenSSL"))
+        val key = den.adb(); assertEquals(key.public, den.adb().public); assertArrayEquals(key.sign(ByteArray(20) { 7 }), den.adb().sign(ByteArray(20) { 7 }))
     }
 
     @Test fun `a game takes itself off a Shield's list as it goes`() {
