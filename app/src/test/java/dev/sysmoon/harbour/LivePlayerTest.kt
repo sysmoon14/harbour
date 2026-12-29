@@ -51,6 +51,7 @@ class LivePlayerTest {
         ShadowMediaCodec.clearCodecs()
         MediaCodecUtil.clearDecoderInfoCache()
         Hub.prefs.edit().clear().commit()
+        nobody()
     }
 
     private val ends = CopyOnWriteArrayList<Snag>()

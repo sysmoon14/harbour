@@ -43,12 +43,13 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
         work {
             val lists = it.lists()
             val again = on?.let(it::station)
-            val until = it.until();
+            val until = it.until()
+            val sources = lists.isNotEmpty() && it.raw;
             {
                 waiting = false
                 if (again != null && met?.id == on) met = again
                 nav.until = until
-                nav.setLists(lists + listOfNotNull(extra) + if (lists.isEmpty() || !it.raw) emptyList() else listOf(SOURCES))
+                nav.setLists(lists + listOfNotNull(extra) + if (sources) listOf(SOURCES) else emptyList())
                 kept.keys.retainAll(nav.lists.mapTo(HashSet()) { l -> l.id })
                 load(afresh = nav.rows.isEmpty())
             }

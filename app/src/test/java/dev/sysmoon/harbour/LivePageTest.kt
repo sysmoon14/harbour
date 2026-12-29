@@ -51,6 +51,7 @@ class LivePageTest {
     @After fun stop() {
         Hub.live.own.stop()
         Hub.prefs.edit().clear().commit()
+        nobody()
         SetupPage.show(false)
         OwnTv.asleep = true
         provider.close()

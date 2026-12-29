@@ -32,6 +32,9 @@ object Later {
 /** How many looks before something is said never to happen: at least half a minute, as GitHub's machines can be slow. */
 const val PATIENCE = 1_500
 
+/** Nobody is signed in to Silo any more. The app outlives a test, and so would whoever was last watching in it. */
+fun nobody() = listOf("profiles" to emptyList<dev.sysmoon.harbour.link.Profile>(), "profile" to null).forEach { (name, v) -> dev.sysmoon.harbour.Hub.silo.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(dev.sysmoon.harbour.Hub.silo, v) }
+
 class Asked(val method: String, val path: String, val query: String, val headers: Map<String, String>, val body: String, val bytes: ByteArray)
 
 /** What a stand-in answers: text, a file, somewhere else to go, or a stream that stays open. When that's over it hangs up, or the line [breaks]: half way through, if it's a file. */
