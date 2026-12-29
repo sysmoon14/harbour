@@ -1,0 +1,186 @@
+package dev.sysmoon.harbour.channels
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.StringReader
+import java.util.zip.GZIPInputStream
+import javax.xml.parsers.DocumentBuilderFactory
+
+/** The whole of it, from a provider at one end to what Silo gets at the other. */
+class ChannelsTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val provider = Provider().start()
+    private val running = ArrayList<Channels>()
+    private val http = OkHttpClient.Builder().followRedirects(false).build()
+
+    /** Sky's line-up as it's kept for a day, so nothing here goes out to Sky. */
+    private fun begin(name: String = "one"): Channels {
+        val dir = folder.root.resolve(name).apply { mkdirs() }
+        dir.resolve("sky_lineup_v3_45.json").writeText("""[{"number":101,"title":"BBC One HD","genre":3,"sid":"1"},{"number":102,"title":"BBC Two HD","genre":3,"sid":"2"},{"number":401,"title":"SkySpMainEvHD","genre":7,"sid":"3"}]""")
+        return Channels(dir, 0, PIN).also { it.start(); running += it }
+    }
+    private lateinit var it: Channels
+    @Before fun first() { it = begin() }
+    @After fun last() { running.forEach { it.stop() }; provider.stop() }
+
+    private fun Channels.get(path: String, vararg headers: Pair<String, String>) = http.newCall(Request.Builder().url("http://127.0.0.1:${web.port}$path").apply { headers.forEach { (k, v) -> header(k, v) } }.build()).execute()
+    private fun Channels.silo(what: String) = get("/silo/${kept.now.token}/$what")
+    private fun Channels.ask(path: String, body: String = "{}", key: String = kept.now.key): Pair<Int, JsonObject> =
+        http.newCall(Request.Builder().url("http://127.0.0.1:${web.port}/api$path").header("X-Key", key).post(body.toRequestBody("application/json".toMediaType())).build()).execute().use { it.code to Json.parseToJsonElement(it.body!!.string()).jsonObject }
+    private fun Channels.state() = ask("").second
+
+    /** Asks for something, then waits until all that came of it is done. */
+    private fun Channels.settle(path: String, body: String): JsonObject {
+        val (status, said) = ask(path, body)
+        assertEquals(said.toString(), 200, status)
+        val until = System.currentTimeMillis() + 30_000
+        while (System.currentTimeMillis() < until) { Thread.sleep(100); state().let { s -> if (!s.getValue("busy").jsonPrimitive.boolean) return s } }
+        error("Still busy: ${state()}")
+    }
+    private fun Channels.add() = settle("/source", """{"name":"Mine","type":"XTREAM","url":"${provider.url}","username":"${Provider.USER}","password":"${Provider.PASS}","hours":12}""")
+    private fun Channels.sky() = settle("/sky", """{"on":true,"region":45}""")
+    private fun Channels.list() = silo("list.m3u").use { assertEquals(200, it.code); it.body!!.string() }
+    private fun ids(list: String) = Regex("""channel-id="([^"]+)".* tvg-name="([^"]*)"""").findAll(list).associate { it.groupValues[2] to it.groupValues[1] }
+
+    @Test fun fromAProviderToSilo() {
+        assertEquals("There's no list until there are channels", 503, it.silo("list.m3u").use { it.code })
+        it.add(); it.sky()
+        val list = it.list()
+        // Sky's channels and nothing else, in Sky's order, with every copy of a channel in the one row.
+        assertEquals(listOf("BBC ONE", "BBC TWO", "Sky Sports Main Event"), ids(list).keys.map { it.removePrefix("UK: ") })
+        assertTrue(list, """tvg-chno="101" group-title="Entertainment"""" in list && """tvg-chno="401" group-title="Sports"""" in list)
+        assertFalse("A login has got into the list", Provider.PASS in list || Provider.USER in list)
+        assertTrue(list, "http://127.0.0.1:${it.web.port}/silo/${it.kept.now.token}/play/" in list)
+
+        val guide = it.get("/silo/${it.kept.now.token}/guide.xml", "Accept-Encoding" to "gzip").use { r -> assertEquals("gzip", r.header("Content-Encoding")); GZIPInputStream(r.body!!.byteStream()).reader().readText() }
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(org.xml.sax.InputSource(StringReader(guide)))
+        val told = doc.getElementsByTagName("channel").let { l -> List(l.length) { i -> l.item(i).attributes.getNamedItem("id").nodeValue } }
+        assertEquals("The guide and the list call channels the same", ids(list).values.toList(), told)
+        val shows = doc.getElementsByTagName("programme")
+        assertTrue("${shows.length} programmes", shows.length in 90..96)
+        assertTrue(shows.item(0).textContent, shows.item(0).textContent.startsWith("News at Six & more"))
+    }
+
+    @Test fun aGroupWithAListOfItsOwnComesAfterSkys() {
+        it.add(); it.sky()
+        it.settle("/groups", """{"use":["UK | General","UK | Sports","UK | Odds and ends"],"own":["UK | Odds and ends"]}""")
+        val list = it.list()
+        assertEquals("UK: Fish & Chips 'TV'", ids(list).keys.last())
+        assertTrue(list, """group-title="UK | Odds and ends"""" in list)
+    }
+
+    @Test fun withoutSkyEverythingThatIsUsedIsThere() {
+        it.add()
+        assertEquals(5, ids(it.list()).size)
+        it.settle("/groups", """{"use":["FR | Général"],"own":[]}""")
+        assertEquals(listOf("FR: Chaîne Une"), ids(it.list()).keys.toList())
+    }
+
+    @Test fun siloIsSentToTheProvider() {
+        it.add(); it.sky()
+        val main = ids(it.list()).getValue("UK: Sky Sports Main Event")
+        fun play() = it.silo("play/$main").use { r -> r.code to r.header("Location") }
+        val live = "${provider.url}/live/${Provider.USER}/${Provider.PASS}"
+        assertEquals(302 to "$live/22.ts", play())
+        assertEquals("Back at once, so on to the other copy", 302 to "$live/21.ts", play())
+        val next = it.ask("/channel", """{"id":"${row(main)}"}""").second.getValue("streams").jsonArray.map { it.jsonObject.getValue("name").jsonPrimitive.content }
+        assertEquals("What failed isn't first any more", "UK: Sky Sports Main Event FHD", next.first())
+        assertEquals(404, it.silo("play/nothing").use { it.code })
+    }
+
+    @Test fun nobodyLosesTheirStream() {
+        it.add(); it.sky()
+        val one = ids(it.list()).values.first()
+        provider.inUse.set(2)
+        assertEquals(509, it.silo("play/$one").use { it.code })
+        it.ask("/options", """{"ask":false}""")
+        assertEquals(302, it.silo("play/$one").use { it.code })
+    }
+
+    @Test fun aChannelIsStillItselfWhenTheProviderRenamesIt() {
+        it.add(); it.sky()
+        val before = ids(it.list())
+        provider.streams = provider.streams.map { s -> if (s.id == 13) Provider.Stream(13, "UK | BBC TWO (FHD)", "bbc2.uk", 1) else s }
+        it.settle("/source/refresh", "{}")
+        val after = it.list()
+        assertTrue(after, before.getValue("UK: BBC TWO") in after)
+    }
+
+    @Test fun aPickedStreamAndAHiddenChannel() {
+        it.add(); it.sky()
+        val names = ids(it.list())
+        val (one, two) = names.getValue("UK: BBC ONE") to names.getValue("UK: BBC TWO")
+        val hd = it.ask("/channel", """{"id":"${row(one)}"}""").second.getValue("streams").jsonArray.map { it.jsonObject }.first { it.getValue("name").jsonPrimitive.content == "UK: BBC ONE HD" }.getValue("id").jsonPrimitive.content
+        it.ask("/channel", """{"id":"${row(one)}","stream":"$hd"}""")
+        assertTrue(it.silo("play/$one").use { it.header("Location")!! }.endsWith("/11.ts"))
+        it.ask("/channel", """{"id":"${row(two)}","hide":true}""")
+        assertFalse(two in it.list())
+        assertEquals(404, it.silo("play/$two").use { it.code })
+    }
+    private fun row(name: String) = it.kept.now.names.first { it.id == name }.row
+
+    @Test fun aBackupGoesFromOneToAnother() {
+        it.add(); it.sky()
+        it.settle("/groups", """{"use":["UK | General","UK | Sports"],"own":[]}""")
+        val hidden = ids(it.list()).getValue("UK: BBC TWO")
+        it.ask("/channel", """{"id":"${row(hidden)}","hide":true}""")
+        val backup = it.ask("/backup", """{"logins":true}""").second
+        assertTrue(Provider.PASS in backup.toString())
+        assertFalse(Provider.PASS in it.ask("/backup", """{"logins":false}""").second.toString())
+
+        val other = begin("two")
+        val s = other.settle("/restore", """{"setup":$backup}""")
+        assertEquals(7, s.getValue("sources").jsonArray.single().jsonObject.getValue("count").jsonPrimitive.int + 2)
+        assertEquals(listOf("BBC ONE", "Sky Sports Main Event"), ids(other.list()).keys.map { it.removePrefix("UK: ") })
+        assertEquals(400, other.ask("/restore", """{"setup":{"something":"else"}}""").first)
+    }
+
+    @Test fun loginsStayIn() {
+        it.add()
+        assertFalse(Provider.PASS in it.state().toString())
+        val s = it.state().getValue("sources").jsonArray.single().jsonObject
+        assertTrue(s.getValue("password").jsonPrimitive.boolean)
+        // Saved again without the password, it's the one that was there.
+        it.settle("/source", """{"id":${s.getValue("id")},"name":"Yours","type":"XTREAM","url":"${provider.url}","username":"${Provider.USER}","hours":12}""")
+        assertEquals("null", it.settle("/source/refresh", "{}").getValue("sources").jsonArray.single().jsonObject.getValue("error").toString())
+    }
+
+    @Test fun onlyThoseWhoMayComeIn() {
+        assertEquals(401, it.ask("", key = "").first)
+        assertEquals(401, it.ask("/backup", """{"logins":true}""", key = "guess").first)
+        assertEquals(404, it.get("/silo/guess/list.m3u").use { it.code })
+        assertEquals(200, it.get("/").use { it.code })
+        assertEquals(it.kept.now.key, it.ask("/unlock", """{"pin":"$PIN"}""", key = "").second.getValue("key").jsonPrimitive.content)
+        repeat(5) { _ -> assertEquals(401, it.ask("/unlock", """{"pin":"000000"}""", key = "").first) }
+        assertEquals("Even the right one has to wait now", 429, it.ask("/unlock", """{"pin":"$PIN"}""", key = "").first)
+    }
+
+    @Test fun itIsAllStillThereAfterARestart() {
+        it.add(); it.sky()
+        val before = it.list().replace(":${it.web.port}/", "/")
+        it.stop(); running.clear()
+        it = Channels(folder.root.resolve("one"), 0).also { it.start(); running += it }
+        assertEquals(before, it.list().replace(":${it.web.port}/", "/"))
+    }
+
+    private companion object { const val PIN = "482913" }
+}

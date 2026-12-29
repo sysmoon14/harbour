@@ -329,6 +329,8 @@ It's all in a backup, and a TV that follows this one gets it too, except for wha
 
 Set one to follow the other, under **Another TV** on the live TV page. It then takes the other's playlists, channels, order and groups, and any change to them, every quarter of an hour. **Backup** saves all of it to a file.
 
+To watch the same channels in Silo, on phones, in a browser or on other TVs, there's a small container that keeps them on your server: see [Harbour channels](channels/README.md).
+
 ### In Home Assistant
 
 Turn on **Show live TV in Home Assistant** on the live TV page, with the address of your MQTT broker. The TV then appears there by itself, with what's on, what's next, your channels as a list, the sleep timer, the next match and reminder, how good the picture is, and buttons for changing channel, pausing and stopping.
