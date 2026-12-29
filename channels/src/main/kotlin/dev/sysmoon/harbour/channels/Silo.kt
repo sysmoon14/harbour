@@ -10,34 +10,43 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-/** A channel as Silo is told about it. [id] is its [Lasting] name. */
-class Told(val id: String, val channel: ChannelEntity, val number: Int?, val section: String?) {
-    val name: String get() = channel.displayName
-}
+/** A channel as Silo is told about it. [id] is its [Lasting] name, and [extra] is for one that's only there for the football. */
+class Told(val id: String, val channel: ChannelEntity, val number: Int?, val section: String?, val name: String = channel.displayName, val extra: Football.Part? = null)
 
 /** The list isn't fit to hand on yet. Silo keeps the one it has when it's told so, and would lose channels over a short one. */
 class NotReady(message: String) : Exception(message)
 
+/** Every channel that the TVs' own lists have, in the same order, each once. */
+suspend fun Tv.listed(): List<ChannelEntity> {
+    val dao = db.channels()
+    val sky = settings.skyLayout()
+    val placed = if (sky) dao.skyAll() else emptyList()
+    // Without its numbers this would be everything the provider has.
+    if (sky && placed.isEmpty()) throw NotReady("The Sky numbers haven\u2019t been worked out yet")
+    val rows = if (!sky) dao.visible() else {
+        val extra = settings.skyExtraGroups()
+        (placed + dao.groups().filter { it in extra }.flatMap { dao.inGroup(it) } + dao.favourites()).distinctBy { it.id }
+    }
+    if (rows.isEmpty()) throw NotReady("There are no channels yet")
+    return rows
+}
+
 /** The two documents Silo reads: which channels there are, and what's on them. */
-class Silo(private val tv: Tv, private val kept: Kept) {
-    /** Every channel that the TVs' own lists have, in the same order, each once. */
+class Silo(private val tv: Tv, private val kept: Kept, private val football: Football) {
+    /** The channels of the TVs' lists, then those that are only there for the football. */
     suspend fun channels(): List<Told> {
         val dao = tv.db.channels()
-        val sky = tv.settings.skyLayout()
-        val placed = if (sky) dao.skyAll() else emptyList()
-        // Without its numbers this would be everything the provider has.
-        if (sky && placed.isEmpty()) throw NotReady("The Sky numbers haven\u2019t been worked out yet")
-        val rows = if (!sky) dao.visible() else {
-            val extra = tv.settings.skyExtraGroups()
-            (placed + dao.groups().filter { it in extra }.flatMap { dao.inGroup(it) } + dao.favourites()).distinctBy { it.id }
-        }
-        if (rows.isEmpty()) throw NotReady("There are no channels yet")
+        val own = tv.listed()
+        val extras = football.extras(own)
+        val rows = own + extras.map { it.channel }
         val streams = rows.map { it.id }.chunked(500).flatMap { dao.rowsOf(it) }.groupBy { it.primaryId ?: it.id }
         var ids = emptyMap<String, String>()
         kept.change { m -> Lasting.name(m.names, rows.map { it to streams[it.id].orEmpty() }, System.currentTimeMillis() / 86_400_000).let { (names, by) -> ids = by; m.copy(names = names) } }
         val used = HashSet<Int>()
         // Sky's numbers are the ones people know. Another channel's own number is only worth having if it isn't one of those.
-        return rows.map { c -> Told(ids.getValue(c.id), c, (c.skyNumber ?: c.number)?.takeIf(used::add), if (c.skyNumber != null) c.skySection else c.groupTitle) }
+        return own.map { c -> Told(ids.getValue(c.id), c, (c.skyNumber ?: c.number)?.takeIf(used::add), if (c.skyNumber != null) c.skySection else c.groupTitle) } +
+            // Without a number, Silo puts them after everything that has one.
+            extras.map { Told(ids.getValue(it.channel.id), it.channel, null, it.part.group, it.name, it.part) }
     }
 
     /** The channel Silo calls [id], if it's still there. */
@@ -62,10 +71,11 @@ class Silo(private val tv: Tv, private val kept: Kept) {
     suspend fun guide(channels: List<Told>, out: Writer, now: Long = System.currentTimeMillis()) {
         out.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"Harbour\">\n")
         for (c in channels) out.write("<channel id=\"${c.id}\"><display-name>${xml(c.name)}</display-name></channel>\n")
+        val titles = football.titles()
         for (some in channels.chunked(50)) {
             val on = tv.listings(some.map { it.channel.epgKey }, now - 2 * DAY, now + 14 * DAY)
             for (c in some) for (p in on[c.channel.epgKey].orEmpty()) {
-                out.write("<programme start=\"${time(p.start)}\" stop=\"${time(p.stop)}\" channel=\"${c.id}\"><title>${xml(p.title)}</title>")
+                out.write("<programme start=\"${time(p.start)}\" stop=\"${time(p.stop)}\" channel=\"${c.id}\"><title>${xml(titles.of(p))}</title>")
                 p.description?.takeIf { it.isNotBlank() }?.let { out.write("<desc>${xml(it.take(5_000))}</desc>") }
                 out.write("</programme>\n")
             }
