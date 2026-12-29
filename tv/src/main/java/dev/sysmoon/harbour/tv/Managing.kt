@@ -39,6 +39,7 @@ suspend fun Tv.save(typed: SourceEntity): Long {
 
 suspend fun Tv.remove(id: Long) {
     repository.deleteSource(id)
+    if (through.on()) return through.lay()
     // Its channels may have had places in the Sky layout that others can take.
     if (settings.skyLayout()) guide.start(GuideJobs(sky = true, gaps = true))
 }
@@ -47,9 +48,20 @@ suspend fun Tv.remove(id: Long) {
 suspend fun Tv.again(id: Long? = null) {
     val all = db.sources().all()
     val s = all.firstOrNull { it.id == id }
+    if (through.on()) { through.stale(); return guide.start(GuideJobs(sources = all.map { it.id }.toSet() + 0L)) }
     require(s?.needsLogin != true) { "enter its link or login first" }
     guide.start(if (s != null) GuideJobs(sources = setOf(s.id)) else GuideWork.everything(all))
 }
+
+/** Has the channels, their guide and their streams come from Silo from now on, or from the playlists again. */
+suspend fun Tv.throughSilo(on: Boolean) {
+    if (on == through.on()) return
+    if (on) through.begin() else through.end()
+    again()
+}
+
+/** What the guide says about what [id] has on at [at], when that has to be asked for. */
+suspend fun Tv.about(id: String, at: Long): String = channel(id)?.let { through.about(it, at) }.orEmpty()
 
 /** Shows only [used] of the providers' groups, and gives [own] of them their own list beside the Sky layout's. */
 suspend fun Tv.useGroups(used: Set<String>, own: Set<String>) {

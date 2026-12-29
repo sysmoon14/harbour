@@ -20,6 +20,8 @@ import dev.sysmoon.harbour.tv.data.ProgrammeEntity
 import dev.sysmoon.harbour.tv.data.ReminderManager
 import dev.sysmoon.harbour.tv.data.ReminderRules
 import dev.sysmoon.harbour.tv.data.Settings
+import dev.sysmoon.harbour.tv.data.SiloDoor
+import dev.sysmoon.harbour.tv.data.SiloLineup
 import dev.sysmoon.harbour.tv.data.SkyLineup
 import dev.sysmoon.harbour.tv.data.SkyMatcher
 import dev.sysmoon.harbour.tv.data.TvDatabase
@@ -65,14 +67,16 @@ import java.util.concurrent.atomic.AtomicInteger
  * nothing here ever touches the main thread. [busy] is while someone is watching something or pressing buttons: the guide waits.
  * [there] is while they could be told about a goal without it being over the match itself.
  */
-class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean> = flowOf(false)) {
+class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean> = flowOf(false), silo: SiloDoor? = null) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Logs.e("Tv", "Something in the background failed", e) })
     val settings = Settings(context)
     val db = TvDatabase.create(context) { settings.hiddenGroups() }
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).followRedirects(true).build()
     private val bbc = BbcIplayer(http)
     private val sky = SkyLineup(http, context.filesDir)
-    val repository = ChannelRepository(db, http, settings, bbc, sky, context.cacheDir)
+    val repository = ChannelRepository(db, http, settings, bbc, sky, context.cacheDir, filesDir = context.filesDir, door = silo)
+    /** The other way for the channels to come. */
+    val through get() = repository.silo
     /** What has been put on. The player says, and may from any thread. */
     val screen = MutableStateFlow<OnScreen?>(null)
     /** The same, with everything there is to say about it. */
@@ -104,7 +108,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
     fun start() = scope.launch {
         delay(20_000) // thousands of channels shouldn't compete with starting up
         while (isActive) {
-            runCatching { guide.later(GuideWork.due(db.sources().all(), System.currentTimeMillis())) }.onFailure { Logs.w("Tv", "Couldn't see what's due", it) }
+            runCatching { guide.later(if (through.on()) GuideJobs(sources = setOf(0L)) else GuideWork.due(db.sources().all(), System.currentTimeMillis())) }.onFailure { Logs.w("Tv", "Couldn't see what's due", it) }
             delay(30 * 60_000L)
         }
     }
@@ -252,6 +256,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
      * playlist's national and other regions' copies of it.
      */
     suspend fun streams(channel: ChannelEntity): List<ChannelEntity> {
+        if (through.id(channel) != null) return listOf(channel)
         val row = channel.primaryId ?: channel.id
         val own = db.channels().streamsOf(row).ifEmpty { listOf(channel) }
         val primary = own.firstOrNull { it.primaryId == null } ?: channel
@@ -267,6 +272,8 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
      */
     suspend fun choose(id: String, tried: Set<String> = emptySet(), max: Int? = null, polite: Boolean = false): Choice {
         val channel = channel(id) ?: return Choice(null, full = false)
+        // Which of the provider's streams it is, and whether there's one to spare, is for whoever keeps the list for Silo to say.
+        through.id(channel)?.let { return Choice(if (channel.id in tried) null else Playable(channel.id, SiloLineup.PREFIX + it), full = false) }
         var full = false
         // From the provider's own list it's that stream or nothing.
         val all = if (id.startsWith(EXACTLY)) listOf(channel) else streams(channel)

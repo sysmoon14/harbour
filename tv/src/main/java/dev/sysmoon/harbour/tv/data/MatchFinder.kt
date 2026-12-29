@@ -288,7 +288,7 @@ class MatchFinder(
      * the synopsis, or "Live MNF: Newcastle v Everton".
      */
     private suspend fun skyPass(f: Fixture, rows: Rows, sides: TeamNames.Sides, found: Found) {
-        if (!settings.skyLayout()) { Logs.i(TAG, "Sky pass: Sky layout off"); return }
+        if (!settings.skyLayout() && !settings.throughSilo()) { Logs.i(TAG, "Sky pass: Sky layout off"); return }
         val day = java.time.Instant.ofEpochMilli(f.kickoff).atZone(LONDON).toLocalDate()
         if (day > java.time.LocalDate.now(LONDON).plusDays(7)) { Logs.i(TAG, "Sky pass: $day is beyond Sky's guide"); return }
         val lineup = withContext(Dispatchers.IO) { sky.channels(settings.skyRegion()) }
@@ -333,7 +333,9 @@ class MatchFinder(
     }
 
     private fun isUk(ch: ChannelEntity) =
-        ch.tvgId?.lowercase()?.endsWith(".uk") == true || ch.groupTitle?.startsWith("UK", ignoreCase = true) == true || ch.skyNumber != null
+        ch.tvgId?.lowercase()?.endsWith(".uk") == true || ch.groupTitle?.startsWith("UK", ignoreCase = true) == true || ch.skyNumber != null ||
+            // One Silo only has for the football says where it's from in its name.
+            ch.groupTitle in SiloLineup.FOOTBALL && ch.name.startsWith("UK")
 
     /** UK streams first, then better quality. */
     private fun bonus(ch: ChannelEntity): Int {

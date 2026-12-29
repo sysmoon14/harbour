@@ -29,7 +29,11 @@ class ChannelRepository(
     private val cacheDir: java.io.File,
     /** The playlist's own order, saved on each refresh for the provider list. */
     val providerList: ProviderList = ProviderList(db, java.io.File(cacheDir, "provider")),
+    filesDir: java.io.File = cacheDir,
+    door: SiloDoor? = null,
 ) {
+    /** When it's on, nothing in here asks a provider for anything. */
+    val silo = ThroughSilo(this, db, settings, filesDir, door)
     private val refreshLock = Mutex()
     /** Held while a source's channel rows are worked out and written: seconds, not a whole refresh. */
     private val rowsLock = Mutex()
@@ -64,6 +68,7 @@ class ChannelRepository(
      * (refreshing rebuilds channel rows) and whenever the Sky settings or visible groups change.
      */
     suspend fun applySky() = withContext(Patient) {
+        if (silo.on()) return@withContext // Silo's channels come with their numbers
         if (!settings.skyLayout()) {
             db.channels().clearSky()
             skyReport = null
@@ -168,10 +173,12 @@ class ChannelRepository(
      * matched by guide ID or channel name. Never overrides the provider's listings. A feed that
      * fails or comes back empty leaves the listings it gave last time.
      */
-    suspend fun fillGuideGaps() = gapLock.withLock { withContext(Patient) { fillGaps() } }
+    suspend fun fillGuideGaps() = gapLock.withLock { withContext(Patient) { if (!silo.on()) fillGaps() } }
 
     private suspend fun fillGaps() {
         val now = System.currentTimeMillis()
+        // Left from when the guide came from Silo.
+        db.programmes().deleteForSource(SILO_GUIDE_SOURCE)
         val covered = db.programmes().coveredKeys(now, now + 6 * HOUR).toHashSet()
         val missing = db.channels().guideRows().filter { it.epgKey !in covered }.distinctBy { it.epgKey }
         /** Which source filled each channel in this pass. */
@@ -358,7 +365,8 @@ class ChannelRepository(
      */
     suspend fun applyPrefsNow(sourceId: Long, prefs: List<ChannelPrefs>) = withContext(Patient) {
         seedPrefs(sourceId, prefs)
-        if (db.channels().countForSource(sourceId) > 0) writeRows(sourceId) { playlistRows(sourceId) }
+        if (silo.on()) silo.lay()
+        else if (db.channels().countForSource(sourceId) > 0) writeRows(sourceId) { playlistRows(sourceId) }
         Unit
     }
 
@@ -420,6 +428,7 @@ class ChannelRepository(
         if (ids.isEmpty() && guidesOnly.isEmpty()) return
         refreshLock.withLock {
             withContext(Patient) {
+                if (silo.on()) { silo.refresh(); return@withContext }
                 // Channels first: they take seconds, and a guide can take minutes.
                 val results = ids.associateWith { refreshChannels(it) }
                 val newRows = results.values.any { it == true }
@@ -526,17 +535,27 @@ class ChannelRepository(
         return stored
     }
 
-    /** Turns a [playlist] into a source's channel rows: the user's choices, merged duplicates and Sky places put back. */
-    private suspend fun writeRows(sourceId: Long, playlist: suspend () -> List<ChannelEntity>): Stored = rowsLock.withLock {
+    /** [rows] of Silo's take the place of whatever the source had. [before] is how it was when it came from its provider. */
+    internal suspend fun writeSilo(sourceId: Long, rows: List<ChannelEntity>, before: List<KnownChannel>) { writeRows(sourceId, before) { rows } }
+
+    /**
+     * Turns a [playlist] into a source's channel rows: the user's choices, merged duplicates and Sky places put back. When it's Silo's
+     * list, which is merged and numbered already, [before] is what the source had of its own.
+     */
+    private suspend fun writeRows(sourceId: Long, before: List<KnownChannel>? = null, playlist: suspend () -> List<ChannelEntity>): Stored = rowsLock.withLock {
         val dao = db.channels()
         val channels = playlist()
-        val merging = settings.mergeDuplicates()
+        val merging = before == null && settings.mergeDuplicates()
+        val copies by lazy { before.orEmpty().groupBy { it.of ?: it.id } }
+        val row by lazy { before.orEmpty().associate { it.id to (it.of ?: it.id) } }
+        suspend fun rowsOf(ids: List<String>) = if (before == null) dao.rowsOf(ids) else ids.mapNotNull(row::get).distinct().flatMap { copies[it].orEmpty() }.map(KnownChannel::entity)
+        suspend fun hiddenGroups() = if (before == null) settings.hiddenGroups() else SiloLineup.FOOTBALL
         var stored: Stored? = null
         while (stored == null) {
             val choices = dao.choices(sourceId)
-            val hiddenGroups = settings.hiddenGroups()
+            val hiddenGroups = hiddenGroups()
             val gone = ChannelChoices.missing(choices, channels).map { it.channelId }
-            val passed = ChannelChoices.passOn(choices, channels, gone.chunked(CHUNK).flatMap { dao.rowsOf(it) })
+            val passed = ChannelChoices.passOn(choices, channels, gone.chunked(CHUNK).flatMap { rowsOf(it) })
             val here = if (merging && choices.any { it.hidden == true }) dao.idsForSource(sourceId).toHashSet() else emptySet()
             val applied = ChannelChoices.apply(channels, choices - passed.drop.toSet() + passed.save, hiddenGroups, merging, here)
             val merged = Duplicates.merge(applied.channels, merging)
@@ -545,10 +564,10 @@ class ChannelRepository(
                 // source that no longer exists, which no refresh or delete would ever clear.
                 check(db.sources().get(sourceId) != null) { "The playlist was removed during the refresh" }
                 // Something was hidden or starred meanwhile: work it out again rather than undo it.
-                if (dao.choices(sourceId) != choices || settings.hiddenGroups() != hiddenGroups) return@withTransaction null
+                if (dao.choices(sourceId) != choices || hiddenGroups() != hiddenGroups) return@withTransaction null
                 dao.apply(passed)
                 dao.apply(applied.edit)
-                val changed = replaceRows(sourceId, SkyMatcher.keepPlaces(merged, dao.skyPlaces().filter { it.sourceId == sourceId }))
+                val changed = replaceRows(sourceId, if (before != null) merged else SkyMatcher.keepPlaces(merged, dao.skyPlaces().filter { it.sourceId == sourceId }))
                 Stored(merged.count { it.primaryId == null }, changed)
             }
         }
@@ -606,7 +625,7 @@ class ChannelRepository(
     }
 
     /** Listings past their channel's catch-up window, and those of channels no playlist has any more. */
-    private suspend fun dropOldListings() {
+    internal suspend fun dropOldListings() {
         val now = System.currentTimeMillis()
         val dao = db.programmes()
         val channels = db.channels().allEpgKeys().toHashSet()
@@ -644,6 +663,8 @@ class ChannelRepository(
         const val BACKUP_GUIDE_SOURCE = -2L
         /** Other countries' sports guides (epgshare01). */
         const val SPORTS_GUIDE_SOURCE = -3L
+        /** Silo's guide, while that's where the channels come from. */
+        const val SILO_GUIDE_SOURCE = -4L
         private const val MAX_COUNTRY_FEEDS = 14
         const val USER_AGENT = "Harbour/0.1 (Android TV)"
 

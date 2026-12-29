@@ -83,7 +83,12 @@ class Settings(private val context: Context) {
         val lastSection = stringPreferencesKey("last_section")
         val lastGroup = stringPreferencesKey("last_group")
         val children = stringPreferencesKey("children")
+        val throughSilo = booleanPreferencesKey("through_silo")
     }
+
+    /** Channels, guide and streams come from Silo instead of the providers: see [ThroughSilo]. It's for this TV alone, so it's in no backup. */
+    suspend fun throughSilo(): Boolean = store.data.first()[Keys.throughSilo] ?: false
+    suspend fun setThroughSilo(on: Boolean) = store.edit { it[Keys.throughSilo] = on }
 
     /** Fill foreign sports channels' listings from other countries' guides (on by default). */
     suspend fun sportsGuides(): Boolean = store.data.first()[Keys.sportsGuides] ?: true

@@ -8,6 +8,7 @@ import dev.sysmoon.harbour.tv.data.ChannelRepository
 import dev.sysmoon.harbour.tv.data.Child
 import dev.sysmoon.harbour.tv.data.Marked
 import dev.sysmoon.harbour.tv.data.MqttConfig
+import dev.sysmoon.harbour.tv.data.SiloLineup
 import dev.sysmoon.harbour.tv.data.SourceEntity
 import dev.sysmoon.harbour.tv.data.SourceType
 import dev.sysmoon.harbour.tv.data.streamKey
@@ -344,7 +345,7 @@ suspend fun Tv.export(from: String, logins: Boolean): LiveSetup {
     fun List<Marked>.refs() = map { m -> theirs[m]?.let { ExportRef(it.sourceId, it.name, it.tvgId, Backup.nth(it.id)) } ?: ExportRef(0, "", id = m.ids.first()) }
     val all = LiveSetup(
         exportedAt = System.currentTimeMillis(), from = from,
-        sources = db.sources().all().map { ExportSource(it.id, it.name, it.type, it.url, it.username, it.password, it.epgUrl, it.refreshHours) },
+        sources = db.sources().all().filter { it.url != SiloLineup.PREFIX }.map { ExportSource(it.id, it.name, it.type, it.url, it.username, it.password, it.epgUrl, it.refreshHours) },
         settings = ExportSettings(
             hiddenGroups = hiddenGroups.sorted(), mergeDuplicates = s.mergeDuplicates(),
             skyLayout = s.skyLayout(), skyRegion = s.skyRegion(), skyExtraGroups = s.skyExtraGroups().sorted(), skyOverrides = s.skyOverrides().mapKeys { it.key.toString() },

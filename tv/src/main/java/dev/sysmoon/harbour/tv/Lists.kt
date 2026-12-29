@@ -3,6 +3,7 @@ package dev.sysmoon.harbour.tv
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.GroupSummary
 import dev.sysmoon.harbour.tv.data.ProgrammeEntity
+import dev.sysmoon.harbour.tv.data.SkyLineup
 import dev.sysmoon.harbour.tv.data.StreamQuality
 import dev.sysmoon.harbour.tv.data.epgKey
 import kotlinx.coroutines.flow.first
@@ -49,11 +50,13 @@ object Lists {
 suspend fun Tv.lists(): List<Listed> {
     val dao = db.channels()
     val recents = settings.recents()
-    val sky = if (settings.skyLayout()) dao.observeSkySections().first() else emptyList()
+    val silo = through.on()
+    val sky = if (settings.skyLayout() || silo) dao.observeSkySections().first() else emptyList()
+    val groups = dao.observeGroups().first()
     return Lists.all(
         mine = dao.favourites().size, recent = if (recents.isEmpty()) 0 else dao.byIds(recents).count { !it.hidden }, total = dao.observeVisibleCount().first(),
-        sky = sky, extras = if (sky.isEmpty()) emptySet() else settings.skyExtraGroups(),
-        groups = dao.observeGroups().first(), counts = dao.observeGroupCounts().first().associate { it.name to it.count })
+        sky = sky, extras = if (sky.isEmpty()) emptySet() else if (silo) groups.toSet() - SkyLineup.SECTIONS.values else settings.skyExtraGroups(),
+        groups = groups, counts = dao.observeGroupCounts().first().associate { it.name to it.count })
 }
 
 /** The first [most] lists after everybody's own, each with as many as [each] of its channels. */
@@ -61,7 +64,7 @@ suspend fun Tv.shelves(most: Int, each: Int): List<Pair<Listed, List<ChannelEnti
     .map { l -> l to (Lists.named(l.id)?.let { db.channels().observeGroup(it, each).first() } ?: inList(l.id).take(each)) }.filter { it.second.isNotEmpty() }
 
 /** The providers' own categories, just as they send them. A way to a stream that none of the other lists has. */
-suspend fun Tv.categories(): List<Listed> = repository.providerList.categories().let { all ->
+suspend fun Tv.categories(): List<Listed> = if (through.on()) emptyList() else repository.providerList.categories().let { all ->
     val several = all.distinctBy { it.sourceId }.size > 1
     all.map { Listed(Lists.source(it.sourceId, it.name), (it.name ?: "No category") + if (several) " (${it.source})" else "", it.count) }
 }
@@ -75,7 +78,7 @@ suspend fun Tv.inList(id: String): List<ChannelEntity> {
     return when (id) {
         Lists.MINE -> dao.favourites()
         Lists.RECENT -> settings.recents().let { ids -> dao.byIds(ids).filter { !it.hidden }.sortedBy { ids.indexOf(it.id) } }
-        else -> (if (settings.skyLayout()) dao.skyAll() else emptyList()).ifEmpty { dao.observeFirst(Lists.MOST).first() }
+        else -> (if (settings.skyLayout() || through.on()) dao.skyAll() else emptyList()).ifEmpty { dao.observeFirst(Lists.MOST).first() }
     }
 }
 

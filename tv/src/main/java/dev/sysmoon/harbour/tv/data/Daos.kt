@@ -409,6 +409,10 @@ interface ProgrammeDao : ListingStore {
     @Query("DELETE FROM programmes WHERE sourceId = :sourceId")
     suspend fun deleteForSource(sourceId: Long)
 
+    /** Removes up to [some] listings that aren't from [sourceId], and says how many there were. */
+    @Query("DELETE FROM programmes WHERE rowid IN (SELECT rowid FROM programmes WHERE sourceId != :sourceId LIMIT :some)")
+    suspend fun deleteOthers(sourceId: Long, some: Int): Int
+
     // "+sourceId": find rows by their channel, not by reading everything the source has.
     @Query("DELETE FROM programmes WHERE +sourceId = :sourceId AND channelKey IN (:keys)")
     suspend fun deleteKeys(sourceId: Long, keys: List<String>)
