@@ -1,0 +1,70 @@
+name: Channels
+
+# The container that keeps the channels for Silo. It shares the TVs' code, so a change to that is tested here too. From main,
+# what passes is published as ghcr.io/sysmoon14/harbour-channels:latest.
+on:
+  push:
+    branches: [main]
+    paths:
+      - channels/**
+      - tv/src/**
+      - testing/**
+      - app/src/main/assets/page.*
+      - .github/workflows/channels.yml
+  pull_request:
+    paths:
+      - channels/**
+      - tv/src/**
+      - testing/**
+      - app/src/main/assets/page.*
+      - .github/workflows/channels.yml
+  workflow_dispatch:
+
+concurrency:
+  group: channels-${{ github.ref }}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  channels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+
+      - name: Test
+        working-directory: channels
+        run: gradle --console=plain test
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: channels-tests
+          path: channels/build/reports/tests/
+
+      - name: Image
+        run: docker build -f channels/Dockerfile -t ghcr.io/sysmoon14/harbour-channels:latest .
+
+      # It has to start and answer before anybody gets it.
+      - name: Try it
+        run: |
+          docker run -d --name it -p 8771:8771 ghcr.io/sysmoon14/harbour-channels:latest
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:8771/health && exit; sleep 1; done
+          docker logs it; exit 1
+
+      - name: Publish
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "${{ github.token }}"
+          docker push ghcr.io/sysmoon14/harbour-channels:latest

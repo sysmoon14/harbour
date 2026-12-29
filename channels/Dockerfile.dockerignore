@@ -1,0 +1,8 @@
+**
+!tv/src/main/java
+!app/src/main/assets/page.css
+!app/src/main/assets/page.js
+!channels
+channels/build
+channels/.gradle
+channels/.kotlin
