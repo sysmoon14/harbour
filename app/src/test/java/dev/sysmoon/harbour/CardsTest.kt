@@ -118,6 +118,8 @@ class CardsTest {
     private fun started() = generateSequence { app.nextStartedActivity }.filter { it.component?.className == PlayerActivity::class.java.name }.toList()
     private fun Intent.film() = getStringExtra("film") to getStringExtra("person")
     private fun next(what: String): Intent { var i: Intent? = null; until(what) { i = started().lastOrNull(); i != null }; return i!! }
+    /** [change] has Harbour hang up and ring Home Assistant again. A card read before it has could be one that turned the TV on. */
+    private fun afresh(change: () -> Unit) { val was = house.begun; change(); until("connected again") { house.begun > was && house.waiting == 1 && house.listening == 1 } }
     private fun listening() = until("hearing about cards") { house.waiting == 1 && Hub.tags.able }
     private fun <T> Any.its(name: String): T { @Suppress("UNCHECKED_CAST") return javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this) as T }
     /** Every card read so far has reached Harbour, however slow the machine. */
@@ -172,8 +174,7 @@ class CardsTest {
         house.scan("04-AA")
         assertEquals("movie-1", next("something else").film().first)
         Hub.silo.player.left()
-        set("""{"cards":[{"id":"04-EE","plays":"series-1","next":true}]}""")
-        until("connected again") { house.waiting == 1 }
+        afresh { set("""{"cards":[{"id":"04-EE","plays":"series-1","next":true}]}""") }
         house.scan("04-EE")
         next("the show again")
         until("where they had got to in it") { asked.any { it.path.endsWith("/watch/ep-1") } }
@@ -202,9 +203,8 @@ class CardsTest {
         assertTrue("it waits for the screen", i.getLongExtra(PlayerActivity.LIT, 0) in on + 1..on + 8_000)
         assertTrue("and nobody was watching anything before it", i.getBooleanExtra(PlayerActivity.ALONE, false))
         quiet("once")
-        assertEquals("only what there is to choose from", 8, set("""{"wait":3}""").getInt("wait"))
-        assertEquals(0, set("""{"wait":0}""").getInt("wait"))
-        until("connected again") { house.waiting == 1 }
+        afresh { assertEquals("only what there is to choose from", 8, set("""{"wait":3}""").getInt("wait")) }
+        afresh { assertEquals(0, set("""{"wait":0}""").getInt("wait")) }
         house.scan("04-CC")
         next("another, now that it's on").let { assertFalse(it.hasExtra(PlayerActivity.LIT)); assertFalse(it.getBooleanExtra(PlayerActivity.ALONE, true)) }
     }
@@ -239,8 +239,7 @@ class CardsTest {
     @Test fun `cards wait while the TV is busy, but not for a TV that was off`() {
         house.put("input_boolean.games", "on", """{"friendly_name":"Games"}""")
         house.scan("04-ZZ", ago = 90_000_000)
-        assertEquals("input_boolean.games", set("""{"unless":"input_boolean.games"}""").getString("unless"))
-        until("connected again") { house.waiting == 1 && house.listening == 1 }
+        afresh { assertEquals("input_boolean.games", set("""{"unless":"input_boolean.games"}""").getString("unless")) }
         looper.idleFor(Duration.ofSeconds(1))
         house.scan("04-AA")
         quiet("someone is playing games")
@@ -273,8 +272,7 @@ class CardsTest {
     @Test fun `over Harbour itself a card always plays, whatever has been left running`() {
         house.put("input_boolean.games", "on", """{"friendly_name":"Games"}""")
         house.scan("04-ZZ", ago = 90_000_000)
-        set("""{"unless":"input_boolean.games"}""")
-        until("connected again") { house.waiting == 1 && house.listening == 1 }
+        afresh { set("""{"unless":"input_boolean.games"}""") }
         looper.idleFor(Duration.ofSeconds(1))
         // Something else is on the TV. The card is held back, and says so once however long it lies there.
         house.scan("04-AA")

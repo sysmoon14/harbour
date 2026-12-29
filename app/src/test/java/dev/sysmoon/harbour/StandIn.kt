@@ -119,6 +119,8 @@ class PretendHouse(private val token: String = "ha-token") {
     /** How many are hearing about what they chose, and how many about every card. */
     val listening get() = listeners.count { it.domains.isEmpty() }
     val waiting get() = listeners.count { it.domains.isNotEmpty() }
+    /** How many times someone has begun to hear about cards. The last of them can still be hanging up as the next one starts. */
+    @Volatile var begun = 0
     /** Every time each card was read, and whether anyone may ask. */
     val history = java.util.concurrent.ConcurrentHashMap<String, CopyOnWriteArrayList<String>>()
     @Volatile var forgetful = false
@@ -222,6 +224,7 @@ class PretendHouse(private val token: String = "ha-token") {
                         t.say(JSONObject().put("id", id).put("type", "event").put("event", JSONObject().put("a", JSONObject().also { all -> states.forEach { (e, s) -> if (one.hears(e)) all.put(e, s) } })))
                         mine += one
                         listeners += one
+                        if (one.domains.isNotEmpty()) begun++
                     }
                 }
             }

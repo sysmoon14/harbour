@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.ComposeShader
 import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -238,7 +239,13 @@ class Art(context: Context) : Pictures {
         val c = Canvas(out)
         val whole = decode(file, W, high, hardware = false)
         c.drawBitmap(onward(whole), null, RectF(0f, 0f, W.toFloat(), H.toFloat()), SMOOTH)
-        c.drawBitmap(whole, 0f, (H - high) / 2f, null)
+        // It comes up out of them over its last few lines, so there's no line where they meet.
+        val top = (H - high) / 2f
+        val soft = Paint(Paint.FILTER_BITMAP_FLAG)
+        val picture = BitmapShader(whole, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        soft.shader = if (top < 1f) picture else ComposeShader(picture, LinearGradient(0f, 0f, 0f, high.toFloat(), intArrayOf(0, -1, -1, 0), floatArrayOf(0f, SOFT, 1f - SOFT, 1f), Shader.TileMode.CLAMP), PorterDuff.Mode.DST_IN)
+        c.translate(0f, top)
+        c.drawRect(0f, 0f, W.toFloat(), high.toFloat(), soft)
         return Drawn(fast(out), named = true)
     }
 
@@ -417,6 +424,8 @@ class Art(context: Context) : Pictures {
         const val WIDE = 1280
         const val CREST = 112
         const val LOGO_H = 180
+        /** How much of a wide picture is given over to blending it in, at the top and again at the bottom. */
+        private const val SOFT = .06f
         private const val CARD_LOGO_W = 200
         private const val CARD_LOGO_H = 72
         private const val BADGE_W = 220
