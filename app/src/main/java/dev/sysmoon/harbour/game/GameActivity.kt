@@ -64,6 +64,7 @@ import dev.sysmoon.harbour.ui.direction
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
@@ -213,6 +214,7 @@ class GameActivity : Activity() {
     }
 
     private fun arrange(mine: Int, instead: Boolean, anyway: Boolean, pads: Int, display: Display?): Ready {
+        telly.load()
         val look = den.look
         val safe = den.plain > System.currentTimeMillis()
         // How this TV would show it comes first, as the PC has to be told.
@@ -390,10 +392,30 @@ class GameActivity : Activity() {
     /** For a day: there may be a new version of something by then. Written down at once, as a decoder that fails in the middle of a game takes all of this with it. */
     private fun plainly() { runCatching { den.plain = System.currentTimeMillis() + 24 * 3_600_000L } }
 
+    // The TV's own game mode.
+
+    private val tv = Executors.newSingleThreadExecutor()
+    private val telly by lazy { TvMode(applicationContext) }
+    /** Whether the PC is sending HDR. */
+    private var bright = false
+    /** Which of those the TV has been told is a game, or null when it hasn't. */
+    @Volatile private var gamed: Boolean? = null
+
+    private fun gaming() {
+        val b = bright
+        if (!telly.on || gamed == b) return
+        gamed = b
+        tv.execute { telly.during(b) { gamed == b } }
+    }
+
+    /** Back to how it was, which has to be while there's still a picture. */
+    private fun calm(then: () -> Unit = {}): Future<*> { val was = gamed; gamed = null; return tv.submit { telly.after(was); then() } }
+
     private fun arrived() {
         val s = stream ?: return
         s.seen = true
         curtain.lift()
+        gaming()
         Log.i("Harbour", "Game: a picture after ${SystemClock.elapsedRealtime() - s.since} ms")
     }
 
@@ -412,6 +434,7 @@ class GameActivity : Activity() {
         override fun rumbleTriggers(player: Short, l: Short, r: Short) = s.pads.handleRumbleTriggers(player, l, r)
         override fun setHdrMode(on: Boolean, metadata: ByteArray?) {
             s.decoder.setHdrMode(on, metadata)
+            then { bright = on; if (s.seen) gaming() }
             if (on) tells.execute { if (!den.hdr.contentEquals(metadata)) den.hdr = metadata }
         }
         override fun setMotionEventState(player: Short, type: Byte, hz: Short) = s.pads.handleSetMotionEventState(player, type, hz)
@@ -623,6 +646,17 @@ class GameActivity : Activity() {
 
     /** Back to the home screen, as it was. If it fell over meanwhile there isn't one, so a new one. */
     private fun leave() {
+        if (leaving) return
+        leaving = true
+        if (!telly.on) return away()
+        var gone = false
+        val go = Runnable { if (!gone) { gone = true; away() } }
+        calm { main.post(go) }
+        main.postDelayed(go, TvMode.WORTH)
+    }
+    private var leaving = false
+
+    private fun away() {
         end()
         val behind = runCatching { getSystemService(ActivityManager::class.java).appTasks.map { it.taskInfo } }.getOrNull()
         if (behind != null && behind.none { it.numActivities > 0 && it.baseActivity?.className == HomeActivity::class.java.name })
@@ -705,11 +739,17 @@ class GameActivity : Activity() {
     /** Coming back after something else came over it, such as the door. */
     override fun onResume() {
         super.onResume()
-        if (left == 0L) return
+        if (left == 0L) { if (stream?.seen == true) gaming(); return }
         val back = !asleep && SystemClock.elapsedRealtime() - left < 5 * 60_000
         left = 0
         // The TV has been off, or this has been forgotten about: coming back to a game nobody asked for would be odd.
         if (back) begin() else leave()
+    }
+
+    /** The last there'll be of its picture, so whatever comes next can wait a moment for the TV. */
+    override fun onPause() {
+        if (telly.on && !leaving) calm().let { runCatching { it.get(TvMode.WORTH / 2, TimeUnit.MILLISECONDS) } }
+        super.onPause()
     }
 
     /** Home, usually. Nothing is left running here behind another app. The game waits on the PC. */
@@ -728,6 +768,7 @@ class GameActivity : Activity() {
         runCatching { wifi?.release() }
         asks.shutdown()
         tells.shutdown()
+        tv.shutdown()
         super.onDestroy()
     }
 

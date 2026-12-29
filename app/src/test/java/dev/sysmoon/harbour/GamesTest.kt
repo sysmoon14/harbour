@@ -36,6 +36,7 @@ import dev.sysmoon.harbour.core.HowToPlay
 import dev.sysmoon.harbour.core.PcGame
 import dev.sysmoon.harbour.core.PcInfo
 import dev.sysmoon.harbour.core.PcSaysNo
+import dev.sysmoon.harbour.core.Asking
 import dev.sysmoon.harbour.core.Finding
 import dev.sysmoon.harbour.core.GameAbout
 import dev.sysmoon.harbour.core.Refusal
@@ -45,6 +46,9 @@ import dev.sysmoon.harbour.core.SteamLibrary
 import dev.sysmoon.harbour.core.SteamNow
 import dev.sysmoon.harbour.ui.DetailsPage
 import dev.sysmoon.harbour.ui.LibraryPage
+import dev.sysmoon.harbour.core.TvLook
+import dev.sysmoon.harbour.core.TvPass
+import dev.sysmoon.harbour.core.TvPicture
 import dev.sysmoon.harbour.core.WrongPin
 import dev.sysmoon.harbour.game.Den
 import dev.sysmoon.harbour.game.Dial
@@ -52,6 +56,7 @@ import dev.sysmoon.harbour.game.GameActivity
 import dev.sysmoon.harbour.game.GameSettings
 import dev.sysmoon.harbour.game.Line
 import dev.sysmoon.harbour.game.Streaming
+import dev.sysmoon.harbour.game.TvMode
 import dev.sysmoon.harbour.link.GamesLink
 import dev.sysmoon.harbour.play.Panel
 import dev.sysmoon.harbour.setup.SetupActions
@@ -144,6 +149,21 @@ internal class FakeSteam(private val pc: FakePc) : SteamHost {
     }
 }
 
+/** A TV that can be told how to look: it keeps one style for HDR and one for everything else, as the real one does. */
+internal class FakeTv : TvPicture {
+    @Volatile var there = false
+    @Volatile var hdr = false
+    @Volatile var dead = false
+    val styles = java.util.concurrent.ConcurrentHashMap(mapOf(false to 23, true to 24))
+    val told = CopyOnWriteArrayList<String>()
+    private fun up() { if (dead) throw IOException("no answer") }
+    override fun here() = there
+    override fun begin(): Asking { up(); told += "code"; return Asking("me", "key", "1") }
+    override fun grant(a: Asking, code: String): TvPass { up(); if (code != "4821") throw IOException("That isn't the code"); return TvPass(a.id, a.key, 7, 9) }
+    override fun look(style: Int) { up(); told += "$style"; styles[hdr] = style }
+    override fun gaming(): Boolean { up(); return styles[hdr] in setOf(6, 12) }
+}
+
 /** What both halves of it are tested with. Android 11's, as the controllers are. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -154,6 +174,11 @@ abstract class GamesCase {
     protected val apollo = GamingPc("apollo", "Apollo", "192.168.1.20", "02:11:22:33:44:55", "cert")
     internal lateinit var pc: FakePc
     internal lateinit var steam: FakeSteam
+    internal lateinit var tv: FakeTv
+    /** What the TV's own command line was given, and whether anybody has said yes to that, or would. */
+    protected val ran = CopyOnWriteArrayList<String>()
+    @Volatile protected var allowed = false
+    @Volatile protected var yes = true
     protected lateinit var den: Den
     protected var at: ActivityController<out Activity>? = null
     protected val woken = CopyOnWriteArrayList<String>()
@@ -169,6 +194,9 @@ abstract class GamesCase {
         pc = FakePc(apollo)
         Dial.to = { _, p -> pc.also { if (p.cert.isNotEmpty()) it.pc = p } }
         steam = FakeSteam(pc)
+        tv = FakeTv(); Dial.tv = { tv }; ran.clear(); allowed = false; TvMode.pace = 0
+        Dial.shell = { _, what, patience -> if (!allowed && patience == 0) throw IOException("Nobody has said yes to it"); if (!yes) throw IOException("closed"); allowed = true; ran += what
+            Regex("settings put system (\\S+) (\\S+)").matchEntire(what)?.let { android.provider.Settings.System.putString(app.contentResolver, it.groupValues[1], it.groupValues[2]) }; "" }
         Dial.steam = { _, _ -> steam }
         Dial.wake = { woken += it.name; pc.awake = true }
         Dial.look = { _, _ -> if (pc.awake) listOf(apollo.copy(cert = "")) else emptyList() }
@@ -179,7 +207,7 @@ abstract class GamesCase {
         Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
         den = Den(app)
         den.forget()
-        den.look = GameLook()
+        den.look = GameLook(); den.tv = null; den.listed = false; den.calm = TvLook.AI; den.owe(true, false); den.owe(false, false)
         dev.sysmoon.harbour.ui.Glass.behind(null)
     }
 
@@ -201,6 +229,7 @@ abstract class GamesCase {
     protected fun <T : View> find(type: Class<T>): T = seek(a.window.decorView, type)!!
     protected fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
     protected val list get() = find(Chooser::class.java)
+    @Suppress("UNCHECKED_CAST") protected val rows get() = Chooser::class.java.getDeclaredField("choices").apply { isAccessible = true }.get(list) as List<dev.sysmoon.harbour.ui.Choice>
     protected fun choose(id: String) { repeat(14) { if (list.picked?.id == id) return key(ok); key(down) }; throw AssertionError("no $id in the list") }
     protected fun sent(): Intent? = shadowOf(a).nextStartedActivity
     protected fun shot(name: String) {
@@ -310,6 +339,35 @@ class GamesTest : GamesCase() {
         choose("forget"); choose("forget")
         assertTrue(Hub.GAMES in Hub.gone)
         until("it's forgotten") { den.pc == null }
+    }
+
+    @Test fun `a Philips TV's game mode is set up with the code it shows`() {
+        tv.there = true; tv.styles[false] = 6; tv.styles[true] = 12
+        home(); key(KeyEvent.KEYCODE_MENU); choose(GameSettings.TOP)
+        until("this TV has one") { rows.any { it.id == "mode" } }; assertEquals("Off", rows.first { it.id == "mode" }.note); assertTrue(rows.none { it.id == "calm" })
+        choose("mode"); until("the TV shows it") { list.kind == GameSettings.CODE }; assertNull("it's nobody's PIN", list.person); shot("games-mode-code")
+        "1111".forEach { key(KeyEvent.KEYCODE_0 + (it - '0')) }; until("that wasn't it") { list.complaint == "That isn't the code" }; assertEquals(0, list.digits); assertNull(den.tv)
+        "4821".forEach { key(KeyEvent.KEYCODE_0 + (it - '0')) }; until("it's on") { list.kind == GameSettings.TOP && rows.any { it.id == "mode" && it.note == "On" } }
+        assertEquals("me", den.tv!!.id); assertEquals("mode", list.picked!!.id); shot("games-mode-on")
+        assertEquals("a TV that was left in it all the time isn't now", 23, tv.styles[false]); assertFalse(den.owes(false)); assertTrue("and HDR's turn comes with something in HDR", den.owes(true))
+        choose("calm"); until("another") { den.calm == TvLook.NATURAL }; until("at once") { tv.styles[false] == 3 }; assertEquals("Natural", list.picked!!.note)
+        key(above); choose("mode"); until("off again") { den.tv == null && rows.any { it.id == "mode" && it.note == "Off" } }; assertTrue(rows.none { it.id == "calm" })
+        tv.dead = true; choose("mode"); until("it says so") { toast == "no answer" }; assertEquals(GameSettings.TOP, list.kind)
+    }
+
+    @Test fun `a Shield is told a game is coming before it opens`() {
+        org.robolectric.shadows.ShadowBuild.setManufacturer("NVIDIA"); android.provider.Settings.System.putString(app.contentResolver, "allm_enable_apps", "com.limelight.noir,dev.sysmoon.harbour")
+        home(); key(KeyEvent.KEYCODE_MENU); choose(GameSettings.TOP); until("it can") { rows.any { it.id == "mode" } }
+        yes = false; choose("mode"); until("it said no") { list.kind == "gaming-allow" && list.picked!!.label == "OK" }; assertFalse(den.listed); shot("games-mode-no"); key(ok); assertEquals(GameSettings.TOP, list.kind)
+        yes = true; choose("mode"); until("on") { den.listed && list.kind == GameSettings.TOP }
+        fun apps() = android.provider.Settings.System.getString(app.contentResolver, "allm_enable_apps")
+        until("only while there's a game") { apps() == "com.limelight.noir" }; key(back, back, back); assertFalse(list.open); looper.idleFor(Duration.ofSeconds(1))
+        while (sent() != null) Unit
+        key(above, above, down, right, right, right, down); looper.idleFor(Duration.ofSeconds(1)); key(ok); until("there it goes") { sent() != null }; assertEquals("com.limelight.noir,dev.sysmoon.harbour", apps())
+        // Something went wrong with that game, and it never took itself off.
+        at!!.pause().resume(); until("so it's done here") { apps() == "com.limelight.noir" }
+        // And if the TV has stopped listening, the game still opens.
+        yes = false; looper.idleFor(Duration.ofSeconds(1)); key(ok); until("all the same") { sent() != null }
     }
 
     @Test fun `with the plugin on the PC, one press there lets this TV in`() {
@@ -743,6 +801,34 @@ class GameScreenTest : GamesCase() {
         assertEquals(720, pc.wish!!.height); assertEquals(720, den.look.tall)
         a.dispatchKeyEvent(Pads.key(12, KeyEvent.KEYCODE_BUTTON_A, true))
         assertEquals("still player one", ControllerPacket.A_FLAG, last(0).buttons)
+    }
+
+    private fun hdr(on: Boolean) {
+        val news = a.javaClass.declaredClasses.first { it.simpleName == "News" }.declaredConstructors.first().apply { isAccessible = true }.newInstance(a, a.javaClass.getDeclaredField("turn").apply { isAccessible = true }.get(a), a.javaClass.getDeclaredField("stream").apply { isAccessible = true }.get(a)) as NvConnectionListener
+        news.setHdrMode(on, if (on) ByteArray(26) else null); looper.idle()
+    }
+
+    @Test fun `a Philips TV has its picture for games while there's one on, and its own after`() {
+        den.tv = TvPass("me", "key", 7, 9); play(); playing(); assertTrue("not before there's a picture", tv.told.isEmpty())
+        tv.hdr = true; hdr(true); seen(); until("in HDR") { tv.styles[true] == 12 }; assertEquals("the other is as it was", 23, tv.styles[false]); assertTrue("in case it all stops here", den.owes(true))
+        // The game stops sending it, and then does again.
+        tv.hdr = false; hdr(false); until("without") { tv.styles[false] == 6 }; tv.hdr = true; hdr(true)
+        val stops = ShadowBridge.stops; key(back); pick("house")
+        until("back to how it was") { tv.styles[true] == 24 }; until("and only then does the picture go") { a.isFinishing }; until("stopped") { ShadowBridge.stops == stops + 1 }
+        assertFalse(den.owes(true)); assertTrue("which the home screen sees to", den.owes(false))
+    }
+
+    @Test fun `Home from a game puts the TV's picture back too, and a TV that says nothing keeps nobody waiting`() {
+        den.tv = TvPass("me", "key", 7, 9); play(); playing(); seen(); until("a game's") { tv.styles[false] == 6 }
+        at!!.pause(); assertEquals("before anything else is up", 23, tv.styles[false]); assertFalse(den.owes(false))
+        // It was only the door.
+        at!!.resume(); until("again") { tv.styles[false] == 6 }
+        tv.dead = true; key(back); pick("house"); until("home all the same") { a.isFinishing }; assertTrue("for later", den.owes(false))
+    }
+
+    @Test fun `a game takes itself off a Shield's list as it goes`() {
+        allowed = true; den.listed = true; android.provider.Settings.System.putString(app.contentResolver, "allm_enable_apps", "a.b,dev.sysmoon.harbour"); play(); playing(); seen()
+        assertTrue(ran.isEmpty()); key(back); pick("house"); until("home") { a.isFinishing }; assertEquals("a.b", android.provider.Settings.System.getString(app.contentResolver, "allm_enable_apps"))
     }
 
     @Test fun `the door comes and goes, and the game is still there`() {

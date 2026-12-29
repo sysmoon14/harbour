@@ -116,6 +116,14 @@ class Chooser(context: Context) : Layer(context) {
         complaint = ""
     }
 
+    /** Four numbers that aren't anybody's PIN. */
+    fun askCode(kind: String, title: String) {
+        show(kind, title, "", Shape.PIN, PAD.map { Choice(it, it) }, 4)
+        person = null
+        digits = 0
+        complaint = ""
+    }
+
     fun show(kind: String, title: String, hint: String, shape: Shape, choices: List<Choice>, start: Int = 0, room: Int = 0) {
         this.room = room
         this.kind = kind

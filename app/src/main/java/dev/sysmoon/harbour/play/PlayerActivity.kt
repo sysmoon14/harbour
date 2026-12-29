@@ -29,6 +29,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -76,6 +77,7 @@ import dev.sysmoon.harbour.core.Skips
 import dev.sysmoon.harbour.core.Sound
 import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.core.Words
+import dev.sysmoon.harbour.game.TvMode
 import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.Net
 import dev.sysmoon.harbour.link.Profile
@@ -646,10 +648,18 @@ class PlayerActivity : Activity() {
         controls.waiting = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE && now != null || leading()
     }
 
+    private val settled = Runnable {
+        val f = runCatching { player?.currentTracks?.groups?.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.getTrackFormat(0) }.getOrNull()
+        // Dolby Vision has a picture of its own, which no game has.
+        if (f != null && f.sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION && ColorInfo.isTransferHdr(f.colorInfo)) asks.execute { TvMode(applicationContext).run { load(); settle(bright = true) } }
+    }
+
     private val watcher = object : Player.Listener {
         override fun onRenderedFirstFrame() {
             if (seen) return
             seen = true
+            // If a game left the TV with a picture for games, this is the first chance to put HDR's back.
+            main.postDelayed(settled, 2_500)
             if (pressed > 0) steps += ", picture ${SystemClock.elapsedRealtime() - pressed} ms"
             raise()
         }
@@ -787,6 +797,7 @@ class PlayerActivity : Activity() {
         turn++
         main.removeCallbacks(tick)
         main.removeCallbacks(report)
+        main.removeCallbacks(settled)
         main.removeCallbacks(ahead)
         main.removeCallbacks(faces)
         main.removeCallbacks(light)

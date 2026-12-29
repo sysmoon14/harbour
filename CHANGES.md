@@ -19,6 +19,8 @@
 
 **Games**
 
+- Some TVs need telling to go into game mode. Harbour now does that on a Philips TV and an NVIDIA Shield, only while a game is on. Turn on **TV's game mode** in the TV's settings, under Gaming PC.
+- On a Philips TV, choose there how the picture looks when there's no game on.
 - Game cards use Steam's own wide picture, so it's no longer the same one as behind the menus.
 - On an NVIDIA Shield, a controller's Home button now opens Steam's menu, and holding it opens Harbour's. Before, it left the game. This needs **Home button** turned on, on the phone page.
 - The card for all your games says how many there are once, not twice.

@@ -390,6 +390,13 @@ The Home button on the remote goes home and leaves the game running too. Cards f
 
 Under **Gaming PC**: resolution, 60 or 120 frames a second, data, HDR, and stereo or surround. It starts with what suits the TV, at 60 frames a second in stereo, with HDR off. If games stutter, a network cable to the PC helps more than any of these.
 
+### The TV's game mode
+
+A TV in game mode answers the controller sooner. Harbour asks Android for it, which is enough on some TVs. Two kinds need more, and have **TV's game mode** under **Gaming PC** in the TV's settings:
+
+* **Philips:** the TV shows a code, which you type into Harbour once. Harbour then picks the TV's picture for games while one is on, and **Picture after a game** when it ends. The TV remembers one picture for HDR and one for everything else. If a game ends too suddenly to put the HDR one back, the next HDR film does.
+* **NVIDIA Shield:** turn on **Network debugging** in the Shield's **Developer options** first. The Shield then asks whether to allow debugging: tick **Always allow**. Harbour uses it for one thing, which is adding itself to the Shield's list of games as one starts and taking itself off as it ends. The TV connected to it needs an automatic game mode, turned on.
+
 ## Your apps
 
 * Hold OK on an app to move it, remove it from the row, change its picture, or see its Android settings.

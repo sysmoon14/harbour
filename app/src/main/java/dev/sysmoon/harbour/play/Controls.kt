@@ -437,7 +437,10 @@ class Panel(context: Context) : Layer(context) {
     /** Said under the title, before anything there is to choose. */
     private var lead = ""
     private var about = emptyList<String>()
-    private val start get() = if (first) 24f else (if (lead.isEmpty()) 112f else 150f) + if (about.isEmpty()) 0f else about.size * LINE + 10f
+    /** The title, on two lines if it has to be. */
+    private var heads = emptyList<String>()
+    private val drop get() = maxOf(0, heads.size - 1) * 46f
+    private val start get() = if (first) 24f else drop + (if (lead.isEmpty()) 112f else 150f) + if (about.isEmpty()) 0f else about.size * LINE + 10f
 
     private val shown = Glide(this, 0f, 160)
     private val spot = Glide(this, 0f, 120)
@@ -462,6 +465,7 @@ class Panel(context: Context) : Layer(context) {
         this.about = Kit.wrap(about, words, W - 96f, 5)
         this.kind = kind
         this.title = title
+        heads = Kit.wrap(title, head, W - 96f, 2)
         this.choices = choices
         at = from.coerceIn(0, maxOf(0, choices.size - 1))
         spot.snap(at.toFloat())
@@ -493,9 +497,9 @@ class Panel(context: Context) : Layer(context) {
         c.translate(L + (1f - a) * 80f, TOP)
         val tall = start + minOf(choices.size, ROOM) * row + 14f
         Glass.pane(c, 0f, 0f, W, tall, 32f, lone = true)
-        if (!first) c.drawText(Kit.cut(title, head, W - 96f), 48f, 74f, head)
-        if (lead.isNotEmpty()) c.drawText(Kit.cut(lead, key, W - 96f), 48f, 116f, key)
-        about.forEachIndexed { i, s -> Prompts.draw(c, s, 48f, (if (lead.isEmpty()) 125f else 163f) + i * LINE, words) }
+        heads.forEachIndexed { i, s -> c.drawText(s, 48f, 74f + i * 46f, head) }
+        if (lead.isNotEmpty()) c.drawText(Kit.cut(lead, key, W - 96f), 48f, 116f + drop, key)
+        about.forEachIndexed { i, s -> Prompts.draw(c, s, 48f, (if (lead.isEmpty()) 125f else 163f) + drop + i * LINE, words) }
         val under = c.save()
         // More than there's room for goes on under the edge.
         c.clipRect(0f, if (first) 0f else start - 16f, W, tall - 4f)

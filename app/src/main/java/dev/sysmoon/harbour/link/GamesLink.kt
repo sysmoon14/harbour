@@ -24,6 +24,7 @@ import dev.sysmoon.harbour.game.Den
 import dev.sysmoon.harbour.game.Dial
 import dev.sysmoon.harbour.game.GameActivity
 import dev.sysmoon.harbour.game.Line
+import dev.sysmoon.harbour.game.TvMode
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -93,6 +94,7 @@ class GamesLink(private val context: Context) {
 
     /** What was there last time, to have it up straight away. */
     fun restore() = Hub.background("Games") {
+        mode.load()
         val k = kept(den.pc)
         Hub.main.post { if (pc == null) { pc = k.pc; take(k); publish(); if (k.pc != null) refresh() } }
     }
@@ -374,6 +376,19 @@ class GamesLink(private val context: Context) {
     /** What to have up while [card] starts, if there's nothing better. */
     fun behind(card: Card): File? = art[GameCards.id(card)]?.let(::behind)
     private fun behind(box: String) = File(box.removeSuffix(BOX) + ".jpg")
+
+    /** The TV's own game mode. */
+    val mode = TvMode(context, den)
+    /** Opens a game with [then], once a TV that has to know beforehand does. */
+    fun ready(then: () -> Unit) {
+        if (!mode.on || mode.kind != TvMode.Kind.SHIELD) return then()
+        var gone = false
+        val go = Runnable { if (!gone) { gone = true; then() } }
+        Hub.background("Game mode") { mode.before(); Hub.main.post(go) }
+        Hub.main.postDelayed(go, TvMode.WORTH)
+    }
+    /** Some while after a game, with [bright] when what's on is in HDR: whatever the TV wasn't told then. */
+    fun settle(bright: Boolean) { if (mode.on && !Line.playing) Hub.background("Game mode") { mode.settle(bright) } }
 
     /** [behind] is what's up already, and [logo] the game's own lettering, if that's here. */
     fun open(card: Card, pad: Int, behind: File?, logo: File?) = GameActivity.of(context, checkNotNull(GameCards.id(card)), card.title, behind?.path.orEmpty(), pad, Hub.silo.profile?.child == true, logo?.path.orEmpty())

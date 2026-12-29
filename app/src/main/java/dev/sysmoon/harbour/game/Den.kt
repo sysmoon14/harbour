@@ -1,6 +1,8 @@
 package dev.sysmoon.harbour.game
 
 import android.content.Context
+import dev.sysmoon.harbour.core.Adb
+import dev.sysmoon.harbour.core.AdbKey
 import dev.sysmoon.harbour.core.GameAbout
 import dev.sysmoon.harbour.core.GameCards
 import dev.sysmoon.harbour.core.GameHost
@@ -8,10 +10,14 @@ import dev.sysmoon.harbour.core.GameLook
 import dev.sysmoon.harbour.core.GamingPc
 import dev.sysmoon.harbour.core.Passport
 import dev.sysmoon.harbour.core.PcGame
+import dev.sysmoon.harbour.core.Philips
 import dev.sysmoon.harbour.core.Steam
 import dev.sysmoon.harbour.core.SteamHost
 import dev.sysmoon.harbour.core.SteamLibrary
 import dev.sysmoon.harbour.core.Sunshine
+import dev.sysmoon.harbour.core.TvLook
+import dev.sysmoon.harbour.core.TvPass
+import dev.sysmoon.harbour.core.TvPicture
 import dev.sysmoon.harbour.core.Waking
 import org.json.JSONObject
 import java.io.File
@@ -65,6 +71,26 @@ class Den(context: Context) {
         get() = read("plain")?.toLongOrNull() ?: 0
         set(v) = write("plain", "$v")
 
+    // What there is to the TV's own game mode: see [TvMode].
+
+    /** What a Philips TV knows Harbour by. */
+    var tv: TvPass?
+        get() = read("tv.json")?.let(TvPass::load)
+        set(v) { if (v == null) File(dir, "tv.json").delete() else write("tv.json", v.save()) }
+    /** And how it's to look when there's no game on. */
+    var calm: TvLook
+        get() = TvLook.entries.firstOrNull { it.name == read("calm") } ?: TvLook.AI
+        set(v) = write("calm", v.name)
+    /** What a Shield's debugging knows Harbour by, and whether somebody has said yes to it. */
+    fun adb(): AdbKey = synchronized(MAKING) { read("adb")?.let(AdbKey::load) ?: AdbKey.make().also { write("adb", it.save()) } }
+    var listed: Boolean
+        get() = File(dir, "listed").exists()
+        set(v) = mark("listed", v)
+    /** The TV still has a game's picture, for HDR or for everything else. */
+    fun owes(bright: Boolean) = File(dir, if (bright) "owes-hdr" else "owes").exists()
+    fun owe(bright: Boolean, on: Boolean) = mark(if (bright) "owes-hdr" else "owes", on)
+    private fun mark(name: String, on: Boolean) { if (on) write(name, "") else File(dir, name).delete() }
+
     /** How many times they've been told how to get to the menu. */
     var told: Int
         get() = read("told")?.toIntOrNull() ?: 0
@@ -90,6 +116,9 @@ object Dial {
     /** The plugin on it that knows its Steam library, if there is one. */
     var steam: (Passport, GamingPc) -> SteamHost = { me, pc -> Steam(me, pc) }
     var wake: (GamingPc) -> Unit = Waking::wake
+    /** A TV that can be told how to look, and one that has to be told by its own command line. */
+    var tv: (TvPass?) -> TvPicture = { Philips(pass = it) }
+    var shell: (AdbKey, String, Int) -> String = { key, what, patience -> Adb(key).run(what, patience) }
     /** Everything in the house, or only that one, wherever it is now. */
     var look: (Passport, GamingPc?) -> List<GamingPc> = { me, known -> Waking.look(me, known) }
     var at: (Passport, String) -> List<GamingPc> = { me, address -> Waking.at(me, address) }

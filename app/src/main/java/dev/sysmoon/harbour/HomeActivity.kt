@@ -257,6 +257,7 @@ class HomeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Hub.main.removeCallbacks(gone)
+        Hub.main.postDelayed(settled, 4_000)
         Hub.homePressed = { hasWindowFocus().also { if (it) pressedHome() } }
         Hub.errand = false
         if (outing) { outing = false; backAt = SystemClock.uptimeMillis() }
@@ -277,6 +278,9 @@ class HomeActivity : Activity() {
         if (focused) askWho()
     }
 
+    /** A TV that has been showing HDR takes a moment to stop. */
+    private val settled = Runnable { Hub.games.settle(bright = false) }
+
     /** Runs before the next app appears, so it gets the video decoder and the network to itself. */
     private val gone = Runnable { viewer.end(); director.stop() }
 
@@ -285,6 +289,7 @@ class HomeActivity : Activity() {
      * a resume, all in one go. What's on goes on through that, so it's let go of a moment later, unless this is back by then.
      */
     override fun onPause() {
+        Hub.main.removeCallbacks(settled)
         Hub.homePressed = null
         deafen()
         Hub.main.postAtFrontOfQueue(gone)
@@ -554,8 +559,9 @@ class HomeActivity : Activity() {
         val back = e.keyCode == KeyEvent.KEYCODE_DEL
         val c = if (e.isPrintingKey || e.keyCode == KeyEvent.KEYCODE_SPACE) e.unicodeChar.toChar().lowercaseChar() else null
         if (chooser.open) {
-            if (chooser.kind != "pin") return false
-            if (back) digit("back") else if (c in '0'..'9') digit(c.toString()) else return false
+            if (chooser.kind != "pin" && chooser.kind != GameSettings.CODE) return false
+            val key = if (back) "back" else if (c in '0'..'9') c.toString() else return false
+            if (chooser.kind == "pin") digit(key) else gaming.digit(key)
             return true
         }
         if (moving || dock.up || page.open || details.open) return false
@@ -1446,7 +1452,8 @@ class HomeActivity : Activity() {
     private fun play(card: Card) {
         Hub.errand = true
         val (files, up) = if (card.behind.isNotEmpty()) director.behind(card) else listOfNotNull(Hub.games.behind(card)) to null
-        startActivity(Hub.games.open(card, hand, files.firstOrNull(File::exists), Hub.art.lettered(card)))
+        val game = Hub.games.open(card, hand, files.firstOrNull(File::exists), Hub.art.lettered(card))
+        Hub.games.ready { startActivity(game) }
         nav.held = card.id
         curtain.title = card.title
         curtain.logo = Hub.art.lettering(card)
