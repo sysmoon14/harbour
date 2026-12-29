@@ -32,8 +32,9 @@ class Screensaver : DreamService() {
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show).also { it.rest(true) }
         tick = object : Runnable {
             override fun run() {
-                rest.at(Date())
-                Hub.main.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000)
+                val now = System.currentTimeMillis()
+                rest.at(Date(now))
+                Hub.main.postDelayed(this, 60_000 - now % 60_000)
             }
         }.also { it.run() }
         // Tonight's weather, not whatever it was when Harbour was last open.

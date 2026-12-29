@@ -156,7 +156,9 @@ class HomeActivity : Activity() {
     private val drift = Runnable { setAside(true) }
     private val tick = object : Runnable {
         override fun run() {
-            clock()
+            // Woken a hair early, it shows the old minute, so the wait is from the time it showed: from any later, that would stay for another.
+            val now = System.currentTimeMillis()
+            clock(now)
             viewer.tick()
             Hub.live.refresh()
             Hub.games.refresh()
@@ -165,7 +167,7 @@ class HomeActivity : Activity() {
             // It might be another day by now, too.
             Hub.leaving.refresh()
             Hub.dress()
-            Hub.main.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000)
+            Hub.main.postDelayed(this, 60_000 - now % 60_000)
         }
     }
 
@@ -1634,8 +1636,8 @@ class HomeActivity : Activity() {
         else -> Card("none", CardKind.LINK, "Nothing here yet", "Silo")
     }
 
-    private fun clock() {
-        val now = Date()
+    private fun clock(at: Long) {
+        val now = Date(at)
         top.time = time.format(now)
         top.day = day.format(now)
         rest.at(now)
