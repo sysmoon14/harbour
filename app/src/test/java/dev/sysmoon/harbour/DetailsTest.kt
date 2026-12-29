@@ -68,6 +68,16 @@ class DetailsTest {
     /** What Silo has been told of the second series: null for as it was. */
     @Volatile private var ticks: Boolean? = null
     @Volatile private var copies = 2
+    /** What a newer Silo has to say: favourites and ratings, the rest of a box set, what's still to come, and names for some series. */
+    @Volatile private var newer = false
+    @Volatile private var loved = false
+    @Volatile private var rated = 0
+    /** What a phone has asked of this TV, and what it said. */
+    private val orders = CopyOnWriteArrayList<String>()
+    private val told = CopyOnWriteArrayList<String>()
+    @Volatile private var revision = 0
+    private val opinions get() = if (newer) ""","is_favorite":$loved""" else ""
+    private fun day(n: Long) = java.time.LocalDate.now().plusDays(n)
     @Volatile private var more = true
 
     private fun art(n: Int, w: Int = 640, h: Int = 360): ByteArray = ByteArrayOutputStream().also { o ->
@@ -89,10 +99,10 @@ class DetailsTest {
     private val versions get() = """"versions":[${listOf(copy("9", "2160p", 41_800_000_000, "truehd", """{"language":"en"},{"language":"fr"}"""), copy("10", "1080p", 9_200_000_000, "eac3", """{"language":"en"}""")).take(copies).joinToString(",")}],"playback_variants":[{"default_file_id":"9","part_count":1}]"""
 
     private fun about(id: String): String? = when (id) {
-        "lantern" -> lantern.dropLast(1) + ""","overview":"A lighthouse keeper's daughter finds a boat with nobody in it, and goes to sea to find out whose it was. What she brings back changes everyone in the village.","rating_imdb":7.4,"rating_rt_critic":91,"release_date":"2021-10-08","studios":["Longshore Films"],"countries":["GB"],"user_state":{"in_watchlist":$listed},$people,$versions,
+        "lantern" -> lantern.dropLast(1) + ""","overview":"A lighthouse keeper's daughter finds a boat with nobody in it, and goes to sea to find out whose it was. What she brings back changes everyone in the village.","rating_imdb":7.4,"rating_rt_critic":91,"release_date":"2021-10-08","studios":["Longshore Films"],"countries":["GB"],"user_state":{"in_watchlist":$listed$opinions}${if (rated > 0) ""","user_rating":$rated""" else ""},$people,$versions,
             "extras":[{"content_id":"x1","kind":"behind_the_scenes","title":"Building the lighthouse","duration_seconds":900,"still_url":"/api/v2/art/x1.jpg?sig=1"},{"content_id":"x2","kind":"trailer","title":"Trailer","duration_seconds":140}],"videos":[{"site":"YouTube","site_key":"abc-DEF_123","kind":"Featurette","name":"Meet the keeper"}]}"""
         "snow" -> item("snow", "movie", "Snowbound", 2019, ""","overview":"A train stops in the snow.",$people""")
-        "harbour" -> item("harbour", "series", "Harbour Lights", 2023, ""","season_count":2,"play_content_id":"s2e$next","overview":"Everyone in the village has a reason to watch the sea.","first_air_date":"2023-02-05","networks":["BBC One"],"user_state":{"in_watchlist":$listed},$people""")
+        "harbour" -> item("harbour", "series", "Harbour Lights", 2023, ""","season_count":2,"play_content_id":"s2e$next","overview":"Everyone in the village has a reason to watch the sea.","first_air_date":"2023-02-05","networks":["BBC One"],"user_state":{"in_watchlist":$listed$opinions}${if (rated > 0) ""","user_rating":$rated""" else ""},$people""")
         "bare" -> item("bare", "series", "Nothing Yet", 2024, ""","overview":"It hasn't started.",$people""")
         else -> Regex("s(\\d)e(\\d+)").matchEntire(id)?.let { part(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
     }
@@ -107,8 +117,14 @@ class DetailsTest {
             path == "/home/sections" -> Answer(200, """{"sections":[{"id":"c","section_type":"continue_watching","title":"Continue","items":[${if (at > 0) "$lantern," else ""}${part(2, next).dropLast(1)},"item_source":"in_progress","progress_updated_at":"2026-12-27T20:0$next:00Z"}]},{"id":"n","section_type":"recently_added","title":"New","items":[${item("snow", "movie", "Snowbound", 2019)},${item("harbour", "series", "Harbour Lights", 2023, ""","play_content_id":"s2e$next"""")},
                 ${item("hs3", "season", "Season 3", 2024, ""","series_id":"harbour","series_title":"Harbour Lights","season_number":3,"play_content_id":"s3e4"""")},${part(3, 2)},${item("bare", "series", "Nothing Yet", 2024)}]}]}""")
             path.startsWith("/art/") -> Answer(200, file = art(path.hashCode() and 7, if ("face" in path) 320 else 640, if ("face" in path) 400 else 360))
+            newer && path == "/catalog/items/lantern/box-set" -> Answer(200, """{"box_set":{"id":"b","title":"The Lantern Collection","library_id":"1","movie_count":4,"played_count":1,"items":[$lantern,${item("lantern2", "movie", "The Lantern Returns", 2023, ""","user_state":{"played":true}""")},${item("lantern3", "movie", "The Last Lantern", 2025)}]}}""")
+            path.endsWith("/unavailable-episodes") -> Answer(200, """{"items":[${if ("hs2" in path) listOf(9 to 2L, 10 to 9L, 11 to 40L).joinToString(",") { (n, d) -> """{"content_id":"u$n","season_number":2,"episode_number":$n,"title":"${if (n == 11) "Episode 11" else "Part $n"}","overview":"Nobody knows yet what happens in this one.","air_date":"${day(d)}","runtime":45,"still_url":"/api/v2/art/u$n.jpg?sig=1"}""" } else ""}]}""")
+            path == "/catalog/items/batch" -> Answer(200, """{"items":[$lantern],"missing_ids":[]}""")
             path.startsWith("/catalog/items/") -> about(path.substringAfterLast('/'))?.let { Answer(200, it) } ?: Answer(404, "")
-            path == "/catalog/series/harbour/seasons" -> Answer(200, """{"items":[${listOf(8, when (ticks) { null -> 6; true -> 8; false -> 0 }, 0).mapIndexed { i, n -> """{"content_id":"hs${i + 1}","season_number":${i + 1},"title":"Season ${i + 1}","episode_count":9,"user_data":{"watched_count":$n,"unplayed_count":${8 - n},"played":${n == 8}}}""" }.joinToString(",")}]}""")
+            path == "/catalog/series/harbour/seasons" -> Answer(200, """{"items":[${listOf(8, when (ticks) { null -> 6; true -> 8; false -> 0 }, 0).mapIndexed { i, n -> """{"content_id":"hs${i + 1}","season_number":${i + 1},"title":"${if (newer && i > 0) listOf("The Long Winter", "Season 3: Thaw")[i - 1] else "Season ${i + 1}"}","episode_count":9,"user_data":{"watched_count":$n,"unplayed_count":${8 - n},"played":${n == 8}}}""" }.joinToString(",")}]}""")
+            path.startsWith("/favorites/") || path.startsWith("/ratings/") || path.startsWith("/not-interested/") -> Answer(if (refuses) 500 else 204, "")
+            path.startsWith("/playback/remote/") -> { if (path.endsWith("/responses")) { JSONObject(x.body).let { o -> told += o.getString("command_id") + " " + o.getString("result"); orders.removeIf { "\"id\":\"${o.getString("command_id")}\"" in it } } } else if (JSONObject(x.body).getInt("wait_ms") > 0) Thread.sleep(100)
+                Answer(200, """{"self_id":"tv","revision":${++revision},"server_ms":1000000,"devices":[],"groups":[],"operations":[],"commands":[${orders.joinToString(",")}]}""") }
             path == "/shuffles" -> if (refuses) Answer(500, "") else Answer(201, """{"id":"mix-1","current":${part(3, 5)},"next":${part(1, 2)}}""")
             path == "/catalog/series/bare/seasons" -> Answer(200, """{"items":[]}""")
             path.startsWith("/catalog/series/harbour/seasons/") -> path.split('/')[5].toInt().let { n -> Answer(200, """{"items":[${(1..8).joinToString(",") { part(n, it) }}]}""") }
@@ -424,6 +440,65 @@ class DetailsTest {
         key(back, back, back); rest(); assertFalse(page.open)
     }
 
+    private fun able(vararg what: String) { newer = true; for (who in listOf("dad", "nell")) Hub.prefs.edit().putStringSet("silo.can.$who", what.toSet()).putLong("silo.can.$who.at", System.currentTimeMillis()).commit() }
+
+    @Test fun `a favourite, and so many stars`() {
+        able("ratings", "not-interested"); filmPage()
+        assertEquals(listOf("Resume", "From the start", "Trailer", "Watchlist", "Mark as watched", "Favourite", "Rate it"), names); shot("details-quiet")
+        while (on != "love") key(right); shot("details-favourite"); key(ok); assertTrue(page.now!!.about!!.loved!!); assertTrue(page.now!!.buttons.single { it.id == "love" }.on)
+        until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/favorites/lantern" && it.headers["x-profile-id"] == "dad" } }; loved = true; rest(1_000)
+        key(right); assertEquals("rate", on); key(ok); assertEquals(6, page.now!!.stars); key(down, up); assertEquals("nowhere else to go until it's settled", "rate", on)
+        key(right, right, right); assertEquals(9, page.now!!.stars); shot("details-stars"); key(ok); assertNull(page.now!!.stars); assertEquals(9, page.now!!.about!!.rated); assertEquals("4\u00bd stars", page.now!!.buttons.last { it.id == "rate" }.label)
+        until("told Silo that") { asked.any { it.method == "PUT" && it.path == "/api/v2/ratings/lantern" && JSONObject(it.body).getInt("rating") == 9 } }; rated = 9; rest(1_000); shot("details-rated")
+        key(ok, right); key(back); assertTrue(page.open); assertNull("thought better of it", page.now!!.stars); assertEquals(9, page.now!!.about!!.rated)
+        refuses = true; key(ok, left, ok); assertEquals(8, page.now!!.about!!.rated); until("put back") { page.now!!.about!!.rated == 9 }; refuses = false
+        key(ok); repeat(12) { key(left) }; assertEquals(0, page.now!!.stars); key(ok); until("taken off") { asked.any { it.method == "DELETE" && it.path == "/api/v2/ratings/lantern" } }; assertEquals("Rate it", page.now!!.buttons.last { it.id == "rate" }.label)
+    }
+
+    @Test fun `a phone sends a film here, while the home screen is up`() {
+        Thread.sleep(300); rest(); assertTrue("this Silo has no phones", asked.none { "/remote/" in it.path })
+        able("remote"); Hub.changed(); until("here it is") { asked.any { it.path.endsWith("/remote/sync") } }
+        asked.first { it.path.endsWith("/remote/sync") }.let { assertEquals("dad", it.headers["x-profile-id"]); assertFalse("nothing is on", JSONObject(it.body).has("session_id")); assertEquals("android_tv", JSONObject(it.body).getString("platform")) }
+        showPage(); fun order(id: String, action: String, attempt: String = "0b9f1c52-7f0e-4d53-9f5c-0a7a6b1f2c3d") { orders += """{"id":"$id","action":"$action","operation_action":"move","content_id":"lantern","file_id":"10","playback_attempt_id":"$attempt","position":1200.0,"paused":false,"expires_at_ms":1090000}""" }
+        order("a", "offer"); until("yes") { "a ready" in told }; order("b", "start", attempt = "nonsense"); until("no") { "b failed" in told }; nothing("not that")
+        order("c", "start"); var film: Intent? = null; until("it opens") { film = film ?: films().firstOrNull(); film != null }
+        assertEquals("lantern" to "The Lantern", film!!.getStringExtra("film") to film!!.getStringExtra("title")); assertFalse("the player says how that goes", told.any { it.startsWith("c ") })
+        until("just that") { asked.any { it.path.endsWith("/playback/start") } }; JSONObject(asked.last { it.path.endsWith("/playback/start") }.body).let { assertEquals("10", it.getString("file_id")); assertEquals(1200.0, it.getDouble("start_position"), 0.0); assertEquals("0b9f1c52-7f0e-4d53-9f5c-0a7a6b1f2c3d", it.getString("playback_attempt_id")) }
+        orders.clear(); c.pause().stop(); Thread.sleep(400); val n = asked.count { it.path.endsWith("/remote/sync") }; rest(3_000); Thread.sleep(400); assertEquals("only while it's on the screen", n, asked.count { it.path.endsWith("/remote/sync") }); c.start().resume()
+    }
+
+    @Test fun `a child has favourites, and no ratings`() {
+        able("ratings", "not-interested"); nell(); onto(Hub.CARRY_ON); key(ok); told(); assertTrue("Favourite" in names); assertFalse("Rate it" in names); shot("child-favourite")
+    }
+
+    @Test fun `not interested, from holding OK`() {
+        able("not-interested"); onto(Hub.LIBRARY); key(ok, holdMs = 700); assertEquals(listOf("Play", "Mark as watched", "Add to your watchlist", "Add to your favourites", "Not interested"), offered); shot("hold-not-interested")
+        while (chooser.picked!!.id != "spurn") key(down); key(ok); until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/not-interested/snow" } }
+    }
+
+    @Test fun `the rest of a box set is on its page`() {
+        able(); filmPage(); until("what goes with it") { page.now!!.box.isNotEmpty() }
+        assertEquals("not itself", listOf("The Lantern Returns", "The Last Lantern"), page.now!!.box.map { it.title }); row(Kind.BOX); shot("details-box"); key(right, ok); rest(); assertEquals("lantern3", page.now!!.card.silo!!.id)
+    }
+
+    @Test fun `episodes still to come are there to be seen, but not to be played`() {
+        able("unavailable-episodes"); showPage(); until("what's to come") { page.now!!.coming.size == 3 }
+        row(Kind.EPISODES); assertEquals("where they are is as it was", "s2e7", (page.pick as Pick.Watch).episode.id); key(right, right); assertEquals("u9", (page.pick as Pick.Watch).episode.id); shot("details-coming")
+        key(ok); nothing("it isn't here"); assertTrue(page.open); key(ok, holdMs = 700); assertFalse(chooser.open); key(play); nothing("nor from the remote")
+        key(right, right, right); assertEquals("the last of them, which is only called by its number", "u11" to "Episode 11", (page.pick as Pick.Watch).episode.let { it.id to it.name })
+        key(up, ok, up, ok); until("the first series") { page.now!!.season!!.number == 1 && page.now!!.episodes?.size == 8 }; rest(1_000); assertEquals("they were the second's", 0, page.now!!.coming.size)
+    }
+
+    @Test fun `series go by their names`() {
+        newer = true; showPage(); assertEquals("The Long Winter", page.now!!.season!!.name); row(Kind.EPISODES); shot("details-named")
+        key(ok, holdMs = 700); assertEquals(listOf("Resume", "From the start", "Mark as watched", "Mark The Long Winter as watched", "Shuffle The Long Winter"), offered); key(back)
+        key(up, ok); assertEquals(listOf("Series 1", "The Long Winter", "Thaw"), offered); shot("details-seasons-named"); key(down, ok); until("the third") { page.now!!.season!!.number == 3 && page.now!!.episodes?.size == 8 }; rest()
+        key(up, up); assertEquals("Resume The Long Winter, episode 7", names.first()); shot("details-named-other")
+        key(ok); assertTrue(films().single().getStringExtra("line")!!.startsWith("The Long Winter, episode 7"))
+        c.pause().resume(); rest(); key(back, back); rest(1_000)
+        until("and on Carry on, once it's known") { Hub.silo.freshen(); Hub.cards(Hub.CARRY_ON).any { it.meta.startsWith("The Long Winter, episode 7") } }
+    }
+
     @Test fun `when Silo doesn't answer, it can still be played`() {
         silent = true
         onto(Hub.CARRY_ON); key(ok); until("given up") { page.now!!.told }; rest()
@@ -437,14 +512,14 @@ class DetailsTest {
 
     @Test fun `holding OK on a film or a show has what's wanted most`() {
         onto(Hub.CARRY_ON); shot("hold-home"); key(ok, holdMs = 700); assertFalse(page.open); assertEquals("title", chooser.kind)
-        assertEquals("a film", listOf("Resume", "From the start", "Mark as watched", "Add to your watchlist"), offered); shot("hold-film")
+        assertEquals("a film", listOf("Resume", "From the start", "Mark as watched", "Add to your watchlist", "Add to your favourites"), offered); shot("hold-film")
         key(down, ok); films().single().let { assertEquals("lantern", it.getStringExtra("film")) }; until("from the start") { asked.any { it.path.endsWith("/playback/start") } }
         assertEquals(0.0, JSONObject(asked.last { it.path.endsWith("/playback/start") }.body).getDouble("start_position"), 0.0)
         c.pause().resume(); rest(); key(right); key(ok, holdMs = 700)
         assertEquals("an episode, which stands for its show", listOf("Resume", "From the start", "Shuffle", "Mark episode 7 as watched", "Remove from Carry on"), offered); shot("hold-show")
         key(down, down, down, ok); until("told Silo") { asked.any { it.method == "POST" && it.path == "/api/v2/watched/s2e7" } }
         // From the library it's the show itself.
-        onto(Hub.LIBRARY, 1); key(ok, holdMs = 700); assertEquals(listOf("Play the next episode", "Shuffle", "Mark as watched", "Add to your watchlist"), offered); key(back)
+        onto(Hub.LIBRARY, 1); key(ok, holdMs = 700); assertEquals(listOf("Play the next episode", "Shuffle", "Mark as watched", "Add to your watchlist", "Add to your favourites"), offered); key(back)
         // And one series of it is only that.
         key(right); key(ok, holdMs = 700); key(down); assertEquals("mix", chooser.picked!!.id); key(ok)
         until("only that series") { asked.any { it.path == "/api/v2/shuffles" && JSONObject(it.body).getJSONObject("scope").let { s -> s.getString("kind") == "season" && s.getString("id") == "hs3" } } }

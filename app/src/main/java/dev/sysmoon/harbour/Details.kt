@@ -78,6 +78,7 @@ class Details(private val context: Context, private val home: Home) {
         buttons(s)
         load(s)
         if (s.game) Hub.games.refresh(now = true) else silo.alike(id(s)) { all -> if (page.has(s) && !all.isNullOrEmpty()) { s.alike = all; page.lay(s) } }
+        if (card.silo?.type == "movie") silo.box(id(s)) { box -> if (page.has(s) && box != null) { s.box = box.cards.filter { it.silo?.id != id(s) }; s.boxed = box.title; page.lay(s) } }
         if (up == null) picture(s, file)
     }
 
@@ -115,7 +116,7 @@ class Details(private val context: Context, private val home: Home) {
         val load = ++s.loads
         val marks = s.marks
         if (s.show) {
-            silo.series(id(s)) { all ->
+            silo.series(id(s), s.about?.title ?: s.card.title) { all ->
                 if (!page.has(s)) return@series
                 s.counted = true
                 // Something was marked while this was on its way, and it'll be asked for again after that.
@@ -123,6 +124,7 @@ class Details(private val context: Context, private val home: Home) {
                     s.seasons = all
                     s.season = s.season?.let { had -> all.firstOrNull { it.number == had.number } ?: had }
                     page.lay(s)
+                    await(s)
                 }
                 // Nobody has said which to start with, so it's the first.
                 if (s.told && s.season == null) begin(s)
@@ -135,7 +137,7 @@ class Details(private val context: Context, private val home: Home) {
             s.told = true
             val had = s.about
             // It was marked while this was on its way, and they know best.
-            val a = (if (said == null || had == null || s.marks == marks) said else said.copy(listed = had.listed, seen = had.seen))
+            val a = (if (said == null || had == null || s.marks == marks) said else said.copy(listed = had.listed, seen = had.seen, loved = had.loved, rated = had.rated))
                 ?.let { if (young) it.copy(extras = it.extras.filter { x -> x.tube.isEmpty() }) else it }
             if (a == null) { if (!again) home.say(QUIET) } else s.about = a
             if (a != null && s.file !in a.copies.map { it.file }) { s.file = a.file; s.took = false }
@@ -192,7 +194,7 @@ class Details(private val context: Context, private val home: Home) {
             val after = s.episodes?.takeIf { s.season?.number == e.series }?.firstOrNull { it.number > e.last }?.id ?: s.about?.plays.orEmpty()
             if (after.isNotEmpty() && after != e.id) return@episode next(s, after, again)
         }
-        if (e != null) s.play = e.card(whole(s))
+        if (e != null) s.play = card(s, e)
         buttons(s)
         val on = s.season
         if (e != null && (on == null || on.number != e.series && !page.among(s))) list(s, e.series, id)
@@ -200,10 +202,25 @@ class Details(private val context: Context, private val home: Home) {
         else if (again) list(s, on.number, id)
     } }
 
+    /** One of its series, with its name if it has one, whether or not Silo has said what there are. */
+    private fun part(s: Sheet, n: Int): Series = s.seasons.firstOrNull { it.number == n } ?: Series(n, n == 0, called = silo.names(id(s))[n].orEmpty())
+    private fun card(s: Sheet, e: Episode) = e.card(whole(s), part(s, e.series).called)
+
+    /** Finds out what's still to come of the series that's showing, once it's known which that is and what there is of it already. */
+    private fun await(s: Sheet) {
+        val r = s.season?.takeIf { it.id.isNotEmpty() } ?: return
+        val here = s.episodes ?: return
+        val mark = "${r.id} ${s.lists}"
+        if (s.awaited == mark) return
+        s.awaited = mark
+        silo.coming(r, here.maxOfOrNull { it.last } ?: 0) { all -> if (page.has(s) && s.awaited == mark && all != null && all != s.coming) { s.coming = all; if (all.isNotEmpty() && s.note == BARE) s.note = ""; page.lay(s) } }
+    }
+
     /** One series' episodes, with the highlight on [at] unless they're looking through them already. */
     private fun list(s: Sheet, n: Int, at: String) {
         val same = s.season?.number == n
-        s.season = s.seasons.firstOrNull { it.number == n } ?: Series(n, n == 0)
+        s.season = part(s, n)
+        if (!same) { s.coming = emptyList(); s.awaited = "" }
         if (!same || s.episodes.isNullOrEmpty()) { s.episodes = null; s.note = "" }
         page.lay(s)
         val list = ++s.lists
@@ -214,11 +231,12 @@ class Details(private val context: Context, private val home: Home) {
             if ((all == null || s.marks != marks) && same && !s.episodes.isNullOrEmpty()) return@episodes
             val first = s.episodes == null
             s.episodes = all.orEmpty()
-            s.note = if (all == null) QUIET else if (all.isEmpty()) BARE else ""
+            s.note = if (all == null) QUIET else if (all.isEmpty() && s.coming.isEmpty()) BARE else ""
             page.lay(s)
+            await(s)
             if (first || !page.among(s)) page.episode(s, all.orEmpty().let { l -> l.indexOfFirst { it.id == at }.takeIf { it >= 0 } ?: l.indexOfFirst { !it.seen }.coerceAtLeast(0) })
             // Until now there was only the card to go by, or nothing at all.
-            all?.firstOrNull { it.id == s.play?.target }?.let { e -> s.play = e.card(whole(s)) } ?: if (s.play == null) all?.firstOrNull()?.let { s.play = it.card(whole(s)) } else Unit
+            all?.firstOrNull { it.id == s.play?.target }?.let { e -> s.play = card(s, e) } ?: if (s.play == null) all?.firstOrNull()?.let { s.play = card(s, it) } else Unit
             buttons(s)
         }
     }
@@ -237,7 +255,9 @@ class Details(private val context: Context, private val home: Home) {
         val a = s.about
         val started = p != null && p.position > 0
         // Which series it's in goes without saying while that's the one along the bottom.
-        val which = p?.silo?.takeIf { it.type == "episode" && it.episode >= 0 }?.let { f -> (if (f.season < 0 || s.season == null || s.season?.number == f.season) "" else " ${Series(f.season, f.season == 0).name.lowercase()},") + " episode ${f.episode}" }.orEmpty()
+        val which = p?.silo?.takeIf { it.type == "episode" && it.episode >= 0 }?.let { f ->
+            // A long name would push the rest off the end.
+            (if (f.season < 0 || s.season == null || s.season?.number == f.season) "" else " ${part(s, f.season).let { r -> r.called.takeIf { it.length in 1..24 } ?: r.copy(called = "").name.lowercase() }},") + " episode ${f.episode}" }.orEmpty()
         page.buttons(s, listOfNotNull(
             if (p != null || !s.told || s.show && s.episodes == null) Button("play", (if (started) "Resume" else "Play") + which, DetailsPage.PLAY) else null,
             if (started) Button("start", "From the start", "again") else null,
@@ -246,6 +266,8 @@ class Details(private val context: Context, private val home: Home) {
             if (a?.extras?.any { it.trailer } == true) Button("trailer", "Trailer", "film") else null,
             if (a != null) Button("want", "Watchlist", if (a.listed) "tick" else "plus") else null,
             if (a != null && !a.show && !young) Button("seen", if (a.seen) "Watched" else "Mark as watched", "tick") else null,
+            if (a?.loved != null) Button("love", "Favourite", "heart", quiet = true, on = a.loved == true) else null,
+            if (a != null && !young && silo.can("ratings")) Button(DetailsPage.RATE, if (a.rated > 0) About.stars(a.rated) else "Rate it", "star", quiet = true, on = a.rated > 0) else null,
             // All but the first wait until it's known what there will be, so that nothing arrives under anybody's thumb.
             if (s.told && (home.seldom(p, whole(s)) || marks(s).isNotEmpty())) Button("more", "", "more") else null))
     }
@@ -253,6 +275,7 @@ class Details(private val context: Context, private val home: Home) {
     // Doing what's pressed.
 
     fun move(dir: Dir): Boolean {
+        if (page.now?.stars != null) { if (dir == Dir.LEFT || dir == Dir.RIGHT) page.star(dir == Dir.RIGHT); return true }
         if (!bill.open) return page.move(dir)
         when (dir) {
             Dir.LEFT, Dir.RIGHT -> bill.move(dir == Dir.RIGHT)
@@ -265,6 +288,7 @@ class Details(private val context: Context, private val home: Home) {
     /** False when there was nothing to go back from. */
     fun back(): Boolean {
         if (bill.open) { if (!bill.back()) shut(); return true }
+        page.now?.takeIf { it.stars != null }?.let { it.stars = null; page.invalidate(); return true }
         val was = page.now
         if (!page.back()) return false
         val s = page.now
@@ -292,10 +316,11 @@ class Details(private val context: Context, private val home: Home) {
     fun press() {
         val s = page.now ?: return
         if (bill.open) return beyond()
+        if (s.stars != null) return rate(s)
         when (val p = page.pick) {
             null -> Unit
             is Pick.Do -> act(s, p.id)
-            is Pick.Watch -> home.play(p.episode.card(whole(s)))
+            is Pick.Watch -> if (p.episode.here) home.play(card(s, p.episode)) else home.say(p.episode.came)
             is Pick.Person -> known(s, p.who)
             is Pick.Look -> look(s, p.extra)
             is Pick.Title -> open(p.card)
@@ -310,7 +335,7 @@ class Details(private val context: Context, private val home: Home) {
         val s = page.now ?: return
         if (bill.open || s.game) return
         when (val p = page.pick) {
-            is Pick.Watch -> one(s, p.episode)
+            is Pick.Watch -> if (p.episode.here) one(s, p.episode)
             Pick.Seasons -> run(s, s.season)
             is Pick.Title -> home.held(p.card)
             else -> Unit
@@ -329,7 +354,7 @@ class Details(private val context: Context, private val home: Home) {
             if (young || run == null) null else mark(run.id, run.inside, !run.done),
             if (run == null) null else Choice("season ${run.id}", "Shuffle ${run.inside}"))
         // OK plays it without any of this.
-        home.choose(PART, e.name, "${whole(s).title}, ${Series(e.series, e.series == 0).inside}", all, if (young) 0 else all.indexOfFirst { it.id.endsWith("seen ${e.id}") })
+        home.choose(PART, e.name, "${whole(s).title}, ${part(s, e.series).inside}", all, if (young) 0 else all.indexOfFirst { it.id.endsWith("seen ${e.id}") })
     }
 
     private fun run(s: Sheet, r: Series?) {
@@ -348,7 +373,7 @@ class Details(private val context: Context, private val home: Home) {
         val seen = s.seasons.sumOf { it.seen }
         val done = if (s.seasons.any { it.count > 0 }) s.seasons.all { it.done } else a.seen
         return listOfNotNull(
-            next?.let { mark(it.id, (if (it.season < 0 || run == null || it.season == run.number) "" else "${Series(it.season, it.season == 0).inside}, ") + "episode ${it.episode}", !it.seen) },
+            next?.let { mark(it.id, (if (it.season < 0 || run == null || it.season == run.number) "" else "${part(s, it.season).inside}, ") + "episode ${it.episode}", !it.seen) },
             run?.let { mark(it.id, it.inside, !it.done) },
             if (done) null else mark(id(s), "the whole show", true),
             if (done || seen > 0) mark(id(s), "the whole show", false) else null)
@@ -360,7 +385,7 @@ class Details(private val context: Context, private val home: Home) {
     fun does(what: String) {
         val s = page.now ?: return
         val id = what.substringAfter(' ')
-        fun it() = s.episodes?.firstOrNull { it.id == id }?.card(whole(s))
+        fun it() = s.episodes?.firstOrNull { it.id == id }?.let { card(s, it) }
         when (what.substringBefore(' ')) {
             "play" -> it()?.let { home.play(it) }
             "start" -> it()?.let { home.play(it.copy(position = 0.0), fresh = true) }
@@ -424,8 +449,26 @@ class Details(private val context: Context, private val home: Home) {
             "trailer" -> s.about?.extras?.firstOrNull { it.trailer }?.let { look(s, it) }
             "want" -> mark(s, silo::want, { it.listed }, { a, on -> a.copy(listed = on) }, "Added to your watchlist", "Removed from your watchlist")
             "seen" -> mark(s, silo::seen, { it.seen }, { a, on -> a.copy(seen = on) }, "Marked as watched", "Marked as not watched")
+            "love" -> mark(s, silo::love, { it.loved == true }, { a, on -> a.copy(loved = on) }, "Added to your favourites", "Removed from your favourites")
+            // Something to start from, for the first time.
+            "rate" -> { s.stars = s.about?.rated?.takeIf { it > 0 } ?: 6; page.invalidate() }
             "mix" -> home.shuffle(whole(s), Mix("series", id(s)))
             "more" -> home.more(p, whole(s), marks(s))
+        }
+    }
+
+    /** They've settled on so many stars. */
+    private fun rate(s: Sheet) {
+        val to = s.stars ?: return
+        val was = s.about?.rated ?: 0
+        fun put(n: Int) { s.marks++; s.about = s.about?.copy(rated = n); page.lay(s); buttons(s) }
+        s.stars = null
+        if (to == was) return page.invalidate()
+        put(to)
+        silo.rate(whole(s), to) { ok ->
+            if (!ok) put(was)
+            home.say(if (!ok) QUIET else if (to > 0) "You gave it ${About.stars(to)}" else "Your rating is gone")
+            if (ok) home.changed(whole(s))
         }
     }
 

@@ -188,6 +188,9 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         aim()
     }
 
+    /** Into a collection that's on it. */
+    fun enter(card: Card) { library.inside(card); aim() }
+
     fun close() {
         if (!open) return
         open = false
@@ -203,6 +206,8 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     fun back(): Boolean = library.back().also { if (it) aim() }
 
     fun swap(card: Card) { if (open) { library.swap(card); invalidate() } }
+    /** Something was put on one of their lists, or taken off. */
+    fun listed() { if (open) library.listed() }
     /** Nobody can see it, and something else needs the room. */
     fun trim() = posters.forget()
     fun mark(how: (List<Card>) -> List<Card>) { if (open) { library.mark(how); invalidate() } }
@@ -211,7 +216,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
 
     // Where everything is.
 
-    private val Aisle.wide get() = source.wing == Wing.COLLECTIONS
+    private val Aisle.wide get() = source.grouped
     private val Aisle.lines get() = options?.let { (it.size + Aisle.OPTIONS - 1) / Aisle.OPTIONS } ?: 0
     /** The titles start below whatever is above them. */
     private val Aisle.top get() = if (panel != null) PANEL + 24f + (lines.coerceIn(1, LINES)).let { it * 58f + (it - 1) * 10f } + 98f + 38f else if (wide) 216f else if (chips.isEmpty()) 214f else TOP
@@ -239,9 +244,11 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         var x = 96f
         return a.chips.map { by ->
             val words = a.sift.words(by).let { if (by == Sieve.SORT) a.sift.order.label else Kit.cut(it, word, 420f) }
-            val sign = when (by) { Sieve.SORT -> "sort"; Sieve.CLEAR -> "cross"; Sieve.UNSEEN, Sieve.UHD, Sieve.READY, Sieve.COUCH -> if (a.sift.lit(by)) "tick" else ""; else -> "down" }
+            val sign = when (by) { Sieve.SORT -> "sort"; Sieve.CLEAR -> "cross"; Sieve.SHUFFLE -> "shuffle"; Sieve.UNSEEN, Sieve.UHD, Sieve.READY, Sieve.COUCH -> if (a.sift.lit(by)) "tick" else ""; else -> "down" }
             val w = 52f + word.measureText(words) + if (sign.isEmpty()) 0f else 28f
-            if (by == Sieve.SORT) Button(by, words, sign, 1824f - w, 1824f) else Button(by, words, sign, x, x + w).also { x += w + 14f }
+            // These two aren't about what's left out, so they're at the other end.
+            if (by == Sieve.SORT) Button(by, words, sign, 1824f - w, 1824f)
+            else if (by == Sieve.SHUFFLE) (if (a.chips.last() == Sieve.SORT) 1824f - 14f - 80f - word.measureText(a.sift.order.label) else 1824f).let { r -> Button(by, words, sign, r - w, r) } else Button(by, words, sign, x, x + w).also { x += w + 14f }
         }
     }
 
@@ -290,7 +297,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         Glass.screen(c)
         if (a.source.wing == null) c.drawText(Kit.cut(a.source.title, name, 1200f), 92f, 124f, name) else headings(c, a)
         c.drawText(a.count, 1824f, 114f, count)
-        for (b in chips(a)) button(c, b.words, b.left, 164f, b.right, 224f, 30f, a.sift.lit(b.by), a.spot == Spot(Part.CHIP, b.by.ordinal), b.sign, before = b.by == Sieve.SORT)
+        for (b in chips(a)) button(c, b.words, b.left, 164f, b.right, 224f, 30f, a.sift.lit(b.by), a.spot == Spot(Part.CHIP, b.by.ordinal), b.sign, before = b.by == Sieve.SORT || b.by == Sieve.SHUFFLE)
         if (a.panel != null) choosing(c, a) else about(c, a)
         titles(c, a)
         if (a.strip.isNotEmpty()) letters(c, a)
@@ -339,7 +346,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
             card != null -> card.meta
             s.part == Part.LETTER -> ""
             s.part == Part.CHIP -> Sieve.entries[s.at].about
-            a.wide -> if (a.empty) "" else "Yours and shared ones"
+            a.wide -> if (a.empty || a.source.wing == Wing.LISTS) "" else "Yours and shared ones"
             else -> ""
         }, meta, room - left - badges.width(good))
         c.drawText(said, left, y, meta)
@@ -381,7 +388,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     }
 
     private fun nothing(c: Canvas, a: Aisle, top: Float) {
-        c.drawText(if (a.failed) "Silo isn\u2019t answering" else if (a.sift.on) "Nothing matches those filters" else if (a.wide) "No collections yet" else "Nothing here yet", 96f, top + 44f, sorry)
+        c.drawText(if (a.failed) "Silo isn\u2019t answering" else if (a.sift.on) "Nothing matches those filters" else if (a.source.wing == Wing.LISTS) "Nothing on them yet" else if (a.wide) "No collections yet" else "Nothing here yet", 96f, top + 44f, sorry)
         if (!a.wipes) return
         val s = if (a.failed) "Try again" else "Clear the filters"
         button(c, s, 96f, top + 78f, 96f + 52f + word.measureText(s), top + 138f, 30f, false, a.spot.part == Part.WIPE)

@@ -13,8 +13,11 @@ import dev.sysmoon.harbour.core.Choices
 import dev.sysmoon.harbour.core.Episode
 import dev.sysmoon.harbour.core.Letter
 import dev.sysmoon.harbour.core.Library
+import dev.sysmoon.harbour.core.Lists
 import dev.sysmoon.harbour.core.Order
+import dev.sysmoon.harbour.core.Ratings
 import dev.sysmoon.harbour.core.Row
+import dev.sysmoon.harbour.core.SeasonNames
 import dev.sysmoon.harbour.core.Series
 import dev.sysmoon.harbour.core.Sift
 import dev.sysmoon.harbour.core.SiloCards
@@ -26,6 +29,8 @@ import dev.sysmoon.harbour.core.Wing
 import dev.sysmoon.harbour.play.Frames
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -46,6 +51,7 @@ class SiloLink(context: Context) {
     private val prefs get() = Hub.prefs
     val base get() = prefs.getString("silo.url", "").orEmpty()
     val player = SiloPlayer(context, this)
+    val phones = PhoneLink(this)
     val ready get() = !prefs.getString("silo.refresh", null).isNullOrEmpty()
 
     @Volatile var profiles: List<Profile> = runCatching { read(Hub.prefs.getString("silo.profiles", "[]").orEmpty()) }.getOrDefault(emptyList())
@@ -81,6 +87,55 @@ class SiloLink(context: Context) {
     private val kept = HashMap<String, Rows>()
     private var at = 0L
     private var peopleAt = 0L
+
+    // What this Silo knows how to do that an older one doesn't, and lets each person do. Anything it can't isn't shown.
+
+    /** One of [ABLE], "remote", or "shuffle " and one of the things it can. */
+    fun can(what: String, who: String? = profile?.id) = what in able(who)
+    private fun able(who: String?): Set<String> = prefs.getStringSet("silo.can.$who", null).orEmpty()
+
+    /** On a worker. Asked again now and then, as Silo may have been updated. */
+    private fun learn(who: Profile) {
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong("silo.can.${who.id}.at", 0L) in 0..12 * 60 * 60_000L) return
+        fun said(path: String): JSONObject? = try { call(path, who.id, null).takeIf { it.optBoolean("allowed") && it.optString("state") == "available" } } catch (e: HttpFailure) { if (e.code in 400..499 && e.code != 401) null else throw e }
+        fun words(o: JSONObject?, key: String) = o?.optJSONArray(key).let { a -> List(a?.length() ?: 0) { a!!.optString(it) } }
+        val found = ABLE.filterTo(HashSet()) { said("/capabilities/$it") != null }
+        found += words(said("/shuffles/capabilities"), "scope_kinds").map { "shuffle $it" }
+        if ("remote_devices_v1" in words(said("/playback/capabilities"), "features")) found += "remote"
+        prefs.edit().putStringSet("silo.can.${who.id}", found).putLong("silo.can.${who.id}.at", now).apply()
+        Hub.main.post { Hub.changed() }
+    }
+
+    /** What the series of each show are called, where they have names. */
+    @Volatile private var names = SeasonNames()
+    private val namesFile get() = File(Hub.app.filesDir, "silo-seasons.json")
+    fun names(show: String) = names.of(show)
+    fun named(card: Card) = names.put(card)
+    fun recall() = Hub.io.execute { runCatching { names = SeasonNames(JSONObject(namesFile.readText())) } }
+
+    /** On a worker. True if that's news. */
+    private fun named(show: String, all: List<Series>): Boolean = names.learn(show, all, System.currentTimeMillis()).also { val said = names.toJson().toString(); Hub.io.execute { runCatching { namesFile.writeText(said) } } }
+
+    /** On a worker. The names of a show's series, asked for if they aren't known. */
+    fun names(show: String, who: String, proof: String? = null): Map<Int, String> {
+        if (names.wants(show, System.currentTimeMillis())) named(show, Series.list(call("/catalog/series/${Uri.encode(show)}/seasons", who, null, proof = proof)))
+        return names.of(show)
+    }
+
+    /** On a worker. Learns the names in shows that somebody is part way through, once for each show, and puts them on their cards. */
+    private fun name(who: Profile, carry: List<Row>) {
+        val new = carry.flatMap { it.cards }.mapNotNull { it.silo }.filter { it.type == "episode" }.map { it.series }.distinct().filter { names.wants(it, System.currentTimeMillis()) }
+        val any = new.count { show -> runCatching { names(show, who.id).isNotEmpty() }.getOrDefault(false) } > 0
+        if (any) Hub.main.post {
+            val had = kept[who.id] ?: return@post
+            val now = Rows(called(had.carry), called(had.library)).also { kept[who.id] = it }
+            if (!showing(who)) return@post
+            Hub.lay(Hub.CARRY_ON, now.carry, file(who.id, Hub.CARRY_ON))
+            Hub.lay(Hub.LIBRARY, now.library, file(who.id, Hub.LIBRARY))
+        }
+    }
+    private fun called(rows: List<Row>) = rows.map { r -> r.copy(cards = r.cards.map(names::put)) }
 
     /** Main thread. [id]'s rows if they have any yet, and otherwise none at all. */
     fun choose(id: String) {
@@ -187,6 +242,8 @@ class SiloLink(context: Context) {
                 carry.flatMap { SiloCards.cards(full(it), base) }.distinctBy { it.id }.let { if (it.isEmpty()) emptyList() else listOf(Row("silo:carry", "", it)) },
                 // A child's screen has no way into the library, so nothing on it says there's more.
                 rest.take(ROWS).map(::full).mapNotNull { s -> SiloCards.shelf(s, base, MOST)?.let { r -> if (who.child || s.total <= s.items.length() || s.items.length() == 0) r else r.copy(cards = r.cards + Library.more(s.id, "%,d titles".format(Locale.UK, s.total))) } })
+                .let { Rows(called(it.carry), called(it.library)) }
+            Hub.background("What Silo can do") { learn(who); name(who, rows.carry) }
             Hub.main.post {
                 kept[who.id] = rows
                 if (!showing(who)) return@post
@@ -216,7 +273,7 @@ class SiloLink(context: Context) {
     /** Everything Silo has, for going through: see [Library]. */
     val stock = object : Stock {
         private val sizes = "poster_width=${Art.POSTER_W}&backdrop_width=${Art.W}&logo_width=${Art.LOGO_W}"
-        override fun titles(ask: JSONObject, got: (Titles?) -> Unit) = tell("/catalog/query?$sizes", got, ask) { SiloLibrary.titles(it, base) }
+        override fun titles(ask: JSONObject, got: (Titles?) -> Unit) = if (ask.optString("source") == Lists.RATED.source) work(got) { rated(ask, it, sizes) } else tell("/catalog/query?$sizes", got, ask) { SiloLibrary.titles(it, base) }
         override fun letters(ask: JSONObject, got: (List<Letter>?) -> Unit) = tell("/catalog/letters", got, ask) { SiloLibrary.letters(it) }
         override fun choices(query: Map<String, String>, got: (Choices?) -> Unit) = profile.let { who ->
             tell("/catalog/filters?skip_technical=true&" + query.entries.joinToString("&") { "${it.key}=${Uri.encode(it.value)}" }, got) { o ->
@@ -224,7 +281,39 @@ class SiloLink(context: Context) {
             }
         }
         override fun collections(got: (List<Row>?) -> Unit) = profile.let { who -> tell("/user/libraries", got) { gather(it, who?.id) } }
+
+        override val mixes: Set<String> get() = able(profile?.id).filter { it.startsWith(MIX) }.mapTo(HashSet()) { it.removePrefix(MIX) }
+        override fun lists(got: (List<Row>?) -> Unit) = work(got) { who ->
+            val all = Lists.entries.filter { it != Lists.RATED || "ratings" in able(who.id) }.map { l -> l to runCatching {
+                val ask = Source.list(l).ask(Sift(Order.OWN), 0, Lists.FEW, total = true)
+                if (l == Lists.RATED) rated(ask, who, sizes) else SiloLibrary.titles(call("/catalog/query?$sizes", who.id, ask), base)
+            }.onFailure { Log.w("Harbour", "${l.title}: ${it.message}") }.getOrNull() }
+            if (all.all { it.second == null }) null
+            else all.mapNotNull { (l, t) -> t?.cards?.filterNotNull()?.takeIf { it.isNotEmpty() }?.let { Lists.row(l, it.map(names::put), t.total) } }
+        }
     }
+
+    /** What each person has rated, by id, and when that was found out. Silo gives no more than that about them, so the rest is asked for as it's wanted. */
+    private class Rated(val who: String, val all: List<Pair<String, Int>>, val at: Long)
+    @Volatile private var rated: Rated? = null
+
+    /** On a worker. */
+    private fun rated(ask: JSONObject, who: Profile, sizes: String): Titles {
+        val now = SystemClock.elapsedRealtime()
+        val from = ask.optInt("seek")
+        val all = rated?.takeIf { it.who == who.id && now - it.at < 5 * 60_000 && (from > 0 || now - it.at < 3_000) }?.all ?: run {
+            val found = ArrayList<Pair<String, Int>>()
+            var next = ""
+            do { val o = call("/ratings?limit=100" + if (next.isEmpty()) "" else "&cursor=${Uri.encode(next)}", who.id, null); found += Ratings.read(o); next = Ratings.next(o) } while (next.isNotEmpty() && found.size < 2_000)
+            found.also { rated = Rated(who.id, it, now) }
+        }
+        val some = (if (ask.has("sort")) all.sortedByDescending { it.second } else all).drop(from).take(ask.getInt("limit"))
+        val cards = if (some.isEmpty()) emptyList() else SiloLibrary.batch(call("/catalog/items/batch?$sizes", who.id, JSONObject().put("ids", JSONArray(some.map { it.first }))), some.map { it.first }, base)
+        return Titles(cards.mapIndexed { i, c -> c?.let { Ratings.say(it, some[i].second) } }, all.size)
+    }
+
+    /** The libraries there are to shuffle under one heading. */
+    fun libraries(wing: Wing, got: (List<Pair<String, String>>?) -> Unit) = tell("/user/libraries", got) { SiloLibrary.libraries(it, wing) }
 
     /** On a worker. One library that won't say what it has doesn't spoil the others. */
     private fun gather(libraries: JSONObject, who: String?): List<Row> = SiloLibrary.collections(runCatching { call("/collections", who, null) }.getOrDefault(JSONObject()),
@@ -255,7 +344,15 @@ class SiloLink(context: Context) {
 
     fun about(id: String, got: (About?) -> Unit) = tell("/catalog/items/${Uri.encode(id)}?photo_width=${Cast.WIDE}&still_width=${Frames.WIDE}&backdrop_width=${Art.WIDE}&logo_width=${Art.LOGO_W}", got) { About.of(it, base) }
     fun episode(id: String, got: (Episode?) -> Unit) = tell("/catalog/items/${Uri.encode(id)}?still_width=${Frames.WIDE}", got) { Episode.of(it, base) }
-    fun series(show: String, got: (List<Series>?) -> Unit) = tell("/catalog/series/${Uri.encode(show)}/seasons", got) { Series.list(it) }
+    fun series(show: String, title: String, got: (List<Series>?) -> Unit) = tell("/catalog/series/${Uri.encode(show)}/seasons", got) { o -> Series.list(o, title).also { named(show, it) } }
+    /** The episodes of one [series] that are still to come, after the last there is here. */
+    fun coming(series: Series, after: Int, got: (List<Episode>?) -> Unit) {
+        if (series.id.isNotEmpty() && can("unavailable-episodes")) tell("/catalog/items/${Uri.encode(series.id)}/unavailable-episodes?still_width=${Frames.WIDE}", got) { Episode.coming(it, base, LocalDate.now(), after) }
+    }
+    /** The films that go with this one, in order, and what they're called together. Null if there are none. */
+    fun box(id: String, got: (Row?) -> Unit) = tell("/catalog/items/${Uri.encode(id)}/box-set?backdrop_width=${Frames.WIDE}&poster_width=${Frames.WIDE}&logo_width=${Art.LOGO_W}", got) { o ->
+        o.optJSONObject("box_set")?.let { b -> Row(b.optString("id"), b.optString("title"), SiloCards.titles(b.optJSONArray("items") ?: JSONArray(), base)) }?.takeIf { r -> r.cards.any { it.silo?.id != id } }
+    }
     fun episodes(show: String, series: Int, got: (List<Episode>?) -> Unit) = tell("/catalog/series/${Uri.encode(show)}/seasons/$series/episodes?still_width=${Frames.WIDE}", got) { Episode.list(it, base) }
     fun alike(id: String, got: (List<Card>?) -> Unit) = tell("/recommendations/similar/${Uri.encode(id)}?limit=20&backdrop_width=${Frames.WIDE}&poster_width=${Frames.WIDE}&logo_width=${Art.LOGO_W}", got) { o ->
         SiloCards.titles(o.optJSONArray("items") ?: JSONArray(), base).filter { it.silo?.id != id }.distinctBy { it.id }
@@ -267,10 +364,13 @@ class SiloLink(context: Context) {
         About.of(o, base).card().let { if (it.art.isEmpty()) it.copy(art = SiloCards.address(base, o.optString("poster_url"))) else it }
     } catch (e: HttpFailure) { if (e.code in setOf(400, 403, 404)) null else throw e }
 
-    private fun <T> tell(path: String, got: (T?) -> Unit, body: JSONObject? = null, read: (JSONObject) -> T?) {
+    private fun <T> tell(path: String, got: (T?) -> Unit, body: JSONObject? = null, read: (JSONObject) -> T?) = work(got) { read(call(path, it.id, body)) }
+
+    /** [find] on a worker, for whoever is watching, and what it finds back on the main thread if they still are. */
+    private fun <T> work(got: (T?) -> Unit, find: (Profile) -> T?) {
         val who = profile?.takeIf { ready && open(it) } ?: return got(null)
         Hub.pages.execute {
-            val said = runCatching { read(call(path, who.id, body)) }.onFailure { Log.w("Harbour", "About a title: ${it.message}") }.getOrNull()
+            val said = runCatching { find(who) }.onFailure { Log.w("Harbour", "About a title: ${it.message}") }.getOrNull()
             Hub.main.post { if (showing(who)) got(said) }
         }
     }
@@ -288,6 +388,12 @@ class SiloLink(context: Context) {
 
     fun want(card: Card, on: Boolean, done: (Boolean) -> Unit) = change(card, "/watchlist/${Uri.encode(checkNotNull(card.silo).id)}", if (on) "PUT" else "DELETE", null, done)
     fun seen(card: Card, on: Boolean, done: (Boolean) -> Unit) = change(card, "/watched/${Uri.encode(checkNotNull(card.silo).id)}", if (on) "POST" else "DELETE", null, done)
+
+    fun love(card: Card, on: Boolean, done: (Boolean) -> Unit) = change(card, "/favorites/${Uri.encode(checkNotNull(card.silo).id)}", if (on) "PUT" else "DELETE", null, done)
+    /** Silo leaves it out of what it suggests, and finds less like it. */
+    fun spurn(card: Card, on: Boolean, done: (Boolean) -> Unit) = change(card, "/not-interested/${Uri.encode(checkNotNull(card.silo).id)}", if (on) "PUT" else "DELETE", null, done)
+    /** [stars] is in halves, up to 10, and 0 takes it off. */
+    fun rate(card: Card, stars: Int, done: (Boolean) -> Unit) { rated = null; change(card, "/ratings/${Uri.encode(checkNotNull(card.silo).id)}", if (stars > 0) "PUT" else "DELETE", if (stars > 0) JSONObject().put("rating", stars) else null) { rated = null; done(it) } }
 
     /** Takes a title off Carry on, until it is played again. */
     fun drop(card: Card, done: (Boolean) -> Unit) {
@@ -322,7 +428,8 @@ class SiloLink(context: Context) {
         val base = url.trimEnd('/')
         // Only a Silo has one of these, so anything else at that address is found out before there's a code to approve.
         Net.json("$base/api/v2/system/identity").getString("server_id")
-        prefs.edit().putString("silo.url", base).apply()
+        // Another Silo may not be able to do the same.
+        prefs.edit().putString("silo.url", base).also { e -> prefs.all.keys.filter { it.startsWith("silo.can.") }.forEach(e::remove) }.apply()
         val o = Net.json("$base/api/v2/auth/device/start", body = JSONObject().put("device_name", "Harbour on ${Build.MODEL}").put("device_platform", "android-tv"))
         return Code(o.getString("user_code"), o.optString("verification_uri_complete").ifEmpty { o.optString("verification_uri") }, o.getString("device_code"),
             o.optInt("interval", 3).coerceAtLeast(2), SystemClock.elapsedRealtime() + o.optLong("expires_in", 600) * 1000)
@@ -403,6 +510,9 @@ class SiloLink(context: Context) {
     @Synchronized private fun deviceId() = prefs.getString("device", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("device", it).apply() }
 
     companion object {
+        /** Silo's names for what it may be able to do, each with an answer of its own about that. */
+        private val ABLE = listOf("unavailable-episodes", "ratings", "not-interested")
+        private const val MIX = "shuffle "
         /** Times in a row that Silo hasn't answered. Once or twice is only the TV waking up before its network. */
         private const val GONE = 3
         /** Rows on a tab, and cards on a row. */

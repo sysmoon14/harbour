@@ -184,6 +184,7 @@ object Hub {
         live.restore()
         apps.restore()
         games.restore()
+        silo.recall()
         silo.restore()
         leaving.restore()
         // Left on from last time.

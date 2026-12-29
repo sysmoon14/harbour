@@ -35,13 +35,14 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     enum class Kind(val title: String, val w: Float, val h: Float, val gap: Float, val shown: Int, val tall: Float) {
         EPISODES("Episodes", 414f, 233f, 24f, 4, 656f),
         PEOPLE("Cast & crew", 214f, 250f, 28f, 7, 460f),
+        BOX("Box set", 414f, 233f, 24f, 4, 460f),
         EXTRAS("Extras", 414f, 233f, 24f, 4, 460f),
         ALIKE("More like this", 414f, 233f, 24f, 4, 460f),
         DETAILS("Details", 414f, 104f, 14f, 6, 460f),
     }
 
-    /** What can be done from the top. [id] says which it is to whoever is asked to do it. */
-    data class Button(val id: String, val label: String, val icon: String)
+    /** What can be done from the top. [id] says which it is to whoever is asked to do it. A [quiet] one is only its icon until the highlight is on it, and [on] fills that in. */
+    data class Button(val id: String, val label: String, val icon: String, val quiet: Boolean = false, val on: Boolean = false)
 
     /** Whatever the highlight is on. */
     sealed interface Pick {
@@ -70,9 +71,17 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         var season: Series? = null
         /** Null while they're on their way. */
         var episodes: List<Episode>? = null
+        /** Those after them that aren't here yet, and which asking that was for. */
+        var coming = emptyList<Episode>()
+        var awaited = ""
         /** Instead of the episodes, why there aren't any. */
         var note = ""
         var alike = emptyList<Card>()
+        /** The other films it goes with, and what they're called together. */
+        var box = emptyList<Card>()
+        var boxed = ""
+        /** What they're about to give it, in half stars, while they choose. */
+        var stars: Int? = null
         /** What plays from the top. Null while that isn't known, or if nothing does. */
         var play: Card? = null
         /** The copy that's to play, and whether they've chosen it. */
@@ -103,6 +112,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         internal var words = emptyList<String>()
         internal val people get() = about?.run { cast + crew }.orEmpty()
         internal val copies get() = about?.copies.orEmpty()
+        internal val parts get() = episodes.orEmpty() + coming
         internal val picks get() = copies.size > 1
         /** The details fit on the screen under the row before them, so they needn't be gone down to. */
         internal val shared get() = bands.size > 1 && bands.last().kind == Kind.DETAILS && bands[bands.size - 2].kind != Kind.EPISODES && copies.size <= 2
@@ -246,6 +256,11 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     private val track = Kit.fill(0x66FFFFFF)
     private val dark = Kit.fill(0xB8060B14.toInt())
     private val solid = Kit.fill(Kit.TEXT)
+    private val filled = Kit.fill(Kit.gold)
+    /** Over one that isn't here yet. */
+    private val away = Kit.fill(0xA60B1422.toInt())
+    private val grey = Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) }) }
+    private val whenOn = Pill()
     private val triangle = Path().apply { moveTo(-7.5f, -11.5f); lineTo(12f, 0f); lineTo(-7.5f, 11.5f); close() }
 
     private val ground = Kit.fill(0xFF070D17.toInt())
@@ -319,14 +334,15 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         s.name = Kit.wrap(name, title, WIDE, 2)
         s.words = Kit.wrap(a?.overview.orEmpty(), words, 1010f, 4)
 
-        s.band(Kind.EPISODES).fill(s.episodes?.size ?: 0)
+        s.band(Kind.EPISODES).fill(s.parts.size)
+        s.band(Kind.BOX).fill(s.box.size)
         s.band(Kind.PEOPLE).fill(s.people.size, a?.cast?.size?.takeIf { it < s.people.size } ?: 0)
         s.band(Kind.EXTRAS).fill(a?.extras?.size ?: 0)
         s.band(Kind.ALIKE).fill(s.alike.size)
         s.band(Kind.DETAILS).fill(if (s.picks) s.copies.size.coerceAtMost(Kind.DETAILS.shown) else 0)
         s.bands = s.all.values.filter { b ->
             when (b.kind) {
-                Kind.EPISODES -> s.show && (s.episodes?.isNotEmpty() ?: true || s.note.isNotEmpty() || s.seasons.size > 1)
+                Kind.EPISODES -> s.show && (s.episodes == null || s.parts.isNotEmpty() || s.note.isNotEmpty() || s.seasons.size > 1)
                 // There nearly always are some, so there are places for them until it's known.
                 Kind.PEOPLE -> s.people.isNotEmpty() || !s.told && !s.show && !s.game
                 // How it was made and sent isn't what a child came to see.
@@ -374,13 +390,17 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         invalidate()
     }
 
+    /** The stars change by a half, from none to five. */
+    fun star(right: Boolean) { val s = now ?: return; s.stars = ((s.stars ?: return) + if (right) 1 else -1).coerceIn(0, 10); invalidate() }
+
     val pick: Pick? get() {
         val s = now ?: return null
         val i = s.focus?.let { s.band(it).at } ?: return s.buttons.getOrNull(s.at)?.let { Pick.Do(it.id) }
         return when (s.focus!!) {
-            Kind.EPISODES -> if (s.over) Pick.Seasons else s.episodes?.getOrNull(i)?.let(Pick::Watch)
+            Kind.EPISODES -> if (s.over) Pick.Seasons else s.parts.getOrNull(i)?.let(Pick::Watch)
             Kind.PEOPLE -> s.people.getOrNull(i)?.let(Pick::Person)
             Kind.EXTRAS -> s.about?.extras?.getOrNull(i)?.let(Pick::Look)
+            Kind.BOX -> s.box.getOrNull(i)?.let(Pick::Title)
             Kind.ALIKE -> s.alike.getOrNull(i)?.let(Pick::Title)
             Kind.DETAILS -> if (s.picks) s.copies.getOrNull(i)?.let { Pick.Take(it.file) } else null
         }
@@ -535,22 +555,45 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         s.words.forEachIndexed { i, it -> c.drawText(it, 96f, 604f + i * 42f, words) }
         x = 96f
         // They close up a little when there are so many that the last would be too near the edge.
-        val gap = ((1824f - 96f - s.buttons.sumOf { wide(it).toDouble() }.toFloat()) / (s.buttons.size - 1).coerceAtLeast(1)).coerceIn(8f, 20f)
-        s.buttons.forEachIndexed { i, b -> x += button(c, b, x, 768f, i == s.at && s.focus == null) + gap }
+        fun hot(i: Int) = i == s.at && s.focus == null
+        // There's always room for one of the quiet ones to say what it is, so that nothing moves when it does.
+        val more = s.buttons.filter { it.quiet }.maxOfOrNull { (if (it.id == RATE) maxOf(STARS, wide(it, true)) else wide(it, true)) - wide(it, false) } ?: 0f
+        val gap = ((1824f - 96f - more - s.buttons.sumOf { wide(it, false).toDouble() }.toFloat()) / (s.buttons.size - 1).coerceAtLeast(1)).coerceIn(8f, 20f)
+        s.buttons.forEachIndexed { i, b -> val n = s.stars; x += (if (n != null && hot(i)) stars(c, n, x, 768f) else button(c, b, x, 768f, hot(i))) + gap }
     }
 
-    private fun wide(b: Button) = if (b.label.isEmpty()) 80f else 112f + button.measureText(b.label)
+    private fun wide(b: Button, hot: Boolean) = if (b.label.isEmpty() || b.quiet && !hot) 80f else 112f + button.measureText(b.label)
+
+    /** Five of them to fill in, a half at a time, and how. */
+    private fun stars(c: Canvas, n: Int, x: Float, y: Float): Float {
+        c.drawRoundRect(x, y, x + STARS, y + 80f, 40f, 40f, gold)
+        pen.color = Kit.ink
+        filled.color = Kit.ink
+        for (i in 0 until 5) {
+            val at = x + 32f + i * 46f
+            val much = (n - i * 2).coerceIn(0, 2) / 2f
+            if (much > 0f) { c.save(); c.clipRect(at, y, at + 38f * much, y + 80f); Icons.draw(c, "star", at, y + 21f, 38f, filled); c.restore() }
+            Icons.draw(c, "star", at, y + 21f, 38f, pen)
+        }
+        val does = "[Left][Right] Stars   [OK] Save"
+        Prompts.draw(c, does, minOf(x + 8f, 1824f - Prompts.width(does, brief)), y + 122f, brief)
+        return STARS
+    }
 
     private fun button(c: Canvas, b: Button, x: Float, y: Float, hot: Boolean): Float {
-        val bare = b.label.isEmpty()
-        val w = wide(b)
+        val bare = b.label.isEmpty() || b.quiet && !hot
+        val w = wide(b, hot)
         c.drawRoundRect(x, y, x + w, y + 80f, 40f, 40f, if (hot) gold else plate)
         if (!hot) c.drawRoundRect(x + 1f, y + 1f, x + w - 1f, y + 79f, 39f, 39f, brim)
         val ink = if (hot) Kit.ink else Kit.TEXT
         button.color = ink
         pen.color = ink
         if (b.icon == PLAY) { solid.color = ink; arrow(c, x + 46f, y + 40f) }
-        else if (bare) Icons.draw(c, b.icon, x + 23f, y + 23f, 34f, pen) else Icons.draw(c, b.icon, x + 32f, y + 26f, 28f, pen)
+        else {
+            val (at, size) = if (bare) 23f to 34f else 32f to 28f
+            if (b.on) { filled.color = if (hot) ink else Kit.gold; pen.color = filled.color; Icons.draw(c, b.icon, x + at, y + 40f - size / 2, size, filled) }
+            Icons.draw(c, b.icon, x + at, y + 40f - size / 2, size, pen)
+        }
         if (!bare) c.drawText(b.label, x + 74f, y + 51f, button)
         return w
     }
@@ -570,7 +613,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
             x = place.right
         } else Kit.cut(s.about?.title ?: s.card.title, small, 900f).let { c.drawText(it, x, 107f, small); x += small.measureText(it) }
         s.about?.let { c.drawText(it.facts(brief = true), x + 28f, 101f, brief) }
-        val does = if (s.focus == Kind.EPISODES || s.focus == Kind.ALIKE) MORE else BACK
+        val does = if ((s.focus == Kind.EPISODES || s.focus == Kind.ALIKE || s.focus == Kind.BOX) && (pick as? Pick.Watch)?.episode?.here != false) MORE else BACK
         if (!aside) Prompts.draw(c, does, 1824f - Prompts.width(does, brief), 101f, brief)
         c.restoreToCount(all)
     }
@@ -579,20 +622,21 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         val v = b.seen.step()
         if (v <= 0f || y > 1120f || y + b.kind.tall < 0f) return
         val all = if (v < 1f) c.saveLayerAlpha(0f, y - 60f, 1920f, minOf(1080f, y + b.kind.tall), (255 * v).toInt()) else c.save()
-        c.drawText(b.kind.title, 96f, y, head)
+        c.drawText(if (b.kind == Kind.BOX && s.boxed.isNotEmpty()) Kit.cut(s.boxed, head, 1700f) else b.kind.title, 96f, y, head)
         val under = y + 30f
         when (b.kind) {
             Kind.EPISODES -> {
-                if (s.seasons.size > 1) s.season?.let { season(c, it.name, y - 12f, s.over) }
+                if (s.seasons.size > 1) s.season?.let { season(c, Kit.cut(it.name, which, 900f), y - 12f, s.over) }
                 if (s.note.isNotEmpty()) c.drawText(s.note, 96f, under + 50f, words)
-                else b.row(c, under) { i, lift -> episode(c, b, s, s.episodes?.getOrNull(i), i, lift) }
-                s.episodes?.getOrNull(b.at)?.let { e ->
+                else b.row(c, under) { i, lift -> episode(c, b, s, s.parts.getOrNull(i), i, lift) }
+                s.parts.getOrNull(b.at)?.let { e ->
                     c.drawText(e.came, 96f, y + 412f, came)
                     read(e).forEachIndexed { i, it -> c.drawText(it, 96f, y + (if (e.came.isEmpty()) 412f else 460f) + i * 42f, words) }
                 }
             }
             Kind.PEOPLE -> b.row(c, under) { i, lift -> person(c, b, s.people.getOrNull(i), i, lift) }
             Kind.EXTRAS -> b.row(c, under) { i, lift -> extra(c, b, s, s.about?.extras?.getOrNull(i), i, lift) }
+            Kind.BOX -> b.row(c, under) { i, lift -> alike(c, b, s.box.getOrNull(i), i, lift) }
             Kind.ALIKE -> b.row(c, under) { i, lift -> alike(c, b, s.alike.getOrNull(i), i, lift) }
             Kind.DETAILS -> details(c, s, b, y)
         }
@@ -618,8 +662,18 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
 
     private fun episode(c: Canvas, b: Band, s: Sheet, e: Episode?, i: Int, lift: Float) {
         val k = b.kind
+        val here = e?.here != false
+        val layer = if (here) 0 else c.saveLayer(-4f, -4f, k.w + 4f, k.h + 4f, grey)
         b.still(c, i, e?.still?.ifEmpty { s.card.art }.orEmpty(), R)
         if (e == null) return
+        // It's there to be seen that it's coming, and no more than that.
+        if (!here) {
+            c.restoreToCount(layer)
+            c.drawRoundRect(0f, 0f, k.w, k.h, R, R, away)
+            whenOn.draw(c, e.airs, 0f, k.h - 52f, from = 14f)
+            b.ring(c, R, lift)
+            return names(c, k, e.name, "")
+        }
         if (e.progress >= 0f) {
             c.drawRoundRect(18f, k.h - 23f, k.w - 18f, k.h - 16f, 3.5f, 3.5f, track)
             c.drawRoundRect(18f, k.h - 23f, 18f + maxOf(7f, (k.w - 36f) * e.progress), k.h - 16f, 3.5f, 3.5f, gold)
@@ -697,10 +751,12 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
 
     companion object {
         const val PLAY = "play"
+        const val RATE = "rate"
         private const val BACK = "[Back] Top"
         private const val MORE = "Hold [OK] More   $BACK"
         private const val SOFT = 0xFFD5DDE6.toInt()
         private const val WIDE = 1100f
+        private const val STARS = 64f + 5 * 46f - 8f
         /** Where the name of the first row stands when the page opens, and where any row's does once it's the one they're on. */
         private const val FIRST = 934f
         private const val HEAD = 236f

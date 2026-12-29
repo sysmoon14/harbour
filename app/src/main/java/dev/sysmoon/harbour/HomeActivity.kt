@@ -34,6 +34,7 @@ import dev.sysmoon.harbour.core.AerialGuard
 import dev.sysmoon.harbour.core.Both
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Cue
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.Leaver
@@ -241,6 +242,7 @@ class HomeActivity : Activity() {
         Hub.onHome = { doorstep.post(it) }
         Hub.onRest = { setResting(true) }
         Hub.updates.front = this
+        Hub.silo.phones.play = ::phoned
         Hub.art.retryFailed()
         if (resting) setResting(false)
         if (aside) setAside(false)
@@ -303,6 +305,7 @@ class HomeActivity : Activity() {
 
     override fun onStop() {
         Hub.forget(onData)
+        Hub.silo.phones.run { play = null; hush() }
         // Out of sight, so it can take its place at the front of the row before they're back.
         playing?.let { nav.held = it.id; Hub.silo.started(it) }
         playing = null
@@ -593,7 +596,7 @@ class HomeActivity : Activity() {
             return
         }
         // Holding OK is only for titles. Anywhere else it's a press like any other.
-        if (stacks.open) return if (long && stacks.picked?.kind.let { it == CardKind.TITLE || it == CardKind.GAME }) more(stacks.picked!!) else stacks.act()?.let(::look) ?: Unit
+        if (stacks.open) return if (long && stacks.picked?.kind.let { it == CardKind.TITLE || it == CardKind.GAME || it == CardKind.COLLECTION }) more(stacks.picked!!) else stacks.act()?.let(::look) ?: Unit
         if (moving) { if (!long) settle(); return }
         val f = nav.focus
         when (f.zone) {
@@ -1089,6 +1092,8 @@ class HomeActivity : Activity() {
             Details.SEASONS -> { chooser.close(); details.turn(choice.id) }
             "later" -> if (choice.id == "more") tuned?.let(viewer::about) else tune(choice.id)
             "tag" -> if (choice.id == "way") { ways = ways.drop(1) + ways.first(); chooser.update(cardChoices()) } else { chooser.close(); takeData(now = true) }
+            "collection" -> { chooser.close(); takeData(now = true); about?.let { if (choice.id == "mix") shuffleAll(Library.mix(Source.inside(it))) else if (stacks.open) stacks.enter(it) else open(it) } }
+            "mixes" -> { chooser.close(); takeData(now = true); shuffled(choice.label, Mix("library", choice.id)) }
             "leaving" -> { keep(choice.id, choice.label, choice.on == false, quietly = true); ticked() }
             "apps" -> {
                 Hub.apps.show(everyApp.first { it.id == choice.id }, choice.on == false)
@@ -1174,7 +1179,7 @@ class HomeActivity : Activity() {
         override fun held(card: Card) = this@HomeActivity.more(card)
         override fun say(what: String) = toast.say(what)
         override fun game(what: String, card: Card) { if (what == "close") closeGame(card) else games() }
-        override fun changed(card: Card) { Hub.leaving.mark(listOf(card)).first().let { browse.swap(it); stacks.swap(it) }; Hub.leaving.marked(card) }
+        override fun changed(card: Card) { Hub.leaving.mark(listOf(card)).first().let { browse.swap(it); stacks.swap(it) }; stacks.listed(); Hub.leaving.marked(card) }
         override fun keep(card: Card) = this@HomeActivity.keep(card)
 
         override fun seldom(card: Card?, whole: Card) = dots(card, whole).isNotEmpty()
@@ -1224,6 +1229,8 @@ class HomeActivity : Activity() {
             if (f.type == "movie" || !show && f.series.isEmpty()) null else Choice("mix", "Shuffle"),
             if (child) null else Choice("seen", "Mark ${if (f.type == "episode" && f.episode >= 0) "episode ${f.episode} " else ""}as ${if (f.seen) "not watched" else "watched"}"),
             if (!child && (f.type == "movie" || f.type == "series")) Choice("want", if (f.listed) "Remove from your watchlist" else "Add to your watchlist") else null,
+            if (!child && (f.type == "movie" || f.type == "series")) Choice("love", if (f.loved) "Remove from your favourites" else "Add to your favourites") else null,
+            if (!child && (f.type == "movie" || f.type == "series") && Hub.silo.can("not-interested")) Choice("spurn", if (f.unwanted) "Interested after all" else "Not interested") else null,
             if (Hub.tags.able && !child) Choice("tag", "Put it on a card") else null,
             // Silo hides the whole show until you watch some of it again.
             if (f.from == "next_up" && f.series.isNotEmpty() || f.from == "in_progress" && f.stamp.isNotEmpty()) Choice("drop", "Remove from Carry on") else null)
@@ -1275,7 +1282,7 @@ class HomeActivity : Activity() {
         val f = card.silo ?: return
         fun said(yes: String, next: SiloFacts?): (Boolean) -> Unit = { ok ->
             toast.say(if (ok) yes else "Silo didn't answer")
-            if (ok && next != null) { browse.swap(card.copy(silo = next)); stacks.swap(card.copy(silo = next)); Hub.leaving.marked(card.copy(silo = next)) }
+            if (ok && next != null) { browse.swap(card.copy(silo = next)); stacks.swap(card.copy(silo = next)); stacks.listed(); Hub.leaving.marked(card.copy(silo = next)) }
             if (ok) details.again()
         }
         when (what) {
@@ -1285,6 +1292,8 @@ class HomeActivity : Activity() {
             "tag" -> putOnCard(card)
             "keep" -> keep(card)
             "want" -> Hub.silo.want(card, !f.listed, said(if (f.listed) "Removed from your watchlist" else "Added to your watchlist", f.copy(listed = !f.listed)))
+            "love" -> Hub.silo.love(card, !f.loved, said(if (f.loved) "Removed from your favourites" else "Added to your favourites", f.copy(loved = !f.loved)))
+            "spurn" -> Hub.silo.spurn(card, !f.unwanted, said(if (f.unwanted) "Back among what Silo suggests" else "Silo will suggest less like it", f.copy(unwanted = !f.unwanted)))
             "seen" -> Hub.silo.seen(card, !f.seen, said(if (f.seen) "Marked as not watched" else "Marked as watched", f.copy(seen = !f.seen)))
             "drop" -> { Hub.silo.drop(leaving?.let { card.copy(id = "silo:${it.id}", silo = it) } ?: card, said("Removed from Carry on", null)); takeData(now = true) }
         }
@@ -1342,9 +1351,10 @@ class HomeActivity : Activity() {
     }
 
     /** Opens it now, whatever it is. A film plays: [fresh] from the beginning, and from [file] if they've chosen a copy. */
-    private fun open(card: Card, fresh: Boolean = false, file: String = "", mix: Mix? = null) {
+    private fun open(card: Card, fresh: Boolean = false, file: String = "", mix: Mix? = null, cue: Cue? = null) {
         if (card.id == Apps.CHOOSE.id) return grown(::chooseApps)
         if (card.id == Leaving.ALL) return goThrough()
+        if (card.id == Library.MIX) return shuffleAll(card)
         if (card.id == Library.DOOR) return stacks.open(Wing.FILMS)
         if (card.id == Library.SHELVES) return stacks.open(Wing.COLLECTIONS)
         if (card.id.startsWith(Library.MORE)) return stacks.open(Source.row(card.target, row()?.title.orEmpty()))
@@ -1365,7 +1375,7 @@ class HomeActivity : Activity() {
         director.stop()
         val ok = runCatching {
             when (card.kind) {
-                CardKind.TITLE -> film(card, checkNotNull(Hub.silo.profile), fresh, file, mix)
+                CardKind.TITLE -> film(card, checkNotNull(Hub.silo.profile), fresh, file, mix, cue)
                 CardKind.GAME -> play(card)
                 CardKind.INPUT -> startActivity(Inputs.open(card))
                 CardKind.COLLECTION, CardKind.WISH, CardKind.CHANNEL, CardKind.MATCH, CardKind.LINK -> Unit
@@ -1376,6 +1386,44 @@ class HomeActivity : Activity() {
             }
         }.isSuccess
         if (!ok) { toast.say("${card.title} wouldn't open"); director.start() } else if (card.kind == CardKind.TITLE) playing = card
+    }
+
+    /** Any of a collection, or of a whole library, and then the others. With more than one library of the kind, they say which. */
+    private fun shuffleAll(card: Card) {
+        val (kind, id) = card.target.split(':', limit = 2)
+        if (kind != "library") return shuffled(card.title, Mix(kind, id))
+        val where = stacks.open
+        Hub.silo.libraries(Wing.valueOf(id)) { all ->
+            when {
+                // They've gone somewhere else since.
+                stacks.open != where || details.open || chooser.open -> Unit
+                all == null -> toast.say("Silo isn't answering")
+                all.isEmpty() -> toast.say("Nothing to shuffle")
+                all.size == 1 -> shuffled(card.title, Mix("library", all[0].first))
+                else -> chooser.show("mixes", "Shuffle", "Which library?", Chooser.Shape.LIST, all.map { (l, name) -> Choice(l, name) })
+            }
+        }
+    }
+    private fun shuffled(title: String, mix: Mix) = open(Card("mix:${mix.id}", CardKind.TITLE, title, "Silo"), mix = mix)
+
+    /** Holding OK on a collection. */
+    private fun aboutCollection(card: Card) {
+        if (Hub.silo.locked || !Hub.silo.can("shuffle ${Source.inside(card).mix}")) return stacks.let { if (it.open) it.enter(card) else open(card) }
+        about = card
+        chooser.show("collection", card.title, card.meta, Chooser.Shape.LIST, listOf(Choice("open", "Open"), Choice("mix", "Shuffle")), 1)
+    }
+
+    /** Sent here from Silo's app on a phone that's signed in as whoever this is for. */
+    private fun phoned(card: Card, cue: Cue): Boolean {
+        if (isFinishing || Hub.silo.locked) return false
+        if (resting) setResting(false)
+        Hub.askWho = false
+        allowed = null
+        closeAll()
+        if (moving) settle()
+        if (dock.up) lower()
+        open(card, cue = cue)
+        return playing === card
     }
 
     /** The remote's own button for it, wherever you are. Not past somebody's PIN. */
@@ -1437,10 +1485,10 @@ class HomeActivity : Activity() {
     }
 
     /** The player takes a moment to come up, so the film's picture and name do now, just as it will have them. */
-    private fun film(card: Card, who: Profile, fresh: Boolean, file: String, mix: Mix?) {
+    private fun film(card: Card, who: Profile, fresh: Boolean, file: String, mix: Mix?, cue: Cue?) {
         Hub.errand = true
         val (files, ready) = director.behind(card)
-        startActivity(Hub.silo.player.open(card, who, fresh, files, file, mix))
+        startActivity(Hub.silo.player.open(card, who, fresh, files, file, mix, cue))
         curtain.title = card.title
         curtain.logo = Hub.art.lettering(card)
         curtain.hold = curtain.logo == null && Hub.art.coming(card)
@@ -1494,6 +1542,7 @@ class HomeActivity : Activity() {
 
     private fun more(card: Card) = when {
         card.kind == CardKind.TITLE -> aboutTitle(card)
+        card.kind == CardKind.COLLECTION -> aboutCollection(card)
         card.kind == CardKind.APP && !browse.open -> aboutApp(card)
         card.kind == CardKind.GAME -> aboutGame(card)
         card.kind == CardKind.CHANNEL && !Hub.silo.young -> later(card)
@@ -1509,6 +1558,7 @@ class HomeActivity : Activity() {
     /** Fresh rows wait for a pause in pressing, so cards never move under your thumb. */
     private fun takeData(now: Boolean = false) {
         viewer.turned()
+        Hub.silo.phones.listen()
         // An app in hand, or whose menu is open, stays where it is until you're done with it.
         if (moving || chooser.open && chooser.kind == "app") return
         if (!now && shownTab >= 0 && Hub.gate.quietFor() < 700) {

@@ -75,7 +75,7 @@ If Silo can't be reached, nobody's PIN can be checked. The settings open without
 * **Films & shows** has the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. If Silo doesn't put your collections there, Harbour adds a row of them, second.
 * **See all**, at the end of a row, has the rest of it, where Silo has more than it shows there.
 * OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row.
-* Hold OK on one for the quick things: resume, from the start, shuffle, mark as watched, your watchlist and Carry on.
+* Hold OK on one for the quick things: resume, from the start, shuffle, mark as watched, your watchlist, your favourites and Carry on. **Not interested** has Silo suggest less like it.
 
 ### Shuffling and marking a show
 
@@ -83,18 +83,21 @@ If Silo can't be reached, nobody's PIN can be checked. The settings open without
 * Hold OK on an episode to mark it as watched or not, or to mark or shuffle its series.
 * The list of series, at the right above the episodes, says how far you've got with each. Hold OK on one to shuffle or mark it.
 * The three dots mark the next episode, the series or the whole show.
-* A child can shuffle, but not mark.
+* **Shuffle** above the posters in **Browse everything** plays any of your films or shows, and inside a collection any of what's in it. If there's more than one library of films or shows, it asks which. It isn't there while anything is filtered out.
+* Hold OK on a collection to shuffle it.
+* A child can shuffle a show or a collection, but not mark.
 
 ### Going through everything
 
-**Browse everything** is the card at the front of the first row in Films & shows. The highlight starts on the title after it, so it's one press left. It opens your films, with TV shows and Collections beside them at the top.
+**Browse everything** is the card at the front of the first row in Films & shows. The highlight starts on the title after it, so it's one press left. It opens your films, with TV shows, Collections and Your lists beside them at the top.
 
 * The buttons under those choose what's shown: genre, decade, age rating, only what this person hasn't seen, and only 4K. The posters change as you choose, and the top says how many are left. **Clear** takes it all off.
 * With more than one genre, **Any of these** is everything with at least one of them, and **All of these** only what has every one.
-* The button on the right is the order: just added, A to Z, newest, highest rated, shortest or shuffled. TV shows have no shortest, as Silo mostly doesn't know how long they are. In A to Z there are letters to the right of the posters, and OK on one goes to the first title under it.
+* The button on the right is the order: just added, A to Z, newest, highest rated, shortest or random. TV shows have no shortest, as Silo mostly doesn't know how long they are. In A to Z there are letters to the right of the posters, and OK on one goes to the first title under it.
 * A tick is something this person has seen.
 * OK opens a title's page, and holding OK does what it does on the home screen. Back goes to the buttons, and then home.
 * Collections are in the groups Silo has them in, with the person's own first. One opens into posters, in its own order to begin with. With more than five titles it has the same buttons.
+* **Your lists** has your watchlist, your favourites, what you've rated and what you've watched, newest first. **See all**, at the end of one, has the rest of it.
 * What was chosen is forgotten when you leave.
 * A child's screen doesn't have it. Their collections open as a plain grid.
 
@@ -103,12 +106,14 @@ It needs a Silo recent enough to answer these questions. If it isn't, or it's of
 ### A title's page
 
 * The top says what it is, with buttons to play it, start again from the beginning, watch the trailer, put it on your watchlist or mark it as watched. Three dots after those have the rest, when there is any: put it on a card, mark the episode as watched, or take it off Carry on.
-* Down goes through the episodes of a show, the cast and crew, the extras, more like it, and the details. Back goes to the top, and then to where you were.
-* A show opens at the episode you're on. Up from the episodes chooses another series.
+* The heart makes it a favourite. The star gives it up to five stars: left and right change them by a half, and OK saves. None at all takes your rating off.
+* Down goes through the episodes of a show, the cast and crew, the rest of a film's box set, the extras, more like it, and the details. Back goes to the top, and then to where you were.
+* A show opens at the episode you're on. Up from the episodes chooses another series. One with a name goes by that.
+* Episodes that haven't been on yet are greyed out after the rest, with when they're on. So are any from the last two weeks that aren't here yet. Silo has to know when they're on, and be recent enough to say.
 * OK on someone in it shows what else they've been in, as it does while a film is playing.
 * If you have more than one copy of a film, the details are where to choose which to play.
 * A trailer or an extra Silo has plays in Harbour. One it only knows from YouTube opens there, and has the film's own picture until then, so nothing is fetched from YouTube just by looking.
-* A child has the same page, without YouTube, marking as watched or the details.
+* A child has the same page, without YouTube, ratings, marking as watched or the details.
 
 ### Leaving soon
 
@@ -145,7 +150,21 @@ They play in Harbour's own player, always on the profile you chose. Silo decides
 * With Immich at home, pausing also works out who is in the scene and puts them first. [Setting that up](#whos-in-the-scene) takes a minute.
 * Down, or holding OK, has subtitles, sound, the next episode, a sleep timer, other versions, and going back to the beginning.
 
-It leaves out Silo's picture quality and zoom, sound delay, subtitle styles and timing, finding subtitles online, and being controlled from Silo's phone app.
+### Subtitles
+
+* They come on by themselves when the sound isn't in your language. That's the language set for subtitles in Silo, or the TV's if there isn't one. If the file doesn't say what the sound is, they stay off.
+* When it is in your language, only subtitles for the foreign parts come on. Turn those off, and that show remembers.
+* Any you choose carry on to the next episode. For a show in another language they're remembered for next time, and so is having them off. For one in your language they're only for now.
+
+### From Silo's phone app
+
+While Harbour is on the screen, Silo's app on a phone shows what's playing here, and can play, pause, skip and stop it. It can also move what's on the phone to this TV. Both have to be signed in to the same account, on the same profile.
+
+* It goes through Silo's server, which has to be recent enough and set up with Redis.
+* The app only lists TVs running Silo's own app when you start a title from its page. For Harbour, start it on the phone and then move it.
+* It can't change the volume.
+
+Harbour leaves out Silo's picture quality and zoom, sound delay, subtitle styles and timing, and finding subtitles online. Silo's own TV channels are for later.
 
 Press OK on your name at the top of the home screen to change profile.
 

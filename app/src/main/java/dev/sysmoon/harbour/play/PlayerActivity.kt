@@ -58,6 +58,8 @@ import dev.sysmoon.harbour.core.Captions
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Cast
+import dev.sysmoon.harbour.core.Command
+import dev.sysmoon.harbour.core.Cue
 import dev.sysmoon.harbour.core.Decision
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Actor
@@ -68,9 +70,13 @@ import dev.sysmoon.harbour.core.Mix
 import dev.sysmoon.harbour.core.Part
 import dev.sysmoon.harbour.core.Parts
 import dev.sysmoon.harbour.core.Plan
+import dev.sysmoon.harbour.core.Playing
+import dev.sysmoon.harbour.core.Handset
 import dev.sysmoon.harbour.core.Previews
 import dev.sysmoon.harbour.core.Rates
 import dev.sysmoon.harbour.core.Role
+import dev.sysmoon.harbour.core.Roster
+import dev.sysmoon.harbour.core.Series
 import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Skip
 import dev.sysmoon.harbour.core.Skips
@@ -79,6 +85,7 @@ import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.core.Wish
 import dev.sysmoon.harbour.core.Words
 import dev.sysmoon.harbour.game.TvMode
+import dev.sysmoon.harbour.link.Art
 import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.Net
 import dev.sysmoon.harbour.link.Profile
@@ -148,7 +155,7 @@ class PlayerActivity : Activity() {
     private var captions: Captions? = null
     private var next: Following.Episode? = null
     /** What Silo calls the shuffle that's on, and the one of it that's playing, which is only for [asks]. */
-    private class Shuffled(val id: String, val person: String, val proof: String?, var at: String)
+    private class Shuffled(val id: String, val person: String, val proof: String?, var at: String, /** It's out of more than one show. */ val wide: Boolean = false)
     private var mix: Shuffled? = null
     /** A picture from [next], fetched as a chapter's is. */
     private var teaser: Part? = null
@@ -196,6 +203,13 @@ class PlayerActivity : Activity() {
     private var bedtime = 0L
     private var note = ""
     private var gone = false
+    /** For Silo's phone app, and what it had this opened for, until it has been told how that went. */
+    private var remote: Remote? = null
+    private var cue: Cue? = null
+    /** It's playing along with another screen, how often it has been put right, and when it last was. */
+    private var joined = false
+    private var moves = 0
+    private var movedAt = 0L
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -277,7 +291,13 @@ class PlayerActivity : Activity() {
         left = null
         hand = null
         inOrder()
-        paused = false
+        cue = intent.getStringExtra(CUE)?.let { runCatching { Cue.of(JSONObject(it)) }.getOrNull() }
+        // It's for the once, however often this is come back to.
+        intent.removeExtra(CUE)
+        joined = cue?.joins == true
+        moves = 0
+        paused = cue?.paused == true
+        phones()
         rewind = intent.getIntExtra(REWIND, 0)
         overture.lasting(intent.getIntExtra(LEAD, 0))
         lit = intent.getLongExtra(LIT, 0L)
@@ -319,6 +339,7 @@ class PlayerActivity : Activity() {
         super.onResume()
         val l = left ?: return
         left = null
+        phones()
         // The TV has been off, or this has been forgotten about: coming back to a film nobody asked for would be odd.
         if (l.asleep || SystemClock.elapsedRealtime() - l.since > 5 * 60_000) return leave()
         paused = l.paused
@@ -331,6 +352,8 @@ class PlayerActivity : Activity() {
         val n = now
         if (!isFinishing && n != null) left = Left(n.film.id, n.film.file, place(), paused, SystemClock.elapsedRealtime(), !getSystemService(PowerManager::class.java).isInteractive)
         end()
+        remote?.close()
+        remote = null
         tells.execute { runCatching { counter.left() } }
         super.onStop()
         if (!isFinishing && left == null) finish()
@@ -392,18 +415,26 @@ class PlayerActivity : Activity() {
             val o = runCatching { counter.answer(id()) }.getOrNull() ?: JSONObject().put("failed", "Harbour was restarting")
             val told = SystemClock.elapsedRealtime() - pressed
             val n = runCatching { read(o) }.getOrNull()
-            val m = o.optString("shuffle").takeIf { n != null && it.isNotEmpty() }?.let { Shuffled(it, n!!.person, n.proof, o.optString("drawn")) }
+            val m = o.optString("shuffle").takeIf { n != null && it.isNotEmpty() }?.let { Shuffled(it, n!!.person, n.proof, o.optString("drawn"), wide = o.has("logo")) }
             main.post {
                 if (mine != turn || gone) { if (n != null) stop(n, null, ""); return@post }
                 if (pressed > 0) steps += ", Silo $told ms"
                 // A show was asked for, and this is the one of it that wouldn't play.
                 if (n == null) o.optJSONObject("film")?.optString("content_id")?.takeIf { it.isNotEmpty() }?.let { intent.putExtra(FILM, it) }
                 if (m != null) mix = m
+                if (m?.wide == true) becomes(n!!.film.title, n.film.line, o.optString("logo"))
                 if (n != null) begun(n) else giveUp(o.optString("failed").ifEmpty { no })
             }
         }
     }
     private var no = "Silo couldn't play it"
+
+    /** It has turned out to be something else than what was pressed, or something else is next. */
+    private fun becomes(title: String, line: String, logo: String) {
+        intent = Intent(intent).putExtra(TITLE, title).putExtra(LINE, line).putExtra(LOGO, logo).putExtra(BEHIND, emptyArray<String>())
+        look(intent)
+        curtain.title = title
+    }
 
     private fun read(o: JSONObject): Now? {
         if (o.has("failed")) return null
@@ -435,13 +466,14 @@ class PlayerActivity : Activity() {
         lookout.begin(intent.getStringExtra(FACES).orEmpty())
         main.removeCallbacks(ahead)
         foreign = n.film.forced
+        cue?.takeIf { it.attempt == n.attempt.id }?.words?.let { i -> n.plan.words.firstOrNull { it.index == i }.let { w -> if (w != null || i < 0) hand = Hand(whole(n), w?.id.orEmpty(), Wish.like(w)) } }
         chosen = words(n, heard(n))
         captions = null
         lines.clear()
         // Only these need asking for: everything else can be shown over the film as it is. If they're in the picture and nobody wants them, it's asked for without.
         val inside = chosen?.takeIf { it.burnt }?.id.orEmpty()
         if (n.plan.burnt != inside && n.plan.burnt != chosen?.id) other("track_change", n.plan.start + n.plan.offset, anyway = inside.isEmpty()) else show(n.plan, back = pressed > 0)
-        if (n.film.series.isNotEmpty()) after(n)
+        if (n.film.series.isNotEmpty() || mix != null) after(n)
         // Few films have anything to skip, and then there's nothing to ask.
         if (n.film.marks.any { it.kind != Mark.Kind.PREVIEW }) asks.execute {
             val s = runCatching { Skips.of(counter.ask(Skips.ASK, "GET", null, n.person, n.proof)) }.onFailure { Log.w("Harbour", "What to skip: ${it.message}") }.getOrNull() ?: return@execute
@@ -470,10 +502,12 @@ class PlayerActivity : Activity() {
 
     private fun following(n: Now, m: Shuffled?): Following.Episode? {
         val f = n.film
-        if (m != null) return Following.shuffled(counter.ask("/shuffles/${Uri.encode(m.id)}?poster_width=${Frames.WIDE}&backdrop_width=${Frames.WIDE}", "GET", null, m.person, m.proof), m.at, n.base)
+        if (m != null) return Following.shuffled(counter.ask("/shuffles/${Uri.encode(m.id)}?poster_width=${Frames.WIDE}&backdrop_width=${Frames.WIDE}&logo_width=${Art.LOGO_W}", "GET", null, m.person, m.proof), m.at, n.base, if (m.wide) emptyMap() else f.names)
+        if (f.series.isEmpty()) return null
         fun season(s: Int) = counter.ask("/catalog/series/${Uri.encode(f.series)}/seasons/$s/episodes?still_width=${Frames.WIDE}", "GET", null, n.person, n.proof)
-        return Following.of(season(f.season), f.episode, n.base)
-            ?: Following.season(counter.ask("/catalog/series/${Uri.encode(f.series)}/seasons", "GET", null, n.person, n.proof), f.season)?.let { Following.of(season(it), 0, n.base) }
+        Following.of(season(f.season), f.episode, n.base, f.names)?.let { return it }
+        val all = counter.ask("/catalog/series/${Uri.encode(f.series)}/seasons", "GET", null, n.person, n.proof)
+        return Following.season(all, f.season)?.let { s -> Following.of(season(s), 0, n.base, Series.list(all, f.title).associate { it.number to it.called }) }
     }
 
     /** The same film, or another, from [at]. */
@@ -623,6 +657,7 @@ class PlayerActivity : Activity() {
     private fun raise() {
         if (!seen || shown || dark || player?.playbackState != Player.STATE_READY || leading()) return
         shown = true
+        cued("started")
         now?.let { n ->
             if (pressed > 0) {
                 val took = SystemClock.elapsedRealtime() - pressed
@@ -731,6 +766,7 @@ class PlayerActivity : Activity() {
             val at = place()
             captions?.let { lines.say(it.at(at)) }
             controls.at(at, n.plan.length, (player?.bufferedPosition ?: 0) / 1000.0 + n.plan.offset)
+            remote?.tell(playing())
             strip.at(Parts.at(n.parts, at), at)
             offer(n, at)
             leaps(n, at)
@@ -807,8 +843,71 @@ class PlayerActivity : Activity() {
         if (tells.isShutdown) Thread({ say.run(); counter.close() }, "film over").start() else tells.execute(say)
     }
 
-    /** Puts everything away and tells Silo where they got to. */
-    private fun end() {
+    // Silo's phone app, which can see what's on and have a say in it.
+
+    private fun phones() {
+        val name = intent.getStringExtra(PHONE).orEmpty()
+        val person = intent.getStringExtra(PERSON).orEmpty()
+        remote?.close()
+        remote = if (name.isEmpty() || person.isEmpty()) null else Remote(name, main, { path, body -> counter.ask(path, "POST", body, person, now?.proof) }, ::told, ::beside).also { r -> cue?.let { r.knows(it.id) }; r.start() }
+    }
+
+    private fun playing(): Playing? = now?.takeIf { shown && player != null }?.let { n ->
+        Playing(n.plan.session, n.film.id, place(), paused, SystemClock.elapsedRealtime(), if (n.plan.sound < 0) "" else "file:${n.film.file}:audio:${n.plan.sound}", chosen?.let { "file:${n.film.file}:subtitle:${it.index}" }.orEmpty())
+    }
+
+    /** How what was sent from the phone has gone. It's only said once. */
+    private fun cued(how: String) { cue?.let { c -> cue = null; remote?.answer(c.id, how, if (how == "started") playing() else null) } }
+
+    /** Something has been asked for from a phone. If it's for later, that's so all the screens do it at once. */
+    private fun told(c: Command) {
+        val r = remote ?: return
+        val n = now
+        val t = r.now()
+        if (t != null && c.over(t)) return r.answer(c.id, "failed")
+        if (c.action !in setOf("play", "pause", "seek", "stop", "yield")) return r.answer(c.id, if (c.joins) "declined" else "failed", null)
+        if (n == null || c.session != n.plan.session) { r.answer(c.id, "failed", null); if (c.action == "stop" && cue != null) leave(); return }
+        main.postDelayed({ if (now === n && remote === r) does(c, n, r) else r.answer(c.id, "failed", null) }, if (t == null || c.due == 0L) 0L else (c.due - t).coerceIn(0L, 15_000L))
+    }
+
+    private fun does(c: Command, n: Now, r: Remote) {
+        untouched = 0
+        when (c.action) {
+            "play" -> if (paused) pause(false)
+            "pause" -> if (!paused) pause(true)
+            "seek" -> { val to = c.position ?: return r.answer(c.id, "failed"); go(to); return r.answer(c.id, "applied", playing()?.copy(position = to)) }
+            else -> return yields(c, n, r)
+        }
+        r.answer(c.id, "applied", playing())
+    }
+
+    /** It goes on somewhere else, or not at all. Silo has to have been told where it got to before that's said to have happened. */
+    private fun yields(c: Command, n: Now, r: Remote) {
+        val at = playing()?.copy(paused = true)
+        val body = n.attempt.stop(place())
+        val said = note
+        end(stops = false)
+        tells.execute {
+            val ok = runCatching { counter.ask("/playback/${Uri.encode(n.plan.session)}", "DELETE", body, n.person, n.proof) }.onFailure { Log.w("Harbour", "Stopping for a phone: ${it.message}") }.isSuccess
+            runCatching { counter.over("", null, n.person, n.proof, said) }
+            r.respond(r.body(c.id, if (ok) "ended" else "failed", at))
+            main.post { if (now == null) leave() }
+        }
+    }
+
+    /** Playing along with another screen, this started a little before or after it. Once or twice is enough to be near it, and then it's the others that keep to this. */
+    private fun beside(all: Roster, got: Long) {
+        val r = remote ?: return
+        if (!joined || !shown || paused || controls.waiting || moves >= 3 || SystemClock.elapsedRealtime() - movedAt < 6_000) return
+        val (lead, still) = r.now()?.let(all::leader) ?: return
+        if (still || !Handset.adrift(place(), lead)) return
+        moves++
+        movedAt = SystemClock.elapsedRealtime()
+        go(lead + .5, CLOSE)
+    }
+
+    /** Puts everything away and tells Silo where they got to, unless something else [stops] it. */
+    private fun end(stops: Boolean = true) {
         val n = now
         val at = place()
         turn++
@@ -828,7 +927,8 @@ class PlayerActivity : Activity() {
         player?.removeListener(watcher)
         player?.release()
         player = null
-        if (n != null) stop(n, at, note + if (dropped > 0) ". $dropped frames missed" else "")
+        cued("failed")
+        if (n != null && stops) stop(n, at, note + if (dropped > 0) ". $dropped frames missed" else "")
         now = null
         note = ""
         dropped = 0
@@ -844,12 +944,13 @@ class PlayerActivity : Activity() {
     }
 
     private fun say() {
+        remote?.tell(playing())
         val s = session ?: return
         val n = now
         val state = if (n == null) PlaybackState.STATE_NONE else if (paused) PlaybackState.STATE_PAUSED else if (controls.waiting) PlaybackState.STATE_BUFFERING else PlaybackState.STATE_PLAYING
         s.setPlaybackState(PlaybackState.Builder().setState(state, (place() * 1000).toLong(), if (state == PlaybackState.STATE_PLAYING) 1f else 0f)
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND or PlaybackState.ACTION_SKIP_TO_NEXT).build())
-        if (n != null) s.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, n.film.title).putString(MediaMetadata.METADATA_KEY_ARTIST, n.film.line).putLong(MediaMetadata.METADATA_KEY_DURATION, (n.plan.length * 1000).toLong()).build())
+        if (n != null) s.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, n.film.title).putString(MediaMetadata.METADATA_KEY_ARTIST, n.film.plain).putLong(MediaMetadata.METADATA_KEY_DURATION, (n.plan.length * 1000).toLong()).build())
     }
 
     // Some other way.
@@ -1017,7 +1118,10 @@ class PlayerActivity : Activity() {
         untouched++
         steps = "next"
         end()
-        opening(n.film.title, e.line)
+        val line = if (e.film) e.number else e.line
+        // Out of a whole library, it's something else altogether.
+        if (e.title.isNotEmpty() && mix?.wide == true && e.title != n.film.title) becomes(e.title, line, e.logo)
+        opening(e.title.ifEmpty { n.film.title }, line)
         val m = mix ?: return collect { counter.begin(e.id, n.person, null, n.proof).orEmpty() }
         collect {
             runCatching { counter.ask("/shuffles/${Uri.encode(m.id)}/advance", "POST", JSONObject().put("from_content_id", m.at), m.person, m.proof) }.onFailure { Log.w("Harbour", "Shuffle: ${it.message}") }
@@ -1223,8 +1327,8 @@ class PlayerActivity : Activity() {
             Choice("words", "Subtitles", chosen?.name ?: "Off"),
             if (n.film.sounds.size > 1) Choice("sound", "Sound", n.film.sounds.getOrNull(n.plan.sound)?.brief.orEmpty()) else null,
             if (n.film.versions.size > 1) Choice("version", "Version", n.film.versions.firstOrNull { it.file == n.film.file }?.label.orEmpty()) else null,
-            next?.let { Choice("next", "Next episode", it.name) },
-            if (n.film.series.isEmpty()) null else Choice("shuffle", "Shuffle", if (mix == null) "Off" else "On"),
+            next?.let { Choice("next", if (it.film) "Next film" else "Next episode", it.name.ifEmpty { it.number }) },
+            if (n.film.series.isEmpty() && mix == null) null else Choice("shuffle", "Shuffle", if (mix == null) "Off" else "On"),
             Choice("sleep", "Sleep timer", if (bedtime == 0L) "Off" else if (bedtime == LAST) "Last one" else "${(bedtime - SystemClock.elapsedRealtime() + 59_999) / 60_000} min left"),
             Choice("start", "From the beginning"))
         panel.show("menu", "", all, all.indexOfFirst { it.id == at }.coerceAtLeast(0))
@@ -1510,6 +1614,9 @@ class PlayerActivity : Activity() {
         const val ALONE = "alone"
         /** Where Immich's face matcher is. */
         private const val FACES = "faces"
+        /** What a phone calls this TV, if Silo lets them have a say. And what a phone sent, if that's why this has opened. */
+        const val PHONE = "phone"
+        const val CUE = "cue"
         /** Whether to say what people are known for, and not only what's here. */
         private const val KNOWN = "known"
         private const val WHEN = "You'll be told when it's here"

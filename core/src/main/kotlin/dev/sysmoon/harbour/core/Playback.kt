@@ -294,10 +294,11 @@ class Attempt(val id: String, private val installation: String, private val pers
     private var failures = 0
     private var order = 0L
 
-    /** [at] null carries on from wherever Silo last knew they were. */
-    fun start(file: String, at: Double?, sound: Int?): JSONObject = common().put("file_id", file).put("profile_id", person).put("playback_attempt_id", id).put("quality_preference", "auto")
+    /** [at] null carries on from wherever Silo last knew they were. With [exact] it's this very file or nothing. */
+    fun start(file: String, at: Double?, sound: Int?, exact: Boolean = false): JSONObject = common().put("file_id", file).put("profile_id", person).put("playback_attempt_id", id).put("quality_preference", "auto")
         .put("subtitle_fidelity_preference", "compatible").apply {
             if (at != null) put("start_position", at)
+            if (exact) put("allow_alternate_versions", false)
             if (sound != null) put("audio_track_id", "file:$file:audio:$sound").put("audio_track_index", sound)
         }
 

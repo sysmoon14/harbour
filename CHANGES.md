@@ -1,5 +1,30 @@
 # Changes
 
+## 0.22.0: Favourites, box sets and what's coming
+
+**Subtitles**
+
+- They only come on by themselves when the sound isn't in your language, or for the foreign parts of something that is. Before, choosing them once for a show brought them back for every episode, whatever it was in.
+- Your language is the one set for subtitles in Silo, or the TV's if there isn't one.
+- Subtitles you put on by hand still carry on to the next episode. For a show in your language, they're gone the next time you watch.
+- Foreign parts now come on without anything being set in Silo. Turn them off, and that show remembers.
+- Subtitles a file wrongly marks as foreign parts are left off.
+
+**Films & shows**
+
+- **Favourites** and **ratings**: the heart and the star on a title's page. Ratings are out of five stars, with halves.
+- **Your lists**, beside Collections in **Browse everything**, has your watchlist, favourites, ratings and everything you've watched.
+- **Not interested**, when you hold OK on a title, has Silo suggest less like it.
+- A film's page has the rest of its box set.
+- Episodes still to come are on a show's page, greyed out, with when they're on.
+- Series with names go by them.
+- **Shuffle** works on all your films, all your shows, or a collection. It's a button above the posters. Hold OK on a collection for it too.
+- The order that mixes up the posters is now called **Random order**.
+
+**Silo's phone app**
+
+- It can see what's playing on this TV, and play, pause, skip and stop it. It can move something here from the phone too.
+
 ## 0.21.1: The right time
 
 - The clock on the home screen and the screensaver could stay a minute behind for a whole minute. It doesn't any more.

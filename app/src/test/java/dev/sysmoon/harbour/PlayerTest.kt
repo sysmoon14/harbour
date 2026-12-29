@@ -160,6 +160,7 @@ class PlayerTest {
     /** What the film is in, and its other sound, and any more subtitles there are. */
     @Volatile private var tongue = "en"
     @Volatile private var second = "en"
+    @Volatile private var called = "Season 1"
     @Volatile private var more = ""
     @Volatile private var mode = "off"
     @Volatile private var slow = 0L
@@ -233,14 +234,90 @@ class PlayerTest {
             path == "/playback/s1" -> Answer(200, "{}")
             path == "/catalog/series/show/seasons/1/episodes" -> Answer(200, """{"items":[{"content_id":"e4","season_number":1,"episode_number":4,"title":"The One","files":[{}]},{"content_id":"e5","season_number":1,"episode_number":5,"title":"The Next One","still_url":"/api/v2/still/7.jpg?sig=1","files":[{}]}]}""")
             path == "/shuffles" || path == "/shuffles/mix-1/advance" || path == "/shuffles/mix-1" -> if (x.method == "DELETE") Answer(204, "") else { if (path.endsWith("advance")) drawn++
-                fun one(n: Int) = """{"content_id":"m$n","type":"episode","title":"${if (n == 2) "Anywhere" else "Somewhere $n"}","season_number":7,"episode_number":$n,"backdrop_url":"/api/v2/still/8.jpg?sig=1"}"""
+                fun one(n: Int) = if (anything && n == 2) """{"content_id":"m2","type":"movie","title":"The Lantern","year":2021,"backdrop_url":"/api/v2/still/8.jpg?sig=1","logo_url":"/api/v2/art/logo.png?sig=1"}""" else """{"content_id":"m$n","type":"episode","title":"${if (n == 2) "Anywhere" else "Somewhere $n"}","season_number":7,"episode_number":$n,"backdrop_url":"/api/v2/still/8.jpg?sig=1"}"""
                 Answer(200, """{"id":"mix-1","current":${one(drawn)},"next":${one(drawn + 1)}}""") }
-            path == "/catalog/series/show/seasons" -> Answer(200, """{"items":[{"season_number":1}]}""")
+            path == "/catalog/series/show/seasons" -> Answer(200, """{"items":[{"season_number":1,"title":"$called"}]}""")
             path.endsWith("/all.vtt") -> Answer(200, "WEBVTT\n\n" + (0 until 400).joinToString("\n\n") { "%02d:%02d.000 --> %02d:%02d.500\nLine $it".format(it / 20, it % 20 * 3, it / 20, it % 20 * 3 + 2) })
+            path.startsWith("/playback/remote/") -> phone(x)
             path.endsWith(".vtt") -> Answer(200, "WEBVTT\n\n00:00.000 --> 20:00.000\nHello there,\nit's snowing\n")
             path.startsWith("/subtitle-prefs/") || path.startsWith("/audio-prefs/") -> Answer(204, "")
             else -> Answer(404, "")
         }
+    }
+
+    /** A shuffle of a whole library has a film in it. */
+    @Volatile private var anything = false
+
+    // Silo's phone app, by way of the server: what it asks for, and what it's told.
+    private val orders = CopyOnWriteArrayList<String>()
+    private val replies = CopyOnWriteArrayList<JSONObject>()
+    @Volatile private var others = ""
+    @Volatile private var serverTime = 5_000_000L
+    private fun phone(x: Asked): Answer {
+        val o = JSONObject(x.body)
+        if (x.path.endsWith("/responses")) { replies += o; orders.removeIf { JSONObject(it).getString("id") == o.getString("command_id") } }
+        else { assertEquals("android_tv", o.getString("platform")); if (o.getInt("wait_ms") > 0) Thread.sleep(150) }
+        return Answer(200, """{"self_id":"tv","revision":${++revision},"server_ms":$serverTime,"devices":[$others],"groups":[],"operations":[],"commands":[${orders.joinToString(",")}]}""")
+    }
+    @Volatile private var revision = 0L
+    private fun order(id: String, action: String, more: String = "", session: String = "s1") { orders += """{"id":"$id","operation_id":"o-$id","operation_action":"$action","action":"$action","session_id":"$session","expires_at_ms":${serverTime + 15_000}$more}""" }
+    private fun result(id: String) = replies.firstOrNull { it.getString("command_id") == id }?.getString("result")
+    private fun reports() = said("/remote/sync").map { JSONObject(it.body) }
+    private fun phones() { Hub.prefs.edit().putStringSet("silo.can.p1", setOf("remote")).putLong("silo.can.p1.at", System.currentTimeMillis()).commit() }
+
+    @Test fun `a phone sees what's on, and has a say in it`() {
+        phones(); open(); assertFalse("not until there's something to see", reports().any { it.has("session_id") })
+        p.position = 61_000; p.picture(); until("on the phone") { reports().any { it.has("session_id") } }
+        reports().last { it.has("session_id") }.let { assertEquals(listOf("s1", "e4", "file:42:audio:0"), listOf("session_id", "content_id", "audio_track_id").map(it::getString)); assertFalse(it.getBoolean("paused")); assertTrue(it.getBoolean("subtitles_off")); assertEquals(61.0, it.getDouble("position"), 3.0) }
+        order("a", "pause"); until("paused") { result("a") == "applied" }; assertFalse(p.going); until("and it knows") { reports().last().optBoolean("paused") }
+        order("b", "seek", ""","position":600.0"""); until("somewhere else") { result("b") == "applied" }; assertEquals(600_000L, p.sought.last()); assertEquals(600.0, replies.last().getDouble("position"), 1.0); assertEquals("s1", replies.last().getString("session_id"))
+        order("c", "play"); until("going again") { result("c") == "applied" }; assertTrue(p.going)
+        order("d", "pause", session = "s0"); until("that's for something else") { result("d") == "failed" }; assertTrue(p.going)
+        order("e", "offer"); until("it's busy") { result("e") == "failed" }; assertEquals("once each", listOf("a", "b", "c", "d", "e"), replies.map { it.getString("command_id") }.distinct())
+        stopIt(); val n = reports().size; until("paused here, and seen there") { reports().drop(n).any { it.optBoolean("paused") } }
+        order("f", "stop"); until("stopped") { result("f") == "ended" }; assertTrue(a.isFinishing); assertEquals("Silo is replies where they'd got to, and only once", 1, said("/playback/s1", "DELETE").size); assertTrue(p.released)
+    }
+
+    @Test fun `a phone sends something to play`() {
+        phones(); val go = "0b9f1c52-7f0e-4d53-9f5c-0a7a6b1f2c3d"
+        val cue = dev.sysmoon.harbour.core.Cue("x", go, "e4", "42", 300.0, paused = false, sound = 1, words = 1)
+        orders += """{"id":"x","action":"start","operation_action":"move","content_id":"e4","file_id":"42","playback_attempt_id":"$go","position":300.0,"expires_at_ms":${serverTime + 90_000}}"""
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Hub.silo.profile!!, false, cue = cue)).setup()
+        until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }
+        JSONObject(said("/playback/start").single().body).let { assertEquals(go, it.getString("playback_attempt_id")); assertEquals(300.0, it.getDouble("start_position"), 0.0); assertFalse(it.getBoolean("allow_alternate_versions")); assertEquals(1, it.getInt("audio_track_index")); assertEquals("42", it.getString("file_id")) }
+        rest(); assertNull("not until it's on the screen", result("x"))
+        p.picture(); until("it's on") { result("x") == "started" }; assertEquals("s1", replies.single().getString("session_id")); assertEquals("with the subtitles they had", "French", note("words")); assertEquals("not for the rest of the show", 0, said("/subtitle-prefs/show").size)
+    }
+
+    @Test fun `what a phone sends may not play`() {
+        phones(); refuse = true
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Hub.silo.profile!!, false, cue = dev.sysmoon.harbour.core.Cue("x", "0b9f1c52-7f0e-4d53-9f5c-0a7a6b1f2c3d", "e4", "42", 0.0, paused = false))).setup()
+        until("so it can go on where it was") { result("x") == "failed" }; until("home") { a.isFinishing }
+    }
+
+    @Test fun `playing along with another screen, it's put right if it starts too far off`() {
+        phones(); others = """{"id":"phone","group_id":"g","leader":true,"position":330.0,"paused":false},{"id":"tv","group_id":"g","leader":false}"""
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card, Hub.silo.profile!!, false, cue = dev.sysmoon.harbour.core.Cue("x", "0b9f1c52-7f0e-4d53-9f5c-0a7a6b1f2c3d", "e4", "42", 300.0, paused = false, joins = true))).setup()
+        until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }; assertEquals("a little ahead, as the other goes on meanwhile", 302.5, JSONObject(said("/playback/start").single().body).getDouble("start_position"), 0.0)
+        p.position = 302_500; p.picture(); until("beside it") { p.sought.any { it > 325_000 } }
+    }
+
+    @Test fun `with a Silo that has no phones, nothing is asked of it`() { watching(); rest(2_000); assertEquals(0, said("/remote/sync").size) }
+
+    @Test fun `a shuffle of everything goes from a show to a film`() {
+        anything = true
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(Card("mix:1", CardKind.TITLE, "Films", "Silo"), Hub.silo.profile!!, false, mix = Mix("library", "1"))).setup()
+        until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }; assertEquals("library", JSONObject(said("/shuffles", "POST").single().body).getJSONObject("scope").getString("kind"))
+        assertEquals("what it turned out to be", "Some Show", find(Curtain::class.java)!!.title); p.picture(); until("what's next") { said("/shuffles/mix-1", "GET").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1))
+        key(down); while (panel.picked!!.id != "next") key(down); assertEquals("Next film" to "The Lantern", panel.picked!!.let { it.label to it.note }); key(back)
+        p.position = 1_410_000; until("offered") { looper.idleFor(Duration.ofMillis(300)); controls.next != null }; assertEquals("The Lantern" to "2021", controls.next!!.let { it.name to it.number }); shot("player-next-film")
+        p.position = 1_500_000; p.become(Player.STATE_ENDED); until("the film") { players.size == 2 && p.played.isNotEmpty() }
+        assertEquals("The Lantern", find(Curtain::class.java)!!.title); until("in its own lettering") { find(Curtain::class.java)!!.logo != null }
+    }
+
+    @Test fun `a series with a name goes by it`() {
+        called = "The Long Winter"; watching(); assertEquals("The Long Winter, episode 4 \u00b7 The One", controls.line)
+        until("what's next") { said("/episodes").isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1)); p.position = 1_410_000; until("offered") { looper.idleFor(Duration.ofMillis(300)); controls.next != null }; assertEquals("The Long Winter, episode 5", controls.next!!.number)
     }
 
     // TMDB, which knows what everyone has been in.
@@ -651,7 +728,7 @@ class PlayerTest {
     }
 
     @Test fun `subtitles for a language they don't understand are there from the start, and what they choose is remembered`() {
-        tongue = "ja"; watching()
+        tongue = "ja"; mode = "auto"; watching()
         until("fetched") { said("0.vtt").isNotEmpty() }; assertEquals("English", note("words"))
         rest(); assertEquals("choosing isn't what happened, so nothing is remembered", 0, said("/subtitle-prefs/show").size)
         key(down); choose("words"); choose("file:42:subtitle:1"); until("remembered for the show") { said("/subtitle-prefs/show", "PUT").size == 1 }
@@ -669,7 +746,7 @@ class PlayerTest {
     }
 
     @Test fun `with the sound in another language subtitles come on, and go again`() {
-        second = "ja"; watching(); assertEquals("Off", note("words"))
+        second = "ja"; mode = "auto"; watching(); assertEquals("Off", note("words"))
         key(down); choose("sound"); choose("1"); until("Japanese") { p.played.size == 2 }; until("so it needs them") { said("0.vtt").size == 1 }; p.picture(); assertEquals("English", note("words"))
         key(down); choose("sound"); choose("0"); until("English") { p.played.size == 3 }; p.picture(); assertEquals("Off", note("words")); assertEquals("nobody chose any", 0, said("/subtitle-prefs/show").size)
         refuse = true; key(down); choose("sound"); choose("1"); until("it can't") { said("/replan").size == 3 }; rest(); assertEquals("so nothing changes", "Off", note("words"))

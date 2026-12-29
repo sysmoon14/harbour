@@ -55,6 +55,10 @@ class LibraryScreensTest {
     private val wrong = CopyOnWriteArrayList<String>()
     private lateinit var web: StandIn
     @Volatile private var gone = false
+    /** A newer Silo, and one with two libraries of films. */
+    @Volatile private var able = false
+    @Volatile private var two = false
+    private fun newer() { able = true; for (k in listOf("ana", "kit")) Hub.prefs.edit().remove("silo.can.$k.at").commit(); Hub.silo.freshen(); until("what it can do") { Hub.silo.can("shuffle library") } }
 
     private val genres = listOf("Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "Horror", "Mystery", "Romance", "Science Fiction", "Thriller")
     private val names = listOf("Paddington", "Quiet Hours", "River Road", "The Lighthouse Keeper", "Small Hours", "Harbour Lights", "North", "Winter Garden", "A Long Way Down", "Open Water", "The Third Bell", "Marlow", "Evening Class", "Kite", "Under Glass", "Bright Side", "Zero Hour", "Foxglove", "The Understudy", "Lantern Street", "Iron Coast", "Jubilee", "Yellow Room", "Copper Beech", "Tall Ships")
@@ -91,6 +95,7 @@ class LibraryScreensTest {
     private fun some(o: JSONObject): List<JSONObject> {
         val all = when (o.optString("source", "query")) {
             "library_collection", "user_collection" -> boxes.getValue(o.getString("collection_id"))
+            "favorites" -> films.drop(10).take(7); "watchlist" -> films.drop(30).take(3) + shows.take(1); "history" -> films.take(20)
             "section" -> { check(o.getString("scope") == "home" && !o.has("groups") && !o.has("sort") && !o.has("type")) { "a row takes nothing but which it is" }; films }
             else -> if (o.getString("type") == "movie") films else shows
         }
@@ -120,7 +125,13 @@ class LibraryScreensTest {
                 JSONObject().put("id", "cw").put("section_type", "continue_watching").put("title", "Continue Watching").put("total_count", 1).put("items", JSONArray(listOf(JSONObject(films[3].toString()).put("position_seconds", 600).put("duration_seconds", 5400)))),
                 JSONObject().put("id", "new").put("section_type", "recently_added").put("title", "New films").put("total_count", 62).put("items", JSONArray(films.takeLast(9).reversed())),
                 JSONObject().put("id", "crime").put("section_type", "custom_filter").put("title", "Crime").put("total_count", 3).put("items", JSONArray(films.filter { "Crime" in it.getJSONArray("genres").words() }.take(3)))))).toString())
-            path == "/user/libraries" -> Answer(200, """{"items":[{"id":"1","name":"Films","type":"movies"},{"id":"2","name":"Books","type":"ebooks"}]}""")
+            path == "/user/libraries" -> Answer(200, """{"items":[{"id":"1","name":"Films","type":"movies"},{"id":"2","name":"Books","type":"ebooks"}${if (two) """,{"id":"3","name":"Documentaries","type":"movies"}""" else ""}]}""")
+            path == "/ratings" -> Answer(200, if ("cursor" in q) """{"items":[{"item_id":"movie:9","rating":3,"rated_at":"x"}],"page":{"has_more":false}}""" else """{"items":[{"item_id":"movie:4","rating":9,"rated_at":"x"},{"item_id":"gone","rating":2,"rated_at":"x"},{"item_id":"series:2","rating":10,"rated_at":"x"}],"page":{"has_more":true,"next_cursor":"n"}}""")
+            path == "/catalog/items/batch" -> Answer(200, JSONObject().put("items", JSONArray(JSONObject(a.body).getJSONArray("ids").words().mapNotNull { id -> (films + shows).firstOrNull { it.getString("content_id") == id } })).put("missing_ids", JSONArray()).toString())
+            path == "/capabilities/ratings" && able || path == "/capabilities/not-interested" && able -> Answer(200, """{"allowed":true,"state":"available","revision":"1"}""")
+            path == "/shuffles/capabilities" && able -> Answer(200, """{"allowed":true,"state":"available","revision":"1","scope_kinds":["library","series","season","library_collection","user_collection"]}""")
+            path == "/shuffles" -> Answer(201, """{"id":"mix-1","current":{"content_id":"movie:3","type":"movie","title":"A"},"next":{"content_id":"movie:4","type":"movie","title":"B"}}""")
+            path.startsWith("/favorites/") -> Answer(204, "")
             path == "/collections" -> Answer(200, """{"groups":[],"items":[{"id":"u1","name":"Rainy days","item_count":14,"poster_url":"/poster/5.png"}]}""")
             path == "/library/1/collections" -> Answer(200, JSONObject().put("library_id", "1").put("collections", JSONArray(listOf(group("c1", "Heists").put("backdrop_url", "/wide/2.png"), group("c2", "Short ones")))).put("groups", JSONArray(listOf(JSONObject().put("id", "g").put("name", "Seasonal").put("kind", "admin").put("collections", JSONArray(listOf(group("c1", "Heists")))))))
                 .put("ungrouped", JSONObject().put("collections", JSONArray(listOf(group("c2", "Short ones"))))).toString())
@@ -279,6 +290,34 @@ class LibraryScreensTest {
         go(right, right, right); go(ok); until("all of them") { aisle.source.wing == Wing.COLLECTIONS && aisle.total == 3 }; go(back); assertFalse(page.open)
         go(up); repeat(12) { go(right) }; go(ok); until("the whole row") { aisle.total == 62 }; assertEquals("New films", aisle.source.title); assertTrue(aisle.chips.isEmpty())
         repeat(7) { go(down) }; until("further down, too") { page.picked != null }; shot("lib-row"); go(back, back); assertFalse(page.open)
+    }
+
+    @Test fun `their own lists, some of each and all of one`() {
+        newer(); start {
+            go(left, ok, up, up, right, right, right); until("their lists") { aisle.source.wing == Wing.LISTS && aisle.total > 0 }
+            assertEquals(listOf("Watchlist", "Favourites", "Rated", "Watched"), aisle.names); assertEquals(listOf(4, 5, 3, 5), aisle.racks.groups); shot("lib-lists")
+            go(down); assertEquals("in line with the heading", 0, aisle.racks.group(aisle.spot.at)); go(down); press(right) { page.picked?.title == "See all" }; go(ok); until("all their favourites") { aisle.total == 7 && aisle.source.title == "Favourites" }; shot("lib-favourites"); assertTrue(Sieve.GENRE in aisle.chips)
+            go(back); at(Part.CARD, 8)
+            press(down) { aisle.racks.group(aisle.spot.at) == 2 }; press(left) { aisle.racks.column(aisle.spot.at) == 0 }; assertTrue(page.picked!!.meta, page.picked!!.meta.startsWith("4\u00bd stars")); shot("lib-rated")
+            press(down) { aisle.racks.group(aisle.spot.at) == 3 }; press(right) { page.picked?.title == "See all" }; go(ok); until("all they've watched") { aisle.total == 20 }; shot("lib-watched")
+        }
+    }
+
+    @Test fun `shuffling a whole library, and a collection`() {
+        newer(); start { c ->
+            fun mixed() = asked.filter { it.path == "/api/v2/shuffles" && it.method == "POST" }.map { JSONObject(it.body).getJSONObject("scope").let { s -> s.getString("kind") + " " + s.getString("id") } }
+            fun played() = generateSequence { shadowOf(home).nextStartedActivity }.any { it.component!!.className == dev.sysmoon.harbour.play.PlayerActivity::class.java.name }
+            go(left, ok); until("films") { aisle.total == 62 }; go(up); press(right) { aisle.spot.at == Sieve.SHUFFLE.ordinal }; shot("lib-shuffle"); go(ok); until("the one library") { played() }; until("asked for") { mixed() == listOf("library 1") }
+            c.pause().resume(); looper.idleFor(Duration.ofSeconds(1)); two = true; go(ok); val chooser = seek(home.window.decorView, dev.sysmoon.harbour.ui.Chooser::class.java)!!; until("which") { chooser.open }; assertEquals("Films", chooser.picked!!.label); shot("lib-shuffle-which"); go(down, ok); until("that one") { played() }; until("asked for that") { mixed().last() == "library 3" }
+            c.pause().resume(); looper.idleFor(Duration.ofSeconds(1)); go(up); press(right) { aisle.source.wing == Wing.COLLECTIONS }; until("collections") { aisle.total == 3 }; go(down); key(ok, holdMs = 700); looper.idleFor(Duration.ofMillis(300)); assertEquals("collection", chooser.kind); assertEquals("mix", chooser.picked!!.id); shot("lib-hold-collection"); go(ok); until("a collection") { played() }; until("asked for it") { mixed().last() == "user_collection u1" }
+        }
+    }
+
+    @Test fun `a child can shuffle a collection by holding OK`() {
+        newer(); Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.LIBRARY].size == 2 && Hub.silo.can("shuffle user_collection") }
+        val card = dev.sysmoon.harbour.core.Card("silo:collection:u1", CardKind.COLLECTION, "Rainy days", "Silo", "14 titles", target = "source=user_collection&collection_id=u1")
+        start { HomeActivity::class.java.getDeclaredMethod("aboutCollection", card.javaClass).apply { isAccessible = true }.invoke(home, card); val chooser = seek(home.window.decorView, dev.sysmoon.harbour.ui.Chooser::class.java)!!; assertTrue(chooser.open); shot("child-hold-collection"); go(ok); until("asked for") { asked.any { it.path == "/api/v2/shuffles" } } }
+        Hub.silo.choose("ana")
     }
 
     @Test fun `Silo not answering says so, and can be asked again`() = start {

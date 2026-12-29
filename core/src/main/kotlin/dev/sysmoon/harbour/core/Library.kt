@@ -541,9 +541,10 @@ class Library(private val stock: Stock, private val changed: () -> Unit) {
         val card = aisle?.act() ?: return null
         Lists.of(card.target)?.takeIf { card.id.startsWith(MORE) }?.let { enter(Source.list(it)); return null }
         if (card.kind != CardKind.COLLECTION) return card
-        enter(Source.inside(card))
+        inside(card)
         return null
     }
+    fun inside(collection: Card) = enter(Source.inside(collection))
 
     /** False when it's the library itself to leave. */
     fun back(): Boolean {
@@ -614,6 +615,15 @@ object SiloLibrary {
 
     /** The libraries that have films or shows in, by id. */
     fun libraries(o: JSONObject): List<Pair<String, String>> = (o.optJSONArray("items") ?: JSONArray()).objects().filter { it.optString("type") in setOf("movies", "series", "mixed") }.map { it.getString("id") to it.optString("name") }
+
+    /** Those with only what's under one heading in, as shuffling one plays anything there is in it. A mixed one will do if there's nothing better. */
+    fun libraries(o: JSONObject, wing: Wing): List<Pair<String, String>> = (o.optJSONArray("items") ?: JSONArray()).objects().let { all ->
+        fun of(type: String) = all.filter { it.optString("type") == type }.map { it.getString("id") to it.optString("name") }
+        of(if (wing == Wing.FILMS) "movies" else "series").ifEmpty { of("mixed") }
+    }
+
+    /** The ones asked for by [ids], each in its place, with a gap for any that's gone. */
+    fun batch(o: JSONObject, ids: List<String>, base: String): List<Card?> = titles(o, base).cards.filterNotNull().associateBy { it.silo?.id }.let { all -> ids.map { all[it] } }
 
     /**
      * Every collection there is, once each, in the groups Silo has them in. Someone's own come first. Those in no group are
