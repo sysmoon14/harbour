@@ -4,11 +4,13 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import dev.sysmoon.harbour.core.Adb
 import dev.sysmoon.harbour.core.Asking
 import dev.sysmoon.harbour.core.GameList
 import dev.sysmoon.harbour.core.Philips
 import dev.sysmoon.harbour.core.TvLook
 import dev.sysmoon.harbour.core.TvPicture
+import java.io.IOException
 
 /**
  * The TV's own game mode, for as long as a game is on. Android lets a game ask for it, but a Philips TV doesn't listen, and a
@@ -52,7 +54,18 @@ class TvMode(private val context: Context, private val den: Den = Den(context)) 
         settle(false)
     }
     /** The TV asks whoever is there, who has a minute to say yes. */
-    fun allow() { Dial.shell(den.adb(), "true", 60_000); den.listed = true; load(); list(false) }
+    fun allow() {
+        Dial.shell(den.adb(), "true", 60_000)
+        if (!remembered()) throw IOException(FORGOT)
+        den.listed = true
+        load()
+        list(false)
+    }
+    /** Whether it's let in without asking, which is how it has to be with a game. A TV takes a moment to write down that it's always all right. */
+    private fun remembered(): Boolean {
+        repeat(6) { if (it > 0) Thread.sleep(400L * pace); try { Dial.shell(den.adb(), "true", 0); return true } catch (_: Adb.NotAllowed) { } }
+        return false
+    }
 
     fun off() {
         if (den.listed) list(false)
@@ -109,7 +122,11 @@ class TvMode(private val context: Context, private val den: Den = Den(context)) 
             val now = list()
             val next = GameList.with(now, context.packageName, on)
             if (next != now) Dial.shell(den.adb(), checkNotNull(GameList.command(next)), 0)
-        }.onFailure(::log)
+        }.onFailure {
+            log(it)
+            // It's no use saying it's on.
+            if (it is Adb.NotAllowed) { den.listed = false; load() }
+        }
     }
 
     private fun log(e: Throwable) { Log.w("Harbour", "TV's game mode: ${e.message ?: e}") }
@@ -119,6 +136,8 @@ class TvMode(private val context: Context, private val den: Den = Den(context)) 
         private val PLAIN = listOf(0L, 700L, 2_000L)
         /** Nought in a test. */
         var pace = 1
+        /** Somebody said yes, but only for now. */
+        const val FORGOT = "The TV didn't remember it"
         /** Nobody waits for the TV longer than this. */
         const val WORTH = 700L
     }

@@ -27,6 +27,11 @@
 - Game cards are now the shape of Steam's picture, so it fills the card. Before, there was a blurred strip above and below it.
 - A game that's being played says so in the corner of its card, not on a bar across the picture.
 
+**Games**
+
+- On an NVIDIA Shield, the TV stayed in game mode after a game, because the Shield turned Harbour away each time. It now goes back to normal.
+- If you'd turned on **TV's game mode** on a Shield, turn it on once more after updating, and tick **Always allow**. If the box wasn't ticked, Harbour now says so.
+
 **Silo's phone app**
 
 - It can see what's playing on this TV, and play, pause, skip and stop it. It can move something here from the phone too.

@@ -440,7 +440,8 @@ class DetailsTest {
         key(back, back, back); rest(); assertFalse(page.open)
     }
 
-    private fun able(vararg what: String) { newer = true; for (who in listOf("dad", "nell")) Hub.prefs.edit().putStringSet("silo.can.$who", what.toSet()).putLong("silo.can.$who.at", System.currentTimeMillis()).commit() }
+    /** Signing in asks Silo what it can do, and an answer that came after this would undo it. */
+    private fun able(vararg what: String) { until("Silo has said what it can do") { Hub.prefs.contains("silo.can.${Hub.silo.profile?.id}.at") }; newer = true; for (who in listOf("dad", "nell")) Hub.prefs.edit().putStringSet("silo.can.$who", what.toSet()).putLong("silo.can.$who.at", System.currentTimeMillis()).commit() }
 
     @Test fun `a favourite, and so many stars`() {
         able("ratings", "not-interested"); filmPage()

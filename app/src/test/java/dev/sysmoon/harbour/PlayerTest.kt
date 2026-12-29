@@ -263,7 +263,8 @@ class PlayerTest {
     private fun order(id: String, action: String, more: String = "", session: String = "s1") { orders += """{"id":"$id","operation_id":"o-$id","operation_action":"$action","action":"$action","session_id":"$session","expires_at_ms":${serverTime + 15_000}$more}""" }
     private fun result(id: String) = replies.firstOrNull { it.getString("command_id") == id }?.getString("result")
     private fun reports() = said("/remote/sync").map { JSONObject(it.body) }
-    private fun phones() { Hub.prefs.edit().putStringSet("silo.can.p1", setOf("remote")).putLong("silo.can.p1.at", System.currentTimeMillis()).commit() }
+    /** Signing in asks Silo what it can do, and an answer that came after this would undo it. */
+    private fun phones() { until("Silo has said what it can do") { Hub.prefs.contains("silo.can.p1.at") }; Hub.prefs.edit().putStringSet("silo.can.p1", setOf("remote")).putLong("silo.can.p1.at", System.currentTimeMillis()).commit() }
 
     @Test fun `a phone sees what's on, and has a say in it`() {
         phones(); open(); assertFalse("not until there's something to see", reports().any { it.has("session_id") })
