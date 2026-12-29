@@ -51,7 +51,7 @@ Harbour asks each time you come home from another app, wake the TV or end the re
 
 Every row and search is asked for as that person, so Silo decides what they may see and Harbour shows nothing else. Changing person changes the rows at once, and one person's rows are never shown to another.
 
-A profile marked as a child's in Silo gets a child's screen: the same layout, with big round lettering and white-framed cards. Behind everything but a film or show is a drawn landscape. It says what's left of a film in whole words and shows the OK button rather than describing it.
+A profile marked as a child's in Silo gets a child's screen: the same layout, with big round lettering and white-framed cards. Behind everything but a film or show is a drawn landscape. It says what's left of a film in whole words.
 
 ### A child's profile
 

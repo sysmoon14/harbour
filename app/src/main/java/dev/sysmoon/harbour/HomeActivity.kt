@@ -1642,7 +1642,7 @@ class HomeActivity : Activity() {
         val lift = if (row?.title.isNullOrEmpty()) 0f else -52f * resources.displayMetrics.widthPixels / 1920f
         if (lift != raised) { raised = lift; for (v in arrayOf(headline, tabs)) v.animate().translationY(lift).setStartDelay(0).setDuration(170).setInterpolator(EASE) }
         val card = cards.getOrNull(nav.card) ?: empty(nav.tab)
-        headline.show(if (moving) card.copy(hint = "[Left][Right] Move   [OK] Done") else if (Live.on && !Kit.young) LiveCards.onAir(card) else card)
+        headline.show(if (moving) card.copy(hint = "[Left][Right] Move   [OK] Done") else if (Live.on && !Kit.young) LiveCards.onAir(card) else card, told = moving || card.id == "none")
         director.about(card, cards.drop((nav.card - 1).coerceAtLeast(0)))
         // The neighbours' lettering and the next row's pictures, so they are there before you are.
         for (i in nav.card - 2..nav.card + 3) cards.getOrNull(i)?.let(Hub.art::lettering)

@@ -21,6 +21,12 @@
 - **Shuffle** works on all your films, all your shows, or a collection. It's a button above the posters. Hold OK on a collection for it too.
 - The order that mixes up the posters is now called **Random order**.
 
+**The home screen**
+
+- It no longer says what pressing or holding OK does. Everything still works the same, and the rest of Harbour still says.
+- Game cards are now the shape of Steam's picture, so it fills the card. Before, there was a blurred strip above and below it.
+- A game that's being played says so in the corner of its card, not on a bar across the picture.
+
 **Silo's phone app**
 
 - It can see what's playing on this TV, and play, pause, skip and stop it. It can move something here from the phone too.

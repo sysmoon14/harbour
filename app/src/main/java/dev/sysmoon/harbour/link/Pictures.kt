@@ -8,7 +8,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
-import android.graphics.ComposeShader
 import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -40,6 +39,7 @@ import dev.sysmoon.harbour.ui.Scrim
 import dev.sysmoon.harbour.ui.Shade
 import dev.sysmoon.harbour.ui.Pictures
 import dev.sysmoon.harbour.ui.CardArt
+import dev.sysmoon.harbour.ui.CardShape
 import dev.sysmoon.harbour.ui.Posters
 import org.json.JSONObject
 import java.io.File
@@ -77,7 +77,7 @@ class Art(context: Context) : Pictures {
             }
             CardKind.MATCH -> once(card.picture) { Drawn(versus(card), named = true) }
             // Without a picture its name on a plain card does very well.
-            CardKind.GAME -> if (card.art.isEmpty()) null else if ("/wide/" in card.art || card.logo.isEmpty()) once(card.copy(logo = "").picture) { game(card) } else once(card.picture, keep = { it.named }) { title(card) }
+            CardKind.GAME -> if (card.art.isEmpty()) null else if ("/wide/" in card.art || card.logo.isEmpty()) once("$GAME " + card.copy(logo = "").picture) { game(card) } else once("$GAME " + card.picture, keep = { it.named }) { title(card, GAME_W) }
             // Lettering that wouldn't come this time may come the next, so without it a card isn't finished.
             else -> once(card.picture, keep = { it.named || card.logo.isEmpty() }) { title(card) }
         }
@@ -214,77 +214,40 @@ class Art(context: Context) : Pictures {
     private fun save(url: String) = save(url.substringBefore('?'), url)
 
     /** The still, with the title's own lettering on it when Silo has some. */
-    private fun title(card: Card): Drawn? {
+    private fun title(card: Card, wide: Int = W): Drawn? {
         val still = if (card.art.isEmpty()) null else save(card.art)
         // What isn't here yet says how it's going where the name would be, so its card writes both.
-        if (still != null && tall(still)) return Drawn(poster(card, still, card.kind != CardKind.WISH), named = card.kind != CardKind.WISH)
+        if (still != null && tall(still)) return Drawn(poster(card, still, card.kind != CardKind.WISH, wide), named = card.kind != CardKind.WISH)
         val words = if (card.logo.isEmpty()) null else runCatching { logo(card.logo, CARD_LOGO_W, CARD_LOGO_H, hardware = false) }.getOrNull()
-        if (words == null) return still?.let { Drawn(decode(it, W, H), named = false) }
-        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        if (words == null) return still?.let { Drawn(decode(it, wide, H), named = false) }
+        val out = Bitmap.createBitmap(wide, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        if (still != null) c.drawBitmap(decode(still, W, H, hardware = false), 0f, 0f, null) else c.drawColor(card.colour)
-        c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, H * .3f, 0f, H.toFloat(), 0x0004080F, 0xEB04080F.toInt(), Shader.TileMode.CLAMP) })
-        if (still != null) c.drawBitmap(words, 20f, H - 26f - words.height, null) else c.drawBitmap(words, (W - words.width) / 2f, (H - words.height) / 2f, null)
+        if (still != null) c.drawBitmap(decode(still, wide, H, hardware = false), 0f, 0f, null) else c.drawColor(card.colour)
+        c.drawRect(0f, 0f, wide.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, H * .3f, 0f, H.toFloat(), 0x0004080F, 0xEB04080F.toInt(), Shader.TileMode.CLAMP) })
+        if (still != null) c.drawBitmap(words, 20f, H - 26f - words.height, null) else c.drawBitmap(words, (wide - words.width) / 2f, (H - words.height) / 2f, null)
         return Drawn(fast(out), named = true)
     }
 
-    /** One from Steam to go on a card has the name on it and is a little too wide, so it's shown whole over a soft copy of itself. */
+    /** Steam's wide one has the name on it, and is the same shape as the card. */
     private fun game(card: Card): Drawn {
         val file = save(card.art)
-        if (tall(file)) return Drawn(poster(card, file, named = true), named = true)
-        if ("/wide/" !in card.art) return Drawn(decode(file, W, H), named = false)
-        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeFile(file.path, this) }
-        val high = (W.toFloat() * size.outHeight / size.outWidth).toInt().coerceIn(1, H)
-        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
-        val c = Canvas(out)
-        val whole = decode(file, W, high, hardware = false)
-        c.drawBitmap(onward(whole), null, RectF(0f, 0f, W.toFloat(), H.toFloat()), SMOOTH)
-        // It comes up out of them over its last few lines, so there's no line where they meet.
-        val top = (H - high) / 2f
-        val soft = Paint(Paint.FILTER_BITMAP_FLAG)
-        val picture = BitmapShader(whole, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        soft.shader = if (top < 1f) picture else ComposeShader(picture, LinearGradient(0f, 0f, 0f, high.toFloat(), intArrayOf(0, -1, -1, 0), floatArrayOf(0f, SOFT, 1f - SOFT, 1f), Shader.TileMode.CLAMP), PorterDuff.Mode.DST_IN)
-        c.translate(0f, top)
-        c.drawRect(0f, 0f, W.toFloat(), high.toFloat(), soft)
-        return Drawn(fast(out), named = true)
-    }
-
-    /** [wide] isn't as tall as a card, and cutting its ends off could cut its name. So its own edges go on above and below it, turned over and softened. */
-    private fun onward(wide: Bitmap): Bitmap {
-        val w = W / 4
-        val h = H / 4
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(out)
-        val high = wide.height / 4f
-        val top = (h - high) / 2f
-        val to = RectF(0f, 0f, w.toFloat(), high)
-        for (n in -1..1) {
-            val was = c.save()
-            c.translate(0f, top + n * high)
-            if (n != 0) c.scale(1f, -1f, 0f, high / 2f)
-            c.drawBitmap(wide, null, to, SMOOTH)
-            c.restoreToCount(was)
-        }
-        val pixels = IntArray(w * h)
-        out.getPixels(pixels, 0, w, 0, 0, w, h)
-        Blur.soften(pixels, w, h, 2, .8f)
-        out.setPixels(pixels, 0, w, 0, 0, w, h)
-        return out
+        if (tall(file)) return Drawn(poster(card, file, named = true, GAME_W), named = true)
+        return Drawn(decode(file, GAME_W, H), named = "/wide/" in card.art)
     }
 
     private fun tall(file: File) = BitmapFactory.Options().apply { inJustDecodeBounds = true }.let { BitmapFactory.decodeFile(file.path, it); it.outHeight > it.outWidth }
 
     /** Only a poster to go on: shown whole at one end, over a soft copy of itself, with the name beside it. */
-    private fun poster(card: Card, file: File, named: Boolean): Bitmap {
+    private fun poster(card: Card, file: File, named: Boolean, across: Int): Bitmap {
         val soft = soft(file, .5f)
-        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(across, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        c.drawBitmap(soft, null, RectF(0f, 0f, W.toFloat(), H.toFloat()), SMOOTH)
+        c.drawBitmap(soft, null, RectF(0f, 0f, across.toFloat(), H.toFloat()), SMOOTH)
         val wide = H * 2 / 3
-        c.drawBitmap(decode(file, wide, H, hardware = false), (W - wide).toFloat(), 0f, null)
+        c.drawBitmap(decode(file, wide, H, hardware = false), (across - wide).toFloat(), 0f, null)
         if (!named) return fast(out)
         val words = Kit.print(31f, Kit.TEXT)
-        val room = W - wide - 40f
+        val room = across - wide - 40f
         val lines = ArrayList<String>()
         for (w in card.title.split(' ')) {
             val next = if (lines.isEmpty()) w else lines.last() + " " + w
@@ -413,6 +376,9 @@ class Art(context: Context) : Pictures {
         /** The highlighted card is drawn 6% larger, so decode for that. */
         val W = (CardArt.W * 1.06f).toInt()
         val H = (CardArt.H * 1.06f).toInt()
+        val GAME_W = (CardShape.WIDE.w * 1.06f).toInt()
+        /** The same as [MAKE], for games alone. */
+        private const val GAME = "game 2"
         val POSTER_W = (Posters.W * 1.06f).toInt()
         val POSTER_H = (Posters.H * 1.06f).toInt()
         /** How many are kept on disk. They are small: this is about a dozen megabytes. */
@@ -425,7 +391,6 @@ class Art(context: Context) : Pictures {
         const val CREST = 112
         const val LOGO_H = 180
         /** How much of a wide picture is given over to blending it in, at the top and again at the bottom. */
-        private const val SOFT = .06f
         private const val CARD_LOGO_W = 200
         private const val CARD_LOGO_H = 72
         private const val BADGE_W = 220

@@ -144,6 +144,8 @@ internal class FakeSteam(private val pc: FakePc) : SteamHost {
             p.shader = android.graphics.LinearGradient(0f, 0f, w * .4f, h.toFloat(), android.graphics.Color.HSVToColor(floatArrayOf(hue, .7f, .75f)), android.graphics.Color.HSVToColor(floatArrayOf((hue + 50) % 360, .8f, .25f)), android.graphics.Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p); p.shader = null; p.color = 0x55FFFFFF; c.drawCircle(w * .7f, h * .35f, h * .22f, p)
             if (kind != "hero") { p.color = -1; p.textSize = h * .11f; c.drawText(kind, w * .08f, h * .9f, p) }
+            // Its edges, to see whether any of it has been cut off.
+            if (kind == "wide") { p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 8f; c.drawRect(14f, 14f, w - 14f, h - 14f, p) }
         }
         return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
@@ -417,6 +419,30 @@ class GamesTest : GamesCase() {
         shot("games-library-opening")
         // It's all still there with the PC asleep and Harbour started again.
         assertEquals(25, dev.sysmoon.harbour.core.Game.all(den.games, den.library, den.played).size)
+    }
+
+    @Test fun `a game's card is the shape of its picture, wherever it is`() {
+        shelf(); pc.running = 7; steam.taken = mapOf("1001" to "Alex"); home()
+        until("one's running") { Hub.cards(Hub.GAMES).any { it.now == "Playing now" } }
+        toGames(); land("its pictures"); until("its card") { Hub.shelves[Hub.GAMES].flatMap { it.cards }.filter { "/wide/" in it.art }.all { Hub.art.card(it) != null } }
+        val made = Hub.art.card(Hub.games.all.first { it.title == "Dota 2" })!!
+        assertTrue("it has its name on it", made.named)
+        assertEquals("all of it is there", 920f / 430f, made.bitmap.width / made.bitmap.height.toFloat(), .02f)
+        looper.idleFor(Duration.ofSeconds(1)); shot("games-shape")
+        // Along to the end of a long row, where the highlighted one is always whole.
+        key(down); repeat(9) { key(right) }; looper.idleFor(Duration.ofSeconds(1)); shot("games-shape-end")
+        val games = Hub.games.all.toList()
+        val browse = find(dev.sysmoon.harbour.ui.Browse::class.java)
+        browse.search(false); browse.type("a"); browse.show(games.take(3), "9 results", under = listOf("Your games" to games.drop(3).take(6), "Apps" to Hub.cards(Hub.APPS).take(3)))
+        until("all of those") { games.take(9).all { it.art.isEmpty() || Hub.art.card(it) != null } }
+        browse.move(dev.sysmoon.harbour.core.Dir.RIGHT); repeat(6) { browse.move(dev.sysmoon.harbour.core.Dir.RIGHT) }
+        looper.idleFor(Duration.ofSeconds(1)); shot("games-search")
+        browse.close()
+        try {
+            dev.sysmoon.harbour.ui.Kit.dress(true)
+            val rail = find(dev.sysmoon.harbour.ui.Rail::class.java)
+            rail.dress(); looper.idleFor(Duration.ofSeconds(1)); shot("games-shape-child")
+        } finally { dev.sysmoon.harbour.ui.Kit.dress(false) }
     }
 
     @Test fun `the collections made in Steam are there too, and a big one has a page`() {

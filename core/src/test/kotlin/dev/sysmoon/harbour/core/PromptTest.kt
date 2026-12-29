@@ -9,6 +9,10 @@ import java.io.File
 class PromptTest {
     private fun keys(s: String) = Prompt.parts(s).filter { it.key }.map { it.text }
 
+    @Test fun `without the buttons, only what else there is to say`() {
+        assertEquals(listOf("", "Next at 20:00: News", "Leaves in 3 days", ""), listOf("[OK] Details   Hold [OK] More", "Next at 20:00: News", "Leaves in 3 days   Hold [OK] Keep", "").map(Prompt::bare))
+    }
+
     @Test fun `buttons are picked out from the words`() {
         assertEquals(listOf(Prompt.Part("OK", true), Prompt.Part(" Play   Hold ", false), Prompt.Part("OK", true), Prompt.Part(" More", false)), Prompt.parts("[OK] Play   Hold [OK] More"))
         assertEquals(listOf("Left", "Right", "Back"), keys("[Left][Right] Move   [Back] Done"))

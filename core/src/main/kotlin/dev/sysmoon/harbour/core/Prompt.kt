@@ -21,6 +21,9 @@ object Prompt {
     /** What's left of the ones there's something to say in, with room between them. */
     fun line(vararg all: String) = all.filter { it.isNotEmpty() }.joinToString(GAP)
 
+    /** What's left without the buttons: anything else worth knowing, such as what's on next. */
+    fun bare(s: String) = s.split(GAP).filterNot(::has).joinToString(GAP)
+
     fun parts(s: String): List<Part> {
         val out = ArrayList<Part>()
         var at = 0

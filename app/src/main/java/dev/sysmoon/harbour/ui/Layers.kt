@@ -27,6 +27,7 @@ import dev.sysmoon.harbour.core.Frame
 import dev.sysmoon.harbour.core.Immich
 import dev.sysmoon.harbour.core.Scene
 import dev.sysmoon.harbour.core.SceneKind
+import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Small
 import dev.sysmoon.harbour.core.Weather
 import dev.sysmoon.harbour.core.railStart
@@ -316,7 +317,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
         invalidate()
     }
 
-    private inner class Said(var card: Card) {
+    private inner class Said(var card: Card, var told: Boolean) {
         var lines = emptyList<String>()
         var size = 0f
         var about = ""
@@ -337,16 +338,16 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             lines = wrap(card.title)
             size = title.textSize
             about = if (Kit.young) Small.about(card) else card.meta
-            does = Prompts.cut(if (Kit.young) Small.hint(card) else card.does, hint, 1300f)
+            does = Prompts.cut((if (Kit.young) Small.hint(card) else card.does).let { if (told) it else Prompt.bare(it) }, hint, 1300f)
         }
     }
 
-    /** One title gives way to the next with a short fade. The same one with something changed about it only changes. */
-    fun show(next: Card?) {
+    /** One title gives way to the next with a short fade. The same one with something changed about it only changes. What the buttons do is only said when they've been [told] something needs doing: the rest of the time the screen is kept clear. */
+    fun show(next: Card?, told: Boolean = false) {
         val had = now
-        if (next == had?.card) { if (next?.logo?.isNotEmpty() == true) invalidate(); return }
-        if (next != null && next.id == had?.card?.id) { had.card = next; had.lay(); invalidate(); return }
-        now = next?.let(::Said)
+        if (next == had?.card && told == (had?.told ?: told)) { if (next?.logo?.isNotEmpty() == true) invalidate(); return }
+        if (next != null && next.id == had?.card?.id) { had.card = next; had.told = told; had.lay(); invalidate(); return }
+        now = next?.let { Said(it, told) }
         // With nothing there before there's nothing to fade from, and the first is there at once.
         was = had?.takeIf { it.drawn }?.apply { left = turn.value }
         if (was == null) turn.snap(1f) else { turn.snap(0f); turn.to(1f) }
@@ -583,7 +584,7 @@ class Faces(size: Float) {
 }
 
 /** A card's picture and words, measured once and kept while the card is the same. */
-class Look(val picture: String, val label: String, val big: List<String>, val belled: Boolean) {
+class Look(val picture: String, val label: String, val big: List<String>, val belled: Boolean, val shape: CardShape) {
     var bitmap: Bitmap? = null
     var named = false
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -604,30 +605,48 @@ class Pill {
     }
 }
 
+/** How big a card is, and what is cut to fit it. */
+class CardShape(val w: Float, val h: Float) {
+    val box = RectF(0f, 0f, w, h)
+    val clip = Path().apply { addRoundRect(box, CardArt.R, CardArt.R, Path.Direction.CW) }
+    val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, h * .4f, 0f, h, 0x0004080F, 0xEB04080F.toInt(), Shader.TileMode.CLAMP) }
+
+    // A child's card: a chunky white frame, and the name on a strip of its own.
+    val inner = RectF(CardArt.RIM, CardArt.RIM, w - CardArt.RIM, h - CardArt.RIM)
+    val foot = Path().apply { (CardArt.ROUND - CardArt.RIM).let { r -> addRoundRect(inner.left, inner.bottom - CardArt.FOOT, inner.right, inner.bottom, floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r), Path.Direction.CW) } }
+
+    companion object {
+        val CARD = CardShape(CardArt.W, CardArt.H)
+        /** Steam's wide picture is 920 by 430, and its name often goes right to the edges. So a game's card is that shape: wider in a row, and in a grid not so tall. */
+        private const val GAME = 920f / 430f
+        val WIDE = CardShape(CardArt.H * GAME, CardArt.H)
+        val LOW = CardShape(CardArt.W, CardArt.W / GAME)
+
+        fun grid(card: Card) = if (card.kind == CardKind.GAME) LOW else CARD
+        /** In a row of games, the cards at its ends that aren't one match them. */
+        fun row(cards: List<Card>): (Card) -> CardShape {
+            val games = cards.any { it.kind == CardKind.GAME } && cards.all { it.kind == CardKind.GAME || it.kind == CardKind.LINK }
+            return { if (games || it.kind == CardKind.GAME) WIDE else CARD }
+        }
+    }
+}
+
 /** Draws cards, the same way wherever they are. */
 class CardArt(private val view: View, private val pictures: Pictures) {
     private val label = Kit.text(Kit.strong, 24f, Kit.TEXT)
     private val big = Kit.text(Kit.display, 34f, Kit.TEXT)
     private val faint = Kit.stroke(Kit.MUTED, 1.6f)
     private val plate = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(0f, H * .4f, 0f, H, 0x0004080F, 0xEB04080F.toInt(), Shader.TileMode.CLAMP)
-    }
     private val strip = Kit.fill(0xE608101D.toInt())
     private val track = Kit.fill(0x47FFFFFF)
     private val bar = Kit.fill(Kit.GOLD)
     private val ring = Kit.stroke(Kit.GOLD, 5f)
     private val glow = Paint(Paint.FILTER_BITMAP_FLAG)
     private val shadow = softShadow()
-    private val box = RectF(0f, 0f, W, H)
-    private val clip = Path().apply { addRoundRect(box, R, R, Path.Direction.CW) }
     private val fit = Matrix()
     private val spread = RectF()
 
-    // A child's card: a chunky white frame, and the name on a strip of its own.
     private val frame = Kit.fill(0xFFFFFFFF.toInt())
-    private val inner = RectF(RIM, RIM, W - RIM, H - RIM)
-    private val foot = Path().apply { (ROUND - RIM).let { r -> addRoundRect(RIM, H - RIM - FOOT, W - RIM, H - RIM, floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r), Path.Direction.CW) } }
     private val navy = Kit.fill(Kit.NAVY)
     private val dim = Kit.fill(0xB30A1A5C.toInt())
     private val halo = Kit.stroke(Kit.SUN, 9f)
@@ -646,14 +665,17 @@ class CardArt(private val view: View, private val pictures: Pictures) {
     }
 
     /** Looks for [next], keeping those of [old] cards that are the same. */
-    fun looks(next: List<Card>, old: List<Card>, had: List<Look>): List<Look> {
+    fun looks(next: List<Card>, old: List<Card>, had: List<Look>, shape: (Card) -> CardShape = CardShape::grid): List<Look> {
         val known = old.zip(had).associate { it.first.id to it.second }
-        return next.map { card -> known[card.id]?.takeIf { o -> o.picture == card.picture && o.label == cut(card) && o.belled == belled(card) } ?: Look(card.picture, cut(card), wrapBig(card), belled(card)) }
+        return next.map { card ->
+            val s = shape(card)
+            known[card.id]?.takeIf { o -> o.picture == card.picture && o.shape === s && o.label == cut(card, s.w) && o.belled == belled(card) } ?: Look(card.picture, cut(card, s.w), wrapBig(card, s.w), belled(card), s)
+        }
     }
 
     /** A child's card has a frame, which takes a little of the room. */
-    private fun cut(card: Card): String {
-        val room = W - if (Kit.young) 48f else 36f
+    private fun cut(card: Card, w: Float): String {
+        val room = w - if (Kit.young) 48f else 36f
         return when {
             card.kind == CardKind.WISH -> Kit.cut(card.title, label, room)
             card.now.isNotEmpty() -> Kit.cut(card.now, label, room)
@@ -664,118 +686,128 @@ class CardArt(private val view: View, private val pictures: Pictures) {
     }
 
     /** Clear of the strip along the bottom, if it has one, and of what's in its corner. */
-    private fun wrapBig(card: Card) = Kit.wrap(card.big, big, W - if (belled(card)) 88f else 44f, if (card.now.isNotEmpty()) 2 else 3)
+    private fun wrapBig(card: Card, w: Float) = Kit.wrap(card.big, big, w - if (belled(card)) 88f else 44f, if (card.now.isNotEmpty()) 2 else 3)
     private fun belled(card: Card) = card.mark != Sign.NONE && card.logo.isEmpty()
 
     fun draw(c: Canvas, card: Card, look: Look, x: Float, y: Float, lift: Float) {
         if (Kit.young) return chunky(c, card, look, x, y, lift)
+        val w = look.shape.w
+        val h = look.shape.h
         c.save()
-        c.translate(x, y)
+        // One that isn't as tall goes in the middle of its place.
+        c.translate(x, y + (H - h) / 2f)
         if (lift > 0f) {
             val s = 1f + .06f * lift
-            c.scale(s, s, W / 2f, H / 2f)
+            c.scale(s, s, w / 2f, h / 2f)
             glow.alpha = (150 * lift).toInt()
-            spread.set(-60f, -36f, W + 60f, H + 84f)
+            spread.set(-60f, -36f, w + 60f, h + 84f)
             c.drawBitmap(shadow, null, spread, glow)
         }
         picture(card, look)
         val seen = seen(look)
         if (seen < 1f) {
             plate.color = card.colour
-            c.drawRoundRect(box, R, R, plate)
+            c.drawRoundRect(look.shape.box, R, R, plate)
         }
         if (seen > 0f) {
             look.paint.alpha = (255 * seen).toInt()
-            c.drawRoundRect(box, R, R, look.paint)
+            c.drawRoundRect(look.shape.box, R, R, look.paint)
         }
         val wish = card.kind == CardKind.WISH
+        val game = card.kind == CardKind.GAME
         val said = wish && card.now.isNotEmpty()
         val titled = card.kind == CardKind.TITLE || card.kind == CardKind.COLLECTION || wish
-        if (titled && (!look.named || said)) c.drawRoundRect(box, R, R, shade)
+        if (titled && (!look.named || said)) c.drawRoundRect(look.shape.box, R, R, look.shape.shade)
         // How long it has left goes where the big name would be. Its name is along the bottom as well.
         if (look.bitmap == null && !wish && card.leaves == null) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
-        if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", W - 64f, H - STRIP - 50f, 42f, faint)
-        else if (card.kind == CardKind.COLLECTION && !look.named) look.big.asReversed().forEachIndexed { n, s -> c.drawText(s, 20f, H - 22f - n * 38f, big) }
+        if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", w - 64f, h - STRIP - 50f, 42f, faint)
+        else if (card.kind == CardKind.COLLECTION && !look.named) look.big.asReversed().forEachIndexed { n, s -> c.drawText(s, 20f, h - 22f - n * 38f, big) }
         if (card.now.isNotEmpty() || card.progress >= 0f) {
             c.save()
-            c.clipPath(clip)
-            if (card.now.isNotEmpty() && !wish) c.drawRect(0f, H - STRIP, W, H, strip)
+            c.clipPath(look.shape.clip)
+            if (card.now.isNotEmpty() && !wish && !game) c.drawRect(0f, h - STRIP, w, h, strip)
             if (card.progress >= 0f) {
-                c.drawRect(0f, H - 7f, W, H, track)
+                c.drawRect(0f, h - 7f, w, h, track)
                 bar.color = if (card.kind == CardKind.CHANNEL) Kit.LIVE else Kit.GOLD
-                c.drawRect(0f, H - 7f, W * card.progress, H, bar)
+                c.drawRect(0f, h - 7f, w * card.progress, h, bar)
             }
             c.restore()
         }
-        if (said) { if (!look.named) c.drawText(look.label, 20f, H - 52f, label); c.drawText(Kit.cut(card.now, state, W - 36f), 20f, H - 20f, state) }
-        else if (card.now.isNotEmpty()) c.drawText(look.label, 20f, H - 21f, label)
-        else if (look.label.isNotEmpty() && !look.named && card.kind != CardKind.APP) c.drawText(look.label, 20f, if (card.progress >= 0f) H - 28f else H - 22f, label)
+        if (said) { if (!look.named) c.drawText(look.label, 20f, h - 52f, label); c.drawText(Kit.cut(card.now, state, w - 36f), 20f, h - 20f, state) }
+        else if (game && card.now.isNotEmpty()) days.draw(c, card.now, 0f, h - 58f, from = 12f)
+        else if (card.now.isNotEmpty()) c.drawText(look.label, 20f, h - 21f, label)
+        else if (look.label.isNotEmpty() && !look.named && card.kind != CardKind.APP) c.drawText(look.label, 20f, if (card.progress >= 0f) h - 28f else h - 22f, label)
         if (card.mark != Sign.NONE) {
-            if (wish && lift < 1f) { hush.alpha = (76 * (1f - lift)).toInt(); c.drawRoundRect(box, R, R, hush) }
+            if (wish && lift < 1f) { hush.alpha = (76 * (1f - lift)).toInt(); c.drawRoundRect(look.shape.box, R, R, hush) }
             val quiet = card.mark == Sign.WANT
             disc.color = if (quiet) 0xD1060B14.toInt() else Kit.GOLD
             sign.color = if (quiet) Kit.TEXT else Kit.INK
-            c.drawCircle(W - 35f, 35f, 23f, disc)
-            Icons.draw(c, when (card.mark) { Sign.WANT -> "plus"; Sign.ASKED -> "tick"; else -> "bell" }, W - 48f, 22f, 26f, sign)
+            c.drawCircle(w - 35f, 35f, 23f, disc)
+            Icons.draw(c, when (card.mark) { Sign.WANT -> "plus"; Sign.ASKED -> "tick"; else -> "bell" }, w - 48f, 22f, 26f, sign)
         }
         // When it goes, or that somebody has kept it.
         card.leaves?.let {
             if (it.kept) {
                 disc.color = Kit.GOLD
                 sign.color = Kit.INK
-                c.drawCircle(W - 35f, 35f, 23f, disc)
-                Icons.draw(c, "tick", W - 48f, 22f, 26f, sign)
-            } else days.draw(c, it.pill, W - 12f, 12f)
+                c.drawCircle(w - 35f, 35f, 23f, disc)
+                Icons.draw(c, "tick", w - 48f, 22f, 26f, sign)
+            } else days.draw(c, it.pill, w - 12f, 12f)
         }
         if (lift > 0f) {
             ring.alpha = (255 * lift).toInt()
-            c.drawRoundRect(-2f, -2f, W + 2f, H + 2f, R + 2f, R + 2f, ring)
+            c.drawRoundRect(-2f, -2f, w + 2f, h + 2f, R + 2f, R + 2f, ring)
         }
         c.restore()
     }
 
     private fun chunky(c: Canvas, card: Card, look: Look, x: Float, y: Float, lift: Float) {
+        val w = look.shape.w
+        val h = look.shape.h
         c.save()
-        c.translate(x, y)
+        // One that isn't as tall goes in the middle of its place.
+        c.translate(x, y + (H - h) / 2f)
         if (lift > 0f) {
             val s = 1f + .05f * lift
-            c.scale(s, s, W / 2f, H / 2f)
-            c.rotate(-lift, W / 2f, H / 2f)
+            c.scale(s, s, w / 2f, h / 2f)
+            c.rotate(-lift, w / 2f, h / 2f)
             glow.alpha = (120 * lift).toInt()
-            spread.set(-60f, -36f, W + 60f, H + 84f)
+            spread.set(-60f, -36f, w + 60f, h + 84f)
             c.drawBitmap(shadow, null, spread, glow)
         }
-        c.drawRoundRect(box, ROUND, ROUND, frame)
+        c.drawRoundRect(look.shape.box, ROUND, ROUND, frame)
         picture(card, look)
         val seen = seen(look)
         val r = ROUND - RIM
         if (seen < 1f) {
             plate.color = card.colour
-            c.drawRoundRect(inner, r, r, plate)
+            c.drawRoundRect(look.shape.inner, r, r, plate)
         }
         if (seen > 0f) {
             look.paint.alpha = (255 * seen).toInt()
-            c.drawRoundRect(inner, r, r, look.paint)
+            c.drawRoundRect(look.shape.inner, r, r, look.paint)
         }
         if (look.bitmap == null && card.kind != CardKind.COLLECTION) look.big.forEachIndexed { n, s -> c.drawText(s, 28f, 58f + n * 38f, big) }
-        if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", W - 72f, H - RIM - FOOT - 50f, 42f, faint)
+        if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", w - 72f, h - RIM - FOOT - 50f, 42f, faint)
         val going = card.progress >= 0f
-        val said = look.label.isNotEmpty() && (card.now.isNotEmpty() || !look.named && card.kind != CardKind.APP)
+        val game = card.kind == CardKind.GAME && card.now.isNotEmpty()
+        if (game) days.draw(c, card.now, 0f, h - 68f, from = 22f)
+        val said = !game && look.label.isNotEmpty() && (card.now.isNotEmpty() || !look.named && card.kind != CardKind.APP)
         if (said) {
-            c.drawPath(foot, navy)
-            c.drawText(look.label, 26f, if (going) H - 34f else H - 27f, label)
+            c.drawPath(look.shape.foot, navy)
+            c.drawText(look.label, 26f, if (going) h - 34f else h - 27f, label)
         }
         if (going) {
-            val t = H - RIM - 18f
+            val t = h - RIM - 18f
             // Straight on a picture, the bar needs something dark behind it.
-            if (!said) c.drawRoundRect(20f, t - 4f, W - 20f, t + 12f, 8f, 8f, dim)
-            c.drawRoundRect(24f, t, W - 24f, t + 8f, 4f, 4f, track)
+            if (!said) c.drawRoundRect(20f, t - 4f, w - 20f, t + 12f, 8f, 8f, dim)
+            c.drawRoundRect(24f, t, w - 24f, t + 8f, 4f, 4f, track)
             bar.color = if (card.kind == CardKind.CHANNEL) Kit.LIVE else Kit.SUN
-            c.drawRoundRect(24f, t, 24f + maxOf(8f, (W - 48f) * card.progress), t + 8f, 4f, 4f, bar)
+            c.drawRoundRect(24f, t, 24f + maxOf(8f, (w - 48f) * card.progress), t + 8f, 4f, 4f, bar)
         }
         if (lift > 0f) {
             halo.alpha = (255 * lift).toInt()
-            c.drawRoundRect(-4.5f, -4.5f, W + 4.5f, H + 4.5f, ROUND + 4.5f, ROUND + 4.5f, halo)
+            c.drawRoundRect(-4.5f, -4.5f, w + 4.5f, h + 4.5f, ROUND + 4.5f, ROUND + 4.5f, halo)
         }
         c.restore()
     }
@@ -798,10 +830,11 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         // Fades in only if you saw the card without it.
         look.bornAt = if (look.asked) System.nanoTime() / 1_000_000 else 0L
         look.paint.shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-            val s = maxOf(W / b.width, H / b.height)
+            val (w, h) = look.shape.w to look.shape.h
+            val s = maxOf(w / b.width, h / b.height)
             fit.setScale(s, s)
             // A badge moves up to make room for the programme's name.
-            fit.postTranslate((W - b.width * s) / 2f, (H - b.height * s) / 2f - if (card.now.isNotEmpty() && card.kind != CardKind.WISH) STRIP / 2f else 0f)
+            fit.postTranslate((w - b.width * s) / 2f, (h - b.height * s) / 2f - if (card.now.isNotEmpty() && card.kind != CardKind.WISH && card.kind != CardKind.GAME) STRIP / 2f else 0f)
             setLocalMatrix(fit)
         }
     }
@@ -819,9 +852,9 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         const val H = 184f
         const val R = 16f
         const val STRIP = 54f
-        private const val ROUND = 38f
-        private const val RIM = 8f
-        private const val FOOT = 54f
+        const val ROUND = 38f
+        const val RIM = 8f
+        const val FOOT = 54f
     }
 }
 
@@ -830,6 +863,8 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
     private val art = CardArt(this, pictures)
     private var cards = emptyList<Card>()
     private var looks = emptyList<Look>()
+    /** Where each card starts, and where one after the last would. */
+    private var lefts = floatArrayOf(0f)
     private var name = ""
     private var start = 0
     private var focused = 0
@@ -842,7 +877,7 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
 
     override fun dress() {
         art.dress()
-        looks = art.looks(cards, emptyList(), emptyList())
+        looks = art.looks(cards, emptyList(), emptyList(), CardShape.row(cards))
         title.textSize = if (Kit.young) 29f else 26f
         invalidate()
     }
@@ -850,14 +885,16 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
     /** [from] is which way a different row comes in: 1 from below, -1 from above, 0 without any fuss. */
     fun show(next: List<Card>, title: String, index: Int, hot: Boolean, jump: Boolean, from: Int = 0) {
         if (next !== cards) {
-            looks = art.looks(next, cards, looks)
+            looks = art.looks(next, cards, looks, CardShape.row(next))
             cards = next
+            lefts = looks.runningFold(0f) { x, l -> x + l.shape.w + GAP }.toFloatArray()
         }
         name = title
         focused = index
         if (jump) start = 0
-        start = railStart(start, index, SHOWN).coerceIn(0, maxOf(0, next.size - 1))
-        if (jump) { spot.snap(index.toFloat()); scroll.snap(start * STEP) } else { spot.to(index.toFloat()); scroll.to(start * STEP) }
+        val shown = if (looks.any { it.shape.w > W }) SHOWN - 1 else SHOWN
+        start = railStart(start, index, shown).coerceIn(0, maxOf(0, next.size - 1))
+        if (jump) { spot.snap(index.toFloat()); scroll.snap(lefts[start]) } else { spot.to(index.toFloat()); scroll.to(lefts[start]) }
         heat.to(if (hot) 1f else 0f)
         // Moved and faded by the system, so the row is drawn once and slides for free.
         if (from != 0) {
@@ -876,13 +913,13 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
         if (name.isNotEmpty()) Kit.words(c, name, 96f, TOP - 28f, title)
         var top = -1
         for (i in cards.indices) {
-            val x = x0 + i * STEP
-            if (x > 1920f || x + W < 0f) continue
+            val x = x0 + lefts[i]
+            if (x > 1920f || x + looks[i].shape.w < 0f) continue
             if (i == focused) { top = i; continue }
             art.draw(c, cards[i], looks[i], x, TOP, (1f - abs(i - at)).coerceIn(0f, 1f) * hot)
         }
         // The highlighted card last, so its shadow falls on its neighbours.
-        if (top >= 0) art.draw(c, cards[top], looks[top], x0 + top * STEP, TOP, (1f - abs(top - at)).coerceIn(0f, 1f) * hot)
+        if (top >= 0) art.draw(c, cards[top], looks[top], x0 + lefts[top], TOP, (1f - abs(top - at)).coerceIn(0f, 1f) * hot)
     }
 
     companion object {
@@ -890,7 +927,8 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
         const val H = CardArt.H
         const val R = CardArt.R
         const val TOP = 772f
-        const val STEP = W + 24f
+        private const val GAP = 24f
+        const val STEP = W + GAP
         const val SHOWN = 5
         private val EASE = DecelerateInterpolator(2f)
     }
