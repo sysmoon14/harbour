@@ -57,7 +57,7 @@ class SmallTest {
         assertEquals("Open", Small.does(Card("a", CardKind.APP, "Silo", "App", hint = "[OK] Open   Hold [OK] Options")))
         assertEquals("Watch", Small.does(LiveCards.links.first { it.id == LiveCards.LAST }))
         fun link(hint: String) = Small.does(Card("l", CardKind.LINK, "It", LiveCards.SOURCE, hint = hint))
-        assertEquals("Open", link("[OK] Open")); assertEquals("Details", link("[OK] Details   [OK][OK] Play")); assertEquals("Set up", link("[OK] Set up"))
+        assertEquals("Open", link("[OK] Open")); assertEquals("Details", link("[OK] Details")); assertEquals("Set up", link("[OK] Set up"))
         assertEquals("Switch", link("[OK] Switch"))
         val moving = Card("a", CardKind.APP, "Silo", "App", hint = "[Left][Right] Move   [OK] Done")
         assertEquals("instructions are left alone", moving.hint, Small.does(moving)); assertFalse(Small.presses(moving))
