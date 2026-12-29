@@ -214,6 +214,12 @@ class PlayerTest {
             path == "/requests" -> Answer(taken, """{"id":"r1","media_type":"movie","tmdb_id":31,"title":"The Quiet Shore","state":"pending"}""")
             path == "/ping" -> Answer(200, "pong")
             path == "/predict" -> match(x)
+            path == "/system/identity" -> Answer(200, """{"server_id":"the-silo"}""")
+            path == "/account/me" -> Answer(200, """{"id":"7","username":"us"}""")
+            path == "/auth/device/start" -> Answer(201, """{"device_code":"dev","user_code":"12345678","match_code":"42","expires_at":"2030-01-01T00:00:00Z","expires_in":300,"interval":2,"client_purpose":"remote_playback","temporary":true}""")
+            path == "/auth/device/poll" -> Answer(200, if (!vouched) """{"status":"pending","poll_after":1}""" else """{"status":"approved","poll_after":0,"temporary":true,"profile_id":"p9","profile_token":"proof-9","session_expires_at":"2030-01-01T00:00:00Z","tokens":{"access_token":"guest","refresh_token":"gr","expires_in":900}}""")
+            path == "/auth/logout" -> Answer(204, "")
+            path == "/catalog/items/batch" -> Answer(200, """{"items":[{"content_id":"e4","type":"episode","title":"The One","series_title":"Some Show","series_id":"show","season_number":1,"episode_number":4}]}""")
             path == "/profiles" -> Answer(200, """{"items":[{"id":"p1","name":"Nell","has_pin":false,"avatar":"upload:n","avatar_url":"/api/v2/art/nell.png?sig=1"}]}""")
             path == "/home/sections" -> Answer(200, """{"sections":[]}""")
             path == "/playback/capabilities" -> Answer(200, """{"installation_id":"$installation"}""")
@@ -247,6 +253,78 @@ class PlayerTest {
 
     /** A shuffle of a whole library has a film in it. */
     @Volatile private var anything = false
+
+    /** Another phone has told Silo that's who it is. */
+    @Volatile private var vouched = false
+
+    // Silo's phone app, on the home network.
+    private var phoneNearby: PretendPhone? = null
+    private fun nearby(older: Boolean = false, hello: Boolean = true, answers: Boolean = true): PretendPhone {
+        dev.sysmoon.harbour.link.PhoneDoor.on = true
+        shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.os.PowerManager::class.java)).setIsInteractive(true)
+        Hub.silo.door.open()
+        val port = (Hub.silo.door.javaClass.getDeclaredField("door").apply { isAccessible = true }.get(Hub.silo.door) as java.net.ServerSocket).localPort
+        until("it knows which Silo this is") { calls.any { it.path.endsWith("/account/me") } }
+        return PretendPhone(port, older, answers).also { phoneNearby = it; until("it says who it is") { it.last("hello") != null }; if (hello) it.hello(silo.url) }
+    }
+    private fun sent(): Intent? { var i: Intent? = null; until("it opens") { i = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity; i != null }; return i }
+    private fun opened(i: Intent) { c = Robolectric.buildActivity(PlayerActivity::class.java, i).setup(); until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() } }
+
+    @Test fun `a phone on the same network sends a film, and looks after it`() {
+        val phone = nearby()
+        phone.last("hello")!!.let { assertEquals("tv", it.getString("role")); assertEquals(dev.sysmoon.harbour.core.Nearby.id(silo.url), it.getString("serverId")); assertTrue("multi_controller" in it.getString("features")) }
+        until("nothing is on") { phone.last("state")?.getString("title") == "Ready" }; assertFalse(phone.last("state")!!.has("contentId"))
+        phone.control("pause", "early"); until("there's nothing to pause") { phone.did("early") == false }
+        phone.launch(silo.url, "e4"); until("not before it says who for") { phone.last("error")?.getString("code") == "handoff_required" }
+        phone.offer(silo.url, "p1"); until("it's who is watching") { phone.last("handoff_ready") != null }; assertEquals("p1", phone.last("handoff_ready")!!.getString("profileId")); assertTrue("nobody had to be asked", said("/auth/device/start").isEmpty())
+        phone.launch(silo.url, "e4", mapOf("resumePosition" to 300.0, "fileId" to 42, "audioTrackIndex" to 0, "subtitleTrackIndex" to -1)); opened(sent()!!)
+        JSONObject(said("/playback/start").single().body).let { assertEquals(300.0, it.getDouble("start_position"), 0.0); assertEquals("42", it.getString("file_id")); assertFalse("any copy will do", it.has("allow_alternate_versions")) }
+        p.position = 61_000; p.picture(); until("on the phone") { phone.last("state")?.let { it.optString("contentId") == "e4" && it.getBoolean("isPlaying") && !it.getBoolean("isLoading") } == true }
+        val s = phone.last("state")!!; assertEquals("Some Show", s.getString("title")); assertEquals("s1", s.getString("sessionId")); assertEquals(2, s.getJSONArray("audioTracks").length()); assertFalse("whose it is stays here", s.has("person") || s.has("proof")); assertFalse(s.has("selectedSubtitleTrackId"))
+        phone.control("pause", "a", mapOf("sessionId" to "s1")); until("paused") { phone.did("a") == true }; assertFalse(p.going); until("and it says so") { phone.last("state")!!.getBoolean("isPlaying") == false }
+        phone.control("play", "b"); until("on again") { phone.did("b") == true }; assertTrue(p.going)
+        phone.control("play", "old", mapOf("sessionId" to "s0")); until("not for another film") { phone.did("old") == false }
+        phone.control("seek", "c", mapOf("seconds" to 700.0)); until("further on") { phone.did("c") == true }; assertTrue(p.sought.isNotEmpty())
+        val words = s.getJSONArray("subtitleTracks").getJSONObject(0).getLong("trackId")
+        phone.control("select_subtitle_track", "d", mapOf("trackId" to words)); until("subtitles") { phone.did("d") == true }; until("ticked on the phone") { phone.last("state")!!.optLong("selectedSubtitleTrackId") == words }
+        phone.control("select_subtitle_track", "e", mapOf("trackId" to null)); until("and off") { phone.did("e") == true }; until("not ticked") { !phone.last("state")!!.has("selectedSubtitleTrackId") }
+        phone.control("select_subtitle_track", "f", mapOf("trackId" to words + 5_000)); until("not one from another film") { phone.did("f") == false }
+        phone.control("set_volume", "v", mapOf("volume" to 0.2)); until("quieter") { phone.did("v") == true }; until("by the TV's own volume") { phone.last("state")!!.getDouble("volume") in 0.1..0.3 }
+        phone.control("set_video_gravity", "g", mapOf("value" to "fill")); until("not that") { phone.did("g") == false }
+        phone.control("stop", "z"); until("home") { a.isFinishing }; c.pause().stop(); until("nothing is on again") { phone.last("state")!!.getString("title") == "Ready" }; assertFalse("it's still there for another", phone.over)
+    }
+
+    @Test fun `it's played on the phone's own profile, once Silo says so, and that's given back`() {
+        val phone = nearby(older = true)
+        phone.offer(silo.url, "p9", more = mapOf("profileName" to "Kit", "userId" to "9")); until("it's asked to say so") { phone.last("handoff_challenge") != null }
+        phone.last("handoff_challenge")!!.let { assertEquals("12345678", it.getString("userCode")); assertEquals("42", it.getString("matchCode")) }
+        assertEquals("remote_playback", JSONObject(said("/auth/device/start").single().body).getString("client_purpose")); rest(); assertNull("only Silo can say so", phone.last("handoff_ready"))
+        vouched = true; phone.say("handoff_approved", JSONObject().put("requestId", "r1")); until("ready") { phone.last("handoff_ready") != null }; assertEquals("p9", phone.last("handoff_ready")!!.getString("profileId"))
+        phone.launch(silo.url, "e4", mapOf("startFromBeginning" to true)); val i = sent()!!; opened(i); p.picture()
+        said("/playback/start").single().let { x -> assertEquals("Bearer guest", x.headers["authorization"]); assertEquals("p9", x.headers["x-profile-id"]); assertEquals("proof-9", x.headers["x-profile-token"]); assertEquals(0.0, JSONObject(x.body).getDouble("start_position"), 0.0) }
+        assertEquals("nobody here has changed", "p1", Hub.silo.profile!!.id); assertEquals("Kit", find(Curtain::class.java)!!.who?.name)
+        until("on the phone") { phone.last("state")?.optString("contentId") == "e4" }
+        // Somebody else would like the TV.
+        val other = PretendPhone((Hub.silo.door.javaClass.getDeclaredField("door").apply { isAccessible = true }.get(Hub.silo.door) as java.net.ServerSocket).localPort).also { it.hello(silo.url, "phone-2") }
+        other.offer(silo.url, "p1", "r2"); until("asks first") { other.last("handoff_cancel") != null }
+        other.last("handoff_cancel")!!.let { assertEquals("replace_confirmation_required", it.getString("reason")); assertEquals("Kit", it.getJSONObject("nowPlaying").getString("profileName")) }
+        other.offer(silo.url, "p1", "r3", mapOf("replaceConfirmed" to true, "replacingContentId" to "e4")); until("and may") { other.last("handoff_ready")?.getString("requestId") == "r3" }; other.close()
+        // Back, on the TV's own remote.
+        while (!a.isFinishing) key(KeyEvent.KEYCODE_BACK); c.pause().stop()
+        until("the phone lets go") { phone.over }; assertEquals("tv_disconnected", phone.last("close")!!.getString("reason"))
+        until("the end of it is said as them") { calls.any { it.method == "DELETE" && it.path.endsWith("/playback/s1") && it.headers["authorization"] == "Bearer guest" } }
+        until("signed out") { looper.idleFor(Duration.ofSeconds(10)); calls.any { it.path.endsWith("/auth/logout") && it.headers["authorization"] == "Bearer guest" } }; assertTrue(Hub.silo.guests.isEmpty())
+    }
+
+    @Test fun `a phone on another Silo is turned away, and one that's gone quiet is let go`() {
+        val phone = nearby(hello = false); phone.hello("https://elsewhere.example"); phone.offer("https://elsewhere.example", "p1"); until("it's told why") { phone.last("handoff_cancel") != null }
+        assertTrue(phone.last("handoff_cancel")!!.getString("message").contains("different Silo")); phone.control("pause"); until("nor may it do anything") { phone.last("error")?.getString("code") == "unauthorized" }; assertNull("or see anything", phone.last("state"))
+        // The same Silo at another address says so itself.
+        phone.close(); val away = nearby(hello = false); away.hello("https://elsewhere.example", identity = "the-silo"); until("the same one") { away.last("state") != null }
+        // The same phone again, on another line.
+        val again = nearby(); until("the old line goes") { away.over }; assertEquals("replaced", away.last("close")!!.getString("reason")); again.close()
+        val quiet = nearby(answers = false); until("it's let go") { Thread.sleep(10); quiet.over }
+    }
 
     // Silo's phone app, by way of the server: what it asks for, and what it's told.
     private val orders = CopyOnWriteArrayList<String>()
@@ -400,6 +478,7 @@ class PlayerTest {
     }
 
     @After fun stop() {
+        phoneNearby?.close(); Hub.silo.door.shut(); dev.sysmoon.harbour.link.PhoneDoor.on = false
         if (::c.isInitialized) {
             if (!a.isDestroyed) c.pause().stop().destroy()
             // It tells Silo it has stopped in its own time. If that came late, the next test would hear it.

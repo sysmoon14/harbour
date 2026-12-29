@@ -177,8 +177,12 @@ object Hub {
         live.own.start()
         // Asleep, or left long enough for a screensaver: whoever picks up the remote next may be someone else.
         context.registerReceiver(object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) { askWho = true }
-        }, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_DREAMING_STARTED) })
+            override fun onReceive(c: Context, i: Intent) {
+                if (i.action != Intent.ACTION_SCREEN_ON) askWho = true
+                // A phone has no business with a TV that's off.
+                if (i.action == Intent.ACTION_SCREEN_ON) silo.door.open() else if (i.action == Intent.ACTION_SCREEN_OFF) silo.door.shut()
+            }
+        }, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_DREAMING_STARTED) })
         shelves[LIVE] = listOf(Row("only", "", LiveCards.links))
         // Last time's rows straight away; fresh ones replace them when they land.
         live.restore()
@@ -251,6 +255,7 @@ object Hub {
         leaving.refresh()
         games.refresh()
         tags.fill()
+        silo.door.open()
         updates.look()
     }
 

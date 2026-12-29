@@ -20,6 +20,9 @@ object Later {
         val worker = System.getProperty("org.gradle.test.worker", "0").toInt() % 100
         dev.sysmoon.harbour.setup.SetupServer.PORT = 21_000 + worker * 2
         dev.sysmoon.harbour.setup.Courier.PORT = 21_001 + worker * 2
+        // Nothing goes out to look for phones, but where that's what is being tested.
+        dev.sysmoon.harbour.link.PhoneDoor.on = false
+        dev.sysmoon.harbour.link.PhoneDoor.host = InetAddress.getLoopbackAddress()
         // Nothing here asks the real GitHub anything.
         dev.sysmoon.harbour.link.Updates.BASE = "http://127.0.0.1:9"
     }

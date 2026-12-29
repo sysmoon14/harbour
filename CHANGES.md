@@ -1,5 +1,13 @@
 # Changes
 
+## 0.23.0: Send a film from your phone
+
+- Silo's phone app now lists this TV when you choose where to play something, even with nothing on. Before, you had to start it on the phone and move it.
+- It plays on the profile the phone is on, whoever is watching here. That's only for what was sent.
+- From the phone you can pause, skip about, change the sound and subtitles, skip an intro, go on to the next episode, and change the TV's volume.
+- If somebody else is watching something, the phone asks before replacing it.
+- The phone has to be on the same network as the TV, and on the same Silo.
+
 ## 0.22.0: Favourites, box sets and what's coming
 
 **Subtitles**

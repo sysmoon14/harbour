@@ -52,6 +52,7 @@ class SiloLink(context: Context) {
     val base get() = prefs.getString("silo.url", "").orEmpty()
     val player = SiloPlayer(context, this)
     val phones = PhoneLink(this)
+    val door = PhoneDoor(this)
     val ready get() = !prefs.getString("silo.refresh", null).isNullOrEmpty()
 
     @Volatile var profiles: List<Profile> = runCatching { read(Hub.prefs.getString("silo.profiles", "[]").orEmpty()) }.getOrDefault(emptyList())
@@ -479,6 +480,34 @@ class SiloLink(context: Context) {
 
     private fun ask(path: String, profileId: String?, body: JSONObject? = null) = call(path, profileId, body)
 
+    /**
+     * Somebody whose phone has sent something here, signed in for that and for as long as the phone is about. Whatever has their
+     * [proof] is asked for as them, and it's no good with this TV's own sign-in.
+     */
+    class Guest(val who: Profile, val user: String, val proof: String, @Volatile internal var access: String, @Volatile internal var refresh: String) {
+        @Volatile var alive = true
+            internal set
+        @Volatile var used = SystemClock.elapsedRealtime()
+    }
+    private val staying = ConcurrentHashMap<String, Guest>()
+    val guests: List<Guest> get() = staying.values.toList()
+    fun welcome(g: Guest) { staying[g.proof] = g }
+    /** On a worker. Signs them out, here and at Silo. */
+    fun leave(g: Guest) {
+        g.alive = false
+        staying -= g.proof
+        runCatching { Net.json("$base/api/v2/auth/logout", mapOf("Authorization" to "Bearer ${g.access}"), JSONObject()) }.onFailure { Log.w("Harbour", "Signing a phone's profile out: ${it.message}") }
+    }
+    private fun renew(g: Guest, stale: String): String = synchronized(g) {
+        if (g.access != stale) return g.access
+        try {
+            val t = Net.json("$base/api/v2/auth/refresh", body = JSONObject().put("refresh_token", g.refresh))
+            g.refresh = t.getString("refresh_token")
+            g.access = t.getString("access_token")
+        } catch (e: HttpFailure) { if (e.code == 401 || e.code == 403) g.alive = false; throw e }
+        g.access
+    }
+
     /** On a worker. */
     fun call(path: String, profileId: String?, body: JSONObject?, method: String? = null, proof: String? = null): JSONObject {
         fun once(token: String) = Net.json("$base/api/v2$path", buildMap {
@@ -487,6 +516,7 @@ class SiloLink(context: Context) {
             put("X-Silo-Client-Family", "tv")
             put("X-Silo-Device-Id", deviceId())
         }, body, method)
+        proof?.let(staying::get)?.let { g -> val t = g.access; return try { once(t) } catch (e: HttpFailure) { if (e.code == 401) once(renew(g, t)) else throw e } }
         val token = prefs.getString("silo.access", "").orEmpty()
         return try { once(token) } catch (e: HttpFailure) { if (e.code == 401) once(renew(token)) else throw e }
     }
@@ -507,7 +537,7 @@ class SiloLink(context: Context) {
     /** Shown on the setup page: how the last film went, or why it didn't play. */
     fun note(text: String) = prefs.edit().putString("silo.last", text).apply()
 
-    @Synchronized private fun deviceId() = prefs.getString("device", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("device", it).apply() }
+    @Synchronized internal fun deviceId() = prefs.getString("device", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("device", it).apply() }
 
     companion object {
         /** Silo's names for what it may be able to do, each with an answer of its own about that. */

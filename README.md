@@ -158,11 +158,13 @@ They play in Harbour's own player, always on the profile you chose. Silo decides
 
 ### From Silo's phone app
 
-While Harbour is on the screen, Silo's app on a phone shows what's playing here, and can play, pause, skip and stop it. It can also move what's on the phone to this TV. Both have to be signed in to the same account, on the same profile.
+On the same network, Silo's app on a phone finds this TV as it finds one running Silo's own app. Choose the TV on a title's page and it plays here, whatever else is on, and the phone looks after it: pause, skip about, sound, subtitles, the next episode and the volume.
 
-* It goes through Silo's server, which has to be recent enough and set up with Redis.
-* The app only lists TVs running Silo's own app when you start a title from its page. For Harbour, start it on the phone and then move it.
-* It can't change the volume.
+* It plays on the phone's profile. If that isn't who's watching here, the phone has Silo's server agree to it first, and the TV is signed in as them only for that.
+* The TV has to be on. If somebody else is watching something, the phone asks before replacing it. It won't interrupt a game.
+* The phone and the TV have to be on the same Silo. If the phone can't find the TV, check that your network lets devices see each other: guest Wi-Fi often doesn't.
+
+While Harbour is on the screen, the app can also see it through Silo's server, from anywhere, and move what's on the phone to this TV. For that, both have to be on the same account and profile, and the server has to be recent enough and set up with Redis.
 
 Harbour leaves out Silo's picture quality and zoom, sound delay, subtitle styles and timing, and finding subtitles online. Silo's own TV channels are for later.
 

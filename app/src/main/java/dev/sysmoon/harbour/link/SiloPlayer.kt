@@ -19,6 +19,7 @@ import dev.sysmoon.harbour.core.Film
 import dev.sysmoon.harbour.core.Following
 import dev.sysmoon.harbour.core.HeadStart
 import dev.sysmoon.harbour.core.Mix
+import dev.sysmoon.harbour.core.Nearby
 import dev.sysmoon.harbour.core.Cue
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.SeasonNames
@@ -91,6 +92,16 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), c?.logo.orEmpty(), rewind, lead, behind, silo.base, faces, fame(who)).putExtra(PlayerActivity.PHONE, phone(who))
     }
 
+    /**
+     * Main thread. From a phone nearby, for whoever's profile that's on. [file] is the copy it has open, which is played whatever
+     * happens if [exact]. [words] is which of its subtitles, as the library counts them, or less than nothing for none.
+     */
+    fun open(card: Card, film: String, who: Profile, proof: String?, at: Double?, file: String, exact: Boolean, sound: Int?, words: Int?): Intent {
+        val c = Cue("", UUID.randomUUID().toString(), film, file, at ?: 0.0, false, sound, words)
+        val id = begin(film, who.id, at, proof, file, cue = c, exact = exact)
+        return PlayerActivity.of(context, id, film, who, card.title, card.meta, card.logo, rewind, lead, emptyList(), silo.base, faces, fame(who)).putExtra(PlayerActivity.PHONE, phone(who)).putExtra(PlayerActivity.CUE, c.toJson().toString())
+    }
+
     /** What is on, or on its way: the film itself, the show it's from, and what was asked for. */
     @Volatile private var playing = emptySet<String>()
     fun has(id: String) = id in playing
@@ -99,7 +110,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     fun look(person: String, logo: String): Pair<File?, File?> = Hub.art.lettering(logo) to silo.profiles.firstOrNull { it.id == person }?.let(Hub.art::faceFile)
 
     /** Asks for [film] on [person]'s behalf, and gives the name to collect the answer by. [at] null carries on from where they were, and [file] empty is whichever Silo would choose. With [show] it's the next episode of one, and with [any], a "series" or "season", whichever comes up. It goes [on] to the others after that, or it was only the one. */
-    fun begin(film: String, person: String, at: Double?, proof: String? = null, file: String = "", show: Boolean = false, any: String = "", on: Boolean = false, cue: Cue? = null): String {
+    fun begin(film: String, person: String, at: Double?, proof: String? = null, file: String = "", show: Boolean = false, any: String = "", on: Boolean = false, cue: Cue? = null, exact: Boolean = cue != null): String {
         // From a phone, Silo has said what this go at it is called.
         val id = cue?.attempt ?: UUID.randomUUID().toString()
         playing = setOf(film)
@@ -107,7 +118,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
             val drawn = if (any.isEmpty()) null else draw(film, any, person, proof)
             // Only the one was wanted, and nothing waits for this.
             if (drawn != null && !on) Hub.background("Finished choosing") { silo.call("/shuffles/${Uri.encode(drawn.first)}", person, null, "DELETE", proof) }
-            opening(id, drawn?.second?.id ?: if (show) episode(film, person, proof) else film, person, at, proof, file, film, cue).also {
+            opening(id, drawn?.second?.id ?: if (show) episode(film, person, proof) else film, person, at, proof, file, film, cue, exact).also {
                 if (drawn != null && on) it.put("shuffle", drawn.first).put("drawn", drawn.second.id)
                 // Out of a whole library it could be anything, so it says what it is.
                 if (drawn != null && !Mix(any, film).show) it.put("logo", drawn.second.logo)
@@ -185,7 +196,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         return Hub.wishes.ask(body, who, proof)
     }
 
-    private fun opening(id: String, film: String, person: String, at: Double?, proof: String?, file: String, wanted: String, cue: Cue? = null): JSONObject {
+    private fun opening(id: String, film: String, person: String, at: Double?, proof: String?, file: String, wanted: String, cue: Cue? = null, exact: Boolean = false): JSONObject {
         val began = SystemClock.elapsedRealtime()
         val about = silo.call("/watch/${Uri.encode(film)}", person, null, proof = proof)
         val known = SystemClock.elapsedRealtime()
@@ -197,7 +208,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         val names = FutureTask { silo.names(f.series, f.title, person, proof) }
         if (f.series.isNotEmpty()) Thread(names, "series names").start()
         val skills = Talents.of(context)
-        fun start(home: String) = silo.call("/playback/start", person, skills.join(Attempt(id, home, person) { UUID.randomUUID().toString() }.start(f.file, at ?: Film.again(about), cue?.sound, exact = cue != null)), proof = proof)
+        fun start(home: String) = silo.call("/playback/start", person, skills.join(Attempt(id, home, person) { UUID.randomUUID().toString() }.start(f.file, at ?: Film.again(about), cue?.sound, exact)), proof = proof)
         var home = Hub.prefs.getString("silo.home", null) ?: home(person, proof)
         val answer = try { start(home) } catch (e: HttpFailure) {
             // The server was set up afresh since it was last asked who it was.
@@ -209,7 +220,12 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         // Nobody waits for it: next time it will be known.
         val called = if (f.series.isEmpty()) emptyMap() else runCatching { names.get(150, TimeUnit.MILLISECONDS) }.getOrDefault(silo.names(f.series))
         if (called.isNotEmpty()) about.put("season_names", SeasonNames.json(called))
-        return JSONObject().put("attempt", id).put("film", Film.slim(about)).put("answer", answer).put("base", silo.base + "/api/v2").put("home", home).put("person", person).put("proof", proof ?: silo.proof(person))
+        return JSONObject().put("attempt", id).put("film", Film.slim(about)).put("answer", answer).put("base", silo.base + "/api/v2").put("home", home).put("person", person).put("proof", proof ?: silo.proof(person)).also { o ->
+            // From a phone nearby, they're counted some other way.
+            val at = cue?.takeIf { it.id.isEmpty() }?.words ?: return@also
+            val v = about.optJSONArray("versions")
+            o.put("words", if (at < 0) -1 else (0 until (v?.length() ?: 0)).map { v!!.getJSONObject(it) }.firstOrNull { it.optString("file_id") == f.file }?.let { Nearby.words(it, at) } ?: -2)
+        }
     }
 
     private fun home(person: String, proof: String?) = silo.call("/playback/capabilities", person, null, proof = proof).getString("installation_id").also { Hub.prefs.edit().putString("silo.home", it).apply() }

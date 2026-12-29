@@ -42,6 +42,11 @@ class Booth : ContentProvider() {
             "wish" -> out.putString("why", player.wish(body()!!, said("person"), x.getString("proof")))
             "over" -> player.over(arg.orEmpty(), body(), said("person"), x.getString("proof"), said("note"))
             "left" -> player.left()
+            "on" -> Hub.silo.door.now(body())
+            "off" -> Hub.silo.door.now(null)
+            "next" -> out.putString("body", Hub.silo.door.next(x.getLong("ms")).toString())
+            "did" -> Hub.silo.door.did(x.getLong("id"), x.getBoolean("ok"))
+            "back" -> Hub.silo.door.back()
         }
         return out
     }
@@ -117,6 +122,15 @@ class Counter(private val context: Context) {
     }
 
     fun left() { call("left", null) }
+
+    // For phones nearby: see [Phones].
+
+    fun on(state: JSONObject) { call("on", null, Bundle().apply { putString("body", state.toString()) }) }
+    fun off() { call("off", null) }
+    /** Waits up to [ms] for something to do. */
+    fun next(ms: Long): JSONObject? = call("next", null, Bundle().apply { putLong("ms", ms) })?.getString("body")?.let(::JSONObject)
+    fun did(id: Long, ok: Boolean) { call("did", null, Bundle().apply { putLong("id", id); putBoolean("ok", ok) }) }
+    fun back() { call("back", null) }
 
     private companion object { const val AUTHORITY = "dev.sysmoon.harbour.player" }
 }

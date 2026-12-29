@@ -13,8 +13,8 @@ android {
         applicationId = "dev.sysmoon.harbour"
         minSdk = 28
         targetSdk = 35
-        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 60
-        versionName = System.getenv("HARBOUR_VERSION") ?: "0.22.0"
+        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 61
+        versionName = System.getenv("HARBOUR_VERSION") ?: "0.23.0"
     }
 
     // One fixed key, so every build installs over the last. It isn't in the repository: without it, builds use your own debug key.
@@ -54,7 +54,7 @@ android {
         // So a failure on GitHub says why in the log.
         it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
-    packaging.resources.excludes += setOf("META-INF/versions/**", "META-INF/*.kotlin_module", "kotlin/**", "DebugProbesKt.bin", "META-INF/LICENSE.md")
+    packaging.resources.excludes += setOf("org/bouncycastle/pqc/**", "META-INF/versions/**", "META-INF/*.kotlin_module", "kotlin/**", "DebugProbesKt.bin", "META-INF/LICENSE.md")
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
@@ -69,6 +69,11 @@ dependencies {
     // Plays Home Assistant's camera streams, which Android's own player can't.
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
+    // The line to Silo's phone app is kept private with a key and no certificate, which Android's own TLS can't do.
+    implementation("org.bouncycastle:bctls-jdk18on:1.77")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }
+
+// Tested with the very one that's shipped: Robolectric brings a newer half of it, and the halves don't go together.
+configurations.all { resolutionStrategy.eachDependency { if (requested.group == "org.bouncycastle") useVersion("1.77") } }

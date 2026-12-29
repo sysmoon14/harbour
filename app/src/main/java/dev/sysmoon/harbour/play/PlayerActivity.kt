@@ -67,6 +67,7 @@ import dev.sysmoon.harbour.core.Film
 import dev.sysmoon.harbour.core.Following
 import dev.sysmoon.harbour.core.Mark
 import dev.sysmoon.harbour.core.Mix
+import dev.sysmoon.harbour.core.Nearby
 import dev.sysmoon.harbour.core.Part
 import dev.sysmoon.harbour.core.Parts
 import dev.sysmoon.harbour.core.Plan
@@ -100,6 +101,7 @@ import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.ceil
 
@@ -205,6 +207,12 @@ class PlayerActivity : Activity() {
     private var gone = false
     /** For Silo's phone app, and what it had this opened for, until it has been told how that went. */
     private var remote: Remote? = null
+    /** For the same app on the home network. */
+    private var nearby: Phones? = null
+    /** How many films there have been. What a phone picks from one's list mustn't be taken for the next one's. */
+    private var films = 0L
+    /** Why it wouldn't play, until something else is asked for. */
+    private var trouble = ""
     private var cue: Cue? = null
     /** It's playing along with another screen, how often it has been put right, and when it last was. */
     private var joined = false
@@ -354,6 +362,8 @@ class PlayerActivity : Activity() {
         end()
         remote?.close()
         remote = null
+        nearby?.close()
+        nearby = null
         tells.execute { runCatching { counter.left() } }
         super.onStop()
         if (!isFinishing && left == null) finish()
@@ -389,6 +399,7 @@ class PlayerActivity : Activity() {
 
     private fun opening(title: String, line: String) {
         controls.quality = emptyList()
+        trouble = ""
         touched = false
         controls.title = title
         controls.line = line
@@ -422,6 +433,7 @@ class PlayerActivity : Activity() {
                 // A show was asked for, and this is the one of it that wouldn't play.
                 if (n == null) o.optJSONObject("film")?.optString("content_id")?.takeIf { it.isNotEmpty() }?.let { intent.putExtra(FILM, it) }
                 if (m != null) mix = m
+                if (o.has("words")) cue = cue?.copy(words = o.optInt("words").takeIf { it >= -1 })
                 if (m?.wide == true) becomes(n!!.film.title, n.film.line, o.optString("logo"))
                 if (n != null) begun(n) else giveUp(o.optString("failed").ifEmpty { no })
             }
@@ -449,6 +461,7 @@ class PlayerActivity : Activity() {
 
     private fun begun(n: Now) {
         now = n
+        films++
         seen = false
         shown = false
         declined = false
@@ -767,6 +780,7 @@ class PlayerActivity : Activity() {
             captions?.let { lines.say(it.at(at)) }
             controls.at(at, n.plan.length, (player?.bufferedPosition ?: 0) / 1000.0 + n.plan.offset)
             remote?.tell(playing())
+            nearby?.say()
             strip.at(Parts.at(n.parts, at), at)
             offer(n, at)
             leaps(n, at)
@@ -848,8 +862,10 @@ class PlayerActivity : Activity() {
     private fun phones() {
         val name = intent.getStringExtra(PHONE).orEmpty()
         val person = intent.getStringExtra(PERSON).orEmpty()
+        if (nearby == null && person.isNotEmpty()) nearby = Phones(counter, main, ::heard, ::asks).also(Phones::start)
+        nearby?.say(true)
         remote?.close()
-        remote = if (name.isEmpty() || person.isEmpty()) null else Remote(name, main, { path, body -> counter.ask(path, "POST", body, person, now?.proof) }, ::told, ::beside).also { r -> cue?.let { r.knows(it.id) }; r.start() }
+        remote = if (name.isEmpty() || person.isEmpty()) null else Remote(name, main, { path, body -> counter.ask(path, "POST", body, person, now?.proof) }, ::told, ::beside).also { r -> cue?.let { if (it.id.isNotEmpty()) r.knows(it.id) }; r.start() }
     }
 
     private fun playing(): Playing? = now?.takeIf { shown && player != null }?.let { n ->
@@ -857,7 +873,56 @@ class PlayerActivity : Activity() {
     }
 
     /** How what was sent from the phone has gone. It's only said once. */
-    private fun cued(how: String) { cue?.let { c -> cue = null; remote?.answer(c.id, how, if (how == "started") playing() else null) } }
+    private fun cued(how: String) { cue?.let { c -> cue = null; if (c.id.isNotEmpty()) remote?.answer(c.id, how, if (how == "started") playing() else null) } }
+
+    // The same app on the home network, which was told about this film by the TV and not by Silo.
+
+    /** Everything a phone nearby shows about what's on. */
+    private fun heard(): JSONObject {
+        val n = now
+        val o = Nearby.state(n?.film?.id ?: intent.getStringExtra(FILM).orEmpty(), n?.film?.title ?: intent.getStringExtra(TITLE).orEmpty())
+        o.put("person", n?.person ?: intent.getStringExtra(PERSON).orEmpty()).put("personName", intent.getStringExtra(NAME).orEmpty()).put("proof", n?.proof.orEmpty())
+        (n?.film?.line ?: intent.getStringExtra(LINE).orEmpty()).let { if (it.isNotEmpty()) o.put("subtitle", it) }
+        if (n == null) return o.put("isLoading", trouble.isEmpty()).also { if (trouble.isNotEmpty()) it.put("error", trouble) }
+        val menu = films * 1_000
+        next?.let { o.put("hasNextEpisode", true).put("nextEpisodeTitle", it.name.ifEmpty { it.number }) }
+        o.put("sessionId", n.plan.session).put("isPlaying", !paused).put("isLoading", !shown).put("isBuffering", shown && controls.waiting)
+            .put("currentTime", place().coerceAtLeast(0.0)).put("duration", n.plan.length)
+            .put("audioTracks", JSONArray(n.film.sounds.map { Nearby.track("audio", menu + it.index, it.label, it.language) }))
+            .put("subtitleTracks", JSONArray(n.plan.words.filter { !it.hopeless }.map { w -> Nearby.track("subtitle", menu + w.index, if (w.note.isEmpty()) w.name else "${w.name} (${w.note})", w.language) }))
+        if (n.plan.sound >= 0) o.put("selectedAudioTrackId", menu + n.plan.sound)
+        chosen?.let { o.put("selectedSubtitleTrackId", menu + it.index) }
+        // What's offered on the screen just now.
+        val m = inside?.takeIf { controls.leap.isNotEmpty() }
+        val offered = listOfNotNull(m?.let { JSONObject().put("id", "skip:$menu:${it.start}").put("name", when (it.kind) { Mark.Kind.RECAP -> "skip_recap"; Mark.Kind.CREDITS -> "skip_credits"; else -> "skip_intro" }) },
+            controls.next?.let { JSONObject().put("id", "next:$menu").put("name", "play_next") })
+        return if (offered.isEmpty()) o else o.put("contextActions", JSONArray(offered))
+    }
+
+    /** Something a phone nearby asks for. Whether it could be done. */
+    private fun asks(o: JSONObject): Boolean {
+        if (o.optString("name") == "stop") { main.post(::leave); return true }
+        val n = now ?: return false
+        val menu = films * 1_000
+        val track = if (o.isNull("trackId")) -1L else o.optLong("trackId", -1)
+        untouched = 0
+        when (o.optString("name")) {
+            "play" -> if (paused) pause(false)
+            "pause" -> if (!paused) pause(true)
+            "play_pause" -> pause(!paused)
+            "seek" -> go(o.optDouble("seconds", -1.0).takeIf { it >= 0 && it.isFinite() }?.coerceAtMost(n.plan.length.takeIf { it > 0 } ?: Double.MAX_VALUE) ?: return false)
+            "select_audio_track" -> hear(n, n.film.sounds.firstOrNull { menu + it.index == track } ?: return false)
+            "select_subtitle_track" -> if (track < 0) wear(n, null) else wear(n, n.plan.words.firstOrNull { menu + it.index == track && !it.hopeless } ?: return false)
+            "play_next" -> { if (next == null) return false; playNext() }
+            "context_action" -> {
+                val id = o.optString("value")
+                val m = inside?.takeIf { controls.leap.isNotEmpty() && id == "skip:$menu:${it.start}" }
+                if (m != null) { controls.leap = ""; go(m.end, CLOSE) } else if (id == "next:$menu" && controls.next != null) playNext() else return false
+            }
+            else -> return false
+        }
+        return true
+    }
 
     /** Something has been asked for from a phone. If it's for later, that's so all the screens do it at once. */
     private fun told(c: Command) {
@@ -945,6 +1010,7 @@ class PlayerActivity : Activity() {
 
     private fun say() {
         remote?.tell(playing())
+        nearby?.say()
         val s = session ?: return
         val n = now
         val state = if (n == null) PlaybackState.STATE_NONE else if (paused) PlaybackState.STATE_PAUSED else if (controls.waiting) PlaybackState.STATE_BUFFERING else PlaybackState.STATE_PLAYING
@@ -1016,6 +1082,7 @@ class PlayerActivity : Activity() {
         val said = "It wouldn't play: $why"
         Log.w("Harbour", "Film: ${n?.film?.id ?: intent.getStringExtra(FILM)} given up on, because $why")
         note = said
+        trouble = why.replaceFirstChar { it.uppercase() }
         if (n == null) tells.execute { runCatching { counter.over("", null, person, null, said) } }
         end()
         controls.waiting = false
@@ -1121,6 +1188,7 @@ class PlayerActivity : Activity() {
         val line = if (e.film) e.number else e.line
         // Out of a whole library, it's something else altogether.
         if (e.title.isNotEmpty() && mix?.wide == true && e.title != n.film.title) becomes(e.title, line, e.logo)
+        intent.putExtra(FILM, e.id)
         opening(e.title.ifEmpty { n.film.title }, line)
         val m = mix ?: return collect { counter.begin(e.id, n.person, null, n.proof).orEmpty() }
         collect {
@@ -1307,7 +1375,7 @@ class PlayerActivity : Activity() {
         paused = false
         pressed = SystemClock.elapsedRealtime()
         steps = "chosen"
-        intent = Intent(intent).putExtra(TITLE, card.title).putExtra(LINE, card.meta).putExtra(LOGO, card.logo).putExtra(BEHIND, emptyArray<String>())
+        intent = Intent(intent).putExtra(TITLE, card.title).putExtra(LINE, card.meta).putExtra(LOGO, card.logo).putExtra(BEHIND, emptyArray<String>()).putExtra(FILM, card.target.ifEmpty { card.silo?.id.orEmpty() })
         look(intent)
         opening(card.title, card.meta)
         val f = card.silo
@@ -1458,7 +1526,7 @@ class PlayerActivity : Activity() {
                 // In the first few seconds they've seen it's the wrong one. One press is enough then.
                 controls.leap.isNotEmpty() && (touched || SystemClock.uptimeMillis() - began > 5_000) -> { inside?.let(waved::add); controls.leap = "" }
                 controls.up && !paused && touched -> controls.show(false)
-                else -> leave()
+                else -> { nearby?.back(); leave() }
             }
             panel.open && dir != null -> if (down) { if (dir == Dir.UP || dir == Dir.DOWN) panel.move(dir) else if (once && dir == Dir.LEFT) out() }
             panel.open && e.keyCode in OK -> if (once) panel.picked?.let(::picked)
@@ -1493,7 +1561,7 @@ class PlayerActivity : Activity() {
             e.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || e.keyCode == KeyEvent.KEYCODE_SPACE -> if (once) pause(!paused)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY -> if (once) pause(false)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE -> if (once) pause(true)
-            e.keyCode == KeyEvent.KEYCODE_MEDIA_STOP -> if (once) leave()
+            e.keyCode == KeyEvent.KEYCODE_MEDIA_STOP -> if (once) { nearby?.back(); leave() }
             e.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || e.keyCode == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> if (down) skip(true, e.repeatCount)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || e.keyCode == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> if (down) skip(false, e.repeatCount)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT -> if (once) playNext()
