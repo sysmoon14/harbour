@@ -23,6 +23,8 @@ data class Words(
 ) {
     /** Nothing here can show them, so the server has to put them in the picture. */
     val burnt get() = track.isEmpty() && url.isEmpty()
+    /** Only for what's said in another language. Its name knows better than its mark, which plenty of files put on all of it. */
+    val parts: Boolean get() = parts(title, forced, deaf)
     val name: String get() = Tongues.name(language).ifEmpty { title.ifEmpty { "Subtitles ${index + 1}" } }
     val note: String get() {
         // Files often say which is which only in the name they give them: "English (SDH)", "English (Commentary)".
@@ -30,8 +32,8 @@ data class Words(
         val said = title.split('(', ')', '[', ']', '|', ',', '/').flatMap { it.split(" - ") }.map { it.trim() }
             .filter { t -> t.isNotEmpty() && t.length <= 32 && listOf(tongue.getDisplayLanguage(Locale.UK), tongue.getDisplayLanguage(tongue), language, name).none { it.equals(t, true) } && t.lowercase() !in DULL }
         val (sounds, rest) = said.partition { it.lowercase() in DEAF }
-        val (parts, more) = rest.partition { it.equals("forced", true) }
-        return (listOf(if (forced || parts.isNotEmpty()) "Foreign parts only" else "", if (deaf || sounds.isNotEmpty()) "With sounds described" else "") + (if (Tongues.plain(language).isEmpty()) emptyList() else more))
+        val more = rest.filterNot { FORCED.containsMatchIn(it) }
+        return (listOf(if (this.parts) "Foreign parts only" else "", if (deaf || sounds.isNotEmpty()) "With sounds described" else "") + (if (Tongues.plain(language).isEmpty()) emptyList() else more))
             .filter { it.isNotEmpty() }.distinct().joinToString("  \u00b7  ")
     }
     val label: String get() = listOf(name, note).filter { it.isNotEmpty() }.joinToString("  \u00b7  ")
@@ -40,6 +42,10 @@ data class Words(
         private val DEAF = setOf("sdh", "cc", "hi", "hearing impaired", "closed captions", "for the deaf and hard of hearing")
         /** Said of nearly all of them, or of how they're kept. */
         private val DULL = setOf("full", "regular", "normal", "default", "dialogue", "dialog", "subtitle", "subtitles", "full subtitles", "pgs", "sup", "srt", "subrip", "ass", "ssa", "vobsub", "utf-8", "text", "stripped")
+
+        private val FORCED = Regex("\\b(forced|foreign (parts|audio|dialogue))\\b", RegexOption.IGNORE_CASE)
+        private val WHOLE = Regex("\\b(full|sdh|cc|hearing impaired|closed captions?)\\b", RegexOption.IGNORE_CASE)
+        fun parts(title: String, forced: Boolean, deaf: Boolean) = FORCED.containsMatchIn(title) || forced && !deaf && !WHOLE.containsMatchIn(title)
 
         /** The ones there's any way to show, with those in [mine] first: a disc can have thirty, in no order at all. */
         fun offered(all: List<Words>, mine: String) = all.filter { !it.hopeless }.sortedBy { !Tongues.same(it.language, mine) }
@@ -62,9 +68,15 @@ object Tongues {
     }
 }
 
-/** What someone wants from subtitles, whichever episode comes next. */
-data class Wish(val off: Boolean, val language: String = "", val forced: Boolean = false, val deaf: Boolean = false) {
-    fun from(all: List<Words>): Words? = if (off) null else all.filter { !it.hopeless && it.forced == forced && Tongues.same(it.language, language) }.let { l -> l.firstOrNull { it.deaf == deaf } ?: l.firstOrNull() }
+/** What someone wants from subtitles, whichever episode comes next. [forced] is only the foreign parts, and [title] tells apart two that are otherwise alike. */
+data class Wish(val off: Boolean, val language: String = "", val forced: Boolean = false, val deaf: Boolean = false, val title: String = "") {
+    fun from(all: List<Words>): Words? = if (off) null else all.filter { !it.hopeless && it.parts == forced && Tongues.same(it.language, language) }
+        .let { l -> l.firstOrNull { it.deaf == deaf && title.isNotEmpty() && it.title == title } ?: l.firstOrNull { it.deaf == deaf } ?: l.firstOrNull() }
+
+    companion object {
+        /** More of the same as [w], or none, if that's what they chose. */
+        fun like(w: Words?) = if (w == null) Wish(true) else Wish(false, w.language, w.parts, w.deaf, w.title)
+    }
 }
 
 /** All that is known about a film or episode before it plays. */
@@ -80,22 +92,35 @@ class Film(
     val previews: Boolean,
     /** This one and any others there are, such as a longer cut, or one in 4K. */
     val versions: List<Version>,
-    private val mode: String, private val language: String, private val forced: Boolean, private val last: Wish?,
+    /** What its show's series are called, those that have names. */
+    val names: Map<Int, String>,
+    /** The same as [line], with only numbers in it, for whatever outside Harbour reads it. */
+    val plain: String,
+    private val mode: String, private val language: String,
+    /** Foreign parts come on by themselves, unless they've said they shouldn't. */
+    val forced: Boolean, private val last: Wish?,
 ) {
+    /** Whether they understand [heard], so subtitles are no use to them. */
+    fun theirs(heard: String) = Tongues.same(heard, language)
+
     /**
-     * The subtitles to begin with. What was last chosen for this show wins. Otherwise "always" means always, and
-     * "auto" means only when the sound is in another language, with the foreign parts alone when it isn't.
+     * The subtitles to begin with, which is none for sound in their own language: only the foreign parts, whatever was chosen
+     * for this show before. With sound in another it's what was last chosen for the show, or else all of it in their language,
+     * unless they've turned subtitles off for the show. Where the file doesn't say what the sound is, it isn't guessed at.
      */
     fun begin(all: List<Words>, heard: String): Words? {
+        val parts = if (forced) Wish(false, language, forced = true).from(all) else null
+        if (theirs(heard) || mode == "off") return parts
         last?.from(all)?.let { return it }
-        val full = Wish(false, language)
-        val parts = if (forced) Wish(false, heard.ifEmpty { language }, forced = true).from(all) else null
-        return when {
-            mode == "always" && language.isNotEmpty() -> full.from(all) ?: parts
-            mode == "auto" && language.isNotEmpty() && Tongues.plain(heard).isNotEmpty() && !Tongues.same(heard, language) -> full.from(all) ?: parts
-            else -> parts
-        }
+        return if (Tongues.plain(heard).isEmpty()) parts else Wish(false, language).from(all) ?: parts
     }
+
+    /**
+     * Whether subtitles that came on by themselves for the foreign parts turn out to be of everything, going by how many
+     * lines there are. With all of it there as well, these are more likely to be what they say.
+     */
+    fun mistaken(w: Words, all: List<Words>, lines: Int, length: Double): Boolean =
+        w.parts && length > 0 && lines / (length / 60) > if (all.any { it !== w && !it.parts && Tongues.same(it.language, w.language) }) 8 else 5
 
     /** What to offer, for a film this long. */
     fun parts(length: Double): List<Part> = Parts.of(chapters, length, credits, previews)
@@ -128,24 +153,27 @@ class Film(
         }
 
         /** From Silo's own description of it. Null when there is nothing to play. */
-        fun of(o: JSONObject, base: String = ""): Film? {
+        fun of(o: JSONObject, base: String = "", home: String = Locale.getDefault().language): Film? {
             val versions = o.optJSONArray("versions") ?: JSONArray()
             val file = file(o)
             if (file.isEmpty()) return null
             val version = (0 until versions.length()).map(versions::getJSONObject).firstOrNull { it.said("file_id") == file }
             val episode = o.said("type") == "episode"
-            val number = if (episode) "Series ${o.optInt("season_number")}, episode ${o.optInt("episode_number")}" else o.optInt("year").takeIf { it > 0 }?.toString().orEmpty()
+            val names = SeasonNames.read(o.optJSONObject("season_names"))
+            val season = o.optInt("season_number")
+            fun line(called: String) = listOf(if (episode) Seasons.episode(season, o.optInt("episode_number"), called) else o.optInt("year").takeIf { it > 0 }?.toString().orEmpty(), if (episode) o.said("title") else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
             val last = o.optJSONObject("effective_subtitle_track_signature")
             return Film(
                 o.getString("content_id"), if (episode) o.said("series_title").ifEmpty { o.said("title") } else o.said("title"),
-                listOf(number, if (episode) o.said("title") else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 "), file,
+                line(names[season].orEmpty()), file,
                 o.said("series_id"), o.optInt("season_number", -1), o.optInt("episode_number", -1),
                 version?.let(::sounds).orEmpty(), (version?.optJSONObject("credits") ?: o.optJSONObject("credits"))?.optDouble("start_seconds", 0.0) ?: 0.0,
                 version?.optJSONArray("chapters").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }.map { c -> Part(Parts.name(c.said("title")), c.optDouble("start_seconds", -1.0), c.optDouble("end_seconds", 0.0), c.said("thumbnail_url").let { if (it.isEmpty()) "" else Plan.address(base, it) }) },
                 Mark.Kind.values().mapNotNull { k -> val key = k.name.lowercase(); (version?.optJSONObject(key) ?: o.optJSONObject(key))?.let { m -> Mark(k, m.optDouble("start_seconds", 0.0), m.optDouble("end_seconds", 0.0)) }?.takeIf { it.end > it.start } },
-                version?.optBoolean("trickplay_available") == true, Version.of(versions),
-                o.said("effective_subtitle_mode"), o.said("effective_subtitle_language"), o.optBoolean("effective_show_forced_subtitles"),
-                last?.let { Wish(false, it.said("language"), it.optBoolean("forced"), it.optBoolean("hearing_impaired")) })
+                version?.optBoolean("trickplay_available") == true, Version.of(versions), names, line(""),
+                // Silo leaves out whatever nobody has set. Without a language of theirs, there's the TV's.
+                o.said("effective_subtitle_mode"), o.said("effective_subtitle_language").ifEmpty { home }, o.optBoolean("effective_show_forced_subtitles", true),
+                last?.let { Wish(false, it.said("language"), Words.parts(it.said("label"), it.optBoolean("forced"), it.optBoolean("hearing_impaired")), it.optBoolean("hearing_impaired"), it.said("label")) })
         }
 
         /** Has [file] played instead of the one Silo would choose. */
@@ -298,34 +326,42 @@ class Attempt(val id: String, private val installation: String, private val pers
     }
 }
 
-/** A show, or one series of it, in any order. [kind] is "series" or "season", as Silo has it. */
+/** A show, one series of it, a collection or a whole library, in any order. [kind] is Silo's word for which: "series", "season", "library_collection", "user_collection" or "library". */
 data class Mix(val kind: String, val id: String) {
+    /** It's all one show, so there's a name for it before anything has been picked. */
+    val show get() = kind == "series" || kind == "season"
     fun ask(): JSONObject = JSONObject().put("scope", JSONObject().put("kind", kind).put("id", id))
 }
 
-/** The episode after this one, out of a season's list or a shuffle. */
+/** What comes after this one, out of a season's list or a shuffle. */
 object Following {
-    /** [name] may not be known, and [number] says which it is without it. */
-    data class Episode(val id: String, val name: String, val number: String, val picture: String = "") {
+    /** [name] may not be known, and [number] says which it is without it. [title] and [logo] are its show's, or its own if it's a [film], where that could be something new. */
+    data class Episode(val id: String, val name: String, val number: String, val picture: String = "", val title: String = "", val logo: String = "", val film: Boolean = false) {
         val line get() = listOf(number, name).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
     }
 
     /** The first in [season] after number [after] that is there to be watched. */
-    fun of(season: JSONObject, after: Int, base: String = ""): Episode? {
+    fun of(season: JSONObject, after: Int, base: String = "", names: Map<Int, String> = emptyMap()): Episode? {
         val a = season.optJSONArray("items") ?: return null
         val all = List(a.length()) { a.getJSONObject(it) }
         // One file can hold two episodes. Having seen it, both have been seen.
         val seen = all.firstOrNull { it.optInt("episode_number") == after }?.optInt("episode_number_end", after)?.coerceAtLeast(after) ?: after
         return all.filter { it.optInt("episode_number") > seen && (it.optJSONArray("files")?.length() ?: 0) > 0 }.minByOrNull { it.optInt("episode_number") }
-            ?.let { Episode(it.getString("content_id"), it.said("title"), "Series ${it.optInt("season_number")}, episode ${it.optInt("episode_number")}", it.said("still_url").let { p -> if (p.isEmpty()) "" else Plan.address(base, p) }) }
+            ?.let { Episode(it.getString("content_id"), it.said("title"), Seasons.episode(it.optInt("season_number"), it.optInt("episode_number"), names[it.optInt("season_number")].orEmpty()), it.said("still_url").let { p -> if (p.isEmpty()) "" else Plan.address(base, p) }) }
     }
 
     /** What a shuffle plays after the one called [on]. Null when there's only the one. */
-    fun shuffled(o: JSONObject, on: String, base: String = ""): Episode? {
-        val e = (if (o.getJSONObject("current").getString("content_id") == on) o.getJSONObject("next") else o.getJSONObject("current")).takeIf { it.getString("content_id") != on } ?: return null
+    fun shuffled(o: JSONObject, on: String, base: String = "", names: Map<Int, String> = emptyMap()): Episode? =
+        (if (o.getJSONObject("current").getString("content_id") == on) o.getJSONObject("next") else o.getJSONObject("current")).takeIf { it.getString("content_id") != on }?.let { picked(it, base, names) }
+
+    /** One out of a shuffle. A library's can be anything in it. */
+    fun picked(e: JSONObject, base: String, names: Map<Int, String> = emptyMap()): Episode {
+        val film = e.optString("type") == "movie"
         val still = listOf("poster", "backdrop").firstOrNull { e.optBoolean("${it}_is_episode_still") }
         val picture = listOf("${still}_url", "backdrop_url", "series_backdrop_url").firstNotNullOfOrNull { k -> e.said(k).ifEmpty { null } }.orEmpty()
-        return Episode(e.getString("content_id"), e.said("title"), "Series ${e.optInt("season_number")}, episode ${e.optInt("episode_number")}", if (picture.isEmpty()) "" else Plan.address(base, picture))
+        fun at(url: String) = if (url.isEmpty()) "" else Plan.address(base, url)
+        return if (film) Episode(e.getString("content_id"), e.said("title"), e.optInt("year").let { if (it > 0) "$it" else "Film" }, at(picture), e.said("title"), at(e.said("logo_url")), true)
+        else Episode(e.getString("content_id"), e.said("title"), Seasons.episode(e.optInt("season_number"), e.optInt("episode_number"), names[e.optInt("season_number")].orEmpty()), at(picture), e.said("series_title"), at(e.said("logo_url")))
     }
 
     /** The season after [season], leaving out specials. */

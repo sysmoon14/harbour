@@ -91,6 +91,39 @@ class AboutTest {
         assertEquals("series 1" to "the specials", far.first().inside to far.last().inside)
     }
 
+    @Test fun `a series with a name goes by that`() {
+        fun called(title: String, n: Int, show: String = "The Brook") = Seasons.called(title, n, show)
+        for (plain in listOf("", "Season 2", "Series 2", "season 02", "2", "The Brook", "The Brook: Season 2", "Season 2 - The Brook".removeSuffix(" - The Brook"), "Staffel 2")) assertEquals(plain, "", called(plain, 2))
+        assertEquals("", called("Specials", 0)); assertEquals("", called("Season 0", 0)); assertEquals("Holiday specials", called("Holiday specials", 0))
+        assertEquals("The Long Winter", called("The Long Winter", 2)); assertEquals("The Long Winter", called("Season 2: The Long Winter", 2)); assertEquals("The Long Winter", called("The Brook: The Long Winter", 2)); assertEquals("Coven", called("Season 3 \u2013 Coven", 3)); assertEquals("Coven", called("Season 3 (Coven)", 3))
+        assertEquals("somebody else's number is part of the name", "Season 4", called("Season 4", 2)); assertEquals("2049", called("2049", 2)); assertEquals("Brookside", called("Brookside", 1, "Brook")); assertEquals("1984", called("1984", 1))
+        val s = Series.list(JSONObject("""{"items":[{"content_id":"a","season_number":1,"title":"Season 1"},{"content_id":"b","season_number":2,"title":"Season 2: The Long Winter"},{"season_number":0,"title":"Specials"}]}"""), "The Brook")
+        assertEquals(listOf("Series 1", "The Long Winter", "Specials"), s.map { it.name }); assertEquals(listOf("series 1", "The Long Winter", "the specials"), s.map { it.inside })
+        // And its episodes, on cards from anywhere.
+        val names = SeasonNames(); assertTrue(names.wants("s1", 1_000)); assertTrue(names.learn("s1", s, 1_000)); assertFalse("nothing new", names.learn("s1", s, 2_000)); assertFalse(names.wants("s1", 3_000)); assertTrue("there may be another by now", names.wants("s1", 3_000 + 8 * 24 * 60 * 60_000L)); assertFalse(names.wants("", 0))
+        val card = Card("silo:e", CardKind.TITLE, "The Brook", "Silo", "Series 2, episode 3 \u00b7 Ice", silo = SiloFacts("e", "episode", "s1", season = 2, episode = 3))
+        val kept = SeasonNames(JSONObject(names.toJson().toString()))
+        assertEquals("The Long Winter, episode 3 \u00b7 Ice", kept.put(card).meta); assertEquals("said already", kept.put(card), kept.put(kept.put(card)))
+        assertEquals("only a number", "Series 1, episode 3", kept.put(card.copy(meta = "Series 1, episode 3", silo = card.silo!!.copy(season = 1))).meta); assertEquals("another show", card, kept.put(card).let { kept.put(card.copy(silo = card.silo!!.copy(series = "s2"))).copy(silo = card.silo) })
+        assertEquals(emptyMap<Int, String>(), SeasonNames(JSONObject("""{"s1":5}""")).of("s1"))
+    }
+
+    @Test fun `episodes that aren't here yet`() {
+        val today = java.time.LocalDate.of(2026, 12, 29)
+        fun e(n: Int, on: String?) = """{"content_id":"e$n","season_number":1,"episode_number":$n,"title":"Part $n","runtime":50${if (on == null) "" else ""","air_date":"$on""""}}"""
+        val all = Episode.coming(JSONObject("""{"items":[${listOf(e(9, "2027-02-14"), e(1, "2026-12-20"), e(3, "2026-12-27"), e(4, "2026-12-29T00:00:00Z"), e(5, "2026-12-30"), e(6, "2027-01-03"), e(7, null), e(8, "2027-01-10"), e(2, "2026-11-01")).joinToString(",")}]}"""), base, today, after = 1)
+        assertEquals(listOf("3. Part 3" to "Not here yet", "4. Part 4" to "Today", "5. Part 5" to "Tomorrow", "6. Part 6" to "Sunday", "8. Part 8" to "10 January 2027", "9. Part 9" to "14 February 2027"), all.map { it.name to it.line })
+        assertEquals(listOf("Aired Sunday 27 December", "Airs today", "Airs tomorrow", "Airs Sunday 3 January 2027"), all.take(4).map { it.came }); assertTrue(all.none { it.here })
+        assertEquals("nothing else is waited for", listOf(4, 5, 6, 8, 9), Episode.coming(JSONObject("""{"items":[${listOf(e(3, "2026-12-27"), e(4, "2026-12-29"), e(5, "2026-12-30"), e(6, "2027-01-03"), e(8, "2027-01-10"), e(9, "2027-02-14")).joinToString(",")}]}"""), base, today, after = 3).map { it.number })
+    }
+
+    @Test fun `what they think of it`() {
+        fun of(more: String) = about("""{"content_id":"f","type":"movie","title":"T"$more}""")
+        assertEquals(null, of("").loved); assertEquals(null, of(""","user_state":{"in_watchlist":true}""").loved); assertEquals(true, of(""","user_state":{"is_favorite":true}""").loved); assertEquals(0 to 9, of("").rated to of(""","user_rating":9""").rated)
+        assertEquals(listOf("\u00bd star", "1 star", "1\u00bd stars", "2 stars", "4\u00bd stars", "5 stars"), listOf(1, 2, 3, 4, 9, 10).map(About::stars))
+        val c = of(""","user_state":{"is_favorite":true}""").card(); assertTrue(c.silo!!.loved); assertEquals("there and back", c, Card.of(JSONObject(c.toJson().toString())))
+    }
+
     @Test fun `its episodes`() {
         val all = Episode.list(JSONObject("""{"items":[
             {"content_id":"e5","season_number":1,"episode_number":5,"title":"Midsummer","overview":"The longest day.","air_date":"2024-06-18","runtime":24,"still_url":"/s5","files":[{"file_id":1}]},

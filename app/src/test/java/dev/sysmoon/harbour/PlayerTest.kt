@@ -157,6 +157,10 @@ class PlayerTest {
     @Volatile private var refuse = false
     @Volatile private var progress = 200
     @Volatile private var burnt = false
+    /** What the film is in, and its other sound, and any more subtitles there are. */
+    @Volatile private var tongue = "en"
+    @Volatile private var second = "en"
+    @Volatile private var more = ""
     @Volatile private var mode = "off"
     @Volatile private var slow = 0L
     /** More about the file: its chapters, and whether there are little pictures of it. */
@@ -186,7 +190,7 @@ class PlayerTest {
     private fun sub(n: Int, language: String, more: String = "") = """{"track_id":"file:42:subtitle:$n","combined_index":$n,"source":"embedded","codec":"subrip","language":"$language","forced":false,"hearing_impaired":false,"label":"","delivery":"sidecar"$more}"""
     private fun decision(sound: Int) = if (refuse) """{"outcome":"adaptation_unavailable","session_id":"s1","terminal":{"reason":"transcode_disabled","message":"This film needs converting","retryable":false}}""" else """{"outcome":"playable","session_id":"s1","playback_plan":{"plan_id":"plan-${++plans}","plan_attempt_key":"v3:$plans","session_id":"s1","delivery":"$delivery",
         "stream":{"url":"/api/v2/stream/s1?n=$plans","protocol":"http_progressive","container":"mkv"},"timeline":{$timeline},"selected_tracks":{"audio":{"id":"","index":$sound}},"effective_recipe":{"video_codec":"hevc","audio_codec":"eac3","audio_channels":6,"height":$tall,"frame_rate":23.976},
-        "claims":{"video":{$looks}},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
+        "claims":{"video":{$looks}},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}${if (more.isEmpty()) "" else ",$more"}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
 
     /** Who's in it, as Silo has it, and whether it has anything to say about them. */
     @Volatile private var kinds = """["Drama"]"""
@@ -214,7 +218,7 @@ class PlayerTest {
             path == "/playback/capabilities" -> Answer(200, """{"installation_id":"$installation"}""")
             path.endsWith("/trickplay") -> Answer(200, """{"file_id":"42","interval_ms":10000,"thumbnail_width":300,"thumbnail_height":126,"tile_columns":10,"tile_rows":8,"thumbnail_count":150,"sheets":[{"index":0,"url":"/api/v2/sheet/0.jpg?sig=${++signed}"},{"index":1,"url":"/api/v2/sheet/1.jpg?sig=$signed"}]}""")
             path.startsWith("/watch/") -> Answer(200, """{"content_id":"${path.substringAfterLast('/')}","type":"episode","title":"The One","series_title":"Some Show","series_id":"show","season_number":1,"episode_number":${if (path.endsWith("e4")) 4 else 5},"effective_subtitle_mode":"$mode","effective_subtitle_language":"en",
-                "playback_variants":[{"default_file_id":"42","part_count":1}]$had,"versions":[{"file_id":"42","resolution":"1080p"$about,"credits":{"start_seconds":1400},"audio_tracks":[{"codec":"eac3","channels":6,"language":"en","title":""},{"codec":"aac","channels":2,"language":"en","title":"Commentary"}]}$versions]}""")
+                "playback_variants":[{"default_file_id":"42","part_count":1}]$had,"versions":[{"file_id":"42","resolution":"1080p"$about,"credits":{"start_seconds":1400},"audio_tracks":[{"codec":"eac3","channels":6,"language":"$tongue","title":""},{"codec":"aac","channels":2,"language":"$second","title":"Commentary"}]}$versions]}""")
             path.startsWith("/sheet/") || path.startsWith("/still/") || path.startsWith("/art/") -> pictures[path]?.takeIf { !expired || x.query == "sig=2" }?.let { Answer(200, file = it) } ?: Answer(403, "")
             silent && path.startsWith("/catalog") -> Answer(500, "")
             path == "/catalog/items/harbour-lights" -> Answer(200, """{"content_id":"harbour-lights","type":"series","play_content_id":"hl3","cast":[]}""")
@@ -232,6 +236,7 @@ class PlayerTest {
                 fun one(n: Int) = """{"content_id":"m$n","type":"episode","title":"${if (n == 2) "Anywhere" else "Somewhere $n"}","season_number":7,"episode_number":$n,"backdrop_url":"/api/v2/still/8.jpg?sig=1"}"""
                 Answer(200, """{"id":"mix-1","current":${one(drawn)},"next":${one(drawn + 1)}}""") }
             path == "/catalog/series/show/seasons" -> Answer(200, """{"items":[{"season_number":1}]}""")
+            path.endsWith("/all.vtt") -> Answer(200, "WEBVTT\n\n" + (0 until 400).joinToString("\n\n") { "%02d:%02d.000 --> %02d:%02d.500\nLine $it".format(it / 20, it % 20 * 3, it / 20, it % 20 * 3 + 2) })
             path.endsWith(".vtt") -> Answer(200, "WEBVTT\n\n00:00.000 --> 20:00.000\nHello there,\nit's snowing\n")
             path.startsWith("/subtitle-prefs/") || path.startsWith("/audio-prefs/") -> Answer(204, "")
             else -> Answer(404, "")
@@ -631,8 +636,6 @@ class PlayerTest {
         assertEquals("Off", note("words"))
         key(down); shot("player-menu"); choose("words"); assertEquals("words", panel.kind); shot("player-subtitles")
         choose("file:42:subtitle:0"); until("on the screen") { said("0.vtt").isNotEmpty() }; looper.idleFor(Duration.ofMillis(600))
-        until("remembered for the show") { said("/subtitle-prefs/show", "PUT").isNotEmpty() }
-        JSONObject(said("/subtitle-prefs/show")[0].body).let { assertEquals("always", it.getString("subtitle_mode")); assertEquals("en", it.getJSONObject("track_signature").getString("language")) }
         until("read") { looper.idleFor(Duration.ofMillis(200)); shot("player-words"); File("build/screens/player-words.png").length() > 0 }
         assertEquals("nothing had to be sent again", 0, said("/replan").size)
         // Pictures of words, which nothing here can draw.
@@ -641,16 +644,53 @@ class PlayerTest {
         JSONObject(said("/replan")[0].body).let { assertEquals("track_change", it.getString("operation")); assertEquals(2, it.getJSONObject("selected_tracks").getJSONObject("subtitle").getInt("index")) }
         burnt = false; p.picture(); key(down); choose("words"); choose("")
         until("and out of it again") { p.played.size == 3 }; assertFalse(JSONObject(said("/replan")[1].body).getJSONObject("selected_tracks").has("subtitle"))
-        until("off for the show") { said("/subtitle-prefs/show").size == 3 }; assertEquals("off", JSONObject(said("/subtitle-prefs/show").last().body).getString("subtitle_mode"))
+        rest(); assertEquals("they understand it, so it's only for now", 0, said("/subtitle-prefs/show").size)
         // The other sound.
         p.picture(); key(down); choose("sound"); choose("1"); until("the commentary") { p.played.size == 4 }
         assertEquals(1, JSONObject(said("/replan").last().body).getJSONObject("selected_tracks").getJSONObject("audio").getInt("index")); assertEquals("Commentary", note("sound"))
     }
 
-    @Test fun `subtitles they always have are there from the start`() {
-        mode = "always"; watching()
+    @Test fun `subtitles for a language they don't understand are there from the start, and what they choose is remembered`() {
+        tongue = "ja"; watching()
         until("fetched") { said("0.vtt").isNotEmpty() }; assertEquals("English", note("words"))
-        assertEquals("choosing isn't what happened, so nothing is remembered", 0, said("/subtitle-prefs/show").size)
+        rest(); assertEquals("choosing isn't what happened, so nothing is remembered", 0, said("/subtitle-prefs/show").size)
+        key(down); choose("words"); choose("file:42:subtitle:1"); until("remembered for the show") { said("/subtitle-prefs/show", "PUT").size == 1 }
+        JSONObject(said("/subtitle-prefs/show")[0].body).let { assertEquals("always", it.getString("subtitle_mode")); assertEquals("fr", it.getJSONObject("track_signature").getString("language")); assertFalse(it.has("show_forced_subtitles")) }
+        key(down); choose("words"); choose(""); until("off for the show") { said("/subtitle-prefs/show").size == 2 }; assertEquals("off", JSONObject(said("/subtitle-prefs/show").last().body).getString("subtitle_mode"))
+    }
+
+    @Test fun `subtitles aren't there for English, whatever was chosen before, unless they're put on, and then for the next one too`() {
+        mode = "always"; watching(); rest()
+        assertEquals("Off", note("words")); assertEquals(0, said("0.vtt").size)
+        key(down); choose("words"); choose("file:42:subtitle:0"); until("fetched") { said("0.vtt").size == 1 }
+        until("what's next") { said("/episodes").isNotEmpty() }; rest(); key(KeyEvent.KEYCODE_MEDIA_NEXT); until("the next one") { players.size == 2 && p.played.isNotEmpty() }
+        until("with them on") { said("0.vtt").size == 2 }; p.picture(); assertEquals("English", note("words")); assertEquals("not for another day", 0, said("/subtitle-prefs/show").size)
+        key(down); choose("words"); choose(""); assertEquals("Off", note("words"))
+    }
+
+    @Test fun `with the sound in another language subtitles come on, and go again`() {
+        second = "ja"; watching(); assertEquals("Off", note("words"))
+        key(down); choose("sound"); choose("1"); until("Japanese") { p.played.size == 2 }; until("so it needs them") { said("0.vtt").size == 1 }; p.picture(); assertEquals("English", note("words"))
+        key(down); choose("sound"); choose("0"); until("English") { p.played.size == 3 }; p.picture(); assertEquals("Off", note("words")); assertEquals("nobody chose any", 0, said("/subtitle-prefs/show").size)
+        refuse = true; key(down); choose("sound"); choose("1"); until("it can't") { said("/replan").size == 3 }; rest(); assertEquals("so nothing changes", "Off", note("words"))
+    }
+
+    @Test fun `foreign parts come on by themselves, and stay off once they've been turned off`() {
+        more = sub(3, "en", ""","url":"/api/v2/stream/s1/subtitles/3.vtt"""").replace(""""forced":false""", """"forced":true"""); watching()
+        until("fetched") { said("3.vtt").isNotEmpty() }; rest(); assertEquals("English", note("words"))
+        key(down); choose("words"); choose(""); until("remembered") { said("/subtitle-prefs/show").size == 1 }
+        JSONObject(said("/subtitle-prefs/show")[0].body).let { assertFalse(it.getBoolean("show_forced_subtitles")); assertFalse("nothing else about it", it.has("subtitle_mode")) }
+        key(down); choose("words"); choose("file:42:subtitle:3"); until("and wanted again") { said("/subtitle-prefs/show").size == 2 }; assertTrue(JSONObject(said("/subtitle-prefs/show")[1].body).getBoolean("show_forced_subtitles"))
+    }
+
+    @Test fun `subtitles marked as foreign parts that turn out to be all of it go away`() {
+        more = sub(3, "en", ""","url":"/api/v2/stream/s1/subtitles/all.vtt"""").replace(""""forced":false""", """"forced":true"""); watching()
+        until("fetched") { said("all.vtt").isNotEmpty() }; until("and not shown") { note("words") == "Off" }
+    }
+
+    @Test fun `subtitles in the picture that nobody chose are taken out`() {
+        burnt = true; open(); until("asked for without") { burnt = false; said("/replan").size == 1 }; assertFalse(JSONObject(said("/replan")[0].body).getJSONObject("selected_tracks").has("subtitle"))
+        until("and that's what plays") { p.played.isNotEmpty() }; p.sound(); p.picture(); assertEquals("only ever that", 1, p.played.size)
     }
 
     @Test fun `the next episode offers itself, and plays`() {

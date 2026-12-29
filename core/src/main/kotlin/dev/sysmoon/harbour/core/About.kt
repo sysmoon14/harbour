@@ -21,25 +21,26 @@ data class Extra(val id: String, val kind: String, val name: String, val length:
 /** One of the files a film comes in: which it is, and what can be heard and read in it. */
 data class Copy(val file: String, val name: String, val size: String, val sounds: List<String>, val words: List<String>)
 
-/** One series of a show, and how many of its [count] episodes they've seen. */
-data class Series(val number: Int, val specials: Boolean = false, val id: String = "", val count: Int = 0, val seen: Int = 0) {
-    val name: String get() = if (specials) "Specials" else "Series $number"
+/** One series of a show, and how many of its [count] episodes they've seen. [called] is its name, if it has more than a number: see [Seasons]. */
+data class Series(val number: Int, val specials: Boolean = false, val id: String = "", val count: Int = 0, val seen: Int = 0, val called: String = "") {
+    val name: String get() = Seasons.name(if (specials) 0 else number, called)
     /** The same, part way through a sentence. */
-    val inside: String get() = if (specials) "the specials" else "series $number"
+    val inside: String get() = Seasons.inside(if (specials) 0 else number, called)
     val done get() = count > 0 && seen >= count
     val far: String get() = if (count == 0) "" else if (done) "Watched" else if (seen > 0) "$seen of $count watched" else if (count == 1) "1 episode" else "$count episodes"
 
     companion object {
         /** In order, with the specials last, as nobody starts with those. */
-        fun list(o: JSONObject): List<Series> = o.optJSONArray("items").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
-            .map(::of).distinctBy { it.number }.sortedWith(compareBy({ it.specials }, { it.number }))
+        fun list(o: JSONObject, show: String = ""): List<Series> = o.optJSONArray("items").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
+            .map { of(it, show) }.distinctBy { it.number }.sortedWith(compareBy({ it.specials }, { it.number }))
 
-        private fun of(o: JSONObject): Series {
+        private fun of(o: JSONObject, show: String): Series {
             val u = o.optJSONObject("user_data")
             val seen = u?.optInt("watched_count") ?: 0
             // Those that are here to be watched, where it says.
             val count = (seen + (u?.optInt("unplayed_count") ?: 0)).let { if (it > 0) it else o.optInt("episode_count") }
-            return Series(o.optInt("season_number"), o.optBoolean("is_specials") || o.optInt("season_number") == 0, o.said("content_id"), count, if (u?.optBoolean("played") == true) count else seen)
+            return Series(o.optInt("season_number"), o.optBoolean("is_specials") || o.optInt("season_number") == 0, o.said("content_id"), count, if (u?.optBoolean("played") == true) count else seen,
+                Seasons.called(o.said("title"), if (o.optBoolean("is_specials")) 0 else o.optInt("season_number"), show))
         }
     }
 }
@@ -50,20 +51,49 @@ data class Episode(
     val still: String = "", val seen: Boolean = false, val at: Double = 0.0,
     /** One file can hold two episodes. This is the second of them. */
     val last: Int = number,
+    /** One that isn't here to be watched: when it's on, in a word or two. */
+    val airs: String = "",
 ) {
+    val here get() = airs.isEmpty()
+
     /** Plenty are only called by their number, and that needn't be said twice. */
     val name: String get() = "$number".let { if (last > number) "$it\u2013$last" else it }.let { n -> if (title.isEmpty() || title.equals("Episode $number", true)) "Episode $n" else "$n. $title" }
-    val line: String get() = if (at > 0) "${SiloCards.span(length - at)} left" else if (length > 0) SiloCards.span(length) else ""
+    val line: String get() = if (!here) airs else if (at > 0) "${SiloCards.span(length - at)} left" else if (length > 0) SiloCards.span(length) else ""
     val progress: Float get() = if (at > 0) (at / length).toFloat() else -1f
 
     /** What plays it. It goes by the show's name and wears its lettering, as it does on Carry on. */
-    fun card(show: Card) = Card("silo:$id", CardKind.TITLE, show.title, "Silo", listOf("Series $series, episode $number", if (at > 0) line else title).filter { it.isNotEmpty() }.joinToString(" \u00b7 "),
+    fun card(show: Card, called: String = "") = Card("silo:$id", CardKind.TITLE, show.title, "Silo", listOf(Seasons.episode(series, number, called), if (at > 0) line else title).filter { it.isNotEmpty() }.joinToString(" \u00b7 "),
         art = show.art, progress = progress, target = id, position = at, logo = show.logo, silo = SiloFacts(id, "episode", show.silo?.id.orEmpty(), seen = seen, season = series, episode = number))
 
     companion object {
         /** Those there are to be watched. */
         fun list(o: JSONObject, base: String): List<Episode> = o.optJSONArray("items").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
             .filter { (it.optJSONArray("files")?.length() ?: 0) > 0 }.mapNotNull { of(it, base) }.sortedBy { it.number }
+
+        /**
+         * Those still to come, out of what Silo says isn't here, and any that should have come lately, after number [after], which is the
+         * last there is. Older ones than that aren't on their way.
+         */
+        fun coming(o: JSONObject, base: String, today: LocalDate, after: Int): List<Episode> = o.optJSONArray("items").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }.mapNotNull { e ->
+            val on = About.date(e.said("air_date")) ?: return@mapNotNull null
+            if (on < today && (on < today.minusDays(LATE) || e.optInt("episode_number") <= after)) return@mapNotNull null
+            val (airs, came) = airs(on, today)
+            of(e, base)?.copy(airs = airs, came = came, seen = false, at = 0.0)
+        }.sortedBy { it.number }
+
+        private const val LATE = 14L
+        private fun airs(on: LocalDate, today: LocalDate): Pair<String, String> {
+            fun say(how: String) = on.format(DateTimeFormatter.ofPattern(how, Locale.UK))
+            val days = on.toEpochDay() - today.toEpochDay()
+            val full = say(if (on.year == today.year) "EEEE d MMMM" else "EEEE d MMMM yyyy")
+            return when {
+                days < 0 -> "Not here yet" to "Aired $full"
+                days == 0L -> "Today" to "Airs today"
+                days == 1L -> "Tomorrow" to "Airs tomorrow"
+                days < 7 -> say("EEEE") to "Airs $full"
+                else -> say(if (on.year == today.year) "d MMMM" else "d MMMM yyyy") to "Airs $full"
+            }
+        }
 
         fun of(o: JSONObject, base: String): Episode? {
             val id = o.said("content_id")
@@ -96,6 +126,10 @@ data class About(
     /** For a show, the episode to play next. Empty when there isn't one. */
     val plays: String = "",
     val listed: Boolean = false, val seen: Boolean = false,
+    /** One of their favourites, or null from a Silo that doesn't say. */
+    val loved: Boolean? = null,
+    /** What they gave it, in half stars: 1 to 10, or 0 for nothing yet. */
+    val rated: Int = 0,
     /** For a game, how long it has been played for, and when. */
     val played: String = "",
 ) {
@@ -111,7 +145,7 @@ data class About(
     fun card(had: Card? = null): Card {
         val same = had?.silo?.takeIf { it.id == id }
         return Card("silo:$id", CardKind.TITLE, title, "Silo", facts(), art = had?.art?.ifEmpty { null } ?: backdrop, progress = if (at > 0) (at / length).toFloat() else -1f, target = if (show) plays else id, position = at, logo = logo.ifEmpty { had?.logo.orEmpty() },
-            silo = SiloFacts(id, type, if (show) id else "", same?.from.orEmpty(), same?.stamp.orEmpty(), listed, seen), quality = quality, hint = had?.hint.orEmpty())
+            silo = SiloFacts(id, type, if (show) id else "", same?.from.orEmpty(), same?.stamp.orEmpty(), listed, seen, loved = loved == true, unwanted = same?.unwanted == true), quality = quality, hint = had?.hint.orEmpty())
     }
 
     companion object {
@@ -145,7 +179,8 @@ data class About(
                     o.words("countries").take(3).joinToString(", ", transform = ::country)) .filter { it.isNotEmpty() }
                     + scores.map { (who, n) -> "Scored $n out of 10 on $who" }
                     + (if (critics > 0) listOf("$critics% on Rotten Tomatoes") else emptyList()),
-                o.said("play_content_id"), state?.optBoolean("in_watchlist") == true, state?.optBoolean("played") == true || o.optJSONObject("user_data")?.optBoolean("played") == true)
+                o.said("play_content_id"), state?.optBoolean("in_watchlist") == true, state?.optBoolean("played") == true || o.optJSONObject("user_data")?.optBoolean("played") == true,
+                state?.takeIf { it.has("is_favorite") }?.optBoolean("is_favorite"), o.optInt("user_rating").coerceIn(0, 10))
         }
 
         /** How far they are through it, or 0 at the beginning or the end, and how long it is. */
@@ -155,7 +190,11 @@ data class About(
             return (had?.optDouble("position_seconds", 0.0)?.takeIf { it > 0 && it < length } ?: 0.0) to length
         }
 
-        internal fun day(said: String): String = runCatching { LocalDate.parse(said.take(10)).format(SAID) }.getOrDefault("")
+        internal fun date(said: String): LocalDate? = runCatching { LocalDate.parse(said.take(10)) }.getOrNull()
+        internal fun day(said: String): String = date(said)?.format(SAID).orEmpty()
+
+        /** "4½ stars", out of [rated] halves. */
+        fun stars(rated: Int): String = listOf(if (rated > 1) "${rated / 2}" else "", if (rated % 2 == 1) "\u00bd" else "").joinToString("") + if (rated in 1..2) " star" else " stars"
 
         /** Once each, whatever they did, with a word for all of it. */
         private fun crew(o: JSONObject, base: String): List<Actor> = o.all("crew").filter { it.said("person_id").isNotEmpty() && it.said("name").isNotBlank() }

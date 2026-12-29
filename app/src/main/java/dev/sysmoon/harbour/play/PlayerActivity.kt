@@ -76,6 +76,7 @@ import dev.sysmoon.harbour.core.Skip
 import dev.sysmoon.harbour.core.Skips
 import dev.sysmoon.harbour.core.Sound
 import dev.sysmoon.harbour.core.Wanted
+import dev.sysmoon.harbour.core.Wish
 import dev.sysmoon.harbour.core.Words
 import dev.sysmoon.harbour.game.TvMode
 import dev.sysmoon.harbour.link.HttpFailure
@@ -139,6 +140,11 @@ class PlayerActivity : Activity() {
     private var now: Now? = null
     private var left: Left? = null
     private var chosen: Words? = null
+    /** Subtitles picked by hand, or none, and for which film or show. They go on to its next episode, and are forgotten once this is left. */
+    private class Hand(val of: String, val id: String, val wish: Wish)
+    private var hand: Hand? = null
+    /** Whether foreign parts come on by themselves in this show, as far as Silo has been told. */
+    private var foreign = true
     private var captions: Captions? = null
     private var next: Following.Episode? = null
     /** What Silo calls the shuffle that's on, and the one of it that's playing, which is only for [asks]. */
@@ -269,6 +275,7 @@ class PlayerActivity : Activity() {
 
     private fun asked(intent: Intent) {
         left = null
+        hand = null
         inOrder()
         paused = false
         rewind = intent.getIntExtra(REWIND, 0)
@@ -427,12 +434,13 @@ class PlayerActivity : Activity() {
         frames.begin(if (n.film.previews) ({ Previews.of(counter.ask("/watch/${Uri.encode(n.film.id)}/trickplay?file_id=${Uri.encode(n.film.file)}", "GET", null, n.person, n.proof), n.base) }) else null)
         lookout.begin(intent.getStringExtra(FACES).orEmpty())
         main.removeCallbacks(ahead)
-        val heard = n.film.sounds.getOrNull(n.plan.sound)?.language.orEmpty()
-        chosen = n.film.begin(n.plan.words, heard)
+        foreign = n.film.forced
+        chosen = words(n, heard(n))
         captions = null
         lines.clear()
-        // Only these need asking for: everything else can be shown over the film as it is.
-        if (chosen?.burnt == true && n.plan.burnt != chosen?.id) other("track_change", n.plan.start + n.plan.offset) else show(n.plan, back = pressed > 0)
+        // Only these need asking for: everything else can be shown over the film as it is. If they're in the picture and nobody wants them, it's asked for without.
+        val inside = chosen?.takeIf { it.burnt }?.id.orEmpty()
+        if (n.plan.burnt != inside && n.plan.burnt != chosen?.id) other("track_change", n.plan.start + n.plan.offset, anyway = inside.isEmpty()) else show(n.plan, back = pressed > 0)
         if (n.film.series.isNotEmpty()) after(n)
         // Few films have anything to skip, and then there's nothing to ask.
         if (n.film.marks.any { it.kind != Mark.Kind.PREVIEW }) asks.execute {
@@ -441,6 +449,15 @@ class PlayerActivity : Activity() {
         }
         main.removeCallbacks(report)
         main.postDelayed(report, EVERY)
+    }
+
+    private fun heard(n: Now) = n.film.sounds.getOrNull(n.plan.sound)?.language.orEmpty()
+    private fun whole(n: Now) = n.film.series.ifEmpty { n.film.id }
+    /** What they picked by hand, or else whatever suits what's [heard]. */
+    private fun words(n: Now, heard: String): Words? {
+        val h = hand?.takeIf { it.of == whole(n) } ?: return n.film.begin(n.plan.words, heard)
+        if (h.wish.off) return null
+        return n.plan.words.firstOrNull { it.id == h.id && !it.hopeless } ?: h.wish.from(n.plan.words) ?: n.film.begin(n.plan.words, heard)
     }
 
     private fun after(n: Now) {
@@ -496,7 +513,7 @@ class PlayerActivity : Activity() {
         controls.quality = if (Kit.young) emptyList() else plan.quality(now?.film?.sounds?.getOrNull(plan.sound))
         // The sound that comes with it is already the one asked for, unless the film is coming just as it is.
         picker.choose(if (plan.hls) -1 else plan.sound, now?.film?.sounds?.size ?: 0, if (plan.hls) "" else chosen?.track.orEmpty())
-        chosen?.let { if (!it.burnt && (it.track.isEmpty() || plan.hls)) fetch(it) }
+        chosen?.let { if (!it.burnt && it.id != plan.burnt && (it.track.isEmpty() || plan.hls)) fetch(it) }
         Tap.film = if (plan.hls) "" else plan.url
         val from = (plan.start - if (back && !plan.hls && plan.start > 90) 5 else 0).coerceAtLeast(0.0)
         begin = if (plan.hls || from == 0.0) null else from to if (back) SeekParameters(6_000_000, 4_000_000) else SeekParameters(5_000_000, 500_000)
@@ -837,8 +854,8 @@ class PlayerActivity : Activity() {
 
     // Some other way.
 
-    /** Asks the server to send the film differently. Played as it was until the answer comes, unless it has failed. */
-    private fun other(what: String, at: Double, sound: Int? = null, failure: String? = null, detail: String = "") {
+    /** Asks the server to send the film differently. Played as it was until the answer comes, unless it has failed. If it can't be done, [undo] puts back what was changed for it, and with [anyway] it plays as it is. */
+    private fun other(what: String, at: Double, sound: Int? = null, failure: String? = null, detail: String = "", anyway: Boolean = false, undo: () -> Unit = {}) {
         val n = now ?: return
         val mine = ++turn
         val words = chosen
@@ -856,10 +873,11 @@ class PlayerActivity : Activity() {
                 if (mine != turn || now !== n || gone) return@post
                 when {
                     d is Decision.Play -> { Log.i("Harbour", "Film: now ${d.plan.way}, ${d.plan.why}: ${d.plan.picture}"); show(d.plan) }
-                    d is Decision.No -> if (failure == null && player?.playbackState == Player.STATE_READY) { controls.waiting = false; toast.say("Silo can't do that here") } else giveUp(d.message.ifEmpty { d.reason })
+                    anyway -> show(n.plan)
+                    d is Decision.No -> if (failure == null && player?.playbackState == Player.STATE_READY) { undo(); controls.waiting = false; toast.say("Silo can't do that here") } else giveUp(d.message.ifEmpty { d.reason })
                     // The server has moved on from what we thought was so.
                     (result.exceptionOrNull() as? HttpFailure)?.code in listOf(404, 409, 410) -> again(n.film.id, at)
-                    failure == null && player?.playbackState == Player.STATE_READY -> { controls.waiting = false; toast.say("Silo didn't answer") }
+                    failure == null && player?.playbackState == Player.STATE_READY -> { undo(); controls.waiting = false; toast.say("Silo didn't answer") }
                     else -> giveUp(failure ?: "Silo didn't answer")
                 }
             }
@@ -1260,29 +1278,55 @@ class PlayerActivity : Activity() {
     }
 
     private fun wear(n: Now, w: Words?) {
-        if (w?.id == chosen?.id) return
+        val was = chosen
+        if (w?.id == was?.id) return
+        hand = Hand(whole(n), w?.id.orEmpty(), Wish.like(w))
         chosen = w
         captions = null
         lines.clear()
         picker.choose(if (n.plan.hls) -1 else n.plan.sound, n.film.sounds.size, if (n.plan.hls) "" else w?.track.orEmpty())
         // Into the picture or out of it is a different picture.
         if (w?.burnt == true || n.plan.burnt.isNotEmpty()) other("track_change", place()) else if (w != null && (w.track.isEmpty() || n.plan.hls)) fetch(w)
-        // The rest of the show follows suit.
-        if (n.film.series.isNotEmpty()) tells.execute {
-            val body = JSONObject().put("subtitle_track_index", w?.index ?: -1).put("subtitle_mode", if (w == null) "off" else "always").put("subtitle_language", w?.language.orEmpty())
-            if (w != null) body.put("track_signature", JSONObject().put("codec", w.codec).put("forced", w.forced).put("hearing_impaired", w.deaf).put("label", w.title).put("language", w.language).put("source", if (w.embedded) "embedded" else "external"))
-            runCatching { counter.ask("/subtitle-prefs/${Uri.encode(n.film.series)}", "PUT", body, n.person, n.proof) }.onFailure { Log.w("Harbour", "Remembering subtitles: ${it.message}") }
-        }
+        val body = remember(n, was, w) ?: return
+        tells.execute { runCatching { counter.ask("/subtitle-prefs/${Uri.encode(n.film.series)}", "PUT", body, n.person, n.proof) }.onFailure { Log.w("Harbour", "Remembering subtitles: ${it.message}") } }
+    }
+
+    /**
+     * What Silo should know for another day, now that they've changed from [was] to [w]. Subtitles for a show in their own language are
+     * for now, and not for every time it's on. All that's kept of those is whether the foreign parts come on by themselves.
+     */
+    private fun remember(n: Now, was: Words?, w: Words?): JSONObject? {
+        if (n.film.series.isEmpty()) return null
+        val unwanted = w == null && was?.parts == true && foreign
+        val wanted = w?.parts == true && !foreign
+        if (unwanted || wanted) foreign = wanted
+        val body = JSONObject().put("subtitle_track_index", w?.index ?: -1)
+        if (unwanted || wanted) body.put("show_forced_subtitles", wanted)
+        if (n.film.theirs(heard(n))) return body.takeIf { unwanted || wanted }
+        body.put("subtitle_mode", if (w == null) "off" else "always").put("subtitle_language", w?.language.orEmpty())
+        if (w != null) body.put("track_signature", JSONObject().put("codec", w.codec).put("forced", w.forced).put("hearing_impaired", w.deaf).put("label", w.title).put("language", w.language).put("source", if (w.embedded) "embedded" else "external"))
+        return body
     }
 
     private fun fetch(w: Words) = asks.execute {
         val c = runCatching { Captions.of(Net.text(w.url)) }.onFailure { Log.w("Harbour", "Subtitles: ${it.message}") }.getOrNull()
-        main.post { if (chosen?.id != w.id) return@post; if (c == null || c.size == 0) toast.say("Those subtitles wouldn't load") else captions = c }
+        main.post {
+            if (chosen?.id != w.id) return@post
+            val n = now
+            if (c == null || c.size == 0) toast.say("Those subtitles wouldn't load")
+            // They came on by themselves for the foreign parts, and it's all of it.
+            else if (n != null && hand?.of != whole(n) && n.film.theirs(heard(n)) && n.film.mistaken(w, n.plan.words, c.size, n.plan.length)) { chosen = null; Log.i("Harbour", "Subtitles marked as foreign parts, with ${c.size} lines") }
+            else captions = c
+        }
     }
 
     private fun hear(n: Now, s: Sound) {
         if (s.index == n.plan.sound) return
-        other("track_change", place(), sound = s.index)
+        // In another language they may want subtitles, or no longer need them.
+        val had = chosen to captions
+        val next = words(n, s.language)
+        if (next?.id != had.first?.id) { chosen = next; captions = null; lines.clear() }
+        other("track_change", place(), sound = s.index, undo = { if (now === n) { chosen = had.first; captions = had.second } })
         if (n.film.series.isNotEmpty()) tells.execute {
             val body = JSONObject().put("audio_track_index", s.index).put("audio_language", s.language)
                 .put("track_signature", JSONObject().put("codec", s.codec).put("channels", s.channels).put("language", s.language).put("title", s.title).put("default", s.preset))

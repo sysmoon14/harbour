@@ -9,13 +9,13 @@ import kotlin.random.Random
 
 /** The headings along the top of the library. */
 enum class Wing(val title: String, val one: String, val many: String) {
-    FILMS("Films", "film", "films"), SHOWS("TV shows", "show", "shows"), COLLECTIONS("Collections", "collection", "collections")
+    FILMS("Films", "film", "films"), SHOWS("TV shows", "show", "shows"), COLLECTIONS("Collections", "collection", "collections"), LISTS("Your lists", "title", "titles")
 }
 
 /** What comes first. [OWN] is however whoever made the collection has it, and [MIXED] is done here, because Silo won't. */
 enum class Order(val label: String, val field: String = "", val down: Boolean = false) {
     OWN("In order"), ADDED("Just added", "added_at", true), TITLE("A to Z", "title"), NEWEST("Newest", "release_date", true),
-    RATED("Highest rated", "rating_imdb", true), SHORT("Shortest", "runtime"), MIXED("Shuffled", "title"),
+    RATED("Highest rated", "rating_imdb", true), SHORT("Shortest", "runtime"), MIXED("Random order", "title"),
     // For games.
     LAST("Last played", "played", true), MOST("Most played", "minutes", true), LATEST("Newest", "released", true), LIKED("Best reviewed", "score", true)
 }
@@ -23,7 +23,7 @@ enum class Order(val label: String, val field: String = "", val down: Boolean = 
 /** The buttons above the titles, and what each says it does. */
 enum class Sieve(val label: String, val about: String) {
     GENRE("Genre", "Choose genres"), YEAR("Year", "Choose years"), AGE("Age rating", "Choose age ratings"), UNSEEN("Unwatched", "Hides what you\u2019ve finished"),
-    UHD("4K", "Only what\u2019s in 4K"), READY("Ready to play", "Installed on the PC"), COUCH("Play together", "Local multiplayer"), CLEAR("Clear", "Clears them all"), SORT("", "Sort by");
+    UHD("4K", "Only what\u2019s in 4K"), READY("Ready to play", "Installed on the PC"), COUCH("Play together", "Local multiplayer"), CLEAR("Clear", "Clears them all"), SHUFFLE("Shuffle", "Plays any of these, then another"), SORT("", "Sort by");
 
     /** It has a list to choose from. */
     val opens get() = this == GENRE || this == YEAR || this == AGE || this == SORT
@@ -70,9 +70,15 @@ data class Sift(val order: Order, val picks: Map<Sieve, List<String>> = emptyMap
  */
 class Source(val title: String, val wing: Wing?, val fields: Map<String, String>, val orders: List<Order>, val sifts: Boolean, val id: String = "",
     val sieves: List<Sieve> = SILO, val first: Sift = Sift(orders.first()), val one: String = wing?.one ?: "title", val many: String = wing?.many ?: "titles") {
-    val across get() = if (wing == Wing.COLLECTIONS) 5 else 8
+    val across get() = if (grouped) 5 else 8
     /** Silo only knows where the letters come in a whole library. */
     val lettered get() = fields["source"] == "query" || games
+    /** Cards in groups with names of their own, rather than one lot of posters. */
+    val grouped get() = wing == Wing.COLLECTIONS || wing == Wing.LISTS
+    /** What Silo calls shuffling all of it, or empty if there's no such thing. */
+    val mix get() = when (wing) { Wing.FILMS, Wing.SHOWS -> "library"; null -> fields["source"].orEmpty().takeIf { it.endsWith("_collection") }.orEmpty(); else -> "" }
+    /** One of [Lists], which change as they're looked through. */
+    val list get() = Lists.entries.any { it.source == fields["source"] }
     /** Not Silo's at all, but what's on the gaming PC. */
     val games get() = fields["source"] == GAMES
 
@@ -101,17 +107,41 @@ class Source(val title: String, val wing: Wing?, val fields: Map<String, String>
             Source(inside.ifEmpty { "Games" }, null, mapOf("source" to GAMES) + if (inside.isEmpty()) emptyMap() else mapOf(INSIDE to inside), orders, true, GAMES, listOf(Sieve.READY, Sieve.COUCH, Sieve.YEAR, Sieve.CLEAR, Sieve.SORT), Sift(orders.first(), ready = ready), "game", "games")
         }
 
-        fun of(wing: Wing) = Source(wing.title, wing, if (wing == Wing.COLLECTIONS) emptyMap() else mapOf("source" to "query", "type" to if (wing == Wing.FILMS) "movie" else "series"),
+        fun of(wing: Wing) = Source(wing.title, wing, if (wing == Wing.COLLECTIONS || wing == Wing.LISTS) emptyMap() else mapOf("source" to "query", "type" to if (wing == Wing.FILMS) "movie" else "series"),
             // How long a show is, Silo mostly doesn't know.
-            if (wing == Wing.SHOWS) SORTED - Order.SHORT else SORTED, wing != Wing.COLLECTIONS)
+            if (wing == Wing.SHOWS) SORTED - Order.SHORT else SORTED, wing != Wing.COLLECTIONS && wing != Wing.LISTS)
 
         /** Its card says which it is: see [SiloCards]. */
         fun inside(card: Card) = Source(card.title, null, card.target.split('&').associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8") } + ("type" to "video"),
             listOf(Order.OWN) + SORTED, (card.meta.substringBefore(' ').replace(",", "").toIntOrNull() ?: Int.MAX_VALUE) > FEW, card.id)
 
+        /** All of one of their own lists. Silo doesn't know how to sort by what they gave things, so that's done here: see [Lists.RATED]. */
+        fun list(l: Lists) = if (l == Lists.RATED) Source(l.title, null, mapOf("source" to l.source), listOf(Order.OWN, Order.RATED), true, l.source, listOf(Sieve.SORT))
+            else Source(l.title, null, mapOf("source" to l.source, "type" to "video"), listOf(Order.OWN) + SORTED - Order.ADDED, true, l.source)
+
         /** Silo doesn't sort or sift a row: it's whatever Silo made it of. */
         fun row(id: String, title: String) = Source(title, null, mapOf("source" to "section", "scope" to "home", "section_id" to id), listOf(Order.OWN), false, id)
     }
+}
+
+/** The lists everyone has of their own. [source] is Silo's name for each. */
+enum class Lists(val title: String, val source: String) {
+    WATCHLIST("Watchlist", "watchlist"), FAVOURITES("Favourites", "favorites"), RATED("Rated", "ratings"), WATCHED("Watched", "history");
+
+    companion object {
+        /** As many as there's one line for, with the way to the rest at the end if there are more. */
+        const val FEW = 5
+        fun row(l: Lists, cards: List<Card>, total: Int) = Row("silo:list:${l.source}", l.title, if (total <= FEW) cards.take(FEW) else cards.take(FEW - 1) + Library.more(l.source, "%,d titles".format(Locale.UK, total)))
+        fun of(source: String) = entries.firstOrNull { it.source == source }
+    }
+}
+
+/** What they've given things, newest first, by Silo's id for each. */
+object Ratings {
+    fun read(o: JSONObject): List<Pair<String, Int>> = o.optJSONArray("items").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }.map { it.getString("item_id") to it.optInt("rating") }
+    /** Where the next lot starts, or empty after the last. */
+    fun next(o: JSONObject): String = o.optJSONObject("page")?.takeIf { it.optBoolean("has_more") }?.optString("next_cursor")?.takeIf { it != "null" }.orEmpty()
+    fun say(card: Card, rated: Int) = card.copy(meta = listOf(About.stars(rated), card.meta).filter { it.isNotEmpty() }.joinToString(" \u00b7 "))
 }
 
 /** A letter there are titles under, and where the first of them is. */
@@ -140,6 +170,10 @@ interface Stock {
     fun letters(ask: JSONObject, got: (List<Letter>?) -> Unit)
     fun choices(query: Map<String, String>, got: (Choices?) -> Unit)
     fun collections(got: (List<Row>?) -> Unit)
+    /** Some of each of their own lists. */
+    fun lists(got: (List<Row>?) -> Unit) = got(null)
+    /** What Silo can shuffle, in its own words: see [Source.mix]. */
+    val mixes: Set<String> get() = emptySet()
 }
 
 /** What's in Silo from [silo], and the games from [games]: see [Source.games]. */
@@ -149,6 +183,8 @@ class Both(private val silo: Stock, private val games: Stock) : Stock {
     override fun letters(ask: JSONObject, got: (List<Letter>?) -> Unit) = of(ask.optString("source")).letters(ask, got)
     override fun choices(query: Map<String, String>, got: (Choices?) -> Unit) = of(query["source"]).choices(query, got)
     override fun collections(got: (List<Row>?) -> Unit) = silo.collections(got)
+    override fun lists(got: (List<Row>?) -> Unit) = silo.lists(got)
+    override val mixes get() = silo.mixes
 }
 
 /** Cards in rows of [across]. Each of the [groups] starts a row of its own. */
@@ -246,7 +282,10 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
 
     fun card(i: Int): Card? = cards.getOrNull(i)
     val picked: Card? get() = if (spot.part == Part.CARD) card(spot.at) else null
-    val chips: List<Sieve> get() = if (!source.sifts) emptyList() else source.sieves.filter { it != Sieve.CLEAR || sift.on }
+    val chips: List<Sieve> get() = (if (!source.sifts) emptyList() else source.sieves.filter { it != Sieve.CLEAR || sift.on })
+        .let { l -> if (!mixes) l else if (l.isEmpty()) listOf(Sieve.SHUFFLE) else l.dropLast(1) + Sieve.SHUFFLE + l.last() }
+    /** Silo shuffles all of it or none, so not while anything's left out. */
+    private val mixes get() = source.mix.isNotEmpty() && source.mix in stock.mixes && !sift.on && total > 1
     /** What the open list has in it. Null until it's known. */
     val options: List<String>? get() = panel?.let { p ->
         when (p) {
@@ -266,12 +305,16 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
     val empty get() = failed || total == 0
     /** There is something to be done about it's being empty. */
     val wipes get() = empty && (failed || sift.on)
+    private var kept = -1
+    /** Asks again for what's here, as it may have changed, and stays where it is. */
+    fun again() { if (total >= 0 && !failed) { kept = if (spot.part == Part.CARD) spot.at else -1; load() } }
 
     /** How many, in words, out of how many. */
     val count: String get() {
         fun n(i: Int) = "%,d".format(Locale.UK, i)
         fun many(i: Int) = "${n(i)} ${if (i == 1) source.one else source.many}"
-        if (failed || total < 0) return ""
+        // Some of each is no number to go by.
+        if (failed || total < 0 || source.wing == Wing.LISTS) return ""
         if (sift.on && whole > 0) return "${n(total)} of ${many(whole)}"
         val seen = if (source.wing == null && cards.none { it == null }) cards.count { it?.silo?.seen == true } else 0
         return many(total) + if (seen > 0) " \u00b7 ${n(seen)} seen" else ""
@@ -296,14 +339,14 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
     /** Asks for the titles again, as they are now chosen. */
     private fun load() {
         val mine = ++round
-        if (source.wing == Wing.COLLECTIONS) return stock.collections { rows ->
-            if (mine != round) return@collections
+        if (source.grouped) return (if (source.wing == Wing.LISTS) stock::lists else stock::collections)(got@{ rows: List<Row>? ->
+            if (mine != round) return@got
             val all = rows.orEmpty().flatMap { it.cards }
             names = rows.orEmpty().map { it.title }
             lay(if (rows == null) -1 else all.size, Racks(source.across, rows.orEmpty().map { it.cards.size }.ifEmpty { listOf(0) }))
             all.forEachIndexed { i, c -> cards[i] = c }
             changed()
-        }
+        })
         val mixed = sift.order == Order.MIXED
         // Nothing can be shuffled until it's known how many there are.
         stock.titles(source.ask(sift, 0, if (mixed) 1 else Deal.PAGE, total = true)) { t ->
@@ -326,7 +369,8 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
         deal = Deal(total, if (sift.order == Order.MIXED) seed() else null)
         asked = HashSet()
         lot++
-        if (spot.part == Part.CARD || spot.part == Part.WIPE) spot = Spot(Part.CARD)
+        if (spot.part == Part.CARD || spot.part == Part.WIPE) spot = Spot(Part.CARD, maxOf(0, kept))
+        kept = -1
         settle()
     }
 
@@ -334,7 +378,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
 
     /** These places are on the screen, or soon will be. */
     fun look(places: IntRange) {
-        if (total <= 0 || source.wing == Wing.COLLECTIONS) return
+        if (total <= 0 || source.grouped) return
         for (n in places.first.coerceIn(0, total - 1) / deal.page..places.last.coerceIn(0, total - 1) / deal.page) {
             if (!asked.add(n)) continue
             val mine = round
@@ -391,7 +435,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
     private val lines get() = (options.orEmpty().size + OPTIONS - 1) / OPTIONS
     private fun line(r: Int): Spot? = options.orEmpty().let { o -> if (r !in 0 until lines) null else if (spot.part == Part.OPTION) Spot(Part.OPTION, minOf(r * OPTIONS + spot.at % OPTIONS, o.size - 1)) else near((r * OPTIONS until minOf(o.size, (r + 1) * OPTIONS)).map { Spot(Part.OPTION, it) }) }
     private fun join(): Spot? = if (joins) near(listOf(Spot(Part.JOIN, 0), Spot(Part.JOIN, 1))) else null
-    private fun button() = Spot(Part.CHIP, (panel ?: source.sieves.first()).ordinal)
+    private fun button() = Spot(Part.CHIP, (panel ?: chips.firstOrNull() ?: source.sieves.first()).ordinal)
     private fun head() = if (source.wing == null) spot else Spot(Part.HEAD, source.wing.ordinal)
     private fun above(): Spot = (if (panel != null) join() ?: line(lines - 1) ?: button() else near(chips.map { Spot(Part.CHIP, it.ordinal) })) ?: head()
     private fun below(): Spot = if (empty) if (wipes) Spot(Part.WIPE) else spot else if (racks.count == 0) Spot(Part.CARD) else near((0..racks.at(0, source.across - 1)).map { Spot(Part.CARD, it) }) ?: spot
@@ -432,6 +476,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
                 Sieve.READY -> sift(sift.copy(ready = !sift.ready))
                 Sieve.COUCH -> sift(sift.copy(couch = !sift.couch))
                 Sieve.CLEAR -> clear()
+                Sieve.SHUFFLE -> return Library.mix(source)
                 else -> if (panel == by) panel = null else { panel = by; if (unknown) choose(); enter() }
             }
         }
@@ -494,6 +539,7 @@ class Library(private val stock: Stock, private val changed: () -> Unit) {
     /** What to open, if it's for the screen to open it. A collection opens here. */
     fun act(): Card? {
         val card = aisle?.act() ?: return null
+        Lists.of(card.target)?.takeIf { card.id.startsWith(MORE) }?.let { enter(Source.list(it)); return null }
         if (card.kind != CardKind.COLLECTION) return card
         enter(Source.inside(card))
         return null
@@ -507,6 +553,9 @@ class Library(private val stock: Stock, private val changed: () -> Unit) {
         return true
     }
 
+    /** Something was put on one of their lists, or taken off, so any that's here is asked for again. */
+    fun listed() { wings[Wing.LISTS]?.again(); inside?.takeIf { it.source.list }?.again() }
+
     fun swap(card: Card) { (wings.values + listOfNotNull(inside)).forEach { it.swap(card) } }
     fun mark(how: (List<Card>) -> List<Card>) { (wings.values + listOfNotNull(inside)).forEach { it.mark(how) } }
 
@@ -516,6 +565,9 @@ class Library(private val stock: Stock, private val changed: () -> Unit) {
         /** The one at the end of a row that has more than it shows. What it opens is its target. */
         const val MORE = "library:more:"
         const val SHELVES = MORE + "collections"
+        /** Shuffling all of what's showing: its target is Silo's word for it and its id, or which heading it's under. */
+        const val MIX = "library:mix"
+        fun mix(source: Source) = Card(MIX, CardKind.LINK, source.title, "Silo", target = "${source.mix}:${source.fields["collection_id"] ?: source.wing?.name.orEmpty()}")
 
         /** [about] is what there is altogether, if that's known. */
         fun door(about: String) = Card(DOOR, CardKind.LINK, "Browse everything", "Silo", about.ifEmpty { "Films, TV shows and collections" }, "[OK] Open", big = "Browse everything", colour = 0xFF1B2F4A.toInt())

@@ -77,12 +77,14 @@ data class Card(
 }
 
 /** What can be done with a title. [from] is why it is on Carry on: "in_progress" or "next_up". [season] and [episode] say where in a show it comes, and are -1 when that means nothing. */
-data class SiloFacts(val id: String, val type: String, val series: String = "", val from: String = "", val stamp: String = "", val listed: Boolean = false, val seen: Boolean = false, val season: Int = -1, val episode: Int = -1) {
+data class SiloFacts(val id: String, val type: String, val series: String = "", val from: String = "", val stamp: String = "", val listed: Boolean = false, val seen: Boolean = false, val season: Int = -1, val episode: Int = -1,
+    /** One of their favourites, and one they've said isn't for them. */
+    val loved: Boolean = false, val unwanted: Boolean = false) {
     fun toJson(): JSONObject = JSONObject().put("i", id).put("t", type).put("s", series).put("f", from).put("u", stamp).put("l", listed).put("w", seen)
-        .also { if (season >= 0) it.put("n", season); if (episode >= 0) it.put("e", episode) }
+        .also { if (season >= 0) it.put("n", season); if (episode >= 0) it.put("e", episode); if (loved) it.put("v", true); if (unwanted) it.put("x", true) }
 
     companion object {
-        fun of(o: JSONObject) = SiloFacts(o.getString("i"), o.getString("t"), o.optString("s"), o.optString("f"), o.optString("u"), o.optBoolean("l"), o.optBoolean("w"), o.optInt("n", -1), o.optInt("e", -1))
+        fun of(o: JSONObject) = SiloFacts(o.getString("i"), o.getString("t"), o.optString("s"), o.optString("f"), o.optString("u"), o.optBoolean("l"), o.optBoolean("w"), o.optInt("n", -1), o.optInt("e", -1), o.optBoolean("v"), o.optBoolean("x"))
     }
 }
 
@@ -144,7 +146,7 @@ object SiloCards {
         val length = o.optDouble("duration_seconds", 0.0)
         val started = at > 0 && length > at
         val meta = buildList {
-            if (episode) add("Series ${o.optInt("season_number")}, episode ${o.optInt("episode_number")}") else o.optInt("year").takeIf { it > 0 }?.let { add(it.toString()) }
+            if (episode) add(Seasons.episode(o.optInt("season_number"), o.optInt("episode_number"))) else o.optInt("year").takeIf { it > 0 }?.let { add(it.toString()) }
             if (started) add("${span(length - at)} left") else if (episode) add(o.getString("title")) else {
                 if (type == "movie") o.optInt("runtime").takeIf { it > 0 }?.let { add(span(it * 60.0)) }
                 o.text("content_rating").takeIf { it.isNotEmpty() }?.let(::add)
@@ -169,7 +171,8 @@ object SiloCards {
             logo = address(base, o.text("logo_url")),
             silo = SiloFacts(id, type, o.text("series_id").ifEmpty { if (type == "series") id else "" }, o.text("item_source"), o.text("progress_updated_at"),
                 state?.optBoolean("in_watchlist") == true, state?.optBoolean("played") == true,
-                if (episode || type == "season") o.optInt("season_number", -1) else -1, if (episode) o.optInt("episode_number", -1) else -1),
+                if (episode || type == "season") o.optInt("season_number", -1) else -1, if (episode) o.optInt("episode_number", -1) else -1,
+                state?.optBoolean("is_favorite") == true, state?.optBoolean("not_interested") == true),
             quality = Quality.of(o.optJSONObject("overlay_summary")),
         )
     }

@@ -56,6 +56,9 @@ class LibraryTest {
         }
         override fun choices(query: Map<String, String>, got: (Choices?) -> Unit) = later { got(if (down) null else Choices(listOf("Comedy", "Crime", "Drama", "Family", "Horror", "Musical", "War"), listOf("U", "PG", "15"), 1972)) }
         override fun collections(got: (List<Row>?) -> Unit) = later { got(shelves.takeIf { !down }) }
+        var own: List<Row> = emptyList()
+        override fun lists(got: (List<Row>?) -> Unit) = later { got(own.takeIf { !down }) }
+        override var mixes = emptySet<String>()
     }
 
     private val genres = listOf("Comedy", "Crime", "Drama", "Family", "Horror", "Musical", "War")
@@ -168,7 +171,7 @@ class LibraryTest {
     @Test fun `it opens on what's chosen already, and choosing what comes first is all there is to that`() {
         val a = aisle(Pretend(films(62)))
         a.chip(Sieve.SORT); a.act(); a.at(Part.OPTION, 0); a.press(Dir.DOWN); a.at(Part.OPTION, 5)
-        assertEquals("Shuffled", a.options!![5]); a.press(Dir.UP, Dir.RIGHT); a.act()
+        assertEquals("Random order", a.options!![5]); a.press(Dir.UP, Dir.RIGHT); a.act()
         assertNull(a.panel); a.at(Part.CHIP, Sieve.SORT.ordinal); assertEquals(Order.TITLE, a.sift.order)
         a.act(); a.at(Part.OPTION, 1); a.act(); assertEquals("the same again changes nothing", Order.TITLE, a.sift.order)
         a.act(); a.act(); a.chip(Sieve.GENRE); a.act(); a.press(Dir.UP); a.at(Part.CHIP, 0); a.act(); assertNull("its own button shuts it", a.panel)
@@ -232,7 +235,7 @@ class LibraryTest {
         l.open(Wing.FILMS); l.move(Dir.UP); l.act(); l.act(); l.back(); assertEquals("Comedy", l.aisle!!.sift.words(Sieve.GENRE))
         l.move(Dir.UP); assertEquals(Spot(Part.HEAD, 0), l.aisle!!.spot); assertFalse(l.move(Dir.LEFT))
         assertTrue(l.move(Dir.RIGHT)); assertEquals(Wing.SHOWS, l.aisle!!.source.wing); assertFalse(Order.SHORT.label in l.aisle!!.source.orders.map { it.label })
-        l.move(Dir.RIGHT); assertEquals("8 collections", l.aisle!!.count); assertEquals(listOf("Yours", "Seasonal"), l.aisle!!.names); assertFalse(l.move(Dir.RIGHT))
+        l.move(Dir.RIGHT); assertEquals("8 collections", l.aisle!!.count); assertEquals(listOf("Yours", "Seasonal"), l.aisle!!.names); assertTrue(l.move(Dir.RIGHT)); assertEquals(Wing.LISTS, l.aisle!!.source.wing); assertFalse(l.move(Dir.RIGHT)); l.move(Dir.LEFT)
         l.move(Dir.DOWN); assertEquals("whichever is in line", Spot(Part.CARD, 2), l.aisle!!.spot); l.move(Dir.DOWN); assertEquals("the last on a short row", 6, l.aisle!!.spot.at)
         assertNull("it opens here", l.act()); assertEquals("Heists", l.aisle!!.source.title); assertEquals("62 titles \u00b7 16 seen".substringBefore(" \u00b7"), l.aisle!!.count.substringBefore(" \u00b7"))
         l.aisle!!.look(0..61); assertEquals("62 titles \u00b7 16 seen", l.aisle!!.count)
@@ -243,11 +246,40 @@ class LibraryTest {
         l.open(Source.inside(box)); assertFalse("straight from the home screen, and straight back", l.back())
     }
 
+    private fun cards(n: Int, from: Int = 0) = SiloLibrary.titles(JSONObject().put("items", JSONArray(films(from + n).drop(from))), "http://silo").cards.filterNotNull()
+
+    @Test fun `their own lists, and all of one`() {
+        val silo = Pretend(films(62)); silo.own = listOf(Lists.row(Lists.WATCHLIST, cards(5), 23), Lists.row(Lists.FAVOURITES, cards(3), 3))
+        assertEquals("the way to the rest is the last", listOf(5, 3), silo.own.map { it.cards.size }); assertEquals("23 titles" to "See all", silo.own[0].cards.last().let { it.meta to it.title })
+        val l = Library(silo) {}; l.open(Wing.LISTS); assertEquals(listOf("Watchlist", "Favourites"), l.aisle!!.names); assertEquals("", l.aisle!!.count); assertTrue(l.aisle!!.chips.isEmpty())
+        assertEquals("silo:movie:0", l.act()!!.id); repeat(4) { l.move(Dir.RIGHT) }; assertNull("all of it opens here", l.act())
+        val a = l.aisle!!; assertEquals("Watchlist", a.source.title); assertEquals("watchlist", silo.asks.last { it.optInt("seek") == 0 }.getString("source")); assertEquals(Order.OWN, a.sift.order); assertFalse(Order.ADDED in a.source.orders); assertTrue(Sieve.GENRE in a.chips)
+        // One comes off it from its page.
+        a.press(Dir.RIGHT, Dir.RIGHT); val asks = silo.asks.size; l.listed(); assertEquals(asks + 1, silo.asks.size); a.at(Part.CARD, 2)
+        assertTrue(l.back()); assertEquals("where they were", Spot(Part.CARD, 4), l.aisle!!.spot)
+        silo.own = silo.own.drop(1); l.listed(); assertEquals(listOf("Favourites"), l.aisle!!.names); l.aisle!!.at(Part.CARD, 2)
+        assertEquals("only what can be done with it", listOf(Sieve.SORT), Source.list(Lists.RATED).sieves); assertEquals("ratings", Source.list(Lists.RATED).fields["source"]); assertEquals("4\u00bd stars \u00b7 1972", Ratings.say(cards(1)[0].copy(meta = "1972"), 9).meta)
+        val page = JSONObject("""{"items":[{"item_id":"a","rating":9},{"item_id":"b","rating":2}],"page":{"has_more":true,"next_cursor":"n"}}"""); assertEquals(listOf("a" to 9, "b" to 2), Ratings.read(page)); assertEquals("n", Ratings.next(page)); assertEquals("", Ratings.next(JSONObject("""{"items":[],"page":{"has_more":false,"next_cursor":null}}""")))
+    }
+
+    @Test fun `shuffling all there is`() {
+        val silo = Pretend(films(62)); val a = aisle(silo); assertFalse("this Silo can't", Sieve.SHUFFLE in a.chips); silo.mixes = setOf("library", "user_collection")
+        assertEquals("just before the order", listOf(Sieve.SHUFFLE, Sieve.SORT), a.chips.takeLast(2))
+        a.chip(Sieve.SHUFFLE); assertEquals("library:FILMS", a.act()!!.let { assertEquals(Library.MIX, it.id); it.target })
+        a.chip(Sieve.UHD); a.act(); assertFalse("that would leave nothing out", Sieve.SHUFFLE in a.chips); a.act(); assertTrue(Sieve.SHUFFLE in a.chips)
+        val box = Card("silo:collection:1", CardKind.COLLECTION, "Heists", "Silo", "4 titles", target = "source=user_collection&collection_id=c%2F1")
+        aisle(silo, Source.inside(box)).let { b -> assertEquals("it's the only button", listOf(Sieve.SHUFFLE), b.chips); b.press(Dir.UP); b.at(Part.CHIP, Sieve.SHUFFLE.ordinal); assertEquals("user_collection:c/1", b.act()!!.target); b.press(Dir.DOWN); assertEquals(Part.CARD, b.spot.part) }
+        assertTrue("not one Silo made", aisle(silo, Source.inside(box.copy(target = "source=library_collection&collection_id=1"))).chips.isEmpty()); assertTrue(aisle(silo, Source.row("n", "New")).chips.isEmpty())
+        assertEquals(JSONObject("""{"scope":{"kind":"library","id":"4"}}""").toString(), Mix("library", "4").ask().toString()); assertFalse(Mix("library", "4").show)
+    }
+
     @Test fun `no press ever loses the highlight`() {
         for (seed in 0 until 40) {
             val by = Random(seed)
             val silo = Pretend(films(listOf(0, 3, 12, 62, 230)[seed % 5]), quick = seed % 3 != 0)
             silo.shelves = listOf(Row("a", "Yours", List(seed % 9) { Card("silo:collection:$it", CardKind.COLLECTION, "C$it", "Silo", "${3 + it * 9} titles", target = "source=user_collection&collection_id=$it") })).filter { it.cards.isNotEmpty() }
+            silo.own = listOf(Lists.row(Lists.WATCHLIST, cards(5), 9), Lists.row(Lists.RATED, cards(2), 2)).drop(seed % 3)
+            if (seed % 2 == 0) silo.mixes = setOf("library", "user_collection")
             val l = Library(silo) {}
             l.open(Wing.FILMS)
             repeat(1500) { n ->

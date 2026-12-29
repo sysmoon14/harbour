@@ -124,6 +124,7 @@ class PlaybackTest {
         val f = film()
         assertEquals("Some Show", f.title); assertEquals("Series 2, episode 4 \u00b7 The One", f.line); assertEquals("the one Silo recommends", "42", f.file); assertEquals(1300.5, f.credits, 0.0)
         assertEquals(listOf("English  \u00b7  5.1", "English  \u00b7  Stereo  \u00b7  Director's commentary", "Track 3"), f.sounds.map { it.label })
+        film(""","season_names":{"2":"The Long Winter"}""").let { assertEquals("The Long Winter, episode 4 \u00b7 The One", it.line); assertEquals("numbers for everybody else", "Series 2, episode 4 \u00b7 The One", it.plain) }
         film(type = "movie").let { assertEquals("The One", it.title); assertEquals("2019", it.line) }
         assertNull(Film.of(JSONObject("""{"content_id":"x","type":"movie","title":"Gone","versions":[],"playback_variants":[]}""")))
     }
@@ -131,16 +132,45 @@ class PlaybackTest {
     private val all = plan(answer(subs = listOf(sub(0, "fr"), sub(1, "eng", forced = true), sub(2, "en", deaf = true), sub(3, "en"), sub(4, "de", more = ""","unplayable":true""")).joinToString(","))).words
     private fun begin(prefs: String, heard: String) = film(prefs).begin(all, heard)?.index
 
-    @Test fun `subtitles begin as each person likes them`() {
+    @Test fun `subtitles are for sound they don't understand, and for foreign parts`() {
         fun prefs(mode: String, forced: Boolean = false, last: String = "null") = ""","effective_subtitle_mode":"$mode","effective_subtitle_language":"en","effective_show_forced_subtitles":$forced,"effective_subtitle_track_signature":$last"""
-        assertNull(begin("", "en")); assertNull(begin(prefs("off"), "ja"))
-        assertEquals(3, begin(prefs("always"), "en"))
-        assertNull("the sound is in their own language", begin(prefs("auto"), "eng")); assertEquals(3, begin(prefs("auto"), "ja"))
-        assertNull("nobody knows what the sound is, so it isn't guessed at", begin(prefs("auto"), "und"))
-        assertEquals("foreign parts only", 1, begin(prefs("auto", forced = true), "en")); assertEquals(1, begin(prefs("off", forced = true), "en"))
-        assertEquals("what was last chosen for this show", 2, begin(prefs("off", last = """{"language":"eng","forced":false,"hearing_impaired":true}"""), "en"))
-        assertNull("this episode hasn't got it", begin(prefs("off", last = """{"language":"it"}"""), "en"))
+        val sdh = """{"language":"eng","forced":false,"hearing_impaired":true}"""
+        assertNull("the sound is in their own language", begin(prefs("auto"), "eng")); assertNull("and always doesn't mean then", begin(prefs("always"), "en"))
+        assertNull("nor does what was chosen for the show before", begin(prefs("always", last = sdh), "en"))
+        assertEquals("foreign parts only", 1, begin(prefs("auto", forced = true), "en")); assertEquals(1, begin(prefs("off", forced = true), "en")); assertEquals(1, begin(prefs("always", forced = true, last = sdh), "en"))
+        assertEquals(3, begin(prefs("auto"), "ja")); assertEquals(3, begin(prefs("always"), "ja"))
+        assertEquals("what was last chosen for this show", 2, begin(prefs("always", last = sdh), "ja"))
+        assertEquals("this episode hasn't got it", 3, begin(prefs("always", last = """{"language":"it"}"""), "ja"))
+        assertNull("they've turned them off", begin(prefs("off"), "ja")); assertNull(begin(prefs("off", last = sdh), "ja")); assertEquals("but for the foreign parts", 1, begin(prefs("off", forced = true), "ja"))
+        assertNull("nobody knows what the sound is, so it isn't guessed at", begin(prefs("auto"), "und")); assertNull(begin(prefs("always"), "")); assertEquals("they said, for this one", 2, begin(prefs("always", last = sdh), "und"))
         assertNull("nothing can show it", Wish(false, "de").from(all)); assertNull(Wish(true, "en").from(all))
+    }
+
+    @Test fun `with nothing set in Silo, their language is the TV's, and foreign parts come on`() {
+        fun begin(heard: String, home: String) = Film.of(JSONObject("""{"content_id":"f","type":"movie","title":"T","versions":[{"file_id":"42"}],"playback_variants":[{"default_file_id":"42"}]}"""), home = home)!!.begin(all, heard)?.index
+        assertEquals(1, begin("en", "en")); assertEquals(3, begin("ja", "en")); assertEquals("French, for them", 0, begin("en", "fr")); assertNull(begin("fr", "fr")); assertEquals(1, begin("", "en"))
+    }
+
+    @Test fun `what a file calls its subtitles counts for more than how it marks them`() {
+        fun w(title: String, forced: Boolean, deaf: Boolean = false) = Words(title, 0, "subrip", "en", title, forced, deaf, "", "1", true, false)
+        assertEquals(listOf(true, true, true, true), listOf(w("", true), w("English (Forced)", false), w("Forced", true), w("Foreign parts only", false)).map { it.parts })
+        assertEquals("marked by mistake", listOf(false, false, false, false, false), listOf(w("English (Full)", true), w("English SDH", true), w("English [CC]", true), w("", true, deaf = true), w("English", false)).map { it.parts })
+        assertEquals("", w("English (Full)", true).note); assertEquals("Foreign parts only", w("", true).note)
+        assertNull(film(""","effective_subtitle_language":"en"""").begin(listOf(w("English (Full)", true)), "en"))
+    }
+
+    @Test fun `and so does how many lines there are`() {
+        fun w(id: String, forced: Boolean) = Words(id, 0, "subrip", "en", "", forced, false, "/x", "", true, false)
+        val (forced, full) = w("1", true) to w("2", false)
+        assertFalse(film().mistaken(forced, listOf(forced), 40, 6000.0)); assertTrue(film().mistaken(forced, listOf(forced), 900, 6000.0))
+        assertFalse("half of it is in Spanish, and there's another with everything", film().mistaken(forced, listOf(forced, full), 650, 6000.0)); assertTrue(film().mistaken(forced, listOf(forced, full), 1200, 6000.0))
+        assertFalse("nobody knows how long it is", film().mistaken(forced, listOf(forced), 900, 0.0)); assertFalse(film().mistaken(full, listOf(full), 900, 6000.0))
+    }
+
+    @Test fun `more of the same, on the next episode`() {
+        fun w(id: Int, title: String, deaf: Boolean = false) = Words("$id", id, "subrip", "en", title, false, deaf, "", "$id", true, false)
+        val next = listOf(w(1, "English"), w(2, "English (Commentary)"), w(3, "English (SDH)", deaf = true))
+        assertEquals(2, Wish.like(w(7, "English (Commentary)")).from(next)?.index); assertEquals(3, Wish.like(w(7, "Other", deaf = true)).from(next)?.index); assertEquals(1, Wish.like(w(7, "Other")).from(next)?.index); assertNull(Wish.like(null).from(next))
     }
 
     @Test fun `subtitles in the file are known by its own number for them`() {
@@ -164,6 +194,8 @@ class PlaybackTest {
         val mix = JSONObject("""{"id":"x","current":{"content_id":"e9","title":"Nine","season_number":3,"episode_number":9,"poster_url":"/p.jpg","backdrop_url":"/b.jpg","backdrop_is_episode_still":true},"next":{"content_id":"e2","title":"Two","season_number":1,"episode_number":2,"poster_url":"/p2.jpg","poster_is_episode_still":true}}""")
         assertEquals("the shuffle began while another was on", "e9", Following.shuffled(mix, "e1")?.id); assertEquals("http://silo:1/b.jpg", Following.shuffled(mix, "e1", "http://silo:1")?.picture)
         Following.shuffled(mix, "e9", "http://silo:1")!!.let { assertEquals("e2", it.id); assertEquals("Series 1, episode 2 \u00b7 Two", it.line); assertEquals("http://silo:1/p2.jpg", it.picture) }
+        Following.shuffled(mix, "e1", "", mapOf(3 to "The Long Winter"))!!.let { assertEquals("The Long Winter, episode 9", it.number) }
+        Following.shuffled(JSONObject("""{"current":{"content_id":"a"},"next":{"content_id":"f1","type":"movie","title":"The Lantern","year":2021,"backdrop_url":"/b.jpg","logo_url":"/l.png"}}"""), "a", "http://silo:1")!!.let { assertTrue(it.film); assertEquals(listOf("The Lantern", "2021", "The Lantern", "http://silo:1/b.jpg", "http://silo:1/l.png"), listOf(it.title, it.number, it.name, it.picture, it.logo)) }
         assertNull("there's only the one", Following.shuffled(JSONObject("""{"current":{"content_id":"e9"},"next":{"content_id":"e9"}}"""), "e9"))
         assertNull("listed, but not here to watch", Following.of(season, 7)); assertNull(Following.of(JSONObject(), 1)); assertEquals("e4", Following.of(season, 0)?.id)
         val seasons = JSONObject("""{"items":[{"season_number":0,"is_specials":true},{"season_number":3},{"season_number":2},{"season_number":5}]}""")
