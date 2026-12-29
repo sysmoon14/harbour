@@ -1,5 +1,7 @@
 package dev.sysmoon.harbour.channels
 
+import dev.sysmoon.harbour.tv.data.FootballData
+import dev.sysmoon.harbour.tv.data.SportsGuides
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -8,6 +10,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -39,8 +42,10 @@ class ChannelsTest {
         return Channels(dir, 0, PIN).also { it.start(); running += it }
     }
     private lateinit var it: Channels
-    @Before fun first() { it = begin() }
-    @After fun last() { running.forEach { it.stop() }; provider.stop() }
+    /** Nothing here goes out for scores or other countries' guides either. */
+    private val outside = FootballData.api to SportsGuides.site
+    @Before fun first() { FootballData.api = provider.scores; SportsGuides.site = "${provider.url}/nothing/"; it = begin() }
+    @After fun last() { running.forEach { it.stop() }; provider.stop(); outside.let { (scores, guides) -> FootballData.api = scores; SportsGuides.site = guides } }
 
     private fun Channels.get(path: String, vararg headers: Pair<String, String>) = http.newCall(Request.Builder().url("http://127.0.0.1:${web.port}$path").apply { headers.forEach { (k, v) -> header(k, v) } }.build()).execute()
     private fun Channels.silo(what: String) = get("/silo/${kept.now.token}/$what")
@@ -152,6 +157,99 @@ class ChannelsTest {
         assertEquals(7, s.getValue("sources").jsonArray.single().jsonObject.getValue("count").jsonPrimitive.int + 2)
         assertEquals(listOf("BBC ONE", "Sky Sports Main Event"), ids(other.list()).keys.map { it.removePrefix("UK: ") })
         assertEquals(400, other.ask("/restore", """{"setup":{"something":"else"}}""").first)
+    }
+
+    // ---- Football: a match tomorrow, on a French channel, a club's own and one that's just for it
+
+    private fun match() {
+        provider.matches = listOf(Provider.Match("Arsenal", "Everton", 20))
+        provider.shows = listOf(Provider.Show("bein1.fr", 20, 2, "Premier League", "Arsenal - Everton, en direct."), Provider.Show("bein2.fr", 20, 2, "Tennis", "Le tournoi."),
+            Provider.Show("skysportsmainevent.uk", 19, 3, "Live Premier League", "Arsenal take on Everton at the Emirates."))
+        provider.streams += listOf(Provider.Stream(51, "beIN Sports 1 FHD", "bein1.fr", 5), Provider.Stream(52, "beIN Sports 2 FHD", "bein2.fr", 5),
+            Provider.Stream(61, "EPL 04: Arsenal v Everton", null, 6), Provider.Stream(62, "EPL 05", null, 6), Provider.Stream(71, "UK: Everton TV", null, 7))
+        val since = System.currentTimeMillis()
+        it.add(); it.sky(); it.settle("/groups", """{"use":["UK | General","UK | Sports"],"own":[]}""")
+        looked(since)
+    }
+    private fun football() = it.state().getValue("football").jsonObject
+    /** Waits until it has looked for the matches since [since], and has nothing more to do. */
+    private fun looked(since: Long): JsonObject {
+        val until = System.currentTimeMillis() + 30_000
+        while (System.currentTimeMillis() < until) { it.state().let { s -> val f = s.getValue("football").jsonObject; if (!s.getValue("busy").jsonPrimitive.boolean && !f.getValue("looking").jsonPrimitive.boolean && (f.getValue("at").jsonPrimitive.longOrNull ?: 0) > since) return f }; Thread.sleep(100) }
+        error("It hasn't looked: ${football()}")
+    }
+    private fun counts() = football().getValue("parts").jsonArray.map { it.jsonObject.getValue("count").jsonPrimitive.int }
+
+    @Test fun footballIsOnlyGivenToSiloWhenItsAskedFor() {
+        match()
+        assertEquals("A channel, a club and an event have been found", listOf(1, 1, 1), counts())
+        val before = it.list()
+        assertEquals(listOf("UK: BBC ONE", "UK: BBC TWO", "UK: Sky Sports Main Event"), ids(before).keys.toList())
+
+        it.ask("/options", """{"football":true}""")
+        val list = it.list()
+        assertEquals("After the others", before.trim(), list.lines().take(before.trim().lines().size).joinToString("\n"))
+        assertEquals(listOf("FR | beIN Sports 1", "UK: Everton TV", "EPL 04: Arsenal v Everton"), ids(list).keys.toList().drop(3))
+        for ((name, group) in listOf("FR | beIN Sports 1" to "Football", "UK: Everton TV" to "Football clubs", "EPL 04: Arsenal v Everton" to "Football events")) assertTrue(list, """tvg-name="$name" group-title="$group"""" in list)
+        assertEquals(listOf(1, 1, 1), counts())
+
+        val guide = it.silo("guide.xml").use { it.body!!.string() }
+        assertTrue("The teams are in the titles", "<title>Premier League: Arsenal v Everton</title>" in guide && "<title>Live Premier League: Arsenal v Everton</title>" in guide)
+        // Its group is hidden everywhere else, and it still plays.
+        assertTrue(it.silo("play/${ids(list).getValue("EPL 04: Arsenal v Everton")}").use { it.header("Location")!! }.endsWith("/61.ts"))
+
+        it.ask("/options", """{"football":false}""")
+        assertEquals(before, it.list())
+    }
+
+    @Test fun aChannelThatsAlreadyThereIsntAddedAgain() {
+        match()
+        provider.shows += Provider.Show("another.uk", 19, 3, "Live Premier League", "Arsenal take on Everton at the Emirates.")
+        provider.shows += Provider.Show("another.fr", 20, 2, "Premier League", "Arsenal - Everton, en direct.")
+        // "EPL 01" could well be it, and is one of those set up for a match even while it doesn't say which.
+        provider.streams += listOf(Provider.Stream(55, "UK: Sky Sports Main Event SD", "another.uk", 2), Provider.Stream(56, "FR: beIN Sports 1 SD", "another.fr", 5), Provider.Stream(63, "EPL 01", null, 6))
+        val since = System.currentTimeMillis()
+        it.settle("/source/refresh", "{}"); looked(since)
+        assertEquals(listOf(1, 1, 2), counts())
+    }
+
+    @Test fun aFootballChannelStaysHiddenIfItWasHiddenByHand() {
+        match(); it.ask("/options", """{"football":true}""")
+        val events = ids(it.list()).getValue("EPL 04: Arsenal v Everton")
+        it.ask("/channel", """{"id":"${row(events)}","hide":true}""")
+        assertFalse(events in it.list())
+        assertEquals(listOf(1, 1, 0), counts())
+    }
+
+    @Test fun anEventIsGoneWhenItIsSomethingElse() {
+        match(); it.ask("/options", """{"football":true}""")
+        val before = ids(it.list())
+        provider.streams = provider.streams.map { s -> when (s.id) { 61 -> Provider.Stream(61, "EPL 04", null, 6); 62 -> Provider.Stream(62, "EPL 05: Everton v Arsenal", null, 6); else -> s } }
+        val since = System.currentTimeMillis()
+        it.settle("/source/refresh", "{}"); looked(since)
+        val after = ids(it.list())
+        assertEquals(listOf("FR | beIN Sports 1", "UK: Everton TV", "EPL 05: Everton v Arsenal"), after.keys.toList().drop(3))
+        assertEquals("The others are who they were", before.values.toList().dropLast(1), after.values.toList().dropLast(1))
+    }
+
+    @Test fun footballIsStillThereWithoutTheScores() {
+        match(); it.ask("/options", """{"football":true}""")
+        val before = it.list().replace(":${it.web.port}/", "/")
+        it.stop(); running.clear()
+        FootballData.api = "${provider.url}/nothing"
+        val since = System.currentTimeMillis()
+        it = Channels(folder.root.resolve("one"), 0).also { it.start(); running += it }
+        assertEquals(before, it.list().replace(":${it.web.port}/", "/"))
+        looked(since)
+        assertEquals(before, it.list().replace(":${it.web.port}/", "/"))
+    }
+
+    @Test fun onlyTheCompetitionsThatAreFollowed() {
+        match()
+        assertTrue(football().getValue("competitions").jsonArray.map { it.jsonObject }.first { it.getValue("id").jsonPrimitive.content == "PREMIER_LEAGUE" }.getValue("on").jsonPrimitive.boolean)
+        val since = System.currentTimeMillis()
+        it.ask("/options", """{"competitions":["LA_LIGA"]}""")
+        assertEquals(0, looked(since).getValue("matches").jsonPrimitive.int)
     }
 
     @Test fun loginsStayIn() {

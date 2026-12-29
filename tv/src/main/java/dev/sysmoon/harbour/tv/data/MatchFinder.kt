@@ -101,9 +101,10 @@ class MatchFinder(
 
     /**
      * [sameSlot]: how many matches in this competition kick off at about the same time. A guide
-     * that just says "Premier League" can't be pinned to one of several.
+     * that just says "Premier League" can't be pinned to one of several. Without [askSky] it's only
+     * the playlists' own names and guides, which is all there is for a channel that Sky hasn't got.
      */
-    fun find(f: Fixture, sameSlot: Int = 1): Flow<List<StreamCandidate>> = channelFlow {
+    fun find(f: Fixture, sameSlot: Int = 1, askSky: Boolean = true): Flow<List<StreamCandidate>> = channelFlow {
         cached(f)?.let { send(it); return@channelFlow }
         val t0 = System.currentTimeMillis()
         val rows = rows()
@@ -120,7 +121,7 @@ class MatchFinder(
         var tGuide = 0L
         var skyAnswered = true
         coroutineScope {
-            launch {
+            if (askSky) launch {
                 val from = System.currentTimeMillis()
                 try {
                     skyPass(f, rows, sides, found)
@@ -142,7 +143,7 @@ class MatchFinder(
         }
         val result = found.best()
         // Without Sky's answer it's only half the story: ask again next time.
-        if (skyAnswered) remember(f, result)
+        if (askSky && skyAnswered) remember(f, result)
         Logs.i(TAG, "Finder: ${result.size} streams for ${f.title} in ${System.currentTimeMillis() - t0} ms (channels $tRows ms, names ${tNames - tRows} ms, Sky $tSky ms, guide $tGuide ms)")
         send(result)
     }.flowOn(Dispatchers.Default)

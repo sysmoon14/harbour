@@ -54,7 +54,7 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
         when {
             what == "list.m3u" -> {
                 val all = ready(x) ?: return
-                if (!head) visits.at["list"] = System.currentTimeMillis()
+                if (!head) { visits.at["list"] = System.currentTimeMillis(); Logs.i("Silo", "Told of ${all.size} channels" + all.count { it.extra != null }.let { if (it > 0) ", $it of them for the football" else "" }) }
                 x.say(200, "audio/x-mpegurl; charset=utf-8", silo.list(all, base(x) + "/silo/$token"))
             }
             what == "guide.xml" -> {

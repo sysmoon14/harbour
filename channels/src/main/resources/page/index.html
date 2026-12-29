@@ -57,6 +57,13 @@
 <p id="sky-note"></p>
 <div id="sky-lost"></div><div id="sky-found"></div></div></details>
 
+<details id="d-football"><summary><h2>Football</h2><span class="tag" id="t-football"></span></summary><div>
+<p>A match is often on a channel that isn&#8217;t in your list: another country&#8217;s, a club&#8217;s own, or one your provider sets up just for that match. Harbour finds those for each match of the week ahead, and Silo can have them too.</p>
+<label class="pick first"><input type="checkbox" id="football"><span>Give Silo the football channels</span></label>
+<p id="football-note"></p>
+<p>Some only get the teams in their name on the day. To have those in time, download your playlist every hour under Playlists, and have Silo read the list every hour.</p>
+<h3>Competitions</h3><div id="competitions"></div></div></details>
+
 <details id="d-guide"><summary><h2>TV guide</h2><span class="tag" id="t-guide"></span></summary><div>
 <p>For channels your provider&#8217;s guide leaves out. Sky&#8217;s own listings come first, if you use Sky numbers.</p>
 <label class="pick first"><input type="checkbox" id="sports"><span>Other countries&#8217; sports guides</span></label>
@@ -98,7 +105,7 @@ function fill(id, from, kids) { const now = JSON.stringify(from); if (drawn[id] 
 function show(s) {
   state = s; $('gone').hidden = true;
   const none = !s.sources.length, w = s.silo;
-  $('how').textContent = none ? 'Bring your channels over from a TV under Backup, or add a playlist.' : 'What you change here reaches Silo the next time it reads the list, which it does every 6 hours. To see it sooner, open the source in Silo and choose Refresh now.';
+  $('how').textContent = none ? 'Bring your channels over from a TV under Backup, or add a playlist.' : 'What you change here reaches Silo the next time it reads the list, which it does every 6 hours unless you\u2019ve changed that. To see it sooner, open the source in Silo and choose Refresh now.';
   if (none && !$('d-backup').dataset.seen) { $('d-backup').open = true } $('d-backup').dataset.seen = 1;
 
   const base = location.origin + '/silo/' + w.token;
@@ -117,7 +124,7 @@ function show(s) {
       button('Edit', 'Edit ' + x.name, async () => edit(x)));
   }));
   if (!busy($('s-region'))) options($('s-region'), listed(s.regions), $('s-region').value);
-  for (const id of ['silo', 'channels', 'groups', 'sky', 'guide']) $('d-' + id).hidden = none;
+  for (const id of ['silo', 'channels', 'groups', 'sky', 'football', 'guide']) $('d-' + id).hidden = none;
   tag('t-channels', total > 0, n(total), '');
 
   const k = s.sky; sky = k.on;
@@ -126,6 +133,15 @@ function show(s) {
   $('sky-note').textContent = !k.on ? '' : k.busy ? 'Working it out. This takes up to a minute.' : k.error ? 'That didn\u2019t work: ' + k.error : k.total ? n(k.matched) + ' of Sky\u2019s ' + n(k.total) + ' channels are in your playlists.' : '';
   fill('sky-lost', k.on && !k.busy ? k.missing : [], () => k.on && k.missing.length ? [el('details', {}, el('summary', {}, el('h3', {textContent: 'Not found in your playlists', style: 'margin:0 auto 0 0'}), el('span', {className: 'tag', textContent: n(k.missing.length)})), el('div', {}, said('If you know you have one of these, choose it by hand.'), ...k.missing.map(m => item(m.number + ' ' + m.title, [small(m.section)], button('Choose', 'Choose a channel for ' + m.title, async () => pick(m))))))] : []);
   fill('sky-found', k.on && !k.busy ? [k.notes, k.picked] : [], () => k.on && k.notes.length ? [el('details', {}, el('summary', {}, el('h3', {textContent: 'Worked out, or chosen by you', style: 'margin:0 auto 0 0'}), el('span', {className: 'tag', textContent: n(k.notes.length)})), el('div', {}, ...k.notes.map(m => item(m.number + ' ' + m.title, [small(m.channel + ', ' + m.how)], button(k.picked.includes(m.number) ? 'Undo' : 'Change', 'Change ' + m.title, k.picked.includes(m.number) ? async () => show(await call('/api/sky/pick', {number: m.number, id: null})) : async () => pick(m))))))] : []);
+
+  const b = s.football, extra = b.parts.reduce((a, x) => a + x.count, 0);
+  tag('t-football', b.on, n(extra), 'Off');
+  if (!busy($('football'))) $('football').checked = b.on;
+  const some = n(extra) + (extra === 1 ? ' more channel' : ' more channels');
+  $('football-note').textContent = b.looking || !b.at ? 'Looking for the matches. This takes up to a minute.'
+    : (extra ? (b.on ? some + ' for Silo, after all the others: ' : some + ' could have a match: ') + b.parts.filter(x => x.count).map(x => n(x.count) + ' in ' + x.group).join(', ') + '.' : 'Nothing was found outside your list.')
+      + ' Last looked ' + when(b.at) + ', for ' + (b.matches === 1 ? '1 match' : n(b.matches) + ' matches') + '.';
+  fill('competitions', b.competitions, () => { const out = []; let area = ''; for (const c of b.competitions) { if (c.area !== area) out.push(el('h3', {textContent: area = c.area})); out.push(tick(c.id, c.label, c.on)) } return out });
 
   const o = s.options, g = s.gaps;
   $('sports').checked = o.sports; $('merge').checked = o.merge;
@@ -164,7 +180,7 @@ function edit(x) {
   $('source-head').textContent = x ? 'Edit ' + x.name : 'Add a playlist'; $('source-go').textContent = x ? 'Save' : 'Add playlist'; $('source-no').hidden = !x;
   $('kinds').hidden = !!x; $('gone-list')?.remove();
   $('s-name').value = x ? x.name : ''; $('s-url').value = x && x.type !== 'BBC' ? x.url : ''; $('s-user').value = x?.username || ''; $('s-pass').value = ''; $('s-epg').value = x?.epgUrl || '';
-  options($('s-hours'), [3, 6, 12, 24, 48, 168].concat(x && ![3, 6, 12, 24, 48, 168].includes(x.hours) ? [x.hours] : []).sort((a, b) => a - b).map(h => [h, h === 168 ? 'Week' : h === 24 ? 'Day' : h === 48 ? '2 days' : h + ' hours']), x ? x.hours : 12);
+  options($('s-hours'), [1, 3, 6, 12, 24, 48, 168].concat(x && ![1, 3, 6, 12, 24, 48, 168].includes(x.hours) ? [x.hours] : []).sort((a, b) => a - b).map(h => [h, h === 1 ? 'Hour' : h === 168 ? 'Week' : h === 24 ? 'Day' : h === 48 ? '2 days' : h + ' hours']), x ? x.hours : 12);
   if (x?.type === 'BBC') $('s-region').value = x.url;
   choose(x ? x.type : 'M3U');
   if (!x) return;
@@ -241,6 +257,11 @@ function pick(m) {
   q.oninput = () => { clearTimeout(t); t = setTimeout(look, 300) };
   line.replaceWith(box); q.value = m.title.replace(/ (HD|\+1)$/, ''); q.focus(); look();
 }
+
+// Football.
+
+saves('football', '/api/options', e => ({football: e.checked}));
+on('competitions', 'change', () => set('/api/options', {competitions: [...$('competitions').querySelectorAll(':checked')].map(i => i.value)}));
 
 // The guide.
 

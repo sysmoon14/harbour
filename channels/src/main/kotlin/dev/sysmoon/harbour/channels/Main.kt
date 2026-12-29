@@ -3,7 +3,12 @@ package dev.sysmoon.harbour.channels
 import android.content.Context
 import dev.sysmoon.harbour.tv.Logs
 import dev.sysmoon.harbour.tv.Tv
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import java.io.File
 
 /** All of it, and how to stop it. */
@@ -12,11 +17,13 @@ class Channels(folder: File, port: Int, pin: String? = null) {
     /** Nobody is watching this one, so nothing ever has to wait. */
     val tv = Tv(Context(folder), busy = flowOf(false))
     private val visits = Visits()
-    val silo = Silo(tv, kept)
-    val web = Web(port, kept, silo, Streams(tv) { kept.now.ask }, Actions(tv, silo, kept, visits), visits)
+    val football = Football(tv, kept)
+    val silo = Silo(tv, kept, football)
+    val web = Web(port, kept, silo, Streams(tv) { kept.now.ask }, Actions(tv, silo, football, kept, visits), visits)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    fun start() { tv.start(); web.start() }
-    fun stop() { web.stop(); tv.close() }
+    fun start() { tv.start(); web.start(); scope.launch { football.keepLooking() } }
+    fun stop() { web.stop(); scope.cancel(); tv.close() }
 }
 
 fun main() {

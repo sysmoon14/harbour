@@ -9,6 +9,7 @@ import dev.sysmoon.harbour.tv.again
 import dev.sysmoon.harbour.tv.before
 import dev.sysmoon.harbour.tv.data.BbcIplayer
 import dev.sysmoon.harbour.tv.data.ChannelEntity
+import dev.sysmoon.harbour.tv.data.Competition
 import dev.sysmoon.harbour.tv.data.SkyLineup
 import dev.sysmoon.harbour.tv.data.SourceEntity
 import dev.sysmoon.harbour.tv.data.SourceType
@@ -50,7 +51,7 @@ class Visits { val at = java.util.concurrent.ConcurrentHashMap<String, Long>() }
  * Setting up the channels, for the page: everything under /api. The same rules and words as the TVs' own page. Logins go in and never
  * come out, but for a backup that was asked for with them. What takes a while is only begun here, and [state] says how it's going.
  */
-class Actions(private val tv: Tv, private val silo: Silo, private val memory: Kept, private val visits: Visits) {
+class Actions(private val tv: Tv, private val silo: Silo, private val games: Football, private val memory: Kept, private val visits: Visits) {
     suspend fun route(path: String, o: JsonObject): JsonElement = try { tv.act(path, o) }
         catch (e: java.io.IOException) { throw Said(tell(e)) } catch (e: IllegalArgumentException) { throw Said(tell(e)) } catch (e: IllegalStateException) { throw Said(tell(e)) }
 
@@ -91,6 +92,8 @@ class Actions(private val tv: Tv, private val silo: Silo, private val memory: Ke
                 if ("sports" in o) useSportsGuides(o.yes("sports"))
                 if ("feeds" in o) useFeeds(o.texts("feeds"))
                 if ("ask" in o) memory.change { it.copy(ask = o.yes("ask")) }
+                if ("football" in o) memory.change { it.copy(football = o.yes("football")) }
+                if ("competitions" in o) { settings.setCompetitions(o.texts("competitions").toSet()); games.again() }
             }
             "/gaps" -> guide.start(GuideJobs(gaps = true))
             "/backup" -> return Json.parseToJsonElement(Backup.write(export("the server", logins = o.yes("logins"))))
@@ -123,9 +126,12 @@ class Actions(private val tv: Tv, private val silo: Silo, private val memory: Ke
         val gaps = repository.gapReport
         val told = runCatching { silo.channels() }
         val sky = settings.skyLayout()
+        val list = told.getOrNull().orEmpty()
+        val extras = if (memory.now.football) list.mapNotNull { it.extra } else games.found(list.map { it.channel }).map { it.part }
+        val chosen = Competition.enabled(settings.competitions())
         return json(
             "busy" to !now.none,
-            "silo" to json("token" to memory.now.token, "count" to (told.getOrNull()?.size ?: 0), "waiting" to (told.exceptionOrNull() as? NotReady)?.message, "ask" to memory.now.ask, "list" to visits.at["list"], "guide" to visits.at["guide"], "play" to visits.at["play"]),
+            "silo" to json("token" to memory.now.token, "count" to list.size, "waiting" to (told.exceptionOrNull() as? NotReady)?.message, "ask" to memory.now.ask, "list" to visits.at["list"], "guide" to visits.at["guide"], "play" to visits.at["play"]),
             "sources" to playlists().map { s ->
                 json("id" to s.id, "name" to s.name, "type" to s.type.name, *shown("url", "kept", s.url), "username" to s.username, "password" to !s.password.isNullOrEmpty(), *shown("epgUrl", "epgKept", s.epgUrl),
                     "hours" to s.refreshHours, "at" to s.lastRefreshed, "error" to s.lastError, "count" to s.channelCount, "needs" to s.needsLogin, "busy" to (s.id in now.sources || s.id in now.guides))
@@ -138,6 +144,9 @@ class Actions(private val tv: Tv, private val silo: Silo, private val memory: Ke
                 "picked" to settings.skyOverrides().keys.sorted()),
             "options" to json("merge" to settings.mergeDuplicates(), "sports" to settings.sportsGuides(), "feeds" to settings.backupEpgUrls()),
             "gaps" to json("busy" to (now.gaps || now.sources.isNotEmpty()), "missing" to gaps?.missing, "sky" to gaps?.fromSky, "feeds" to gaps?.fromBackup, "sports" to gaps?.fromSportsGuides, "errors" to gaps?.errors.orEmpty(), "at" to gaps?.at),
+            "football" to json("on" to memory.now.football, "looking" to games.looking, "at" to games.last?.at, "matches" to games.last?.matches, "days" to Football.DAYS,
+                "parts" to Football.Part.entries.map { p -> json("group" to p.group, "count" to extras.count { it == p }) },
+                "competitions" to Competition.entries.map { json("id" to it.name, "label" to it.label, "area" to it.area.label, "on" to (it in chosen)) }),
             "undo" to before()?.let { json("at" to it.at, "from" to it.from) },
         )
     }

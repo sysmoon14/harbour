@@ -18,6 +18,9 @@ data class Memory(
     /** Ask the provider whether a stream is free before one starts. */
     val ask: Boolean = true,
     val names: List<Lasting.Name> = emptyList(),
+    /** Whether Silo is told of the channels that are only there for the football, and those that have been found. */
+    val football: Boolean = false,
+    val matches: List<Football.Seen> = emptyList(),
 )
 
 private val random = SecureRandom()

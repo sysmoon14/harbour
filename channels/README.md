@@ -50,7 +50,18 @@ In Silo's admin settings for Live, under **Sources**:
 
 Children's profiles see no live TV until you give them a channel collection in Silo.
 
-Silo reads the list every 6 hours and the guide every 12. To see a change sooner, choose **Refresh now** on the source. A channel keeps its place in Silo, with its favourites, when your provider renames it.
+Silo reads the list every 6 hours and the guide every 12, unless you change that on the source. To see a change sooner, choose **Refresh now** on the source. A channel keeps its place in Silo, with its favourites, when your provider renames it.
+
+## Football
+
+A match is often on a channel that isn't in your list: another country's, a club's own, or one your provider sets up just for that match. The container looks for them the way Harbour's Football page does, for every match of the week ahead in the competitions you follow.
+
+Its page says how many there are, under **Football**. Tick **Give Silo the football channels** and Silo gets them in groups of their own, **Football**, **Football clubs** and **Football events**. They have no number, so they come after all your other channels. One that has had a match stays for six weeks, and an event for a day.
+
+* Some event channels only get the teams in their name on the day. To have those in time, download the playlist every hour on the container's page, and set the source's **Refresh interval** in Silo to every hour.
+* If you turn it off again, Silo may hold on to the longer list, as so many channels went at once. Choose **Apply anyway** on the source.
+
+Where a guide only names the teams in a programme's description, they're added to its title, so searching for a team in Silo finds the match. That's done for every channel.
 
 ## Sharing your provider's streams
 
