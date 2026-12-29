@@ -53,6 +53,8 @@ class SiloLink(context: Context) {
     val player = SiloPlayer(context, this)
     val phones = PhoneLink(this)
     val door = PhoneDoor(this)
+    /** Its live TV. */
+    val live = SiloLive(this, context)
     val ready get() = !prefs.getString("silo.refresh", null).isNullOrEmpty()
 
     @Volatile var profiles: List<Profile> = runCatching { read(Hub.prefs.getString("silo.profiles", "[]").orEmpty()) }.getOrDefault(emptyList())
@@ -509,13 +511,16 @@ class SiloLink(context: Context) {
     }
 
     /** On a worker. */
-    fun call(path: String, profileId: String?, body: JSONObject?, method: String? = null, proof: String? = null): JSONObject {
-        fun once(token: String) = Net.json("$base/api/v2$path", buildMap {
+    fun call(path: String, profileId: String?, body: JSONObject?, method: String? = null, proof: String? = null): JSONObject = said(path, profileId, body, method, proof).let { if (it.isBlank()) JSONObject() else JSONObject(it) }
+
+    /** The same, just as it's said. */
+    fun said(path: String, profileId: String?, body: JSONObject?, method: String? = null, proof: String? = null): String {
+        fun once(token: String) = Net.text("$base/api/v2$path", buildMap {
             put("Authorization", "Bearer $token")
             if (profileId != null) { put("X-Profile-Id", profileId); (proof ?: unlocked[profileId])?.let { put("X-Profile-Token", it) } }
             put("X-Silo-Client-Family", "tv")
             put("X-Silo-Device-Id", deviceId())
-        }, body, method)
+        }, body, method = method)
         proof?.let(staying::get)?.let { g -> val t = g.access; return try { once(t) } catch (e: HttpFailure) { if (e.code == 401) once(renew(g, t)) else throw e } }
         val token = prefs.getString("silo.access", "").orEmpty()
         return try { once(token) } catch (e: HttpFailure) { if (e.code == 401) once(renew(token)) else throw e }

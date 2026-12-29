@@ -77,6 +77,13 @@ jobs:
             app/build/screens/
           if-no-files-found: ignore
 
+      # For trying on one TV before anybody is offered it.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 14
+
       - name: Release
         if: env.RELEASE
         run: |

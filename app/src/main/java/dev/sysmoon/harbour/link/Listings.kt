@@ -59,6 +59,7 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     fun forget() {
         kept.clear()
         known.clear()
+        told.clear()
         extra = null
         met = null
         sought = null
@@ -192,6 +193,27 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
         }
     }
 
+    /** What's said about programmes, by channel and when they start, where it doesn't come with the guide. */
+    private val told = object : LinkedHashMap<String, String>(64, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, String>) = size > MOST }
+    private var asking: Runnable? = null
+
+    /** What there is to say about [p]. If that has to be asked for, it's nothing for now, and [changed] says when it has come. */
+    fun about(s: Station, p: Show): String {
+        if (p.about.isNotEmpty()) return p.about
+        val key = "${s.id} ${p.start}"
+        told[key]?.let { return it }
+        // Not for every one that's only gone past.
+        asking?.let(Hub.main::removeCallbacks)
+        asking = Runnable {
+            val from = telly()
+            Hub.pages.execute {
+                val said = runCatching { from.about(s.id, p.start) }.onFailure { Log.w("Harbour", "About a programme: ${it.message}") }.getOrDefault("")
+                Hub.main.post { if (from === telly()) { told[key] = said; if (said.isNotEmpty()) changed() } }
+            }
+        }.also { Hub.main.postDelayed(it, PAUSE_MS) }
+        return ""
+    }
+
     /** A channel in the guide as a card, saying what it has on. */
     fun card(s: Station, i: Int = nav.rows.indexOf(s)): Card {
         val now = clock()
@@ -214,6 +236,7 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     }
 
     companion object {
+        private const val PAUSE_MS = 250L
         const val ALL = "all"
         const val RECENT = "recent"
         const val SOURCE = "source:"

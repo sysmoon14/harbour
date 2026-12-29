@@ -331,6 +331,21 @@ Set one to follow the other, under **Another TV** on the live TV page. It then t
 
 To watch the same channels in Silo, on phones, in a browser or on other TVs, there's a small container that keeps them on your server: see [Harbour channels](channels/README.md).
 
+### Through Silo
+
+If Silo has live TV, Harbour can take its channels from there instead of from your provider: turn on **Channels through Silo**, under **Live TV** in settings, or **Through Silo** on the live TV page. Every stream then comes by way of Silo, so TVs, phones and browsers on the same channel share one of your provider's streams.
+
+* The channels, their numbers and groups, and the guide are Silo's. The container above gives it the same ones Harbour would have, so everything stays where it was. The other settings about them are for the container's page while this is on.
+* Favourites, your order, hidden channels, children's channels, reminders, links and Home Assistant carry on as they were, as long as a channel has the same name or Sky number.
+* Football still looks through everything. Turn on **Football** in the container, and the channels it finds for a match are found here too. They're not in the guide.
+* What a programme is about isn't fetched until you stop on it.
+* The provider's stream is sent on as it comes if this TV can play it. Otherwise Silo makes one that it can.
+* Recordings are only there without Silo, so there's no starting from the beginning and no winding back past what's in hand.
+* It's for this TV alone: it isn't in a backup, and a TV that follows this one chooses for itself. Your playlists are kept, so turning it off goes back to your provider in about a minute.
+* The TV asks as somebody in Silo who isn't a child and has no PIN. If everyone has a PIN, somebody has to enter theirs after the TV restarts before the lists are read again.
+
+From a computer: `/api/tv/silo {"on":true}`, in the way at the end of this page.
+
 ### In Home Assistant
 
 Turn on **Show live TV in Home Assistant** on the live TV page, with the address of your MQTT broker. The TV then appears there by itself, with what's on, what's next, your channels as a list, the sleep timer, the next match and reminder, how good the picture is, and buttons for changing channel, pausing and stopping.

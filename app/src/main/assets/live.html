@@ -26,6 +26,11 @@
 <label id="s-hours-l">Download it again every<select id="s-hours"></select></label>
 <div class="pair"><button id="source-go">Add playlist</button><button id="source-no" class="plain" type="button" hidden>Never mind</button></div><p class="err" role="alert"></p></form></div></details>
 
+<details id="d-silo" hidden><summary><h2>Through Silo</h2><span class="tag" id="t-silo"></span></summary><div>
+<label class="pick first"><input type="checkbox" id="silo"><span>Get channels, the guide and streams from Silo</span></label>
+<p>TVs on the same channel then share one of your provider&#8217;s streams. Your favourites and reminders stay as they are. There&#8217;s no going back to something that has been on.</p>
+<p id="silo-note"></p></div></details>
+
 <details id="d-channels"><summary><h2>Channels</h2><span class="tag" id="t-channels"></span></summary><div>
 <label>Find a channel<input id="q" type="search" autocapitalize="none" autocomplete="off"></label>
 <label>In<select id="group"></select></label>
@@ -136,21 +141,25 @@ function fill(id, from, kids) { const now = JSON.stringify(from); if (drawn[id] 
 function show(s) {
   state = s; $('gone').hidden = true;
   $('title').textContent = 'Live TV on ' + s.tv;
-  const ready = s.stage === 'READY', none = !s.sources.length, led = s.follow.name;
+  const ready = s.stage === 'READY', none = !s.sources.length && !s.silo.on, led = s.follow.name;
   $('how').textContent = led ? 'This TV follows ' + led + ', so change things there. What you change here lasts until something changes on ' + led + '.' : none ? 'Add a playlist and your channels appear on the TV within a minute or so.' : 'Changes show on the TV straight away.';
 
-  const total = s.sources.reduce((a, x) => a + x.count, 0), wrong = s.sources.some(x => x.error || x.needs);
-  tag('t-lists', !none && !wrong, many(s.sources.length, 'playlist'), none ? 'None yet' : 'Needs a look');
+  const t = s.silo; s.sources = s.sources.filter(x => x.url !== 'silo:');
+  $('d-silo').hidden = !t.can && !t.on; if (!busy($('silo'))) $('silo').checked = t.on;
+  tag('t-silo', t.on && !t.error, 'On', t.on ? 'Needs a look' : 'Off');
+  $('silo-note').textContent = !t.on ? '' : t.error ? 'That didn\u2019t work: ' + t.error + '. What was there stays until it does.' : t.at ? n(t.count) + ' channels, read ' + at(t.at) + '. Which channels there are, and their numbers, is up to whatever makes the list for Silo. Your playlists are kept for going back to.' : 'Reading them now.';
+  const total = t.on ? t.count : s.sources.reduce((a, x) => a + x.count, 0), wrong = s.sources.some(x => x.error || x.needs);
+  tag('t-lists', s.sources.length && !wrong, t.on ? 'Not in use' : many(s.sources.length, 'playlist'), s.sources.length ? 'Needs a look' : 'None yet');
   if (none && !$('d-lists').dataset.seen) { $('d-lists').open = true } $('d-lists').dataset.seen = 1;
-  $('again').hidden = none;
-  fill('lists', s.sources, () => s.sources.map(x => {
-    const now = x.busy ? 'Downloading' : x.waiting ? 'Waiting until nobody\u2019s watching' : '', what = x.needs ? 'Enter its link or login to use it' : x.error ? 'Didn\u2019t download: ' + x.error : '';
-    return item(x.name, [small([x.count ? n(x.count) + ' channels' : '', now || (x.at ? 'downloaded ' + at(x.at) : '')].filter(Boolean).join(', ')), small(now ? '' : what, true)],
-      x.needs ? null : button('Refresh', 'Download ' + x.name + ' again', async () => show(await call('/api/tv/source/refresh', {id: x.id}))),
+  $('again').hidden = none; $('again').textContent = t.on ? 'Read them from Silo again' : 'Download everything again';
+  fill('lists', [t.on, s.sources], () => s.sources.map(x => {
+    const now = t.on ? '' : x.busy ? 'Downloading' : x.waiting ? 'Waiting until nobody\u2019s watching' : '', what = x.needs ? 'Enter its link or login to use it' : x.error ? 'Didn\u2019t download: ' + x.error : '';
+    return item(x.name, t.on ? [small('Kept for going back to')] : [small([x.count ? n(x.count) + ' channels' : '', now || (x.at ? 'downloaded ' + at(x.at) : '')].filter(Boolean).join(', ')), small(now ? '' : what, true)],
+      x.needs || t.on ? null : button('Refresh', 'Download ' + x.name + ' again', async () => show(await call('/api/tv/source/refresh', {id: x.id}))),
       button('Edit', 'Edit ' + x.name, async () => edit(x)));
   }));
   if (!busy($('s-region'))) options($('s-region'), listed(s.regions), $('s-region').value);
-  for (const id of ['channels', 'mine', 'groups', 'sky', 'guide', 'raw']) $('d-' + id).hidden = none;
+  for (const id of ['channels', 'mine', 'groups', 'sky', 'guide', 'raw']) $('d-' + id).hidden = none || t.on && ['groups', 'sky', 'guide', 'raw'].includes(id);
 
   tag('t-channels', ready, n(total), '');
   tag('t-mine', s.mine.length > 0, n(s.mine.length), 'None yet');
@@ -342,6 +351,8 @@ function pick(m) {
 }
 
 // The guide, football, watching.
+
+saves('silo', '/api/tv/silo', e => ({on: e.checked}));
 
 saves('sports', '/api/tv/options', e => ({sports: e.checked})); saves('merge', '/api/tv/options', e => ({merge: e.checked})); saves('behind', '/api/tv/options', e => ({behind: e.checked}));
 saves('idle', '/api/tv/options', e => ({idle: +e.value})); saves('goals', '/api/tv/options', e => ({goals: e.checked})); saves('matches', '/api/tv/options', e => ({matches: e.checked}));

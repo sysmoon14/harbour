@@ -251,6 +251,50 @@ class LivePageTest {
         } finally { c.pause().stop().destroy() }
     }
 
+    @Test fun `it can all come through Silo, and go back`() {
+        added()
+        val star = tv("/channels", of("q" to "itv1", "group" to "")).list("channels").single().getString("id")
+        tv("/channel", of("id" to star, "star" to true))
+        assertFalse("there's no Silo yet", tv().getJSONObject("silo").getBoolean("can"))
+        assertEquals("Sign in to Silo on this TV first", wrong("/silo", of("on" to true)))
+        val now = System.currentTimeMillis()
+        fun time(t: Long) = java.time.Instant.ofEpochMilli(t).toString()
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var there = false
+        val silo = StandIn { r ->
+            asked += "${r.method} ${r.path} ${r.headers["x-profile-id"]}"
+            when (r.path.removePrefix("/api/v2")) {
+                "/profiles" -> Answer(200, """{"items":[{"id":"p1","name":"Somebody","is_primary":true}]}""")
+                "/tv/channels" -> if (!there) Answer(503) else Answer(200, """{"items":[{"id":"ch-1","number":"103","name":"ITV1","group":"Entertainment"},{"id":"ch-2","name":"Somewhere else"}],"page":{"has_more":false}}""")
+                "/tv/guide" -> { val on = """"start_at":"${time(now - 600_000)}","end_at":"${time(now + 7 * 3_600_000)}""""; Answer(200, """{"items":[{"channel":{"id":"ch-1","name":"ITV1"},"cells":[{$on,"status":"program","program":{"id":"pr1",$on,"title":"The long film"}}]}],"page":{"has_more":false}}""") }
+                "/tv/programs/pr1" -> Answer(200, """{"id":"pr1","start_at":"${time(now)}","end_at":"${time(now)}","title":"The long film","description":"It goes on and on."}""")
+                else -> Answer(404, "{}")
+            }
+        }
+        try {
+            Hub.prefs.edit().putString("silo.url", silo.url).putString("silo.refresh", "r").putString("silo.access", "a").commit()
+            Hub.silo.loadProfiles()
+            assertTrue(tv().getJSONObject("silo").getBoolean("can"))
+            assertEquals("Silo didn\u2019t answer. Is live TV set up there?", wrong("/silo", of("on" to true)))
+            assertFalse("nothing has changed", tv().getJSONObject("silo").getBoolean("on"))
+            there = true
+            assertTrue(tv("/silo", of("on" to true)).getJSONObject("silo").getBoolean("on"))
+            until("Silo's channels") { tv().run { !getBoolean("busy") && getJSONObject("silo").getInt("count") == 2 } && names(tv("/channels", of("q" to "", "group" to "")).list("channels")) == listOf("ITV1", "Somewhere else") }
+            assertEquals("still a favourite", listOf(star), tv().list("mine").map { it.getString("id") })
+            assertEquals("silo:ch-1", Hub.live.own.stream(star, emptyList(), chosen = true).first!!.url)
+            until("what's on") { Hub.live.own.showing().values.any { it.title == "The long film" } }
+            val s = Hub.live.own.station(star)!!
+            assertEquals(103, s.number)
+            val show = Hub.live.own.listings(listOf(s.key), now, now + 1).getValue(s.key).single()
+            assertEquals("It goes on and on.", Hub.live.own.about(star, show.start))
+            assertFalse("none of the provider's own lists", Hub.live.own.raw)
+            assertEquals("The channels come from Silo, so that\u2019s changed where it gets them", wrong("/sky", of("on" to true)))
+            assertFalse(tv("/silo", of("on" to false)).getJSONObject("silo").getBoolean("on"))
+            until("the provider's again") { tv().run { !getBoolean("busy") && list("sources").single().getInt("count") == names.size } }
+            assertEquals("http://tv/live/ann/sesame/2.ts", Hub.live.own.stream(star, emptyList(), chosen = true).first!!.url)
+        } finally { silo.close() }
+    }
+
     @Test fun `another TV is let in by the PIN, and gets everything by what it was given`() {
         added()
         assertEquals(401, ask("/api/tv/copy", headers = mapOf("X-Follow" to "guess")).first)

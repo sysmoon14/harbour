@@ -24,6 +24,8 @@ object Talents {
     /** Decoders don't come and go. */
     private val decoders by lazy { VIDEO.mapNotNull { (codec, mime) -> all(mime).firstOrNull { it.hardwareAccelerated }?.let { of(codec, it) } } }
     private val hears by lazy { SOUND.filter { (_, mime) -> all(mime).isNotEmpty() }.map { it.first }.toSet() + PLAIN }
+    /** The sound most broadcasts have. */
+    val mp2 by lazy { all(MimeTypes.AUDIO_MPEG_L2).isNotEmpty() }
     private val dolby by lazy {
         val best = sortedMapOf<Int, Int>()
         for (d in all(MimeTypes.VIDEO_DOLBY_VISION)) for (p in d.profileLevels) {

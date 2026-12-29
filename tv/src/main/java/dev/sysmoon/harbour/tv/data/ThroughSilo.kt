@@ -90,6 +90,7 @@ class ThroughSilo(private val repository: ChannelRepository, private val db: TvD
     /** Reads Silo's list, and as much of its guide as is due. Throws nothing: [trouble] says what went wrong, and what was here stays. */
     internal suspend fun refresh() {
         try {
+            check(possible) { "somebody has to sign in to Silo here again, or enter their PIN" }
             val began = System.currentTimeMillis()
             val all = withContext(Dispatchers.IO) { feed!!.channels() }
             check(all.isNotEmpty()) { "it has no live channels" }

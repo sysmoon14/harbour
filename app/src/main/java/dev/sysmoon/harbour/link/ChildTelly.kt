@@ -38,6 +38,7 @@ class ChildTelly(private val own: OwnTv, private val who: String) : Telly by own
     override fun channel(id: String) = if (theirs(id)) own.channel(id) else null
     override fun wanted(said: List<String>) = said.firstNotNullOfOrNull { s -> own.wanted(listOf(s))?.takeIf { theirs(LiveCards.channel(it)) } }
 
+    override fun about(id: String, start: Long) = if (theirs(id)) own.about(id, start) else ""
     override fun lists() = ask { lists() }.map { Group(it.id, it.name, it.count) }
     override fun sources() = emptyList<Group>()
     override fun stations(list: String) = ask { inList(list) to stars() }.let { (all, stars) -> all.map { station(it, stars) } }

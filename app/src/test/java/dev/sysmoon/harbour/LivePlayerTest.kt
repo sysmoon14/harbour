@@ -50,17 +50,18 @@ class LivePlayerTest {
         ShadowMediaCodecList.reset()
         ShadowMediaCodec.clearCodecs()
         MediaCodecUtil.clearDecoderInfoCache()
+        Hub.prefs.edit().clear().commit()
     }
 
     private val ends = CopyOnWriteArrayList<Snag>()
 
-    private fun player(began: () -> Unit, answer: (Asked) -> Answer): LivePlayer {
+    private fun player(began: () -> Unit, stream: String? = null, answer: (Asked) -> Answer): LivePlayer {
         if (server == null) Later.start(looper)
         server?.close()
         val s = StandIn { asked += it; answer(it) }.also { server = it }
         val surface = Surface(SurfaceTexture(0))
         val holder = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SurfaceHolder::class.java)) { _, m, _ -> if (m.name == "getSurface") surface else null } as SurfaceHolder
-        return LivePlayer(RuntimeEnvironment.getApplication(), holder, Stream("1", "${s.url}/live/1.ts", "Harbour/0.1 (Android TV)"), {}, began, { ends += it }).also { player = it }
+        return LivePlayer(RuntimeEnvironment.getApplication(), holder, Stream("1", stream ?: "${s.url}/live/1.ts", "Harbour/0.1 (Android TV)"), {}, began, { ends += it }).also { player = it }
     }
 
     /** What came of playing something [answer]ed like that. */
@@ -195,6 +196,122 @@ class LivePlayerTest {
         now(Player.STATE_READY); p.loud(false)
         now(Player.STATE_BUFFERING); pass(3_000); assertEquals("nobody is watching", 3, said.size)
         now(Player.STATE_READY)
+    }
+
+    // Through Silo.
+
+    private val people = """{"items":[{"id":"kid","name":"Kid","is_child":true},{"id":"p1","name":"Somebody","is_primary":true}]}"""
+    /** What the session is said to be, each time it's asked about. The last goes on being said. */
+    private val said = java.util.concurrent.LinkedBlockingDeque<String>()
+    private fun session(state: String, more: String = "") = """{"id":"s1","state":"$state","heartbeat_interval_seconds":1$more}"""
+    private val whole = session("ready", ""","delivery":"direct","stream_url":"/api/v2/tv/live/s/secret/stream","master_url":""""")
+    private fun now() = if (said.size > 1) said.poll()!! else said.peek()!!
+
+    /** A channel of Silo's, from a Silo that does what [also] says and otherwise what it should. */
+    private fun through(began: () -> Unit = {}, also: (Asked) -> Answer? = { null }): LivePlayer {
+        val p = player(began, "silo:ch 1") { a ->
+            val path = a.path.removePrefix("/api/v2")
+            also(a) ?: when {
+                path == "/profiles" -> Answer(200, people)
+                path == "/tv/capabilities" -> Answer(200, """{"state":"available","allowed":true,"supported_modes":["live","live_hevc","live_direct"]}""")
+                path == "/playback/capabilities" -> Answer(200, """{"state":"available","allowed":true,"installation_id":"home"}""")
+                path == "/tv/channels/ch%201/session" && a.method == "POST" -> Answer(201, now())
+                path == "/tv/sessions/s1" && a.method == "DELETE" -> Answer(204)
+                path.startsWith("/tv/sessions/s1") -> Answer(200, now())
+                path == "/tv/live/s/secret/stream" -> Answer(200, stream = { out -> out.write(channel); out.flush(); Thread.sleep(60_000) })
+                else -> Answer(404)
+            }
+        }
+        Hub.prefs.edit().putString("silo.url", server!!.url).putString("silo.refresh", "r").putString("silo.access", "a").commit()
+        Hub.silo.loadProfiles()
+        asked.clear()
+        return p
+    }
+    private fun asks(method: String, path: String) = asked.filter { it.method == method && it.path == "/api/v2$path" }
+
+    @Test fun `a channel of Silo's is asked for, kept while it's on, and given back`() {
+        decoders()
+        said += listOf(session("starting"), session("starting"), whole)
+        val p = through()
+        p.loud(true)
+        p.open()
+        until(p, "a picture") { p.showing }
+        until(p, "Silo hears they're still there") { asks("POST", "/tv/sessions/s1/heartbeat").isNotEmpty() }
+        val start = asks("POST", "/tv/channels/ch%201/session").single()
+        assertEquals("never as a child", "p1", start.headers["x-profile-id"])
+        val o = org.json.JSONObject(start.body)
+        assertEquals("home", o.getString("installation_id"))
+        assertTrue(o.getJSONObject("client_capabilities").has("direct"))
+        assertNull("the address is all it takes", asks("GET", "/tv/live/s/secret/stream").single().headers["authorization"])
+        p.hold(true)
+        until(p, "that it's paused") { asks("POST", "/tv/sessions/s1/heartbeat").any { org.json.JSONObject(it.body).getBoolean("is_paused") } }
+        assertEquals(emptyList<Snag>(), ends)
+        val done = java.util.concurrent.CountDownLatch(1)
+        p.release { done.countDown() }
+        until(p, "given back") { asks("DELETE", "/tv/sessions/s1").isNotEmpty() }
+        assertEquals("and the provider's stream with it", "release=true", asks("DELETE", "/tv/sessions/s1").single().query)
+        val beats = asks("POST", "/tv/sessions/s1/heartbeat").size
+        Thread.sleep(1_500)
+        assertEquals("nobody's there any more", beats, asks("POST", "/tv/sessions/s1/heartbeat").size)
+    }
+
+    @Test fun `left before it was ready, it's still given back`() {
+        said += session("starting")
+        val p = through()
+        p.open()
+        until(p, "asked for") { asks("GET", "/tv/sessions/s1").isNotEmpty() }
+        p.release()
+        until(p, "given back") { asks("DELETE", "/tv/sessions/s1").isNotEmpty() }
+        assertEquals(emptyList<Snag>(), ends)
+    }
+
+    @Test fun `one that's no good as it comes is asked for in pieces`() {
+        decoders()
+        said += listOf(whole)
+        val p = through { a ->
+            when (a.path.removePrefix("/api/v2")) {
+                "/tv/channels/ch%201/session" -> if ("direct" in a.body) null else Answer(201, session("ready", ""","delivery":"hls","master_url":"/api/v2/tv/live/s/other/master.m3u8""""))
+                "/tv/live/s/secret/stream" -> Answer(200, "<html>Something else</html>".repeat(500))
+                "/tv/live/s/other/master.m3u8" -> Answer(200, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,CODECS=\"avc1.64002a,mp4a.40.2\"\ne/1/index.m3u8\n")
+                "/tv/live/s/other/e/1/index.m3u8" -> Answer(200, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:6.0,\nseg_0.ts\n")
+                "/tv/live/s/other/e/1/seg_0.ts" -> Answer(200, file = channel)
+                else -> null
+            }
+        }
+        p.loud(true)
+        p.open()
+        until(p, "a picture") { p.showing }
+        assertEquals("nobody hears of it", emptyList<Snag>(), ends)
+        assertEquals(listOf(true, false), asks("POST", "/tv/channels/ch%201/session").map { "direct" in it.body })
+        assertEquals("the first is given back before the second is asked for", 1, asks("DELETE", "/tv/sessions/s1").size)
+    }
+
+    private fun refused(answer: Answer): Snag {
+        val p = through { a -> if (a.method == "POST" && a.path.endsWith("/session")) answer else null }
+        p.open()
+        until(p, "turned down") { ends.isNotEmpty() }
+        assertEquals("asked once", 1, asks("POST", "/tv/channels/ch%201/session").size)
+        return ends.single()
+    }
+    private fun problem(code: Int, type: String, more: String) = Answer(code, """{"type":"https://siloserver.org/docs/api/v2/problems/$type","title":"x","status":$code,"errors":[{"code":"$more"}]}""")
+    @Test fun `Silo has no stream to spare`() = assertEquals(Snag.FULL, refused(problem(409, "tv_stream_limit_reached", "source")))
+    @Test fun `Silo won't, whoever asks`() = assertEquals(Snag.STOPPED, refused(problem(422, "tv_unsupported_source", "")))
+    @Test fun `Silo couldn't just now`() = assertEquals(Snag.LATE, refused(problem(503, "dependency_unavailable", "")))
+
+    @Test fun `it's over when Silo says so`() {
+        decoders()
+        said += listOf(whole)
+        var over = false
+        val p = through { a ->
+            if (!over) null else if (a.path.endsWith("/heartbeat")) problem(410, "tv_session_ended", "") else if (a.method == "GET" && a.path.endsWith("/sessions/s1")) Answer(200, session("ended", ""","end_reason":"stopped_by_admin"""")) else null
+        }
+        p.loud(true)
+        p.open()
+        until(p, "a picture") { p.showing }
+        over = true
+        until(p, "over") { ends.isNotEmpty() }
+        assertEquals(listOf(Snag.STOPPED), ends)
+        assertFalse(p.showing)
     }
 
     @Test fun `turned down is believed the first time, and never asked twice`() {

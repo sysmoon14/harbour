@@ -8,7 +8,8 @@ import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 
-class HttpFailure(val code: Int, message: String) : IOException(message)
+/** [said] is the start of whatever came with it. */
+class HttpFailure(val code: Int, message: String, val said: String = "") : IOException(message)
 
 /** The few HTTP calls the app makes, on the platform's own client. Never call from the main thread. */
 object Net {
@@ -33,11 +34,18 @@ object Net {
                 c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
             }
-            if (c.responseCode !in 200..299) throw HttpFailure(c.responseCode, "${c.url.host} answered ${c.responseCode}")
+            if (c.responseCode !in 200..299) throw HttpFailure(c.responseCode, "${c.url.host} answered ${c.responseCode}", runCatching { c.errorStream?.use(::start) }.getOrNull().orEmpty())
             return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
         } finally {
             c.disconnect()
         }
+    }
+
+    private fun start(from: java.io.InputStream): String {
+        val b = ByteArray(4_096)
+        var n = 0
+        while (n < b.size) { val more = from.read(b, n, b.size - n); if (more < 0) break; n += more }
+        return String(b, 0, n, Charsets.UTF_8)
     }
 
     fun json(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, method: String? = null): JSONObject =

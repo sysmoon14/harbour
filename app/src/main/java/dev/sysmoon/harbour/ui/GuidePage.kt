@@ -121,7 +121,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
                 live = p != null && t in p.start until p.stop,
                 head = p?.title ?: if (nav.shows.containsKey(s.key)) "No listings" else s.name,
                 times = p?.let { words.times(it, t) }.orEmpty(),
-                about = p?.about?.let { Kit.wrap(it.replace(SPACES, " ").trim(), about, room, 2) }.orEmpty(),
+                about = p?.let { desk.about(s, it) }?.let { Kit.wrap(it.replace(SPACES, " ").trim(), about, room, 2) }.orEmpty(),
                 does = Prompt.line(what.hint, if (nav.lists.size > 1) "[Back] Lists" else ""))
         })
     }

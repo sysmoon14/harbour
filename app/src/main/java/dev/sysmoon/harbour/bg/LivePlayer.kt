@@ -12,6 +12,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -38,11 +39,14 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.LiveTv
 import dev.sysmoon.harbour.core.Signal
+import dev.sysmoon.harbour.core.SiloTv
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.core.Track
+import dev.sysmoon.harbour.link.SiloLive
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
@@ -186,6 +190,7 @@ class LivePlayer(
 
     override fun holding() {
         flowing()
+        line?.hold(held)
         player?.playWhenReady = !held
         look()
     }
@@ -214,8 +219,19 @@ class LivePlayer(
 
     override fun onCues(all: CueGroup) { if (loud) all.cues.let { main.post { if (!over) said(it) } } }
 
+    /** The way to it through Silo, when that's where it comes from. */
+    @Volatile private var line: SiloLive.Line? = null
+
     override fun begin() {
-        if (player != null) return
+        if (player != null || line != null) return
+        val channel = SiloTv.channel(stream.url) ?: return play(stream.url, false)
+        // It may have to be opened first, which takes a few seconds, and more with a slow provider.
+        worker.postDelayed(late, if (loud) OPENING_MS else PASSING_MS)
+        line = Hub.silo.live.open(channel, { url, pieces -> worker.post { if (!over && player == null) { flowing(); play(url, pieces) } } }, { why -> worker.post { if (!over) finish(why) } })
+    }
+
+    /** [pieces]: it's a list of them that goes on being added to, rather than one long stream. */
+    private fun play(url: String, pieces: Boolean) {
         try {
             val http = DefaultHttpDataSource.Factory().setTransferListener(meter).setUserAgent(stream.agent).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(LATE_MS).setReadTimeoutMs(LATE_MS)
             // Channels often have no complete picture for seconds at a time, so it starts from the next best.
@@ -231,7 +247,7 @@ class LivePlayer(
             louder()
             p.addListener(this)
             p.setVideoSurface(holder.surface)
-            p.setMediaItem(MediaItem.fromUri(stream.url))
+            p.setMediaItem(MediaItem.Builder().setUri(url).apply { if (pieces) setMimeType(MimeTypes.APPLICATION_M3U8) }.build())
             p.playWhenReady = true
             p.prepare()
             worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
@@ -263,6 +279,8 @@ class LivePlayer(
         worker.removeCallbacks(again)
         player?.release()
         player = null
+        line?.close()
+        line = null
     }
 
     /** It's a stream with no end and no way back into it, as live TV is. A recording that breaks off can be asked for from there. */
@@ -280,6 +298,8 @@ class LivePlayer(
             val why = generateSequence<Throwable>(info.exception) { it.cause }.toList()
             if (why.any { it is Cut }) return C.TIME_UNSET
             if (endless && showing) { cut = true; Log.w("Harbour", "Channel: lost its connection, ${why.last()}" + if (loud) ", with ${signal.ahead} ms in hand" else "") }
+            // Silo has it, and only wants a moment.
+            if (line != null && why.any { it is HttpDataSource.InvalidResponseCodeException && it.responseCode == 503 }) return super.getRetryDelayMsFor(info)
             return if (why.any { it is HttpDataSource.InvalidResponseCodeException || it is java.net.ProtocolException }) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
     }
@@ -342,13 +362,19 @@ class LivePlayer(
         // It fell too far behind what's being sent. There's nothing wrong with it, so it goes to where that has got to.
         if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player?.let { it.seekToDefaultPosition(); return it.prepare() }
         look()
-        finish(if (showing) Snag.DROPPED else snag(e))
+        // Silo answers for whether there's a stream, so all this says is that nothing came of it.
+        finish(if (showing) Snag.DROPPED else snag(e).let { if (line != null && it != Snag.BROKEN) Snag.LATE else it })
     }
 
     private fun finish(why: Snag) {
         flowing()
+        // What the provider sends isn't for every TV. Silo can make something of it that is, and nobody has to hear about that.
+        if (!over && line?.wrong(why, showing) == true && !showing) return afresh(why)
         main.post { if (!over) { showing = false; onEnd(why) } }
     }
+
+    /** Not from in the middle of something the player is saying. */
+    private fun afresh(why: Snag) { worker.post { if (!over) { Log.i("Harbour", "Channel: starting it again, as ${why.said}"); end(); begin(); if (loud) louder() } } }
 
     companion object {
         private val SOUND = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
@@ -385,6 +411,9 @@ class LivePlayer(
         const val LATE_MS = 8_000
         /** Somebody has asked for it, so it's given longer than one they were only passing. */
         private const val LONGER_MS = 12_000L
+        /** The same, of one that Silo has to open first. */
+        private const val PASSING_MS = 14_000L
+        private const val OPENING_MS = 32_000L
         /** One that has run dry needs five seconds in hand before it goes on, and live TV only arrives as fast as it happens. */
         private const val STUCK_MS = 15_000L
         /** Shorter than this is only the player catching its breath, as when its sound comes on. */

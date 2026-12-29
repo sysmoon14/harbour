@@ -41,6 +41,7 @@ import dev.sysmoon.harbour.tv.remove
 import dev.sysmoon.harbour.tv.save
 import dev.sysmoon.harbour.tv.search
 import dev.sysmoon.harbour.tv.star
+import dev.sysmoon.harbour.tv.throughSilo
 import dev.sysmoon.harbour.tv.undo
 import dev.sysmoon.harbour.tv.useFeeds
 import dev.sysmoon.harbour.tv.useGroups
@@ -95,9 +96,11 @@ class LiveActions {
             }
             "/source/remove" -> remove(o.getLong("id"))
             "/source/refresh" -> again(if (o.has("id")) o.getLong("id") else null)
+            // The channels, their guide and their streams come from Silo, or from the playlists.
+            "/silo" -> { throughSilo(o.getBoolean("on")); Hub.main.post { Hub.live.changed() } }
             // Every group there is, or which of them to use and which have a list of their own.
             "/groups" -> {
-                if (o.has("use")) useGroups(o.names("use").toSet(), o.names("own").toSet())
+                if (o.has("use")) ours().useGroups(o.names("use").toSet(), o.names("own").toSet())
                 val hidden = settings.hiddenGroups()
                 val extra = settings.skyExtraGroups()
                 return JSONObject().put("sky", settings.skyLayout()).put("groups", JSONArray(everyGroup().map { JSONObject().put("name", it.name).put("count", it.count).put("use", it.name !in hidden).put("own", it.name in extra) }))
@@ -117,12 +120,12 @@ class LiveActions {
             "/lists" -> return if (o.has("list")) JSONObject().put("streams", JSONArray(inList(o.getString("list")).take(MOST).map(::stream)))
                 else if (o.has("q")) JSONObject().put("streams", JSONArray(if (o.getString("q").trim().length < 2) emptyList<Any>() else everyStream(o.getString("q").trim(), 100).map(::stream)))
                 else JSONObject().put("lists", JSONArray(categories().map { JSONObject().put("id", it.id).put("name", it.name).put("count", it.count) }))
-            "/sky" -> laySky(o.getBoolean("on"), o.optInt("region"))
-            "/sky/pick" -> placeSky(o.getInt("number"), if (o.isNull("id")) null else o.getString("id"))
+            "/sky" -> ours().laySky(o.getBoolean("on"), o.optInt("region"))
+            "/sky/pick" -> ours().placeSky(o.getInt("number"), if (o.isNull("id")) null else o.getString("id"))
             "/options" -> {
-                if (o.has("merge")) mergeDuplicates(o.getBoolean("merge"))
-                if (o.has("sports")) useSportsGuides(o.getBoolean("sports"))
-                if (o.has("feeds")) useFeeds(o.names("feeds"))
+                if (o.has("merge")) ours().mergeDuplicates(o.getBoolean("merge"))
+                if (o.has("sports")) ours().useSportsGuides(o.getBoolean("sports"))
+                if (o.has("feeds")) ours().useFeeds(o.names("feeds"))
                 if (o.has("idle")) askAfter(o.getInt("idle"))
                 if (o.has("competitions")) follow(o.names("competitions"))
                 if (o.has("teams")) support(o.names("teams"))
@@ -132,7 +135,7 @@ class LiveActions {
             }
             "/home" -> setHome(broker(o, home()))
             "/home/test" -> { Bridge.test(broker(o, home())); return JSONObject().put("said", "It answered, and let this TV in") }
-            "/gaps" -> guide.start(GuideJobs(gaps = true))
+            "/gaps" -> ours().guide.start(GuideJobs(gaps = true))
             "/teams" -> return JSONObject().put("teams", JSONArray(clubs().map { JSONObject().put("id", it.id).put("name", it.name) }))
             "/reminders" -> { if (o.has("cancel")) cancel(o.getString("cancel")); if (o.has("forget")) forget(o.getString("forget")); Hub.main.post { Hub.live.changed() } }
             "/backup" -> return JSONObject(Backup.write(export(Follow.name, logins = o.optBoolean("logins"))))
@@ -153,6 +156,9 @@ class LiveActions {
         }
         return state()
     }
+
+    /** For what only matters when the channels come from the playlists here. */
+    private suspend fun Tv.ours(): Tv { check(!through.on()) { "the channels come from Silo, so that\u2019s changed where it gets them" }; return this }
 
     /** What live TV is for one of the children, and changing that. With a "q" it's also the channels called something like it, and whether each is theirs. */
     private suspend fun Tv.kid(o: JSONObject): JSONObject {
@@ -217,6 +223,7 @@ class LiveActions {
         return JSONObject()
             .put("tv", Follow.name).put("stage", own.stage.name)
             .put("busy", !now.none)
+            .put("silo", through.last().let { l -> JSONObject().put("on", through.on()).put("can", through.possible).put("at", l?.first).put("count", l?.second ?: 0).put("error", through.trouble) })
             .put("sources", JSONArray(playlists().map { s ->
                 JSONObject().put("id", s.id).put("name", s.name).put("type", s.type.name).shown("url", "kept", s.url).put("username", s.username).put("password", !s.password.isNullOrEmpty()).shown("epgUrl", "epgKept", s.epgUrl).put("hours", s.refreshHours)
                     .put("at", s.lastRefreshed).put("error", s.lastError).put("count", s.channelCount).put("needs", s.needsLogin).put("busy", s.id in now.sources || s.id in now.guides).put("waiting", s.id in next.sources || s.id in next.guides)

@@ -22,6 +22,7 @@ import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Station
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.tv.Feed
+import dev.sysmoon.harbour.tv.about
 import dev.sysmoon.harbour.tv.Found
 import dev.sysmoon.harbour.tv.Listed
 import dev.sysmoon.harbour.tv.children
@@ -118,6 +119,8 @@ interface Telly {
     /** The provider's own categories. */
     fun sources(): List<Group> = emptyList()
     fun stations(list: String): List<Station> = emptyList()
+    /** What's said about what [id] shows at [start], when that wasn't worth fetching with the guide. */
+    fun about(id: String, start: Long): String = ""
     /** By [Station.key]. */
     fun listings(keys: List<String>, from: Long, until: Long): Map<String, List<Show>> = emptyMap()
     /** When the listings run out. */
@@ -192,7 +195,7 @@ class OwnTv(private val context: Context) : Telly {
     fun start() {
         if (asleep || starting != null) return
         starting = scope.launch {
-            val t = Tv(context, busy, there)
+            val t = Tv(context, busy, there, Hub.silo.live)
             made.complete(t)
             t.start()
             launch { t.goals.said.collect { w -> val m = match(w.fixture); Hub.main.post { goal(m, w.goal) } } }
@@ -302,6 +305,9 @@ class OwnTv(private val context: Context) : Telly {
     override fun remind(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on) }) { "That programme has left the guide" }
     override fun take() = tv.reminders.take().map { LiveCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty()) }
 
+    /** Silo's channels are one list, and there's nothing of the provider's behind it to look through. */
+    override val raw get() = ask { !through.on() }
+    override fun about(id: String, start: Long) = ask { about(id, start) }
     override fun lists() = ask { lists() }.map { Group(it.id, it.name, it.count) }
     override fun sources() = ask { categories() }.map { Group(it.id, it.name, it.count) }
     override fun stations(list: String): List<Station> = ask { inList(list) }.let { all ->
