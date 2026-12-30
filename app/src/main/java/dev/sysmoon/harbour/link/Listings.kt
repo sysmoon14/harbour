@@ -34,6 +34,10 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     private var sought: String? = null
     /** The channel that's on, when it's in none of the lists that have been looked at. */
     private var met: Station? = null
+    /** The list that was showing before anybody opened it to look through the others. */
+    private var base: String? = null
+    /** On its way to another list, with the last one's channels still there meanwhile. */
+    private val coming get() = nav.group.let { it != null && it.id != SOURCES.id && it.id !in kept }
 
     /** Everything again, with what's here staying up until it comes. */
     fun refresh() {
@@ -61,6 +65,7 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
         known.clear()
         extra = null
         met = null
+        base = null
         sought = null
         early = false
         asks++
@@ -76,6 +81,7 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     /** On its way in: at what's on now, on [channel] if there is one, or at the top of [list]. */
     fun open(channel: String?, list: String? = null) {
         nav.toNow()
+        val was = nav.group?.id
         early = nav.rows.isEmpty()
         sought = null
         if (list != null) {
@@ -85,6 +91,7 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
             if (channel != null) { if (kept.isEmpty()) sought = channel else seek(channel) }
             nav.choose(false)
         }
+        base = if (list != null) was else nav.group?.id
         refresh()
         want()
     }
@@ -102,7 +109,11 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     fun jump(by: Int) = nav.jump(by).also { want() }
     fun goTo(at: Long) { nav.goTo(at); want() }
     fun number(n: Int) = nav.number(n).also { want() }
-    fun hop(by: Int): Station? = nav.hop(by).also { want() }
+    /** On from [channel], wherever the highlight has been left. Null while the list it's in is still on its way. */
+    fun hop(by: Int, channel: String): Station? {
+        if (nav.dial?.id != channel) back(channel)
+        return if (nav.dial?.id != channel && coming) null else nav.hop(by).also { want() }
+    }
     fun now() { nav.toNow(); want() }
 
     /** The channel called [id], wherever it's known from. */
@@ -125,6 +136,14 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     fun seek(channel: String) {
         val list = kept.entries.firstOrNull { (id, all) -> id != RECENT && all.any { it.id == channel } }?.key ?: ALL
         if (nav.choose(list)) load(afresh = true, on = channel)
+    }
+
+    /** [channel] is what's on, so that's where the highlight is to be: in the list that's showing, or else the one they started from. */
+    fun back(channel: String) {
+        nav.toNow()
+        if (nav.find(channel)) return want()
+        val was = base?.takeIf { id -> kept[id].orEmpty().any { it.id == channel } }
+        if (was != null && nav.choose(was)) load(afresh = true, on = channel) else seek(channel)
     }
 
     /** The first channels are here. */

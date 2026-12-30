@@ -152,8 +152,8 @@ class HomeActivity : Activity() {
     private var minutes = 0
     private val onData: () -> Unit = { takeData() }
     private val lateData = Runnable { takeData() }
-    /** Somebody may be sitting back to watch what's in the corner, so that has the screen rather than anything else. */
-    private val doze = Runnable { if (viewer.small && !viewer.guide) { closeAll(); viewer.grow() } else setResting(true) }
+    /** Somebody may be sitting back to watch what's in the corner, of the guide as well as of the menus, so that has the screen rather than anything else. */
+    private val doze = Runnable { if (viewer.small) { closeAll(); viewer.shut(); viewer.grow() } else setResting(true) }
     private val drift = Runnable { setAside(true) }
     private val tick = object : Runnable {
         override fun run() {
