@@ -127,6 +127,8 @@ object Hub {
     /** Off to a screen of Harbour's own, so coming back isn't coming home. */
     var errand = false
 
+    /** What's on this TV already and wanted on the screen now, like the rows from last time. Nothing here asks the network, so none of it waits for a server that isn't answering. */
+    val near: ExecutorService = pool(1, "near", Process.THREAD_PRIORITY_DEFAULT)
     /** Two low-priority threads for everything the screen can wait for. */
     val io: ExecutorService = pool(2, "io")
     /**
@@ -202,7 +204,7 @@ object Hub {
     }
 
     /** Puts back what was last on [tab], if [still] nothing newer has arrived by the time it is read. */
-    fun restore(tab: Int, file: String, still: () -> Boolean) = io.execute {
+    fun restore(tab: Int, file: String, still: () -> Boolean) = near.execute {
         val saved = runCatching { Row.list(File(app.filesDir, file).readText()) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@execute
         main.post { if (still()) lay(tab, saved, save = null) }
     }

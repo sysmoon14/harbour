@@ -84,7 +84,7 @@ class SiloLink(context: Context) {
     private fun showing(who: Profile) = profile?.id == who.id && !locked
 
     /** Each person's rows, so changing who's watching never shows someone else's. */
-    private class Rows(val carry: List<Row>, val library: List<Row>)
+    private data class Rows(val carry: List<Row>, val library: List<Row>)
     private val kept = HashMap<String, Rows>()
     private var at = 0L
     private var peopleAt = 0L
@@ -246,8 +246,12 @@ class SiloLink(context: Context) {
                 .let { Rows(called(it.carry), called(it.library)) }
             Hub.background("What Silo can do") { learn(who); name(who, rows.carry) }
             Hub.main.post {
-                kept[who.id] = rows
-                if (!showing(who)) return@post
+                val had = kept.put(who.id, rows)
+                if (!showing(who)) {
+                    // It's somebody else's turn by now. These are for the next time it's theirs, which may be after a restart.
+                    if (had != rows) { Hub.keep(file(who.id, Hub.CARRY_ON), rows.carry); Hub.keep(file(who.id, Hub.LIBRARY), rows.library) }
+                    return@post
+                }
                 Hub.lay(Hub.CARRY_ON, rows.carry, file(who.id, Hub.CARRY_ON))
                 Hub.lay(Hub.LIBRARY, rows.library, file(who.id, Hub.LIBRARY))
                 survey(who)
@@ -424,35 +428,52 @@ class SiloLink(context: Context) {
 
     // Signing in. The person approves a code in the Silo app on their phone.
 
-    data class Code(val shown: String, val link: String, val device: String, val interval: Int, val until: Long)
+    /** [at] is the Silo it's for. Nothing else is asked of that one until somebody has signed in there: they may only be trying it. */
+    data class Code(val shown: String, val link: String, val device: String, val interval: Int, val until: Long, val at: String)
 
     fun begin(url: String): Code {
-        val base = url.trimEnd('/')
+        val at = url.trimEnd('/')
         // Only a Silo has one of these, so anything else at that address is found out before there's a code to approve.
-        Net.json("$base/api/v2/system/identity").getString("server_id")
-        // Another Silo may not be able to do the same.
-        prefs.edit().putString("silo.url", base).also { e -> prefs.all.keys.filter { it.startsWith("silo.can.") }.forEach(e::remove) }.apply()
-        val o = Net.json("$base/api/v2/auth/device/start", body = JSONObject().put("device_name", "Harbour on ${Build.MODEL}").put("device_platform", "android-tv"))
+        Net.json("$at/api/v2/system/identity").getString("server_id")
+        val o = Net.json("$at/api/v2/auth/device/start", body = JSONObject().put("device_name", "Harbour on ${Build.MODEL}").put("device_platform", "android-tv"))
+        // While this TV isn't signed in anywhere it has nothing to send to the wrong place, and then nobody has to type it twice.
+        if (!ready) prefs.edit().putString("silo.url", at).apply()
         return Code(o.getString("user_code"), o.optString("verification_uri_complete").ifEmpty { o.optString("verification_uri") }, o.getString("device_code"),
-            o.optInt("interval", 3).coerceAtLeast(2), SystemClock.elapsedRealtime() + o.optLong("expires_in", 600) * 1000)
+            o.optInt("interval", 3).coerceAtLeast(PAUSE), SystemClock.elapsedRealtime() + o.optLong("expires_in", 600) * 1000, at)
     }
 
-    /** Waits for the approval. True once signed in. */
-    fun finish(code: Code): Boolean {
-        while (SystemClock.elapsedRealtime() < code.until) {
+    /** Waits for the approval, for as long as the code lasts and it's [still] wanted, whether or not Silo always answers. Null once signed in, and otherwise why not. */
+    fun finish(code: Code, still: () -> Boolean = { true }): String? {
+        var refused = 0
+        var silent = false
+        while (still() && SystemClock.elapsedRealtime() < code.until) {
             Thread.sleep(code.interval * 1000L)
-            val o = Net.json("$base/api/v2/auth/device/poll", body = JSONObject().put("device_code", code.device))
-            when (o.getString("status")) {
-                "pending" -> continue
-                "approved" -> {
-                    keep(o.getJSONObject("tokens"))
-                    loadProfiles()
-                    return true
-                }
-                else -> return false
+            val o = try { Net.json("${code.at}/api/v2/auth/device/poll", body = JSONObject().put("device_code", code.device)) } catch (e: Exception) {
+                Log.w("Harbour", "Signing in to Silo: ${e.message}")
+                silent = true
+                // While Silo restarts, whatever stands in front of it may say there's no such thing. So it isn't believed at once.
+                if (e is HttpFailure && e.code in 400..499 && e.code != 429 && ++refused == REFUSALS) return "Silo turned the code down"
+                continue
+            }
+            refused = 0
+            silent = false
+            when (o.optString("status")) {
+                "pending", "" -> continue
+                "approved" -> { settle(code.at, o.getJSONObject("tokens")); return null }
+                else -> return "it wasn't approved"
             }
         }
-        return false
+        return if (silent) "Silo stopped answering" else "nobody approved the code in time"
+    }
+
+    /** Signed in at [at], which is where everything is asked from now on. */
+    private fun settle(at: String, tokens: JSONObject) {
+        // Another Silo has never heard of the PINs that this one checked, and may not be able to do the same.
+        if (at != base) unlocked.clear()
+        prefs.edit().putString("silo.url", at).also { e -> prefs.all.keys.filter { it.startsWith("silo.can.") }.forEach(e::remove) }
+            .putString("silo.access", tokens.getString("access_token")).putString("silo.refresh", tokens.getString("refresh_token")).commit()
+        // It's signed in whatever comes of this, and home goes on asking until it knows who there is.
+        runCatching { loadProfiles() }.onFailure { Log.w("Harbour", "Silo profiles: ${it.message}"); Hub.main.post { this.at = 0; peopleAt = 0; refresh() } }
     }
 
     fun loadProfiles() {
@@ -546,6 +567,10 @@ class SiloLink(context: Context) {
         private const val MIX = "shuffle "
         /** Times in a row that Silo hasn't answered. Once or twice is only the TV waking up before its network. */
         private const val GONE = 3
+        /** Seconds between asking whether a code has been approved, at the least. */
+        internal var PAUSE = 2
+        /** Times in a row that Silo can say it doesn't know a code, before it's believed. */
+        private const val REFUSALS = 10
         /** Rows on a tab, and cards on a row. */
         private const val ROWS = 20
         private const val MOST = 24
