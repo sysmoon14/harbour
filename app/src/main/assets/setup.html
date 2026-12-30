@@ -172,7 +172,7 @@ function show(s) {
   const m = s.music, sung = m.people.filter(p => p.as != null);
   tag('t-music', sung.length > 0 && m.up, sung.length === 1 && !sung[0].id ? 'Connected' : sung.map(p => p.name).join(', '), sung.length ? 'Not answering' : 'Not set up');
   $('mu-note').textContent = sung.length && !m.up ? m.note || 'Music Assistant isn\u2019t answering.' : '';
-  $('mu-have').replaceChildren(...(sung.length ? [said('Music Assistant calls this TV \u201c' + m.called + '\u201d.')] : []), ...sung.map(p => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Sign out'}); b.dataset.leave = p.id; b.setAttribute('aria-label', 'Sign ' + p.name + ' out'); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: p.name}), el('small', {textContent: 'as ' + p.as})), b) }));
+  fill('mu-have', [m.called, sung], () => [...(sung.length ? [said('Music Assistant calls this TV \u201c' + m.called + '\u201d.')] : []), ...sung.map(p => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Sign out'}); b.dataset.leave = p.id; b.setAttribute('aria-label', 'Sign ' + p.name + ' out'); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: p.name}), el('small', {textContent: 'as ' + p.as})), b) })]);
   $('mu-head').textContent = sung.length ? 'Sign someone else in' : 'Sign in'; $('mu-who-l').hidden = m.people.length < 2;
   if (!$('mu-url').value) $('mu-url').value = m.url;
   options($('mu-who'), m.people.map(p => [p.id, p.name]), $('mu-who').value || (m.people.find(p => p.as == null) || m.people[0] || {}).id);

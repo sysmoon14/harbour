@@ -664,7 +664,7 @@ class MusicLink(private val context: Context) {
 
     /** Everybody's, from last time. */
     fun restore() {
-        for (id in voices.keys) Hub.io.execute {
+        for (id in voices.keys) Hub.near.execute {
             val was = runCatching { Shelf.of(File(Hub.app.filesDir, file(id)).readText()) }.getOrNull() ?: return@execute
             Hub.main.post { if (id !in shelves) { shelves[id] = was; if (id == person) fill() } }
         }
