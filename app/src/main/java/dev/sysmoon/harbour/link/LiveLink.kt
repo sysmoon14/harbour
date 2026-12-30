@@ -95,8 +95,9 @@ class LiveLink {
         val all = shelvesAt == 0L || now - shelvesAt >= 10 * 60_000
         // What follows is known already, so nothing waits for the answer.
         tick()
+        // Whoever there is to ask now, whatever has changed by the time there's a worker free to do it.
+        val from = telly
         Hub.background("Your channels") {
-            val from = telly
             val next = try { from.favourites() } catch (e: Exception) {
                 Hub.main.post { at = now - 9 * 60_000 }
                 throw e
