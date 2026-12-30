@@ -24,6 +24,7 @@ class TestApp : HarbourApp() {
     /** Each test has a Harbour of its own. Left connected, one would lose its Home Assistant a minute and a half later and ring the next test's, with its own idea of what's on. */
     override fun onTerminate() {
         runCatching { Hub.prefs.edit().remove("ha.url").remove("ha.token").commit(); Hub.house.restart() }
+        runCatching { Hub.prefs.edit().remove("music.url").remove("music.voices").commit(); Hub.music.restart(); Hub.music.sleep() }
         super.onTerminate()
     }
 }

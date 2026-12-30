@@ -164,6 +164,19 @@ class SetupActions(private val closed: () -> Boolean) {
             "/api/games/stop" -> onMain { Hub.games.stop() }
             "/api/games/forget" -> onMain { Hub.games.forget() }
             "/api/games/child" -> onMain { Hub.games.forChild = o.getBoolean("on") }
+            // Everybody signs in as themselves, so their music is theirs. "" is everyone, on a TV without Silo.
+            "/api/music" -> {
+                val who = o.getString("who")
+                val name = o.optString("name").trim()
+                val token = o.optString("token").trim()
+                if (singers().none { it.first == who }) throw Said("That profile isn't on this TV")
+                if (token.isEmpty() && name.isEmpty()) throw Said("Enter a name and password, or a token")
+                try { Hub.music.join(o.getString("url"), who, name, o.optString("password"), token) } catch (e: IOException) { throw Said(e.message.orEmpty()) }
+                // It's told on the main thread, and this waits for that.
+                onMain { }
+            }
+            "/api/music/look" -> return JSONObject().put("url", Hub.music.nearby())
+            "/api/music/leave" -> o.getString("who").let { who -> onMain { Hub.music.leave(who) } }
             "/api/immich" -> return Hub.immich.connect(o.getString("url"), o.optString("key").trim())
             "/api/photos" -> {
                 Hub.immich.choose(o.getJSONArray("picks").let { a -> List(a.length()) { a.getString(it) } })
@@ -211,6 +224,9 @@ class SetupActions(private val closed: () -> Boolean) {
 
     private fun choices(all: List<Pair<Any, String>>) = JSONArray(all.map { (id, label) -> JSONObject().put("id", id).put("label", label) })
 
+    /** Who could have music here. A child's profile never does. */
+    private fun singers() = if (Hub.silo.profiles.isEmpty()) listOf("" to "Everyone") else Hub.silo.profiles.filter { !it.child }.map { it.id to it.name }
+
     private fun state(): JSONObject {
         val scenes = Hub.backdrops.ready
         val c = code
@@ -239,6 +255,7 @@ class SetupActions(private val closed: () -> Boolean) {
                 .put("faces", Hub.silo.player.faces).put("mode", (Hub.prefs.getString("bg.idle", null) ?: Idle.OWN.name)).put("modes", JSONArray().apply { Idle.entries.forEach { put(JSONObject().put("id", it.name).put("label", it.label)) } }))
             .put("games", Hub.games.run { JSONObject().put("name", pc?.name).put("known", known).put("awake", awake).put("count", games.count { it.ready }).put("all", games.size).put("pin", pin).put("to", pairing?.name).put("page", pairing?.let { "https://${it.address}:${it.port + 1}/pin" }).put("trouble", trouble).put("child", forChild)
                 .put("found", JSONArray(pcs.map { JSONObject().put("id", it.id).put("name", it.name).put("address", it.address) })) })
+            .put("music", Hub.music.run { JSONObject().put("url", url).put("up", up).put("note", note).put("called", called()).put("people", JSONArray(singers().map { (id, name) -> JSONObject().put("id", id).put("name", name).put("as", known(id)) })) })
             .put("scryer", Hub.leaving.run { JSONObject().put("url", url).put("key", connected).put("heard", heard).put("count", count).put("found", inSilo).put("note", note) })
             .put("speed", JSONObject().put("count", Hub.presses.total).put("typical", Hub.presses.percentile(50).toDouble()).put("slow", Hub.presses.percentile(95).toDouble()))
             .put("live", JSONObject().put("on", Live.on).put("count", Live.starts.total).put("typical", Live.starts.percentile(50).toDouble()).put("slow", Live.starts.percentile(95).toDouble()).put("presses", JSONObject().put("count", Live.presses.total).put("typical", Live.presses.percentile(50).toDouble()).put("slow", Live.presses.percentile(95).toDouble())).put("note", Live.note)

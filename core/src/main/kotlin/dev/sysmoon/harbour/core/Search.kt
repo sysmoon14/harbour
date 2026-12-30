@@ -18,22 +18,25 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
     /** The first of each group, and the line it is on. */
     private var starts = intArrayOf(0)
     private var lines = intArrayOf(0)
+    /** How many across each is. */
+    private var wide = intArrayOf(columns)
     val row get() = row(at)
     val rows get() = if (count == 0) 0 else row(count - 1) + 1
 
     /** The group a result is in. An empty one has none. */
     fun group(i: Int): Int = starts.indices.last { starts[it] <= i }
     fun line(group: Int) = lines[group]
-    fun row(i: Int) = group(i).let { lines[it] + (i - starts[it]) / columns }
-    fun column(i: Int) = (i - starts[group(i)]) % columns
+    fun row(i: Int) = group(i).let { lines[it] + (i - starts[it]) / wide[it] }
+    fun column(i: Int) = group(i).let { (i - starts[it]) % wide[it] }
 
-    /** New results, so many in each group. The highlight goes to [to], unless it is on the letters: then it stays there. */
-    fun results(vararg sizes: Int, to: Int = 0) {
+    /** New results, so many in each group. The highlight goes to [to], unless it is on the letters: then it stays there. [across] is for groups that aren't all as wide. */
+    fun results(vararg sizes: Int, to: Int = 0, across: IntArray? = null) {
         starts = IntArray(sizes.size)
         lines = IntArray(sizes.size)
+        wide = across ?: IntArray(sizes.size) { columns }
         for (g in 1 until sizes.size) {
             starts[g] = starts[g - 1] + sizes[g - 1]
-            lines[g] = lines[g - 1] + (sizes[g - 1] + columns - 1) / columns
+            lines[g] = lines[g - 1] + (sizes[g - 1] + wide[g - 1] - 1) / wide[g - 1]
         }
         val n = sizes.sum()
         count = n
@@ -83,7 +86,12 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
             // The one above or below, or the last one of a shorter row.
             Dir.UP, Dir.DOWN -> {
                 val to = row + if (dir == Dir.UP) -1 else 1
-                (0 until count).lastOrNull { row(it) == to && column(it) <= col } ?: at
+                val near = (0 until count).filter { row(it) == to }
+                // Where they aren't as wide, whichever is nearest underneath.
+                val across = near.firstOrNull()?.let { wide[group(it)] } ?: return false
+                val from = wide[group(at)]
+                val under = if (across == from) col else (2 * col + 1) * across / (2 * from)
+                near.last { column(it) <= under }
             }
         }
         if (next == at) return false

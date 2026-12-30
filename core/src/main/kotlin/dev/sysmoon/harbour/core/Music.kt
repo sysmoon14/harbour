@@ -55,7 +55,7 @@ data class Tune(val uri: String, val kind: String, val title: String, val by: St
 
         private fun rank(said: String, all: List<Tune>) = all.withIndex().sortedWith(compareBy({ (_, t) -> plain(t.title).let { if (it == said) 0 else if (it.startsWith(said)) 1 else if (said in it) 2 else 3 } }, { it.index })).map { it.value }
 
-        internal fun plain(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(MARKS, "").lowercase().replace(OTHER, " ").trim()
+        fun plain(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(MARKS, "").lowercase().replace(OTHER, " ").trim()
         private val MARKS = Regex("\\p{M}+|['’]")
         private val OTHER = Regex("[^\\p{L}\\p{N}]+")
     }

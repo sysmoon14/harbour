@@ -78,6 +78,7 @@ class Art(context: Context) : Pictures {
             CardKind.MATCH -> once(card.picture) { Drawn(versus(card), named = true) }
             // Without a picture its name on a plain card does very well.
             CardKind.GAME -> if (card.art.isEmpty()) null else if ("/wide/" in card.art || card.logo.isEmpty()) once("$GAME " + card.copy(logo = "").picture) { game(card) } else once("$GAME " + card.picture, keep = { it.named }) { title(card, GAME_W) }
+            CardKind.MUSIC -> if (card.art.isEmpty()) null else once(card.picture) { Drawn(decode(save(card.art), H, H), named = false) }
             // Lettering that wouldn't come this time may come the next, so without it a card isn't finished.
             else -> once(card.picture, keep = { it.named || card.logo.isEmpty() }) { title(card) }
         }
@@ -104,6 +105,21 @@ class Art(context: Context) : Pictures {
         if (asked.add(key)) Hub.pictures.execute {
             val b = runCatching { decode(if (address.startsWith(Steam.PICTURE) || address.startsWith("/")) save(address) else save(key, address, posters, POSTERS), POSTER_W, POSTER_H) }.getOrNull()
             Hub.main.post { if (b != null) { tall.put(key, b); asked.remove(key); landed() } else failed.add(key) }
+        }
+        return null
+    }
+
+    private val hoping = HashMap<String, ArrayList<() -> Unit>>()
+    /** A record's cover, large enough for the page that's about it. Whoever asks hears when it lands. */
+    fun cover(address: String, landed: () -> Unit): Bitmap? {
+        val key = "cover " + address.substringBefore('?')
+        tall.get(key)?.let { return it }
+        if (key in failed) return null
+        hoping[key]?.let { it += landed; return null }
+        hoping[key] = arrayListOf(landed)
+        Hub.pictures.execute {
+            val b = runCatching { decode(save(address), COVER, COVER) }.getOrNull()
+            Hub.main.post { if (b != null) tall.put(key, b) else failed.add(key); hoping.remove(key)?.forEach { it() } }
         }
         return null
     }
@@ -389,6 +405,7 @@ class Art(context: Context) : Pictures {
         /** A picture for behind everything. */
         const val WIDE = 1280
         const val CREST = 112
+        const val COVER = 560
         const val LOGO_H = 180
         /** How much of a wide picture is given over to blending it in, at the top and again at the bottom. */
         private const val CARD_LOGO_W = 200

@@ -33,6 +33,7 @@ class RealMusicLinkTest {
         assumeTrue(at.isNotEmpty())
         Later.start(looper)
         Stereo.loudspeaker = ::Loudspeaker
+        Stereo.PORT = 8927
         Hub.onMurmur = { said += it }
         Hub.prefs.edit().putString("music.key", KEY).commit()
         val t = Thread { music.join("$at:8095", "", System.getenv("MUSIC_USER")!!, System.getenv("MUSIC_PASSWORD")!!, "") }.apply { start() }

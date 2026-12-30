@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
@@ -58,9 +59,24 @@ class MusicLink(private val context: Context) {
         voices = next
     }
 
+    /** On a worker. Where Music Assistant seems to be, if nobody has said: most have it on the same machine as Home Assistant. Empty if it isn't. */
+    fun nearby(): String {
+        if (url.isNotEmpty()) return url
+        val at = Hub.prefs.getString("ha.url", "").orEmpty().ifEmpty { return "" }
+        val host = runCatching { java.net.URI(at).host }.getOrNull() ?: return ""
+        return "http://$host:$PORT".takeIf { runCatching { "schema_version" in Net.text("$it/info", readTimeout = 3_000) }.getOrDefault(false) }.orEmpty()
+    }
+
+    /** An address as somebody might type it. */
+    private fun tidy(typed: String): String {
+        val t = typed.trim().substringBefore("/#").trimEnd('/')
+        return if ("://" in t) t else if (':' in t) "http://$t" else "http://$t:$PORT"
+    }
+
     /** On a worker. Signs [person] in at [url] with a name and password, or with a [token] somebody made there. Nothing is kept but what lets this TV in again. */
     fun join(url: String, person: String, name: String, password: String, token: String) {
-        val at = url.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
+        val at = tidy(url)
+        try { if ("schema_version" !in Net.text("$at/info", readTimeout = 5_000)) throw IOException() } catch (e: Exception) { throw IOException("Music Assistant isn't answering at $at") }
         val got = if (token.isNotBlank()) token.trim() else {
             val said = try { Net.json("$at/auth/login", body = JSONObject().put("credentials", JSONObject().put("username", name.trim()).put("password", password)).put("device_name", "Harbour on ${called()}")) }
                 catch (e: HttpFailure) { throw IOException(if (e.code == 401) "Music Assistant doesn't know that name and password" else e.message) }
@@ -304,7 +320,7 @@ class MusicLink(private val context: Context) {
         if (g == null && guess?.lead == p.lead) guess = null
         val song = g?.song ?: p.song
         val on = g?.on ?: p.on
-        return Showing(p.lead, song, on, false, p.rooms, p.where, owner(p.song.who), p.outside, p.at, if (g?.song != null) 0.0 else p.place(now), now, steps = p.steps)
+        return Showing(p.lead, song.copy(art = picture(song.art)), on, false, p.rooms, p.where, owner(p.song.who), p.outside, p.at, if (g?.song != null) 0.0 else p.place(now), now, steps = p.steps)
     }
 
     /** Whose it is, going by who asked for it. */
@@ -317,13 +333,13 @@ class MusicLink(private val context: Context) {
         if (a != null && a.room == null) {
             val p = me?.let(music::on)
             if (p != null && a.sent && begun(a, p)) { if (stereo.sounding || me !in p.rooms || p.place(now) > 1.5) asked = null else return showing(p).copy(starting = true) }
-            else return Showing(me.orEmpty(), Song("", a.tune.uri, a.tune.title, a.tune.by, a.tune.art), true, true, listOfNotNull(me), if (me == null) called() else p?.where ?: music[me!!]!!.name, Hub.silo.profiles.firstOrNull { it.id == a.who }, false, 0, 0.0, now)
+            else return Showing(me.orEmpty(), Song("", a.tune.uri, a.tune.title, a.tune.by, picture(a.tune.art)), true, true, listOfNotNull(me), if (me == null) called() else p?.where ?: music[me!!]!!.name, Hub.silo.profiles.firstOrNull { it.id == a.who }, false, 0, 0.0, now)
         }
         val p = me?.let(music::on)?.takeIf { recent(it, now) }
         aside?.let { s ->
             if (p?.on != true) s.quiet = true
             if (p?.on == true && (s.quiet || s.back > 0) || s.back > 0 && now - s.back > 8_000) aside = null
-            else return if (s.back > 0) s.was.copy(on = true, starting = true) else (p?.takeIf { !it.on }?.let(::showing) ?: s.was).copy(on = false, starting = false, why = s.why)
+            else return if (s.back > 0) s.was.copy(on = true, starting = true) else (p?.takeIf { !it.on && s.with.isEmpty() }?.let(::showing) ?: s.was).copy(on = false, starting = false, why = s.why)
         }
         return p?.let(::showing)
     }
@@ -345,21 +361,27 @@ class MusicLink(private val context: Context) {
     fun on(lead: String): Showing? = music.on(lead)?.let(::showing)
 
     private var told: Showing? = null
+    private var toldHeld = false
     private fun said() {
         val now = SystemClock.uptimeMillis()
         for (p in music.anywhere()) if (p.on) lately[p.lead] = now
         music.known(keys.name)?.id?.let { if (it != Hub.prefs.getString("music.me", null)) Hub.prefs.edit().putString("music.me", it).apply() }
         val s = here()
         deck.show(s, stereo.sounding)
-        if (s?.copy(place = 0.0, seen = 0) != told?.copy(place = 0.0, seen = 0)) fill()
+        val held = waiting != null
+        val other = s?.copy(place = 0.0, seen = 0) != told?.copy(place = 0.0, seen = 0) || held != toldHeld
         told = s
+        toldHeld = held
+        if (other) fill()
         watchers.toList().forEach { it() }
     }
 
     // What can be done with it. All of it shows at once.
 
     /** Why nothing should start here just now, or null. */
-    class Clash(val tune: Tune, val shuffle: Boolean, val where: String, val inside: String, val lead: String, val room: Speaker)
+    class Clash(val tune: Tune, val shuffle: Boolean, val where: String, val inside: String, val many: Boolean, val lead: String,
+        /** This TV could play along with it. */
+        val both: Boolean)
 
     /** This person's Spotify, playing something in another room: one account plays one thing at a time. */
     fun clash(tune: Tune, shuffle: Boolean): Clash? {
@@ -368,7 +390,7 @@ class MusicLink(private val context: Context) {
         val p = music.anywhere().firstOrNull { it.on && it.song.who == user && it.song.from in Music.SINGLE && me !in it.rooms } ?: return null
         val s = music[p.lead] ?: return null
         val one = p.rooms.size == 1
-        return Clash(tune, shuffle, if (one) Rooms.at(s.name) else "on ${p.where}", if (one) Rooms.it(s.name) else p.where, p.lead, s)
+        return Clash(tune, shuffle, if (one) Rooms.at(s.name) else "on ${p.where}", if (one) Rooms.it(s.name) else p.where, !one, p.lead, me.orEmpty().let { it in s.near || p.lead in music[it]?.near.orEmpty() })
     }
 
     /** Puts [tune] on: here, or [room] if they said another. [stop] is a room that has to stop first. */
@@ -377,12 +399,28 @@ class MusicLink(private val context: Context) {
         aside = null
         guess = null
         over.clear()
-        stop?.let { ask("players/cmd/stop", "player_id" to it) }
+        stop?.let { over[it] = SystemClock.uptimeMillis() + 4_000; ask("players/cmd/stop", "player_id" to it) }
         val a = Asked(tune, person, SystemClock.uptimeMillis(), room, shuffle)
         asked = a
         // What was on is over as soon as they press.
         stereo.hush()
         if (up) start(a) else Hub.main.postDelayed({ if (asked === a) said() }, 1_300)
+        said()
+    }
+
+    /** Here, and where they were already playing something. The room joins first, or it would be two lots of music for one account. */
+    fun both(c: Clash) {
+        val here = me ?: return play(c.tune, c.shuffle, stop = c.lead)
+        remember(c.tune)
+        aside = null
+        guess = null
+        over.clear()
+        val a = Asked(c.tune, person, SystemClock.uptimeMillis(), null, c.shuffle)
+        asked = a
+        fun joined(left: Int) { if (asked === a) if (left == 0 || music[here]?.leader == c.lead) start(a) else Hub.main.postDelayed({ joined(left - 1) }, 100) }
+        ask("players/cmd/set_members", "target_player" to c.lead, "player_ids_to_add" to JSONArray(listOf(here))) { _, wrong ->
+            if (asked === a) if (wrong == null) joined(30) else { asked = null; say(wrong); said() }
+        }
         said()
     }
 
@@ -451,6 +489,21 @@ class MusicLink(private val context: Context) {
         said()
     }
 
+    /** A remote's own buttons for it. False when there's no music here for them to do anything to. */
+    fun key(code: Int): Boolean {
+        val s = here() ?: return false
+        when (code) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> toggle(s)
+            KeyEvent.KEYCODE_MEDIA_PLAY -> if (!s.on) carryOn(s)
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> if (s.on) toggle(s)
+            KeyEvent.KEYCODE_MEDIA_NEXT -> next(s)
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> previous(s)
+            KeyEvent.KEYCODE_MEDIA_STOP -> stop(s)
+            else -> return false
+        }
+        return true
+    }
+
     fun next(s: Showing? = here()) { step(s ?: return, 1) }
     fun previous(s: Showing? = here()) { step(s ?: return, -1) }
 
@@ -476,7 +529,8 @@ class MusicLink(private val context: Context) {
             stereo.hush()
             if (others.isNotEmpty() && here in s.rooms) { ask("players/cmd/ungroup", "player_id" to here); say("Stopped here. ${going(others)}") }
             else ask("players/cmd/stop", "player_id" to s.lead)
-            over[s.lead] = SystemClock.uptimeMillis() + 4_000
+            // Whatever this TV had on before it joined them isn't what was stopped.
+            over[if (others.isNotEmpty() && here in s.rooms) here else s.lead] = SystemClock.uptimeMillis() + 4_000
         }
         said()
     }
@@ -484,6 +538,9 @@ class MusicLink(private val context: Context) {
     private var making = ""
     /** What is about to have the sound, for when it does. */
     fun make(way: String) { making = way }
+
+    /** Something is about to have the TV that Android won't tell of, such as another input. */
+    fun giveWay(to: String) { making = to; if (here()?.on == true) aside() }
 
     /** Something else has the sound: this TV stops, and any other rooms carry on. It never starts again by itself. */
     private fun aside(quietly: Boolean = false) {
@@ -531,7 +588,7 @@ class MusicLink(private val context: Context) {
         if (c.on) {
             val rest = all.filter { it.on && it.speaker.id != id }
             if (rest.isEmpty()) { say("Music has to play somewhere"); return lead }
-            if (id == me) stereo.hush()
+            if (id == me) { stereo.hush(); over[id] = now + 4_000 }
             ticks[id] = false to now + 5_000
             // The one that leads can go too, and the music stays with the rest.
             if (id == lead) { ask("players/cmd/ungroup", "player_id" to id, then = failed); said(); return rest[0].speaker.id }
@@ -682,25 +739,26 @@ class MusicLink(private val context: Context) {
         ask("music/search", "search_query" to words, "limit" to 6, "media_types" to JSONArray(Tune.KINDS)) { r, _ -> got((r as? JSONObject)?.let { Tune.found(words, it).take(FOUND) }) }
     }
 
-    /** "Play Slow Weather in the kitchen." True if it was an order. */
-    fun order(said: String): Boolean {
-        val r = Request.of(said, music.all) ?: return false
-        if (!here) return false
-        find(r.words) { found ->
-            val t = found?.firstOrNull() ?: mine(r.words).firstOrNull() ?: return@find say(if (found == null) NOBODY else "Nothing called \u201c${r.words}\u201d")
-            play(t, room = r.where?.takeIf { it != me })
-        }
-        return true
+    /** "Play Slow Weather in the kitchen": what they want and where, or null if it wasn't an order. */
+    fun order(said: String): Request? = if (here) Request.of(said, music.all) else null
+    /** What was asked for, once it has been found, and which other room it's for. */
+    fun fetch(r: Request, got: (Tune, String?) -> Unit) = find(r.words) { found ->
+        val t = found?.firstOrNull() ?: mine(r.words).firstOrNull() ?: return@find say(if (found == null) NOBODY else "Nothing called \u201c${r.words}\u201d")
+        got(t, r.where?.takeIf { it != me })
     }
+    /** Something of theirs they could say, and somewhere to say it for. */
+    val saying: String? get() = shelves[person]?.takeIf { here }?.let { it.albums.firstOrNull() ?: it.lists.firstOrNull() }?.let { t -> "play ${t.title}" + speakers.firstNotNullOfOrNull { Rooms.of(it.name) }?.let { " in $it" }.orEmpty() }
 
     private fun say(what: String) = Hub.murmur(what)
 
     companion object {
+        /** Where Music Assistant is, on the machine it's on. */
+        @JvmField var PORT = 8095
         const val NOBODY = "Music Assistant isn't answering"
         /** How long something paused is still there to go on with. */
         private const val LATELY_MS = 3 * 3_600_000L
         private const val MOST = 40
         private const val FOUND = 10
-        fun owned(name: String) = if (name.endsWith("s")) "$name\u2019" else "$name\u2019s"
+        fun owned(name: String) = if (name.endsWith("s")) "$name'" else "$name's"
     }
 }

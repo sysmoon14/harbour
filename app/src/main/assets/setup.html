@@ -34,6 +34,17 @@
 
 <a class="on" href="/live"><h2>Live TV</h2><span class="tag" id="t-live"></span></a>
 
+<details id="d-music"><summary><h2>Music</h2><span class="tag" id="t-music"></span></summary><div>
+<p>Music comes from Music Assistant, and this TV becomes one of its speakers. Add your Spotify there first.</p>
+<p class="err" id="mu-note" role="alert"></p>
+<div id="mu-have"></div>
+<form id="music"><h3 id="mu-head"></h3><label>Music Assistant's address<input id="mu-url" placeholder="192.168.1.10:8095" autocapitalize="none" autocomplete="off" required></label>
+<label id="mu-who-l">Whose music<select id="mu-who"></select></label>
+<label>Name<input id="mu-name" autocapitalize="none" autocomplete="off"></label><label>Password<input id="mu-pass" type="password" autocomplete="off"></label>
+<p>What they sign in to Music Assistant with. The password isn't kept.</p>
+<label>Or a token<input id="mu-token" type="password" autocomplete="off" autocapitalize="none"></label><p>If you open Music Assistant through Home Assistant, you may not have a password. Make a long-lived access token on your profile in Music Assistant instead.</p>
+<button>Sign in</button><p class="err" role="alert"></p></form></div></details>
+
 <details id="d-games"><summary><h2>Gaming PC</h2><span class="tag" id="t-games"></span></summary><div>
 <p>The PC needs Rubylight or Sunshine, and to be awake while you set this up. After that Harbour wakes it.</p>
 <div id="g-have" hidden><p id="g-line"></p><label class="pick" id="g-child-l" hidden><input type="checkbox" id="g-child"><span>Show games on a child's profile</span></label><button id="g-none" class="plain" type="button">Remove this PC</button><h3>Use a different one</h3></div>
@@ -155,6 +166,14 @@ function show(s) {
   if (!$('sc-url').value) $('sc-url').value = sc.url;
   $('sc-key').placeholder = sc.key ? 'Saved. Leave empty to keep it.' : ''; $('sc-none').hidden = !sc.key;
   $('sc').textContent = !sc.key ? '' : sc.note ? sc.note[0].toUpperCase() + sc.note.slice(1) + '.' : !sc.heard ? 'Asking Scryer what\u2019s leaving.' : !sc.count ? 'Scryer isn\u2019t about to delete anything.' : many(sc.count, 'title') + (sc.count === 1 ? ' is' : ' are') + ' leaving.' + (sc.found < 0 ? '' : sc.found === sc.count ? ' Silo has ' + (sc.count === 1 ? 'it' : 'them all') + '.' : ' Silo has ' + sc.found + ' of them for this profile. The rest are only in the list you get from the row\u2019s first card.');
+
+  const m = s.music, sung = m.people.filter(p => p.as != null);
+  tag('t-music', sung.length > 0 && m.up, sung.length === 1 && !sung[0].id ? 'Connected' : sung.map(p => p.name).join(', '), sung.length ? 'Not answering' : 'Not set up');
+  $('mu-note').textContent = sung.length && !m.up ? m.note || 'Music Assistant isn\u2019t answering.' : '';
+  $('mu-have').replaceChildren(...(sung.length ? [said('Music Assistant calls this TV \u201c' + m.called + '\u201d.')] : []), ...sung.map(p => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Sign out'}); b.dataset.leave = p.id; b.setAttribute('aria-label', 'Sign ' + p.name + ' out'); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: p.name}), el('small', {textContent: 'as ' + p.as})), b) }));
+  $('mu-head').textContent = sung.length ? 'Sign someone else in' : 'Sign in'; $('mu-who-l').hidden = m.people.length < 2;
+  if (!$('mu-url').value) $('mu-url').value = m.url;
+  options($('mu-who'), m.people.map(p => [p.id, p.name]), $('mu-who').value || (m.people.find(p => p.as == null) || m.people[0] || {}).id);
 
   const g = s.games, had = !!g.name;
   tag('t-games', had && g.known, g.name, had ? 'Needs pairing again' : 'Not set up');
@@ -305,11 +324,12 @@ async function shrink(file) {
 }
 
 // The TV's own code for this comes straight to it.
-const straight = location.pathname === '/games';
+const straight = {'/games': 'd-games', '/music': 'd-music'}[location.pathname];
 start('/api/state', async () => {
   follow('/api/state', () => 3000);
   apps().catch(() => { });
-  if (straight) { $('d-games').open = true; $('d-games').scrollIntoView(); return }
+  if (!state.music.url) call('/api/music/look').then(f => { if (!$('mu-url').value) $('mu-url').value = f.url }, () => { });
+  if (straight) { $(straight).open = true; $(straight).scrollIntoView(); return }
   // The way here from a new TV is a card that says Connect Silo.
   if (!state.silo.ready) $('d-silo').open = true; else if (!state.house.token) $('d-house').open = true;
   if (state.house.token) try { filled(await call('/api/house/look', {})) } catch (f) { $('house-x').textContent = why(f); $('d-house').open = true }
@@ -322,6 +342,11 @@ on('g-find', 'click', async e => { const b = e.target; b.disabled = true; b.text
 on('g-found', 'click', e => { const id = e.target.dataset.pc; if (id) set('/api/games/pair', {id}) });
 on('g-stop', 'click', () => set('/api/games/stop', {}));
 on('g-none', 'click', () => { if (confirm('Remove this PC? Nothing on it changes.')) set('/api/games/forget', {}) });
+form('music', async () => {
+  const s = await call('/api/music', {url: $('mu-url').value, who: $('mu-who').value, name: $('mu-name').value, password: $('mu-pass').value, token: $('mu-token').value});
+  $('mu-name').value = $('mu-pass').value = $('mu-token').value = ''; $('mu-url').value = s.music.url; $('mu-who').replaceChildren(); show(s); toast('Signed in');
+});
+on('mu-have', 'click', e => { const who = e.target.dataset.leave; if (who != null && confirm('Sign out? Nothing in Music Assistant changes.')) set('/api/music/leave', {who}) });
 form('immich', async () => { const f = await call('/api/immich', {url: $('im-url').value, key: $('im-key').value}); $('im-key').value = ''; show(await call('/api/state')); picks(f) });
 form('tmdb', async () => { const k = $('tm-key').value.trim(); if (!k) return; const s = await call('/api/tmdb', {key: k}); $('tm-key').value = ''; show(s) });
 form('scryer', async () => { const s = await call('/api/scryer', {url: $('sc-url').value, key: $('sc-key').value}); $('sc-key').value = ''; $('sc-url').value = s.scryer.url; show(s) });
