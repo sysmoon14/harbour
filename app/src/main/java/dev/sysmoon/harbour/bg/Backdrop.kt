@@ -3,11 +3,14 @@ package dev.sysmoon.harbour.bg
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.media.MediaPlayer
 import android.os.SystemClock
 import android.view.Gravity
@@ -24,6 +27,7 @@ import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.ui.Glass
 import dev.sysmoon.harbour.ui.Glide
+import dev.sysmoon.harbour.ui.Grounds
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Shade
 import java.io.File
@@ -54,14 +58,25 @@ class Backdrop(context: Context) : FrameLayout(context) {
         setWillNotDraw(false)
         still.settled = { floor = !it }
         still.hole = ::gap
-        still.ground = { if (surface?.visibility == View.VISIBLE) ground else 0 }
+        still.ground = { c, seen -> if (surface?.visibility == View.VISIBLE) lay(c, seen) }
         addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(still, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    override fun onDraw(canvas: Canvas) { if (floor) canvas.drawColor(ground) }
+    override fun onDraw(canvas: Canvas) { if (floor) lay(canvas, 1f) }
+    /** What there is where there's no picture. */
+    private fun lay(c: Canvas, seen: Float) {
+        c.drawColor(ground and 0xFFFFFF or ((255 * seen).toInt() shl 24))
+        smooth.alpha = (255 * seen).toInt()
+        scene?.let { c.drawBitmap(it, null, all.apply { set(0, 0, width, height) }, smooth) }
+    }
+    /** The skin's own, if it has one. A channel with the whole screen has only black round it. */
+    private val scene get() = if (loud && nook == null) null else Grounds.of(Kit.skin, width, height, look)
+    private val look: () -> Unit = { invalidate(); still.invalidate() }
+    private val all = Rect()
+    private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
     /** Black round a channel that has the whole screen, and the menus' own behind them. */
-    private val ground get() = if (loud && nook == null) 0xFF000000.toInt() else Kit.INK
+    private val ground get() = if (loud && nook == null) 0xFF000000.toInt() else Kit.tone(Kit.INK)
 
     /** The picture that is up, or is on its way up. */
     val picture: Bitmap? get() = still.now
@@ -78,9 +93,25 @@ class Backdrop(context: Context) : FrameLayout(context) {
      * this one sets off, with how long anything crossing the screen takes: nought if nothing should.
      */
     fun show(bitmap: Bitmap, frosted: Bitmap?, shade: Shade = Shade.DARK, ms: Int = SLOW, drift: Drift? = null, framed: Framed? = null, began: (Int) -> Unit = {}) {
-        still.show(bitmap, ms, drift, framed, began); Glass.behind(frosted); shaded(shade, ms)
+        // The same one again isn't a change.
+        val made = worn?.takeIf { it.plain === bitmap }?.made ?: wear(bitmap, frosted)
+        worn = Worn(bitmap, frosted, made)
+        still.show(made, ms, drift, framed, began); Glass.behind(frosted); shaded(shade, ms); filled(ms)
     }
-    fun clear() { still.show(null, SLOW, null, null) {}; Glass.behind(null); shaded(Shade.DARK, SLOW) }
+
+    /** What was last shown: as it came, and as it is in this skin. */
+    private class Worn(val plain: Bitmap, val frosted: Bitmap?, val made: Bitmap)
+    private var worn: Worn? = null
+    /** One of your own photos is never seen through glass, and is left as it is. */
+    private fun wear(plain: Bitmap, frosted: Bitmap?) = if (Kit.skin.blocks && frosted != null) Grounds.blocks(plain) else plain
+
+    /** After [Kit.dress]: the picture that's up is in the new skin at once. */
+    fun dress() {
+        worn = worn?.run { Worn(plain, frosted, wear(plain, frosted)) }?.also { still.swap(it.made) }
+        still.dress()
+        invalidate()
+    }
+    fun clear() { worn = null; still.show(null, SLOW, null, null) {}; Glass.behind(null); shaded(Shade.DARK, SLOW); filled(SLOW) }
 
     /** Whether pictures may move. They only do with the menus away: behind those one stays wherever it had got to, and costs nothing. */
     fun drifting(on: Boolean) = still.drifting(on)
@@ -88,6 +119,11 @@ class Backdrop(context: Context) : FrameLayout(context) {
     private var shade = Shade.DARK
     private fun shaded(next: Shade, ms: Int) { if (next != shade) { shade = next; onShade(next, ms) } }
     var onShade: (Shade, Int) -> Unit = { _, _ -> }
+
+    /** Told whether there's a picture here, or a channel, rather than only what the skin has. */
+    var onFilled: (Boolean, Int) -> Unit = { _, _ -> }
+    private var full = false
+    private fun filled(ms: Int) { val now = worn != null || live; if (now != full) { full = now; onFilled(now, ms) } }
 
     /**
      * Where a channel has gone to be out of the way: a corner of the screen, on the 1920 by 1080 grid, with the picture all round it.
@@ -133,8 +169,13 @@ class Backdrop(context: Context) : FrameLayout(context) {
             // Starting it again forgets this.
             corners.fillType = Path.FillType.EVEN_ODD
             corners.addRect(box, Path.Direction.CW)
-            (NOOK_R * out * width / 1920f).let { path.addRoundRect(box, it, it, Path.Direction.CW); corners.addRoundRect(box, it, it, Path.Direction.CW) }
+            (NOOK_R * Kit.skin.round * out * width / 1920f).let { path.addRoundRect(box, it, it, Path.Direction.CW); corners.addRoundRect(box, it, it, Path.Direction.CW) }
             paint.color = ground
+            val scene = scene
+            if (scene !== cut) {
+                cut = scene
+                paint.shader = scene?.let { b -> BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(width / b.width.toFloat(), height / b.height.toFloat()) }) } }
+            }
         }
     }
 
@@ -144,6 +185,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
         val path = Path()
         val corners = Path()
         val paint = Kit.fill(0)
+        /** What [paint] was last made from. */
+        var cut: Bitmap? = null
     }
 
     /** Something hides all of the picture, so there's no need to draw it. */
@@ -162,7 +205,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         // From one channel to another with nothing over them, the last picture stays up until there's a new one.
         if (loud) { letGo(); removeCallbacks(shut); removeCallbacks(untuck); leftAt = 0 } else stopAerial(LEAVING)
         said(emptyList())
-        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { picks?.let(it::keep); it.loud(loud); it.said = { all -> said(all) }; it.learnt = { learnt() }; it.dry = { still -> dry(still) } }.open()
+        player = make(context, layer(), stream, ::fit, { live = true; filled(COMING); still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { picks?.let(it::keep); it.loud(loud); it.said = { all -> said(all) }; it.learnt = { learnt() }; it.dry = { still -> dry(still) } }.open()
     }
 
     /** Somebody is watching the channel, with nothing in front of it: it has its sound, and is all there. */
@@ -232,6 +275,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
     private fun letGo() {
         live = false
+        filled(SLOW)
         stopped = null
         player?.release()
         player = null
@@ -332,6 +376,16 @@ class Backdrop(context: Context) : FrameLayout(context) {
             began(slide)
         }
 
+        /** The same picture, made over. */
+        fun swap(bitmap: Bitmap) { if (now != null) now = bitmap }
+        fun dress() {
+            paint.colorFilter = Kit.skin.lamp
+            // Blocks have edges.
+            paint.isFilterBitmap = !Kit.skin.blocks
+            invalidate()
+        }
+        init { dress() }
+
         fun shut() { open.snap(0f); invalidate() }
         fun reveal(moving: Boolean, ms: Int = SLOW) { if (moving) bare(); open.to(if (moving) 1f else 0f, ms) }
 
@@ -355,7 +409,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         /** Where to leave what's playing to be seen, when that isn't everywhere. */
         var hole: () -> Hole? = { null }
         /** What to hide it with when there's no picture for that. Nought when there's nothing to hide. */
-        var ground: () -> Int = { 0 }
+        var ground: (Canvas, Float) -> Unit = { _, _ -> }
 
         override fun onDraw(canvas: Canvas) {
             val shut = 1f - open.step()
@@ -378,7 +432,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
         private fun all(canvas: Canvas, shut: Float, m: Float) {
             if (shut <= 0f) return
-            if (now == null) ground().let { if (it != 0) canvas.drawColor(it and 0xFFFFFF or ((255 * shut).toInt() shl 24)) }
+            if (now == null) ground(canvas, shut)
             pictures(canvas, shut, m)
         }
 

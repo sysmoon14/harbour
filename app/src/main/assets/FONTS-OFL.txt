@@ -379,3 +379,33 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+-----------------------------------------------------------
+The fonts below are for Harbour's other skins. Each is licensed under the
+same SIL Open Font License, Version 1.1, which is copied above.
+
+All of them have been changed: only Latin letters are kept, hinting is left
+out, and some are drawn a little larger or smaller.
+
+Limelight
+Copyright (c) 2011 by Sorkin Type Co (www.sorkintype.com),
+with Reserved Font Name "Limelight".
+What's here is a modified version, and is called Harbour Marquee.
+
+Jost
+Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type)
+
+Old Standard TT
+Copyright 2011 The Old Standard Project Authors (amkryukov@gmail.com)
+
+Cabin
+Copyright 2018 The Cabin Project Authors (https://github.com/impallari/Cabin.git)
+
+B612 and B612 Mono
+Copyright 2012 The B612 Project Authors (https://github.com/polarsys/b612)
+The stops in B612 Mono have been made narrower.
+
+VT323
+Copyright 2011, The VT323 Project Authors (peter.hull@oikoi.com)
+There are two: one a little narrower, and one a good deal taller.

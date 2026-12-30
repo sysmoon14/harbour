@@ -14,7 +14,7 @@ import java.util.Collections
 import java.util.WeakHashMap
 
 /**
- * Frosted glass. The blur is made once for each background, a stamp at a time,
+ * Frosted glass, which only the first [Skin] has: the others' panels are nearly solid. The blur is made once for each background, a stamp at a time,
  * on a worker, with the glass's own colour already in it; drawing it is one stretched
  * picture, a little light and a thin edge. Nothing is blurred while anything moves.
  *
@@ -33,6 +33,7 @@ object Glass {
     /** A breath of light under the top edge, and the edge itself, as if lit from above. */
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f }
+    private val trim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val glowOver = LinearGradient(0f, 0f, 0f, .5f, 0x0FFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
     private val edgeOver = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0x75FFFFFF, 0x2BFFFFFF, 0x17FFFFFF, 0x2EFFFFFF), floatArrayOf(0f, .25f, .75f, 1f), Shader.TileMode.CLAMP)
     private val fit = Matrix()
@@ -71,6 +72,7 @@ object Glass {
         box.set(l, t, r, b)
         // Over another app it stays as it is: what's there isn't a child's screen.
         if (Kit.young && !lone) return thick(c, radius)
+        if (!Kit.skin.frosted) return solid(c, radius, raised)
         val clear = !lone && !aerial && stamp != null
         val body = if (clear) through else tint
         if (!clear) tint.color = if (lone) 0xDB0B1420.toInt() else 0xC70B1420.toInt()
@@ -85,6 +87,17 @@ object Glass {
         c.drawRoundRect(box, radius - .75f, radius - .75f, edge)
     }
 
+    /** One the skin has the look of: a colour of its own, and a plain edge. The same over a film as it is at home. */
+    private fun solid(c: Canvas, radius: Float, raised: Boolean) {
+        val skin = Kit.skin
+        tint.color = Kit.tone(0x0B1420 or (skin.solid shl 24))
+        if (raised) tint.setShadowLayer(30f, 0f, 8f, 0x66000000) else tint.clearShadowLayer()
+        c.slab(box, radius, radius, tint)
+        trim.color = skin.rim
+        trim.strokeWidth = skin.rimWidth
+        (skin.rimWidth / 2f).let { box.inset(it, it); c.slab(box, radius - it, radius - it, trim) }
+    }
+
     /** For a child: the same glass, with a chunky white rim. A big pane is darker, as there's more to read on it. */
     private fun thick(c: Canvas, radius: Float) {
         through.clearShadowLayer()
@@ -96,18 +109,21 @@ object Glass {
         c.drawRoundRect(box, radius - 2f, radius - 2f, rim)
     }
 
-    /** The whole screen frosted over, for choosing something. */
+    /** The whole screen frosted over, for choosing something. A little of the picture shows in the other dark skins too. */
     fun screen(c: Canvas) {
-        if (stamp != null) c.drawRect(0f, 0f, 1920f, 1080f, frost) else c.drawColor(bare)
+        if (stamp != null && !plain) c.drawRect(0f, 0f, 1920f, 1080f, frost.apply { colorFilter = Kit.skin.lamp }) else c.drawColor(bare)
         c.drawColor(over)
     }
 
     /** Only [piece] of the same, with [dim] over it, so that it can't be told from the rest. */
     fun screen(c: Canvas, piece: Path, dim: Int) {
-        if (stamp != null) c.drawPath(piece, frost) else c.drawPath(piece, wash.apply { color = bare })
+        if (stamp != null && !plain) c.drawPath(piece, frost.apply { colorFilter = Kit.skin.lamp }) else c.drawPath(piece, wash.apply { color = bare })
         c.drawPath(piece, wash.apply { color = over })
-        c.drawPath(piece, wash.apply { color = dim })
+        c.drawPath(piece, wash.apply { color = Kit.tone(dim) })
     }
-    private val bare get() = if (Kit.young) Kit.NAVY else 0xFF0B1626.toInt()
-    private val over get() = if (Kit.young) 0xA6061454.toInt() else 0x6B080F1A
+    /** On paper the frost only looks dirty, and it doesn't go with blocks. */
+    private val plain get() = Kit.skin.light || Kit.skin.blocks
+    private val bare get() = Kit.tone(if (Kit.young) Kit.NAVY else 0xFF0B1626.toInt())
+    /** The frost is made for the first skin, so in the others there's less of it to be seen. */
+    private val over get() = Kit.tone(if (Kit.young) 0xA6061454.toInt() else if (Kit.skin.frosted) 0x6B080F1A else 0xD6080F1A.toInt())
 }

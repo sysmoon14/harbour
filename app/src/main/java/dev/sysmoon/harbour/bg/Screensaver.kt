@@ -28,7 +28,7 @@ class Screensaver : DreamService() {
         isInteractive = true
         Kit.load(this)
         val rest = Rest(this)
-        val backdrop = Backdrop(this)
+        val backdrop = Backdrop(this).apply { onFilled = { on, _ -> rest.pictured = on } }
         setContentView(FrameLayout(this).apply { addView(backdrop); addView(rest) })
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show).also { it.rest(true) }
         tick = object : Runnable {

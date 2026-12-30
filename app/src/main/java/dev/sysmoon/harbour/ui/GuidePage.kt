@@ -42,7 +42,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
     private val on = Kit.fill(0xF0263E5E.toInt())
     private val gone = Kit.fill(0x8014253B.toInt())
     private val lit = Kit.fill(Kit.GOLD)
-    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val ring = Kit.ring(5f)
     private val now = Kit.fill(Kit.LIVE)
     private val bell = Kit.stroke(Kit.GOLD, 2.4f)
     private val star = Kit.fill(Kit.GOLD)
@@ -54,7 +54,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
     private var lines = HashMap<Int, Line>()
 
     override fun dress() {
-        ring.color = Kit.gold; lit.color = Kit.gold; bell.color = Kit.gold; star.color = Kit.gold
+        ring.tone = Kit.gold; lit.tone = Kit.gold; bell.tone = Kit.gold; star.tone = Kit.gold
         pills.dress()
         lines.clear()
         super.dress()
@@ -160,7 +160,7 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         val seen = d.toInt()..(d + GuideNav.PAGE).toInt()
         for (i in seen) plates(c, i, TOP + (i - d) * STEP, l, t)
         // Over the programmes, but not over what they're called.
-        if (t > l && t < l + WINDOW) (LEFT + (t - l) * WIDE).let { x -> c.drawRoundRect(x - 2f, TOP - 8f, x + 2f, TOP + (minOf(nav.rows.size.toFloat() - d, GuideNav.PAGE.toFloat())) * STEP - 6f, 2f, 2f, now) }
+        if (t > l && t < l + WINDOW) (LEFT + (t - l) * WIDE).let { x -> c.slab(x - 2f, TOP - 8f, x + 2f, TOP + (minOf(nav.rows.size.toFloat() - d, GuideNav.PAGE.toFloat())) * STEP - 6f, 2f, 2f, now) }
         for (i in seen) row(c, i, TOP + (i - d) * STEP, l, t)
         if (!nav.choosing) spot(c, TOP + (hot - d) * STEP, l, a, b)
         c.restoreToCount(rows)
@@ -170,13 +170,13 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
     private fun plates(c: Canvas, i: Int, y: Float, l: Float, t: Float) {
         val line = lines[i] ?: return
         if (y > 1080f || y < TOP - STEP) return
-        if (line.cells.isEmpty()) { box.set(LEFT, y, RIGHT, y + TALL); c.drawRoundRect(box, 12f, 12f, gone) }
+        if (line.cells.isEmpty()) { box.set(LEFT, y, RIGHT, y + TALL); c.slab(box, 12f, 12f, gone) }
         c.save()
         c.clipRect(LEFT, y - 2f, RIGHT, y + TALL + 2f)
         for (cell in line.cells) {
             if (cell.to <= l || cell.from >= l + WINDOW) continue
             place(cell.from, cell.to, l, y)
-            c.drawRoundRect(box, 12f, 12f, if (t >= cell.from && t < cell.to) on else if (cell.to <= t && line.station.archive == 0) gone else plate)
+            c.slab(box, 12f, 12f, if (t >= cell.from && t < cell.to) on else if (cell.to <= t && line.station.archive == 0) gone else plate)
         }
         c.restore()
     }
@@ -186,17 +186,17 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         if (y > 1080f || y < TOP - STEP) return
         val s = line.station
         val chosen = i == nav.row && !nav.choosing
-        number.color = if (chosen) Kit.gold else Kit.MUTED
+        number.tone = if (chosen) Kit.gold else Kit.MUTED
         c.drawText(s.number.toString(), 96f, y + 47f, number)
         c.drawText(line.name, 160f, y + 47f, name)
         if (s.star) Icons.draw(c, "star", 372f, y + 27f, 24f, star)
         c.save()
         c.clipRect(LEFT, y - 2f, RIGHT, y + TALL + 2f)
-        if (line.cells.isEmpty() && nav.shows.containsKey(s.key)) { title.color = Kit.MUTED; c.drawText("No listings", LEFT + 20f, y + 48f, title) }
+        if (line.cells.isEmpty() && nav.shows.containsKey(s.key)) { title.tone = Kit.MUTED; c.drawText("No listings", LEFT + 20f, y + 48f, title) }
         for (cell in line.cells) {
             if (cell.to <= l || cell.from >= l + WINDOW) continue
             place(cell.from, cell.to, l, y)
-            title.color = if (cell.to <= t && s.archive == 0) Kit.MUTED else Kit.TEXT
+            title.tone = if (cell.to <= t && s.archive == 0) Kit.MUTED else Kit.TEXT
             if (cell.text.isNotEmpty()) c.drawText(cell.text, box.left + 20f, y + 48f, title)
             if (cell.bell) Icons.draw(c, "bell", box.right - 44f, y + 8f, 28f, bell)
         }
@@ -213,15 +213,15 @@ class GuidePage(context: Context, private val desk: Listings, private val clock:
         place(a, b, l, y)
         val line = lines[nav.row]
         val cell = nav.show?.let { p -> line?.cells?.firstOrNull { p in it.block.shows } }
-        c.drawRoundRect(box, 12f, 12f, lit)
+        c.slab(box, 12f, 12f, lit)
         c.save()
         c.clipRect(box)
-        title.color = Kit.LIT_TEXT
+        title.tone = Kit.on(Kit.LIT_TEXT)
         c.drawText(cell?.text ?: if (line != null && nav.shows.containsKey(line.station.key)) "No listings" else "", box.left + 20f, y + 48f, title)
         c.restore()
-        if (cell?.bell == true) { bell.color = Kit.LIT_TEXT; Icons.draw(c, "bell", box.right - 44f, y + 8f, 28f, bell); bell.color = Kit.gold }
+        if (cell?.bell == true) { bell.tone = Kit.on(Kit.LIT_TEXT); Icons.draw(c, "bell", box.right - 44f, y + 8f, 28f, bell); bell.tone = Kit.gold }
         box.inset(-2.5f, -2.5f)
-        c.drawRoundRect(box, 14f, 14f, ring)
+        c.slab(box, 14f, 14f, ring)
     }
 
     companion object {

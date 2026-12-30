@@ -39,11 +39,25 @@ Your old launcher stays installed. To go back to it, choose **Use a different ho
 
 ## Settings and updates
 
-The gear at the top, or the remote's menu button, which works from a title's page too (a Shield keeps that one for itself): the TV's own settings, set-up from your phone, backgrounds and the screensaver, the home screen, and updates. Arrows either side of a setting mean left and right change it. OK goes on to the next choice.
+The gear at the top, or the remote's menu button, which works from a title's page too (a Shield keeps that one for itself): the TV's own settings, set-up from your phone, Harbour's skin, backgrounds and the screensaver, the home screen, and updates. Arrows either side of a setting mean left and right change it. OK goes on to the next choice.
 
 Harbour looks for a new version when it opens, a few times a day at most. A gold dot on the gear means there is one, and **Update** is then first in the list. OK fetches it and Android asks before putting it on. The first time, it opens the switch in Android's settings that lets Harbour install apps: turn it on, press Back, and the update carries on. Nothing is fetched until you choose it, and Android refuses any build that isn't signed with the same key.
 
 A TV can be the one that tries new versions: turn on **Get new versions early on this TV** under Updates on the phone page.
+
+### Skins
+
+**Skin** in the same list changes how all of Harbour looks: colours, lettering, corners, panels, the highlight, and what's behind the menus when there's no picture. Left and right go through them, and each is on at once. Everything stays where it was.
+
+| | |
+|---|---|
+| **Harbour** | The one it comes with: navy, gold and frosted glass |
+| **Picture house** | An old cinema. Red velvet, brass, and light bulbs round whatever you're on |
+| **Sea chart** | Ink on paper, and the only light one, for a bright room. Pictures behind the menus are paler, as if printed |
+| **Night watch** | Black and dim red, for a dark room. Every picture is turned down but the one you're on |
+| **Teletext** | Seven colours on black, and nothing round. Pictures behind the menus are made of blocks |
+
+Each TV has its own. A child's profile has its own look and keeps it. Films, channels and your own photos are never changed, though Night watch does turn your photos down.
 
 ## Who's watching
 
@@ -580,7 +594,7 @@ adb -s <new tv> shell content call --uri content://dev.sysmoon.harbour.setup --m
 adb -s <old tv> shell content call --uri content://dev.sysmoon.harbour.setup --method send --arg <new tv address> --extra key:s:$KEY
 ```
 
-The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, Scryer, music, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Live TV isn't sent this way: set the new TV to follow this one, under **Another TV** on its live TV page. Each room keeps its own controls.
+The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, Scryer, music, its skin, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Live TV isn't sent this way: set the new TV to follow this one, under **Another TV** on its live TV page. Each room keeps its own controls.
 
 Everything on the phone page can be done the same way, for example:
 
@@ -620,7 +634,7 @@ Backgrounds use at most 700 MB, or a tenth of the free space if that is less.
 
 The aerials are fine on your own TVs. Check their terms before giving this app to anyone else.
 
-Fonts: Outfit and Inter, and Fredoka and Nunito on a child's screen, under the SIL Open Font License (`app/src/main/assets/FONTS-OFL.txt`).
+Fonts: Outfit and Inter, and Fredoka and Nunito on a child's screen. The other skins have Jost and Limelight, Cabin and Old Standard, B612 and B612 Mono, and VT323. All are under the SIL Open Font License (`app/src/main/assets/FONTS-OFL.txt`), which also says what was changed in them.
 
 ## Build
 

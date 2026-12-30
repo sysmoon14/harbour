@@ -1113,7 +1113,7 @@ class NightTest {
         assertTrue(resting(a))
         a.key(back); a.key(back)
         // From the settings, and from a phone.
-        a.key(KeyEvent.KEYCODE_MENU, down, down, down, down, down, ok); shot(root, "p4-idle"); assertEquals("idle", chooser(a).kind)
+        a.key(KeyEvent.KEYCODE_MENU, down, down, down, down, down, down, ok); shot(root, "p4-idle"); assertEquals("idle", chooser(a).kind)
         a.key(down, ok); assertEquals(20, dev.sysmoon.harbour.bg.Habits.aside); a.key(down, ok); assertEquals(5, dev.sysmoon.harbour.bg.Habits.away)
         a.key(left, left); assertEquals("and back again", 2, dev.sysmoon.harbour.bg.Habits.away); a.key(right); assertEquals(3, dev.sysmoon.harbour.bg.Habits.away); assertEquals("without going anywhere", "away", chooser(a).picked!!.id)
         val since = android.os.SystemClock.uptimeMillis(); for (i in 0..9) a.dispatchKeyEvent(KeyEvent(since, since + i * 60, KeyEvent.ACTION_DOWN, right, i)); a.dispatchKeyEvent(KeyEvent(since, since + 600, KeyEvent.ACTION_UP, right, 0)); assertEquals("one press, however long", 5, dev.sysmoon.harbour.bg.Habits.away)

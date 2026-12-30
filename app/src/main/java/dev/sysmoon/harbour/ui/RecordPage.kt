@@ -79,7 +79,7 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
 
     init { visibility = INVISIBLE; Glass.watch(this) }
 
-    override fun dress() { kicker.color = Kit.gold; part.color = Kit.gold; warn.color = Kit.gold; invalidate() }
+    override fun dress() { kicker.tone = Kit.gold; part.tone = Kit.gold; warn.tone = Kit.gold; invalidate() }
 
     fun show(t: Tune) {
         // Round in a circle, from a record to who made it and back, needn't pile up for ever.
@@ -272,9 +272,9 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
                 // What leads somewhere has its arrow after it.
                 val after = b.icon == "down" || b.icon == "right"
                 val hot = i++ == on
-                c.drawRoundRect(x, y, x + w, y + 68f, 34f, 34f, if (hot) lit else plate)
-                if (!hot) c.drawRoundRect(x + 1f, y + 1f, x + w - 1f, y + 67f, 33f, 33f, brim)
-                word.color = if (hot) Kit.LIT_TEXT else Kit.TEXT
+                c.slab(x, y, x + w, y + 68f, 34f, 34f, if (hot) lit else plate)
+                if (!hot) c.slab(x + 1f, y + 1f, x + w - 1f, y + 67f, 33f, 33f, brim)
+                word.tone = if (hot) Kit.LIT_TEXT else Kit.TEXT
                 icon.color = word.color
                 Icons.draw(c, b.icon, if (after) x + w - 54f else x + 28f, y + 20f, 28f, icon)
                 c.drawText(label, x + if (after) 32f else 72f, y + 44f, word)
@@ -293,7 +293,7 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
 
     private fun list(c: Canvas, l: Leaf) {
         if (l.rows.isEmpty()) {
-            sub.color = Kit.MUTED
+            sub.tone = Kit.MUTED
             val what = if (l.asking > 0) "One moment" else l.wrong.ifEmpty { "Nothing in it" }
             c.drawText(Kit.cut(what, sub, 880f), LEFT + 28f, FROM + 50f, sub)
             return
@@ -314,13 +314,13 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
     private fun row(c: Canvas, l: Leaf, i: Int, y: Float, h: Float, artist: Boolean) {
         val t = l.rows[i]
         val hot = i == l.at
-        if (hot) c.drawRoundRect(LEFT, y, RIGHT, y + h, 18f, 18f, lit)
-        name.color = if (hot) Kit.LIT_TEXT else Kit.TEXT
-        sub.color = if (hot) Kit.LIT_SUB else SUB
+        if (hot) c.slab(LEFT, y, RIGHT, y + h, 18f, 18f, lit)
+        name.tone = if (hot) Kit.LIT_TEXT else Kit.TEXT
+        sub.tone = if (hot) Kit.LIT_SUB else SUB
         val song = !t.opens
         val mine = song && playing(l, t)
         val s = now
-        end.color = if (mine && !hot) Kit.gold else name.color
+        if (mine && !hot) end.tone = Kit.gold else end.color = name.color
         val right = if (mine) if (s?.starting == true) "Starting\u2026" else if (s?.on == true) "Playing" else "Paused" else if (t.seconds > 0) time(t.seconds.toDouble()) else ""
         c.drawText(right, RIGHT - 28f, y + h / 2f + 9f, end)
         val room = RIGHT - 60f - end.measureText(right)

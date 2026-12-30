@@ -12,6 +12,7 @@ import android.view.View
 import dev.sysmoon.harbour.core.Drift
 import dev.sysmoon.harbour.core.Frame
 import dev.sysmoon.harbour.ui.Glide
+import dev.sysmoon.harbour.ui.Kit
 
 /**
  * One of your upright photos, with round corners and a shadow. Make it on a worker. [scale] is how much of a screen 1920
@@ -52,6 +53,7 @@ class Framed(private val photo: Bitmap, scale: Float) {
         if (drift != null) fit.postTranslate(-width * drift.x * (size - 1f), -height * drift.y * (size - 1f))
         shader.setLocalMatrix(fit)
         paint.alpha = (255 * alpha).toInt()
+        if (paint.colorFilter !== Kit.skin.lamp) paint.colorFilter = Kit.skin.lamp
         c.drawRoundRect(0f, 0f, width, height, ROUND, ROUND, paint)
         c.restore()
     }

@@ -191,19 +191,19 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         }
 
         /** The picture at [url], coming in gently the first time. False until it's there. */
-        fun still(c: Canvas, i: Int, url: String, r: Float): Boolean {
+        fun still(c: Canvas, i: Int, url: String, r: Float, lift: Float): Boolean {
             val b = if (i < count && url.isNotEmpty()) picture(url) else null
             if (i < count) { if (b == null) since[i] = 0L else if (since[i] == 0L) since[i] = SystemClock.uptimeMillis() }
             val a = if (b == null) 0f else ((SystemClock.uptimeMillis() - since[i]) / 140f).coerceIn(0f, 1f)
-            if (a < 1f) c.drawRoundRect(0f, 0f, kind.w, kind.h, r, r, blank)
-            if (b != null) { stills[i].draw(c, b, kind.w, kind.h, r, a); if (a < 1f) postInvalidateOnAnimation() }
+            if (a < 1f) c.slab(0f, 0f, kind.w, kind.h, r, r, blank)
+            if (b != null) { stills[i].draw(c, b, kind.w, kind.h, r, a, lift); if (a < 1f) postInvalidateOnAnimation() }
             return b != null
         }
 
         fun ring(c: Canvas, r: Float, lift: Float) {
             if (lift <= 0f) return
             ring.alpha = (255 * lift).toInt()
-            c.drawRoundRect(-3f, -3f, kind.w + 3f, kind.h + 3f, r + 3f, r + 3f, ring)
+            c.slab(-3f, -3f, kind.w + 3f, kind.h + 3f, r + 3f, r + 3f, ring)
         }
     }
 
@@ -254,7 +254,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     private val star = Kit.stroke(Kit.gold, 2.6f)
     private val pen = Kit.stroke(Kit.TEXT, 2.8f)
     private val tick = Kit.stroke(Kit.ink, 2.8f)
-    private val ring = Kit.stroke(Kit.gold, 6f)
+    private val ring = Kit.ring(6f, Kit.gold)
     private val blank = Kit.fill(0xFF1B2F4A.toInt())
     private val divide = Kit.fill(0x47FFFFFF)
     private val track = Kit.fill(0x66FFFFFF)
@@ -269,9 +269,9 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
 
     private val ground = Kit.fill(0xFF070D17.toInt())
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val across = Paint().apply { shader = LinearGradient(0f, 0f, 1920f, 0f, intArrayOf(0xEB04080F.toInt(), 0xB304080F.toInt(), 0x1F04080F, 0x0004080F), floatArrayOf(0f, .36f, .7f, 1f), Shader.TileMode.CLAMP) }
-    private val foot = Paint().apply { shader = LinearGradient(0f, 648f, 0f, 1080f, intArrayOf(0x0004080F, 0xD904080F.toInt(), 0xF204080F.toInt()), floatArrayOf(0f, .6f, 1f), Shader.TileMode.CLAMP) }
-    private val dim = Paint().apply { shader = LinearGradient(0f, 0f, 0f, 1080f, intArrayOf(0xE604080F.toInt(), 0xCC04080F.toInt(), 0xDB04080F.toInt()), floatArrayOf(0f, .3f, 1f), Shader.TileMode.CLAMP) }
+    private val across by Fitted { Paint().apply { shader = LinearGradient(0f, 0f, 1920f, 0f, intArrayOf(Kit.tone(0xEB04080F.toInt()), Kit.tone(0xB304080F.toInt()), Kit.tone(0x1F04080F), Kit.tone(0x0004080F)), floatArrayOf(0f, .36f, .7f, 1f), Shader.TileMode.CLAMP) } }
+    private val foot by Fitted { Paint().apply { shader = LinearGradient(0f, 648f, 0f, 1080f, intArrayOf(Kit.tone(0x0004080F), Kit.tone(0xD904080F.toInt()), Kit.tone(0xF204080F.toInt())), floatArrayOf(0f, .6f, 1f), Shader.TileMode.CLAMP) } }
+    private val dim by Fitted { Paint().apply { shader = LinearGradient(0f, 0f, 0f, 1080f, intArrayOf(Kit.tone(0xE604080F.toInt()), Kit.tone(0xCC04080F.toInt()), Kit.tone(0xDB04080F.toInt())), floatArrayOf(0f, .3f, 1f), Shader.TileMode.CLAMP) } }
     private val whole = RectF(0f, 0f, 1920f, 1080f)
     private val place = RectF()
     private val from = Rect()
@@ -279,8 +279,8 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     init { visibility = INVISIBLE }
 
     override fun dress() {
-        for (p in listOf(gold, star, ring)) p.color = Kit.gold
-        tick.color = Kit.ink
+        for (p in listOf(gold, star, ring)) p.tone = Kit.gold
+        tick.tone = Kit.ink
         invalidate()
     }
 
@@ -528,17 +528,19 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         val h = (1080f / s).toInt()
         from.set((b.width - w) / 2, (b.height - h) / 2, (b.width + w) / 2, (b.height + h) / 2)
         smooth.alpha = alpha
+        smooth.colorFilter = Kit.skin.lamp
         c.drawBitmap(b, from, whole, smooth)
+        smooth.colorFilter = null
     }
 
     private fun top(c: Canvas, s: Sheet) {
-        val logo = pictures.lettering(s.wears)
+        val logo = if (Kit.skin.letters) null else pictures.lettering(s.wears)
         val wait = 350 - (SystemClock.uptimeMillis() - openedAt)
         if (logo != null) {
             place.set(96f, NAME - logo.height, 96f + logo.width, NAME)
             smooth.alpha = 255
             c.drawBitmap(logo, null, place, smooth)
-        } else if (pictures.coming(s.wears) && wait > 0) postInvalidateDelayed(wait)
+        } else if (!Kit.skin.letters && pictures.coming(s.wears) && wait > 0) postInvalidateDelayed(wait)
         else {
             title.textSize = s.size
             s.name.asReversed().forEachIndexed { up, it -> c.drawText(it, 92f, NAME - up * s.size * 1.02f, title) }
@@ -574,9 +576,9 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
 
     /** Five of them to fill in, a half at a time, and how. */
     private fun stars(c: Canvas, n: Int, x: Float, y: Float): Float {
-        c.drawRoundRect(x, y, x + STARS, y + 80f, 40f, 40f, gold)
-        pen.color = Kit.ink
-        filled.color = Kit.ink
+        c.slab(x, y, x + STARS, y + 80f, 40f, 40f, gold)
+        pen.tone = Kit.ink
+        filled.tone = Kit.ink
         for (i in 0 until 5) {
             val at = x + 32f + i * 46f
             val much = (n - i * 2).coerceIn(0, 2) / 2f
@@ -591,15 +593,15 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     private fun button(c: Canvas, b: Button, x: Float, y: Float, hot: Boolean): Float {
         val bare = b.label.isEmpty() || b.quiet && !hot
         val w = wide(b, hot)
-        c.drawRoundRect(x, y, x + w, y + 80f, 40f, 40f, if (hot) gold else plate)
-        if (!hot) c.drawRoundRect(x + 1f, y + 1f, x + w - 1f, y + 79f, 39f, 39f, brim)
+        c.slab(x, y, x + w, y + 80f, 40f, 40f, if (hot) gold else plate)
+        if (!hot) c.slab(x + 1f, y + 1f, x + w - 1f, y + 79f, 39f, 39f, brim)
         val ink = if (hot) Kit.ink else Kit.TEXT
-        button.color = ink
-        pen.color = ink
-        if (b.icon == PLAY) { solid.color = ink; arrow(c, x + 46f, y + 40f) }
+        button.tone = ink
+        pen.tone = ink
+        if (b.icon == PLAY) { solid.tone = ink; arrow(c, x + 46f, y + 40f) }
         else {
             val (at, size) = if (bare) 23f to 34f else 32f to 28f
-            if (b.on) { filled.color = if (hot) ink else Kit.gold; pen.color = filled.color; Icons.draw(c, b.icon, x + at, y + 40f - size / 2, size, filled) }
+            if (b.on) { filled.tone = if (hot) ink else Kit.gold; pen.color = filled.color; Icons.draw(c, b.icon, x + at, y + 40f - size / 2, size, filled) }
             Icons.draw(c, b.icon, x + at, y + 40f - size / 2, size, pen)
         }
         if (!bare) c.drawText(b.label, x + 74f, y + 51f, button)
@@ -611,7 +613,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     /** What it is, small and out of the way, for as long as they're further down. */
     private fun corner(c: Canvas, s: Sheet, d: Float) {
         val all = if (d < 1f) c.saveLayerAlpha(0f, 40f, 1920f, 140f, (255 * d).toInt()) else c.save()
-        val logo = pictures.lettering(s.wears)
+        val logo = if (Kit.skin.letters) null else pictures.lettering(s.wears)
         var x = 96f
         if (logo != null) {
             val k = minOf(320f / logo.width, 60f / logo.height)
@@ -654,8 +656,8 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     /** Which series these are. Another is chosen from here. */
     private fun season(c: Canvas, s: String, y: Float, hot: Boolean) {
         val left = 1788f - which.measureText(s)
-        if (hot) c.drawRoundRect(left - 26f, y - 32f, 1842f, y + 32f, 32f, 32f, gold)
-        which.color = if (hot) Kit.ink else Kit.TEXT
+        if (hot) c.slab(left - 26f, y - 32f, 1842f, y + 32f, 32f, 32f, gold)
+        which.tone = if (hot) Kit.ink else Kit.TEXT
         pen.color = which.color
         c.drawText(s, left, y + 10f, which)
         Icons.draw(c, "down", 1798f, y - 13f, 26f, pen)
@@ -672,19 +674,19 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         val k = b.kind
         val here = e?.here != false
         val layer = if (here) 0 else c.saveLayer(-4f, -4f, k.w + 4f, k.h + 4f, grey)
-        b.still(c, i, e?.picture(s.tastes)?.ifEmpty { s.card.art }.orEmpty(), R)
+        b.still(c, i, e?.picture(s.tastes)?.ifEmpty { s.card.art }.orEmpty(), R, lift)
         if (e == null) return
         // It's there to be seen that it's coming, and no more than that.
         if (!here) {
             c.restoreToCount(layer)
-            c.drawRoundRect(0f, 0f, k.w, k.h, R, R, away)
+            c.slab(0f, 0f, k.w, k.h, R, R, away)
             whenOn.draw(c, e.airs, 0f, k.h - 52f, from = 14f)
             b.ring(c, R, lift)
             return names(c, k, e.name, "")
         }
         if (e.progress >= 0f) {
-            c.drawRoundRect(18f, k.h - 23f, k.w - 18f, k.h - 16f, 3.5f, 3.5f, track)
-            c.drawRoundRect(18f, k.h - 23f, 18f + maxOf(7f, (k.w - 36f) * e.progress), k.h - 16f, 3.5f, 3.5f, gold)
+            c.slab(18f, k.h - 23f, k.w - 18f, k.h - 16f, 3.5f, 3.5f, track)
+            c.slab(18f, k.h - 23f, 18f + maxOf(7f, (k.w - 36f) * e.progress), k.h - 16f, 3.5f, 3.5f, gold)
         } else if (e.seen) ticked(c, k)
         b.ring(c, R, lift)
         names(c, k, e.name, e.line)
@@ -696,7 +698,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     private fun read(id: String, said: String): List<String> { if (reading != id + said.length) { reading = id + said.length; read = Kit.wrap(said, words, 1180f, 4) }; return read }
 
     private fun person(c: Canvas, b: Band, p: Actor?, i: Int, lift: Float) {
-        val there = b.still(c, i, p?.picture.orEmpty(), FACE)
+        val there = b.still(c, i, p?.picture.orEmpty(), FACE, lift)
         if (p == null) return
         if (!there && (p.picture.isEmpty() || missing(p.picture))) c.drawText(p.initials, b.kind.w / 2f, b.kind.h / 2f + 22f, initials)
         b.ring(c, FACE, lift)
@@ -705,17 +707,17 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
 
     private fun extra(c: Canvas, b: Band, s: Sheet, x: Extra?, i: Int, lift: Float) {
         // One from YouTube has no picture here, and fetching theirs would tell them what's being looked at.
-        b.still(c, i, x?.still?.ifEmpty { s.card.art }.orEmpty(), R)
+        b.still(c, i, x?.still?.ifEmpty { s.card.art }.orEmpty(), R, lift)
         if (x == null) return
         c.drawCircle(44f, b.kind.h - 44f, 26f, dark)
-        solid.color = Kit.TEXT
+        solid.tone = Kit.TEXT
         arrow(c, 44f, b.kind.h - 44f)
         b.ring(c, R, lift)
         names(c, b.kind, x.title, x.line)
     }
 
     private fun alike(c: Canvas, b: Band, o: Card?, i: Int, lift: Float) {
-        b.still(c, i, o?.art.orEmpty(), R)
+        b.still(c, i, o?.art.orEmpty(), R, lift)
         if (o == null) return
         if (o.silo?.seen == true) ticked(c, b.kind)
         b.ring(c, R, lift)
@@ -744,16 +746,16 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     }
 
     private fun copy(c: Canvas, name: String, size: String, x: Float, y: Float, mine: Boolean, hot: Boolean) {
-        c.drawRoundRect(x, y, x + 414f, y + 104f, 20f, 20f, if (hot) gold else plate)
-        if (!hot) c.drawRoundRect(x + 1f, y + 1f, x + 413f, y + 103f, 19f, 19f, brim)
+        c.slab(x, y, x + 414f, y + 104f, 20f, 20f, if (hot) gold else plate)
+        if (!hot) c.slab(x + 1f, y + 1f, x + 413f, y + 103f, 19f, 19f, brim)
         val ink = if (hot) Kit.ink else Kit.TEXT
-        button.color = ink
-        brief.color = ink
+        button.tone = ink
+        brief.tone = ink
         val room = if (mine) 310f else 358f
         c.drawText(Kit.cut(name, button, room), x + 28f, y + if (size.isEmpty()) 62f else 47f, button)
         c.drawText(size, x + 28f, y + 79f, brief)
-        brief.color = SOFT
-        pen.color = ink
+        brief.tone = SOFT
+        pen.tone = ink
         if (mine) Icons.draw(c, "tick", x + 354f, y + 36f, 32f, pen)
     }
 

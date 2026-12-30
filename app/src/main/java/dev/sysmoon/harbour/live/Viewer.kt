@@ -65,6 +65,11 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     class Views(val banner: Banner, val others: Others, val panel: Panel, val lines: Lines, val typed: Typed, val guide: GuidePage, val football: FootballPage, val corner: Corner)
 
+    /** After [Kit.dress] has changed the skin. */
+    fun dress() {
+        for (layer in listOf(views.banner, views.panel, views.typed, views.guide, views.football, views.corner)) layer.dress()
+        views.others.dress()
+    }
     private val banner get() = views.banner
     private val others get() = views.others
     private val panel get() = views.panel

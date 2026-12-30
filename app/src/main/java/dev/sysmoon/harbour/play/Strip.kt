@@ -13,9 +13,14 @@ import android.os.SystemClock
 import dev.sysmoon.harbour.core.Part
 import dev.sysmoon.harbour.core.Skip
 import dev.sysmoon.harbour.core.railStart
+import dev.sysmoon.harbour.ui.Fitted
 import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Layer
+import dev.sysmoon.harbour.ui.fade
+import dev.sysmoon.harbour.ui.lit
+import dev.sysmoon.harbour.ui.slab
+import dev.sysmoon.harbour.ui.tone
 import kotlin.math.abs
 
 /** A picture made ready to fill a shape, cutting off what hangs over: [top] is how much of that comes from the top. */
@@ -25,8 +30,8 @@ class Still(private val top: Float = .5f) {
     private val fit = Matrix()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    /** Draws [b] over [w] by [h] from the corner, [seen] of the way there. */
-    fun draw(c: Canvas, b: Bitmap, w: Float, h: Float, r: Float, seen: Float = 1f) {
+    /** Draws [b] over [w] by [h] from the corner, [seen] of the way there. [lift] is how much of the highlight is on it. */
+    fun draw(c: Canvas, b: Bitmap, w: Float, h: Float, r: Float, seen: Float = 1f, lift: Float = 0f) {
         if (b !== from || w != wide) {
             from = b
             wide = w
@@ -35,8 +40,7 @@ class Still(private val top: Float = .5f) {
             fit.postTranslate((w - b.width * s) / 2f, (h - b.height * s) * top)
             paint.shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(fit) }
         }
-        paint.alpha = (255 * seen).toInt()
-        c.drawRoundRect(0f, 0f, w, h, r, r, paint)
+        Kit.skin.lit(paint, seen, lift) { c.slab(0f, 0f, w, h, r, r, it) }
     }
 }
 
@@ -68,24 +72,24 @@ class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(co
     /** What up goes on to, if anything. */
     var above = ""
         set(v) { if (field != v) { field = v; if (open) invalidate() } }
-    private val foot = Bill.footing()
+    private val foot by Fitted { Bill.footing() }
     private val blank = Kit.fill(0xFF1B2F4A.toInt())
     /** For words on a picture. */
-    private val under = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, H - 160f, 0f, H, 0x0004080F, 0xE004080F.toInt(), Shader.TileMode.CLAMP) }
+    private val under by Fitted { Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = fade(H - 160f, H, 0xE0) } }
     private val shape = Path()
     private val track = Kit.fill(0x66FFFFFF)
     private val gone = Kit.fill(Kit.gold)
-    private val ring = Kit.stroke(Kit.gold, 6f)
+    private val ring = Kit.ring(6f, Kit.gold)
     /** A child's have a chunky white frame, as on their home screen. */
     private val frame = Kit.stroke(Kit.TEXT, 7f)
     private var round = R
-        set(v) { field = v; shape.rewind(); shape.addRoundRect(0f, 0f, W, H, v, v, Path.Direction.CW) }
+        set(v) { field = v; shape.rewind(); (v * Kit.skin.round).let { shape.addRoundRect(0f, 0f, W, H, it, it, Path.Direction.CW) } }
     init { round = R }
 
     override fun dress() {
-        gone.color = Kit.gold
-        ring.color = Kit.gold
-        ring.strokeWidth = if (Kit.young) 9f else 6f
+        gone.tone = Kit.gold
+        ring.tone = Kit.gold
+        ring.strokeWidth = Kit.thick(if (Kit.young) 9f else 6f)
         round = if (Kit.young) 34f else R
         tiles = parts.map(::tile)
         invalidate()
@@ -152,9 +156,9 @@ class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(co
         c.translate(x, TOP)
         if (lift > 0f) (1f + .03f * lift).let { c.scale(it, it, W / 2f, H / 2f) }
         val seen = if (b == null) 0f else ((SystemClock.uptimeMillis() - t.since) / 140f).coerceIn(0f, 1f)
-        if (seen < 1f) c.drawRoundRect(0f, 0f, W, H, round, round, blank)
-        if (b != null) { t.still.draw(c, b, W, H, round, seen); if (seen < 1f) postInvalidateOnAnimation() }
-        c.drawRoundRect(0f, 0f, W, H, round, round, under)
+        if (seen < 1f) c.slab(0f, 0f, W, H, round, round, blank)
+        if (b != null) { t.still.draw(c, b, W, H, round, seen, lift); if (seen < 1f) postInvalidateOnAnimation() }
+        c.slab(0f, 0f, W, H, round, round, under)
         val edge = if (Kit.young) 30f else 24f
         val low = H - if (Kit.young) 34f else 30f
         val said = Skip.clock(p.start)
@@ -170,8 +174,8 @@ class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(co
             c.drawRect(0f, on, W * ((place - p.start) / (p.end - p.start)).coerceIn(.02, 1.0).toFloat(), H, gone)
             c.restore()
         }
-        if (Kit.young) c.drawRoundRect(3f, 3f, W - 3f, H - 3f, round - 3f, round - 3f, frame)
-        if (lift > 0f) { ring.alpha = (255 * lift).toInt(); c.drawRoundRect(-3f, -3f, W + 3f, H + 3f, round + 3f, round + 3f, ring) }
+        if (Kit.young) c.slab(3f, 3f, W - 3f, H - 3f, round - 3f, round - 3f, frame)
+        if (lift > 0f) { ring.alpha = (255 * lift).toInt(); c.slab(-3f, -3f, W + 3f, H + 3f, round + 3f, round + 3f, ring) }
         c.restore()
     }
 

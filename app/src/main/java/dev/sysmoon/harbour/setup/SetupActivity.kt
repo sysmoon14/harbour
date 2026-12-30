@@ -18,6 +18,8 @@ import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Layer
 import dev.sysmoon.harbour.ui.OK
 import dev.sysmoon.harbour.ui.direction
+import dev.sysmoon.harbour.ui.slab
+import dev.sysmoon.harbour.ui.tone
 
 /** A code that takes your phone straight to the set-up page, and what is connected so far. */
 class SetupActivity : Activity() {
@@ -127,14 +129,14 @@ private class SetupView(context: Context) : Layer(context) {
     private val on = Kit.fill(Kit.GOLD)
     private val off = Kit.fill(0xFF2A3B54.toInt())
     private val plate = Kit.fill(0xFF14253B.toInt())
-    private val paper = Kit.fill(0xFFFFFFFF.toInt())
-    private val dark = Kit.fill(Kit.INK).apply { isAntiAlias = false }
+    private val paper = Kit.plain(0xFFFFFFFF.toInt())
+    private val dark = Kit.plain(Kit.INK).apply { isAntiAlias = false }
 
     override fun paint(c: Canvas) {
-        c.drawColor(Kit.INK)
+        c.drawColor(Kit.tone(Kit.INK))
         c.drawText("Set up from your phone", 92f, 168f, title)
         code?.let { q ->
-            c.drawRoundRect(96f, 232f, 526f, 662f, 28f, 28f, paper)
+            c.slab(96f, 232f, 526f, 662f, 28f, 28f, paper)
             // Whole dots on the screen, or a camera sees stripes.
             val dot = kotlin.math.floor(430f * k / (q.size + 8)) / k
             val from = (430f - dot * q.size) / 2f
@@ -181,12 +183,12 @@ private class SetupView(context: Context) : Layer(context) {
 
     private fun button(c: Canvas, which: Button, y: Float, label: String, note: String) {
         val lit = picked == which
-        c.drawRoundRect(96f, y, 1176f, y + 84f, 24f, 24f, if (lit) on else plate)
-        name.color = if (lit) Kit.INK else Kit.TEXT
-        quiet.color = if (lit) Kit.INK else Kit.MUTED
+        c.slab(96f, y, 1176f, y + 84f, 24f, 24f, if (lit) on else plate)
+        name.tone = if (lit) Kit.INK else Kit.TEXT
+        quiet.tone = if (lit) Kit.INK else Kit.MUTED
         c.drawText(label, 130f, y + 54f, name)
         c.drawText(note, 1142f - quiet.measureText(note), y + 53f, quiet)
-        name.color = Kit.TEXT
-        quiet.color = Kit.MUTED
+        name.tone = Kit.TEXT
+        quiet.tone = Kit.MUTED
     }
 }

@@ -102,7 +102,7 @@ class TvScreensTest {
     private val list get() = find(Chooser::class.java)
     private fun sent(): Intent? = shadowOf(a).nextStartedActivity
     /** Goes down the open list to [id] and presses OK. */
-    private fun choose(id: String) { repeat(8) { if (list.picked?.id == id) return key(ok); key(down) }; throw AssertionError("no $id in the list") }
+    private fun choose(id: String) { repeat(10) { if (list.picked?.id == id) return key(ok); key(down) }; throw AssertionError("no $id in the list") }
 
     /** Glass remembers what was last behind it, and that may have been another test's picture. */
     @Before fun clearGlass() = dev.sysmoon.harbour.ui.Glass.behind(null)

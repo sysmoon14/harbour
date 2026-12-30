@@ -65,7 +65,7 @@ class Curtain(context: Context) : Layer(context) {
 
     init { visibility = View.GONE }
 
-    override fun dress() { gold.color = Kit.gold; invalidate() }
+    override fun dress() { gold.tone = Kit.gold; invalidate() }
 
     /**
      * [pictures] are files there may be, the best first, unless there's one [ready]. Until that is known what's behind
@@ -123,20 +123,20 @@ class Curtain(context: Context) : Layer(context) {
         val t = there.step()
         drawn = true
         val b = picture
-        if (solid && t < 1f) c.drawColor(Kit.ink)
+        if (solid && t < 1f) c.drawColor(Kit.tone(Kit.ink))
         if (b != null) { smooth.alpha = (255 * a * t).toInt(); box.set(0f, 0f, 1920f, 1080f); c.drawBitmap(b, null, box, smooth) }
-        else if (t > 0f) { dim.color = Kit.ink; dim.alpha = (255 * a * t).toInt(); c.drawRect(0f, 0f, 1920f, 1080f, dim) }
+        else if (t > 0f) { dim.tone = Kit.ink; dim.alpha = (255 * a * t).toInt(); c.drawRect(0f, 0f, 1920f, 1080f, dim) }
         // Nothing needs dimming where there's nothing.
-        if (b != null || t < 1f) { dim.color = 0xFF04080F.toInt(); dim.alpha = (DIM * a * (if (solid && b != null) t else 1f)).toInt(); c.drawRect(0f, 0f, 1920f, 1080f, dim) }
+        if (b != null || t < 1f) { dim.tone = 0xFF04080F.toInt(); dim.alpha = (DIM * a * (if (solid && b != null) t else 1f)).toInt(); c.drawRect(0f, 0f, 1920f, 1080f, dim) }
         if (bare) return
         val all = if (a < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 730f, (255 * a).toInt()) else c.save()
-        val l = logo
+        val l = logo.takeUnless { Kit.skin.letters }
         if (l != null) {
             val by = minOf(760f / l.width, 200f / l.height, 1.15f)
             box.set(960f - l.width * by / 2, MIDDLE - l.height * by / 2, 960f + l.width * by / 2, MIDDLE + l.height * by / 2)
             smooth.alpha = 255
             c.drawBitmap(l, null, box, smooth)
-        } else if (!hold) c.drawText(Kit.cut(title, name, 1600f), 960f, MIDDLE + 34f, name)
+        } else if (!hold || Kit.skin.letters) c.drawText(Kit.cut(title, name, 1600f), 960f, MIDDLE + 34f, name)
         if (busy) going(c)
         if (line.isNotEmpty()) c.drawText(Kit.cut(line, quiet, 1400f), 960f, 712f, quiet)
         who?.let { badge.draw(c, it, face, !hold || it.picture.isEmpty()) }
@@ -145,10 +145,10 @@ class Curtain(context: Context) : Layer(context) {
 
     /** A line with a bit of gold going along it. */
     private fun going(c: Canvas) {
-        c.drawRoundRect(840f, 640f, 1080f, 645f, 2.5f, 2.5f, track)
+        c.slab(840f, 640f, 1080f, 645f, 2.5f, 2.5f, track)
         val at = AnimationUtils.currentAnimationTimeMillis() % LAP / LAP.toFloat()
         val x = 840f + 350f * at * at * (3f - 2f * at) - 110f
-        c.drawRoundRect(x.coerceAtLeast(840f), 640f, (x + 110f).coerceAtMost(1080f), 645f, 2.5f, 2.5f, gold)
+        c.slab(x.coerceAtLeast(840f), 640f, (x + 110f).coerceAtMost(1080f), 645f, 2.5f, 2.5f, gold)
         postInvalidateOnAnimation()
     }
 

@@ -31,10 +31,11 @@ import dev.sysmoon.harbour.core.Camera
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.link.Stills
+import dev.sysmoon.harbour.ui.Fitted
 import dev.sysmoon.harbour.ui.Kit
-import dev.sysmoon.harbour.ui.Prompts
 import dev.sysmoon.harbour.ui.Layer
 import dev.sysmoon.harbour.ui.OK
+import dev.sysmoon.harbour.ui.Prompts
 import dev.sysmoon.harbour.ui.direction
 
 /**
@@ -226,7 +227,7 @@ private class Words(context: Context) : Layer(context) {
     private val small = Kit.text(Kit.body, 26f, Kit.TEXT)
     private val dot = Kit.fill(Kit.TEXT)
     /** Along the bottom: cameras write their own date and time along the top. */
-    private val foot = Paint().apply { shader = LinearGradient(0f, 800f, 0f, 1080f, 0x0004080F, 0xD904080F.toInt(), Shader.TileMode.CLAMP) }
+    private val foot by Fitted { Paint().apply { shader = LinearGradient(0f, 800f, 0f, 1080f, Kit.tone(0x0004080F), Kit.tone(0xD904080F.toInt()), Shader.TileMode.CLAMP) } }
     private val fade = Runnable { animate().alpha(0f).setDuration(400) }
 
     fun show(names: List<String>, index: Int, live: Boolean) {

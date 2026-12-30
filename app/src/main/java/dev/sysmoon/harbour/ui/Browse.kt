@@ -63,8 +63,8 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     override fun dress() {
         art.dress()
         looks = art.looks(cards, emptyList(), emptyList())
-        hint.color = Kit.gold
-        gold.color = Kit.gold
+        hint.tone = Kit.gold
+        gold.tone = Kit.gold
         invalidate()
     }
 
@@ -230,14 +230,14 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     private val covers = HashMap<String, Cover>()
     private val name = Kit.text(Kit.strong, 25f, Kit.TEXT)
     private val what = Kit.text(Kit.body, 22f, Kit.MUTED)
-    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val ring = Kit.ring(5f)
 
     /** A record, or somebody who makes them: those are round. */
     private fun tune(c: Canvas, i: Int, x: Float, y: Float, lit: Float) {
         val card = cards[i]
         val r = if (Hub.music.tune(card)?.kind == "artist") TUNE / 2f else 16f
-        covers.getOrPut(card.id) { Cover(this) }.draw(c, card.art, x, y, TUNE, r)
-        if (lit > 0f) { ring.color = Kit.gold; ring.alpha = (255 * lit).toInt(); c.drawRoundRect(x - 3f, y - 3f, x + TUNE + 3f, y + TUNE + 3f, r + 3f, r + 3f, ring) }
+        covers.getOrPut(card.id) { Cover(this) }.draw(c, card.art, x, y, TUNE, r, lift = lit)
+        if (lit > 0f) { ring.tone = Kit.gold; ring.alpha = (255 * lit).toInt(); c.slab(x - 3f, y - 3f, x + TUNE + 3f, y + TUNE + 3f, r + 3f, r + 3f, ring) }
         c.drawText(Kit.cut(card.title, name, TUNE + 14f), x, y + TUNE + 40f, name)
         c.drawText(Kit.cut(card.meta.substringBefore(" \u00b7 "), what, TUNE + 14f), x, y + TUNE + 70f, what)
     }
@@ -247,14 +247,14 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
 
     private fun letters(c: Canvas) {
         val prompt = ear.orEmpty().ifEmpty { if (text.isNotEmpty()) "" else if (kind == Kind.ICONS) "Find an icon" else "Search" }
-        if (prompt.isNotEmpty()) { head.color = Kit.MUTED; c.drawText(prompt, 92f, 124f, head); head.color = Kit.TEXT }
+        if (prompt.isNotEmpty()) { head.tone = Kit.MUTED; c.drawText(prompt, 92f, 124f, head); head.tone = Kit.TEXT }
         else {
             // The end of what you typed is the part worth seeing.
             var shown = text
             while (shown.length > 1 && head.measureText(shown) > 560f) shown = shown.drop(1)
             c.drawText(shown, 92f, 124f, head)
             val x = 98f + head.measureText(shown)
-            c.drawRoundRect(x, 76f, x + 5f, 132f, 2f, 2f, gold)
+            c.slab(x, 76f, x + 5f, 132f, 2f, 2f, gold)
         }
         finder.keys.forEachIndexed { i, k ->
             val listening = ear != null && k == Finding.SPEAK
@@ -266,9 +266,9 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
             val x = 96f + col * KEY
             val y = TOP + row * TALL
             val w = across * KEY - 10f
-            if (listening) (4f + 12f * loud.step()).let { r -> gold.alpha = 90; c.drawRoundRect(x - r, y - r, x + w + r, y + TALL - 10f + r, 20f + r, 20f + r, gold); gold.alpha = 255 }
-            c.drawRoundRect(x, y, x + w, y + TALL - 10f, 20f, 20f, if (on) gold else plate)
-            letter.color = if (on) Kit.INK else Kit.TEXT
+            if (listening) (4f + 12f * loud.step()).let { r -> gold.alpha = 90; c.slab(x - r, y - r, x + w + r, y + TALL - 10f + r, 20f + r, 20f + r, gold); gold.alpha = 255 }
+            c.slab(x, y, x + w, y + TALL - 10f, 20f, 20f, if (on) gold else plate)
+            letter.tone = if (on) Kit.INK else Kit.TEXT
             icon.color = letter.color
             val mx = x + w / 2f
             val my = y + (TALL - 10f) / 2f

@@ -12,38 +12,38 @@ import dev.sysmoon.harbour.core.Card
 /** Where a channel goes on playing while something else has the rest of the screen, and what is drawn round it. */
 class Nook(val at: RectF) {
     /** The same, with its corners taken off. */
-    val path = Path().apply { addRoundRect(at, R, R, Path.Direction.CW) }
+    val path by Fitted { Path().apply { addSlab(at, R) } }
     /** Those corners, for something that can only leave a square hole. */
-    val corners = Path().apply { fillType = Path.FillType.EVEN_ODD; addRect(at, Path.Direction.CW); addRoundRect(at, R, R, Path.Direction.CW) }
+    val corners by Fitted { Path().apply { fillType = Path.FillType.EVEN_ODD; addRect(at, Path.Direction.CW); addSlab(at, R) } }
     private val edge = Kit.stroke(0x47FFFFFF, 1.5f)
     private val dark = Kit.fill(0xE608101D.toInt())
     private val shut = Kit.fill(0xFF08101D.toInt())
     private val now = Kit.fill(Kit.LIVE)
     private val track = Kit.fill(0x42FFFFFF)
     private val words = Kit.text(Kit.strong, 24f, Kit.TEXT)
-    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val ring = Kit.ring(5f)
 
     /** [through] is how much of its programme has gone, or less than nought. */
     fun draw(c: Canvas, name: String, through: Float, picture: Boolean, lit: Float = 0f) {
-        if (!picture) c.drawRoundRect(at, R, R, shut)
+        if (!picture) c.slab(at, R, R, shut)
         c.save()
         val bar = through >= 0f
         c.clipRect(at.left, at.bottom - if (bar) 66f else 58f, at.right, at.bottom)
-        c.drawRoundRect(at, R, R, dark)
+        c.slab(at, R, R, dark)
         c.restore()
         // In from the edge, which is round at its ends.
         if (bar) {
             val l = at.left + 16f
             val w = at.width() - 32f
-            c.drawRoundRect(l, at.bottom - 18f, l + w, at.bottom - 12f, 3f, 3f, track)
-            c.drawRoundRect(l, at.bottom - 18f, l + maxOf(6f, w * through), at.bottom - 12f, 3f, 3f, now)
+            c.slab(l, at.bottom - 18f, l + w, at.bottom - 12f, 3f, 3f, track)
+            c.slab(l, at.bottom - 18f, l + maxOf(6f, w * through), at.bottom - 12f, 3f, 3f, now)
         }
         c.drawText(Kit.cut(name, words, at.width() - 32f), at.left + 16f, at.bottom - if (bar) 31f else 21f, words)
-        c.drawRoundRect(at, R, R, edge)
+        c.slab(at, R, R, edge)
         if (lit <= 0f) return
-        ring.color = Kit.gold
+        ring.tone = Kit.gold
         ring.alpha = (255 * lit).toInt()
-        c.drawRoundRect(at.left - 4f, at.top - 4f, at.right + 4f, at.bottom + 4f, R + 4f, R + 4f, ring)
+        c.slab(at.left - 4f, at.top - 4f, at.right + 4f, at.bottom + 4f, R + 4f, R + 4f, ring)
     }
 
     companion object {
@@ -96,7 +96,7 @@ class Corner(context: Context) : Layer(context) {
         animate().alpha(0f).setStartDelay(0).setDuration(100).withEndAction { if (!up) visibility = View.INVISIBLE }
     }
 
-    override fun dress() { soft.color = Kit.gold; invalidate() }
+    override fun dress() { soft.tone = Kit.gold; invalidate() }
 
     override fun paint(c: Canvas) {
         val h = heat.step()
@@ -107,9 +107,9 @@ class Corner(context: Context) : Layer(context) {
 
     /** On something dark, as there could be anything behind it. */
     private fun say(c: Canvas, what: String, seen: Float) {
-        plate.color = 0xFF08101D.toInt()
+        plate.tone = 0xFF08101D.toInt()
         plate.alpha = (0xD9 * seen).toInt()
-        c.drawRoundRect(1344f, 432f, 1344f + Prompts.width(what, soft) + 32f, 476f, 22f, 22f, plate)
+        c.slab(1344f, 432f, 1344f + Prompts.width(what, soft) + 32f, 476f, 22f, 22f, plate)
         soft.alpha = (255 * seen).toInt()
         Prompts.draw(c, what, 1360f, 463f, soft)
     }
@@ -119,7 +119,7 @@ class Corner(context: Context) : Layer(context) {
 class Veil(context: Context) : Layer(context) {
     var gap: Nook? = null
         set(v) { if (field !== v) { field = v; invalidate() } }
-    override fun paint(c: Canvas) { gap?.let { c.clipOutPath(it.path) }; c.drawColor(0xFF020409.toInt()) }
+    override fun paint(c: Canvas) { gap?.let { c.clipOutPath(it.path) }; c.drawColor(Kit.tone(0xFF020409.toInt())) }
 }
 
 /** The other channels, along the foot of the one that's on. */
@@ -174,7 +174,7 @@ class Others(context: Context, pictures: Pictures) : android.widget.FrameLayout(
         animate().alpha(0f).setDuration(160).withEndAction { if (!open) visibility = View.INVISIBLE }
     }
 
-    fun dress() = rail.dress()
+    fun dress() { rail.dress(); shade.invalidate() }
 
     private companion object { const val STAYS_MS = 8_000L }
 }

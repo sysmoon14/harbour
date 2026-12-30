@@ -1,5 +1,16 @@
 # Changes
 
+## 0.26.0: Skins
+
+**Skin**, in the settings, changes how all of Harbour looks. Left and right go through them, and each is on at once.
+
+- **Harbour** is the one you know, and nothing about it has changed.
+- **Picture house** is an old cinema: red velvet, brass, and light bulbs round whatever you're on.
+- **Sea chart** is ink on paper. It's the only light one, for a bright room.
+- **Night watch** is black and dim red, for a dark one. Every picture is turned down but the one you're on.
+- **Teletext** is seven colours on black, with nothing round. Pictures behind the menus are made of blocks.
+- Each TV has its own, and it goes along when you set up another TV from this one. A child's profile keeps its own look.
+
 ## 0.25.0: Two Spotify accounts, album pages, and a queue you can change
 
 **Skipping**

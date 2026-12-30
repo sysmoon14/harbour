@@ -14,10 +14,14 @@ import dev.sysmoon.harbour.core.Actor
 import dev.sysmoon.harbour.core.Fame
 import dev.sysmoon.harbour.core.Role
 import dev.sysmoon.harbour.core.railStart
+import dev.sysmoon.harbour.ui.Fitted
 import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Icons
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Layer
+import dev.sysmoon.harbour.ui.fade
+import dev.sysmoon.harbour.ui.slab
+import dev.sysmoon.harbour.ui.tone
 import kotlin.math.abs
 
 /** Who's in the film, along the bottom as its chapters are, and what one of them is known for, or what else there is here with them in it. */
@@ -144,8 +148,8 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     private val said = Kit.text(Kit.body, 28f, Kit.MUTED)
     private val small = Kit.text(Kit.strong, 25f, Kit.TEXT)
     private val initials = Kit.text(Kit.display, 64f, 0x80FFFFFF.toInt()).apply { textAlign = Paint.Align.CENTER }
-    private val foot = footing()
-    private val under = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, films.h - 160f, 0f, films.h, 0x0004080F, 0xE004080F.toInt(), Shader.TileMode.CLAMP) }
+    private val foot by Fitted { footing() }
+    private val under by Fitted { Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = fade(films.h - 160f, films.h, 0xE0) } }
     private val blank = Kit.fill(0xFF1B2F4A.toInt())
     private val gold = Kit.fill(Kit.gold)
     private val tick = Kit.stroke(Kit.ink, 2.6f)
@@ -158,16 +162,16 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     /** The edges of the ones behind, where there's more than one. */
     private val behind = listOf(24f to Kit.fill(0xFF33497A.toInt()), 12f to Kit.fill(0xFF5470AB.toInt()))
     private val brim = Kit.stroke(0x47FFFFFF, 2f)
-    private val ring = Kit.stroke(Kit.gold, 6f)
+    private val ring = Kit.ring(6f, Kit.gold)
     /** A child's have a chunky white frame, as on their home screen. */
     private val frame = Kit.stroke(Kit.TEXT, 7f)
     private var round = R
 
     override fun dress() {
-        ring.color = Kit.gold
-        gold.color = Kit.gold
-        tick.color = Kit.ink
-        ring.strokeWidth = if (Kit.young) 9f else 6f
+        ring.tone = Kit.gold
+        gold.tone = Kit.gold
+        tick.tone = Kit.ink
+        ring.strokeWidth = Kit.thick(if (Kit.young) 9f else 6f)
         round = if (Kit.young) 34f else R
         invalidate()
     }
@@ -397,18 +401,18 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     }
 
     /** The picture at [url] in its place, coming in gently the first time. */
-    private fun still(c: Canvas, l: Line, i: Int, url: String, bright: Float = 1f): Boolean {
+    private fun still(c: Canvas, l: Line, i: Int, url: String, lift: Float, bright: Float = 1f): Boolean {
         val b = if (i < l.count && url.isNotEmpty()) picture(url) else null
         if (i < l.count) { if (b == null) l.since[i] = 0L else if (l.since[i] == 0L) l.since[i] = SystemClock.uptimeMillis() }
         val seen = if (b == null) 0f else ((SystemClock.uptimeMillis() - l.since[i]) / 140f).coerceIn(0f, 1f)
-        if (seen * bright < 1f) c.drawRoundRect(0f, 0f, l.w, l.h, round, round, blank)
-        if (b != null) { l.stills[i].draw(c, b, l.w, l.h, round, seen * bright); if (seen < 1f) postInvalidateOnAnimation() }
+        if (seen * bright < 1f) c.slab(0f, 0f, l.w, l.h, round, round, blank)
+        if (b != null) { l.stills[i].draw(c, b, l.w, l.h, round, seen * bright, lift); if (seen < 1f) postInvalidateOnAnimation() }
         return b != null
     }
 
     private fun edge(c: Canvas, l: Line, lift: Float) {
-        if (Kit.young) c.drawRoundRect(3f, 3f, l.w - 3f, l.h - 3f, round - 3f, round - 3f, frame)
-        if (lift > 0f) { ring.alpha = (255 * lift).toInt(); c.drawRoundRect(-3f, -3f, l.w + 3f, l.h + 3f, round + 3f, round + 3f, ring) }
+        if (Kit.young) c.slab(3f, 3f, l.w - 3f, l.h - 3f, round - 3f, round - 3f, frame)
+        if (lift > 0f) { ring.alpha = (255 * lift).toInt(); c.slab(-3f, -3f, l.w + 3f, l.h + 3f, round + 3f, round + 3f, ring) }
     }
 
     private fun face(c: Canvas, i: Int, lift: Float) {
@@ -417,7 +421,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         if (beside && f != null && f == pressed && turn.value > 0f) return
         // Whoever isn't in the scene stands back a little, until they're looked at.
         val bright = if (near.isEmpty() || f == null || f.id in near) 1f else ASIDE + (1f - ASIDE) * maxOf(lift, 1f - people.settle.value)
-        if (!still(c, people, i, f?.picture.orEmpty(), bright) && f != null && (f.picture.isEmpty() || missing(f.picture))) letters(c, f, people.h)
+        if (!still(c, people, i, f?.picture.orEmpty(), lift, bright) && f != null && (f.picture.isEmpty() || missing(f.picture))) letters(c, f, people.h)
         edge(c, people, lift)
         if (f != null) names(c, f, people.h)
     }
@@ -433,9 +437,9 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
 
     private fun film(c: Canvas, i: Int, lift: Float) {
         val o = others?.getOrNull(i)
-        still(c, films, i, o?.art.orEmpty())
+        still(c, films, i, o?.art.orEmpty(), lift)
         if (o != null) {
-            c.drawRoundRect(0f, 0f, films.w, films.h, round, round, under)
+            c.slab(0f, 0f, films.w, films.h, round, round, under)
             val side = if (Kit.young) 30f else 24f
             val low = films.h - if (Kit.young) 34f else 30f
             val year = year(o)
@@ -454,7 +458,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         c.save()
         c.translate(from + (96f - from) * t, people.y + (HIGH - people.y) * t)
         val b = if (f.picture.isEmpty()) null else picture(f.picture)
-        if (b != null) portrait.draw(c, b, people.w, tall, round) else { c.drawRoundRect(0f, 0f, people.w, tall, round, round, blank); if (f.picture.isEmpty() || missing(f.picture)) letters(c, f, tall) }
+        if (b != null) portrait.draw(c, b, people.w, tall, round) else { c.slab(0f, 0f, people.w, tall, round, round, blank); if (f.picture.isEmpty() || missing(f.picture)) letters(c, f, tall) }
         names(c, f, tall)
         c.restore()
         val all = c.saveLayerAlpha(0f, 480f, 1920f, 1080f, (255 * t).toInt())
@@ -494,8 +498,8 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
     }
 
     private fun poster(c: Canvas, l: Line, i: Int, r: Role?, of: String, lift: Float) {
-        if (r != null && r.all.isNotEmpty()) for ((d, p) in behind) { c.drawRoundRect(d, -d, l.w - d, 40f, 16f, 16f, p); c.drawRoundRect(d + 1f, 1f - d, l.w - d - 1f, 40f, 15f, 15f, brim) }
-        val there = still(c, l, i, r?.poster.orEmpty())
+        if (r != null && r.all.isNotEmpty()) for ((d, p) in behind) { c.slab(d, -d, l.w - d, 40f, 16f, 16f, p); c.slab(d + 1f, 1f - d, l.w - d - 1f, 40f, 15f, 15f, brim) }
+        val there = still(c, l, i, r?.poster.orEmpty(), lift)
         if (r == null) return
         if (!there && (r.poster.isEmpty() || missing(r.poster))) Kit.wrap(r.title, called, l.w - 32f, 5).let { t -> t.forEachIndexed { n, s -> c.drawText(s, 16f, l.h / 2f + 8f + (n - (t.size - 1) / 2f) * 32f, called) } }
         // They've seen it, or it's here to be seen.
@@ -529,7 +533,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         private const val REST = "Rest of the cast"
 
         /** What's under a row along the bottom, so it can be read over any film. */
-        fun footing() = Paint().apply { shader = LinearGradient(0f, 480f, 0f, 1080f, intArrayOf(0x0004080F, 0xA604080F.toInt(), 0xE604080F.toInt()), floatArrayOf(0f, .36f, 1f), Shader.TileMode.CLAMP) }
+        fun footing() = Paint().apply { shader = LinearGradient(0f, 480f, 0f, 1080f, intArrayOf(Kit.tone(0x0004080F), Kit.tone(0xA604080F.toInt()), Kit.tone(0xE604080F.toInt())), floatArrayOf(0f, .36f, 1f), Shader.TileMode.CLAMP) }
 
         /** At the right of a row's name: which button leads somewhere from here, and where. */
         fun way(c: Canvas, way: String, where: String, words: Paint, arrow: Paint, top: Float = TOP) {

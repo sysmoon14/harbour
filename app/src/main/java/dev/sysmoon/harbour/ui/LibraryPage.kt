@@ -42,11 +42,11 @@ class Posters(private val view: View, private val pictures: Pictures) {
     private val plate = Paint(Paint.ANTI_ALIAS_FLAG)
     private val blank = Kit.fill(0x14FFFFFF)
     private val name = Kit.text(Kit.display, 27f, Kit.TEXT)
-    private val foot = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, H * .7f, 0f, H, 0x0004080F, 0xB304080F.toInt(), Shader.TileMode.CLAMP) }
+    private val foot by Fitted { Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, H * .7f, 0f, H, Kit.tone(0x0004080F), Kit.tone(0xB304080F.toInt()), Shader.TileMode.CLAMP) } }
     private val track = Kit.fill(0x66FFFFFF)
     private val away = Kit.fill(0x9E060B14.toInt())
     private val bar = Kit.fill(Kit.GOLD)
-    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val ring = Kit.ring(5f)
     private val white = Kit.stroke(0xEBF3F6FA.toInt(), 4f)
     private val dark = Paint(Paint.ANTI_ALIAS_FLAG)
     private val disc = Kit.fill(0xFF0F1B2D.toInt())
@@ -65,15 +65,15 @@ class Posters(private val view: View, private val pictures: Pictures) {
         if (lift > 0f) {
             val s = 1f + .06f * lift
             c.scale(s, s, W / 2f, H / 2f)
-            dark.color = 0x8C04080F.toInt()
+            dark.tone = 0x8C04080F.toInt()
             dark.setShadowLayer(26f, 0f, 14f, ((0xB0 * lift).toInt() shl 24) or 0x04080F)
-            c.drawRoundRect(box, R, R, dark)
+            c.slab(box, R, R, dark)
         }
-        if (card == null) c.drawRoundRect(box, R, R, blank) else titled(c, card)
+        if (card == null) c.slab(box, R, R, blank) else titled(c, card, lift)
         if (lift > 0f) {
             ring.alpha = (255 * lift).toInt()
-            c.drawRoundRect(-2f, -2f, W + 2f, H + 2f, R + 2f, R + 2f, ring)
-        } else if (aimed) c.drawRoundRect(-2f, -2f, W + 2f, H + 2f, R + 2f, R + 2f, white)
+            c.slab(-2f, -2f, W + 2f, H + 2f, R + 2f, R + 2f, ring)
+        } else if (aimed) c.slab(-2f, -2f, W + 2f, H + 2f, R + 2f, R + 2f, white)
         // Hanging over the corner, where a poster has nothing written. On it, it covered names. The highlight goes behind it.
         if (card?.silo?.seen == true) {
             val (cx, cy) = W + 11f - 20f to 9f
@@ -84,7 +84,7 @@ class Posters(private val view: View, private val pictures: Pictures) {
         c.restore()
     }
 
-    private fun titled(c: Canvas, card: Card) {
+    private fun titled(c: Canvas, card: Card, lift: Float) {
         val face = faces.getOrPut(card.id) { Face() }
         if (face.bitmap == null && card.tall.isNotEmpty()) {
             val b = pictures.poster(card.tall) { view.invalidate() }
@@ -100,18 +100,18 @@ class Posters(private val view: View, private val pictures: Pictures) {
         val seen = if (face.bitmap == null) 0f else ((System.nanoTime() / 1_000_000 - face.bornAt) / 160f).coerceIn(0f, 1f)
         if (seen > 0f && seen < 1f) view.postInvalidateOnAnimation()
         if (seen < 1f) {
-            plate.color = card.colour
-            c.drawRoundRect(box, R, R, plate)
+            plate.color = Kit.skin.plate(card.colour)
+            c.slab(box, R, R, plate)
             (face.name ?: Kit.wrap(card.title, name, W - 36f, 6).also { face.name = it }).forEachIndexed { i, s -> c.drawText(s, 18f, 48f + i * 34f, name) }
         }
-        if (seen > 0f) { face.paint.alpha = (255 * seen).toInt(); c.drawRoundRect(box, R, R, face.paint) }
+        if (seen > 0f) { Kit.skin.lit(face.paint, seen, lift) { c.slab(box, R, R, it) } }
         if (card.progress >= 0f) {
-            c.drawRoundRect(box, R, R, foot)
-            c.drawRoundRect(14f, H - 20f, W - 14f, H - 13f, 3.5f, 3.5f, track)
-            c.drawRoundRect(14f, H - 20f, 14f + maxOf(7f, (W - 28f) * card.progress), H - 13f, 3.5f, 3.5f, bar)
+            c.slab(box, R, R, foot)
+            c.slab(14f, H - 20f, W - 14f, H - 13f, 3.5f, 3.5f, track)
+            c.slab(14f, H - 20f, 14f + maxOf(7f, (W - 28f) * card.progress), H - 13f, 3.5f, 3.5f, bar)
         }
         // It's there to be read about, but not to be played now.
-        if (card.kind == CardKind.GAME && (card.target.isEmpty() || card.now.isNotEmpty() && !GameCards.on(card))) c.drawRoundRect(box, R, R, away)
+        if (card.kind == CardKind.GAME && (card.target.isEmpty() || card.now.isNotEmpty() && !GameCards.on(card))) c.slab(box, R, R, away)
         if (card.kind == CardKind.GAME && card.now.isNotEmpty()) days.draw(c, card.now, 0f, H - 58f, from = 12f)
         card.leaves?.let { if (!it.kept) days.draw(c, it.pill, 0f, H - if (card.progress >= 0f) 80f else 58f, from = 12f) }
     }
@@ -162,7 +162,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     private val letter = Kit.text(Kit.strong, 24f, Kit.TEXT).apply { textAlign = Paint.Align.CENTER }
     private val body = Kit.fill(0)
     private val edge = Kit.stroke(0x2EFFFFFF, 1.5f)
-    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val ring = Kit.ring(5f)
     private val gold = Kit.fill(Kit.GOLD)
     private val under = Kit.fill(Kit.TEXT)
     private val icon = Kit.stroke(Kit.TEXT, 2.4f)
@@ -330,19 +330,19 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     private fun headings(c: Canvas, a: Aisle) = heads().forEachIndexed { i, (l, r) ->
         val here = i == a.source.wing?.ordinal
         val on = here && a.spot.part == Part.HEAD
-        if (on) c.drawRoundRect(l, 66f, r, 142f, 20f, 20f, gold) else if (here) c.drawRoundRect(l + 20f, 137f, r - 20f, 142f, 2.5f, 2.5f, under)
-        heading.color = if (on) Kit.INK else if (here) Kit.TEXT else Kit.MUTED
+        if (on) c.slab(l, 66f, r, 142f, 20f, 20f, gold) else if (here) c.slab(l + 20f, 137f, r - 20f, 142f, 2.5f, 2.5f, under)
+        heading.tone = if (on) Kit.INK else if (here) Kit.TEXT else Kit.MUTED
         c.drawText(Wing.entries[i].title, l + 20f, 122f, heading)
     }
 
     /** Something to press: [lit] while it's in force, with a ring round it when it's highlighted. */
     private fun button(c: Canvas, words: String, l: Float, t: Float, r: Float, b: Float, radius: Float, lit: Boolean, on: Boolean, sign: String = "", before: Boolean = false, p: Paint = word) {
-        body.color = if (lit) Kit.LIT else 0x1AFFFFFF
-        c.drawRoundRect(l, t, r, b, radius, radius, body)
-        if (!lit) c.drawRoundRect(l + .75f, t + .75f, r - .75f, b - .75f, radius, radius, edge)
-        if (on) c.drawRoundRect(l - 2f, t - 2f, r + 2f, b + 2f, radius + 2f, radius + 2f, ring)
+        body.tone = if (lit) Kit.LIT else 0x1AFFFFFF
+        c.slab(l, t, r, b, radius, radius, body)
+        if (!lit) c.slab(l + .75f, t + .75f, r - .75f, b - .75f, radius, radius, edge)
+        if (on) c.slab(l - 2f, t - 2f, r + 2f, b + 2f, radius + 2f, radius + 2f, ring)
         val y = (t + b) / 2f
-        p.color = if (lit) Kit.LIT_TEXT else Kit.TEXT
+        p.tone = if (lit) Kit.LIT_TEXT else Kit.TEXT
         icon.color = p.color
         c.drawText(words, l + if (before) 54f else 26f, y + p.textSize * .36f, p)
         if (sign.isNotEmpty()) Icons.draw(c, sign, if (before) l + 22f else r - 44f, y - 11f, 22f, icon)
@@ -359,7 +359,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
             s.part == Part.LETTER -> "[OK] Go   [Up][Down] Letter"
             else -> ""
         }
-        hint.color = Kit.gold
+        hint.tone = Kit.gold
         Prompts.draw(c, does, 1824f, y, hint)
         val room = 1824f - Prompts.width(does, hint) - 40f
         val big = if (card != null) Kit.cut(card.title, title, minOf(900f, room - 96f)) else if (s.part == Part.LETTER) a.strip[s.at].name else ""
@@ -386,8 +386,8 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         c.clipRect(0f, top - 26f, 1920f, 1080f)
         if (a.total < 0) for (i in 0 until a.source.across * 3) {
             val x = 96f + i % a.source.across * (1728f + 24f) / a.source.across
-            body.color = 0x0FFFFFFF
-            (top + i / a.source.across * a.tall).let { y -> c.drawRoundRect(x, y, x + if (a.wide) CardArt.W else Posters.W, y + a.high, 16f, 16f, body) }
+            body.tone = 0x0FFFFFFF
+            (top + i / a.source.across * a.tall).let { y -> c.slab(x, y, x + if (a.wide) CardArt.W else Posters.W, y + a.high, 16f, 16f, body) }
         } else {
             val aimed = if (a.spot.part == Part.LETTER) a.strip[a.spot.at].at else -1
             val first = if (a.wide) 0 else maxOf(0, floor((down - 60f) / a.tall).toInt()) * a.source.across
@@ -423,9 +423,9 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         val lines = a.lines.coerceIn(1, LINES)
         val foot = PANEL + 24f + lines * 58f + (lines - 1) * 10f
         val layer = if (inside < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * inside).toInt()) else c.save()
-        body.color = 0x660A1322
-        c.drawRoundRect(96f, PANEL, 1824f, foot + 98f, 36f, 36f, body)
-        c.drawRoundRect(96.75f, PANEL + .75f, 1823.25f, foot + 97.25f, 36f, 36f, edge)
+        body.tone = 0x660A1322
+        c.slab(96f, PANEL, 1824f, foot + 98f, 36f, 36f, body)
+        c.slab(96.75f, PANEL + .75f, 1823.25f, foot + 97.25f, 36f, 36f, edge)
         val all = a.options
         if (all.isNullOrEmpty()) Prompts.draw(c, if (a.lost) "Silo didn\u2019t answer   [OK] Try again" else if (all == null) "One moment" else "Nothing to choose from", 120f, PANEL + 62f, meta)
         else {
@@ -444,7 +444,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         var x = 120f
         if (a.joins) joins().forEachIndexed { i, (l, r) -> button(c, JOINS[i], l, y, r, y + 52f, 26f, a.sift.every == (i == 1), a.spot == Spot(Part.JOIN, i)); x = r + 24f }
         c.drawText((if (by == Sieve.SORT) "Sort by" else "Choose as many as you like") + if (a.lines > LINES && line + LINES < a.lines) " \u00b7 More below" else "", x, y + 35f, meta)
-        hint.color = Kit.gold
+        hint.tone = Kit.gold
         Prompts.draw(c, "[Back] Done", 1800f, y + 35f, hint)
         c.restoreToCount(layer)
     }
@@ -457,8 +457,8 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         a.strip.forEachIndexed { i, l ->
             val y = top + i * (high + 2f)
             val on = a.spot == Spot(Part.LETTER, i)
-            if (on) c.drawRoundRect(STRIP - 24f, y, STRIP + 24f, y + high, 12f, 12f, gold)
-            letter.color = if (on) Kit.INK else if (i == here) Kit.TEXT else Kit.MUTED
+            if (on) c.slab(STRIP - 24f, y, STRIP + 24f, y + high, 12f, 12f, gold)
+            letter.tone = if (on) Kit.INK else if (i == here) Kit.TEXT else Kit.MUTED
             c.drawText(l.name, STRIP, y + high / 2f + letter.textSize * .36f, letter)
         }
     }

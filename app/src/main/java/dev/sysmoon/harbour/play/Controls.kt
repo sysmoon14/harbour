@@ -17,13 +17,17 @@ import dev.sysmoon.harbour.core.Skip
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.ui.Badges
 import dev.sysmoon.harbour.ui.Choice
+import dev.sysmoon.harbour.ui.Fitted
 import dev.sysmoon.harbour.ui.Glass
 import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Icons
 import dev.sysmoon.harbour.ui.Kit
-import dev.sysmoon.harbour.ui.Prompts
 import dev.sysmoon.harbour.ui.Layer
+import dev.sysmoon.harbour.ui.Prompts
 import dev.sysmoon.harbour.ui.Whose
+import dev.sysmoon.harbour.ui.fade
+import dev.sysmoon.harbour.ui.slab
+import dev.sysmoon.harbour.ui.tone
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -127,7 +131,7 @@ class Controls(context: Context) : Layer(context) {
     private val small = Kit.text(Kit.strong, 24f, Kit.GOLD)
     private val name = Kit.text(Kit.strong, 30f, Kit.TEXT)
     private val hour = Kit.text(Kit.strong, 30f, Kit.TEXT).apply { fontFeatureSettings = "tnum" }
-    private val foot = Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, 0x0004080F, 0xE604080F.toInt(), Shader.TileMode.CLAMP) }
+    private val foot by Fitted { Paint().apply { shader = fade(620f, 1080f, 0xE6) } }
     private val track = Kit.fill(0x3DFFFFFF)
     private val loaded = Kit.fill(0x52FFFFFF)
     private val gone = Kit.fill(Kit.gold)
@@ -152,7 +156,7 @@ class Controls(context: Context) : Layer(context) {
     private val coming = Still()
     private val box = RectF()
 
-    override fun dress() { for (p in listOf(gone, small, rim, arrow, left)) p.color = Kit.gold; called = emptyList(); badge.changed(); invalidate() }
+    override fun dress() { for (p in listOf(gone, small, rim, arrow, left)) p.tone = Kit.gold; called = emptyList(); badge.changed(); invalidate() }
 
     fun at(place: Double, length: Double, buffered: Double) {
         // The screen only changes when the words or the bar would.
@@ -239,13 +243,13 @@ class Controls(context: Context) : Layer(context) {
         val strip = target?.let(::strip)
         if (strip == null) named(c) else film(c, strip)
         fun x(s: Double) = 96f + 1728f * (if (length > 0) (s / length).coerceIn(0.0, 1.0).toFloat() else 0f)
-        c.drawRoundRect(96f, BAR, 1824f, BAR + 8f, 4f, 4f, track)
-        if (buffered > place) c.drawRoundRect(96f, BAR, x(buffered), BAR + 8f, 4f, 4f, loaded)
-        c.drawRoundRect(96f, BAR, x(to), BAR + 8f, 4f, 4f, gone)
+        c.slab(96f, BAR, 1824f, BAR + 8f, 4f, 4f, track)
+        if (buffered > place) c.slab(96f, BAR, x(buffered), BAR + 8f, 4f, 4f, loaded)
+        c.slab(96f, BAR, x(to), BAR + 8f, 4f, 4f, gone)
         // Gaps where its chapters begin, but not so many that there's more gap than bar.
         if (parts.size in 2..40) for (i in 1 until parts.size) x(parts[i].start).let { c.drawRect(it - 1.5f, BAR - 1f, it + 1.5f, BAR + 9f, notch) }
         c.drawCircle(x(to), BAR + 4f, if (target != null) 17f else 12f, knob)
-        if (!playing) { c.drawRoundRect(97f, 996f, 106f, 1026f, 2f, 2f, icon); c.drawRoundRect(114f, 996f, 123f, 1026f, 2f, 2f, icon) }
+        if (!playing) { c.slab(97f, 996f, 106f, 1026f, 2f, 2f, icon); c.slab(114f, 996f, 123f, 1026f, 2f, 2f, icon) }
         else c.drawPath(play, icon)
         clock.textAlign = Paint.Align.LEFT
         c.drawText(Skip.clock(to), 142f, LOW, clock)
@@ -269,26 +273,26 @@ class Controls(context: Context) : Layer(context) {
         val all = listOf("up" to above, "down" to below).filter { it.second.isNotEmpty() }
         val wide = all.map { small.measureText(it.second) + 78f }
         var x = 960f - (wide.sum() + 20f * (all.size - 1)) / 2f
-        small.color = Kit.TEXT
+        small.tone = Kit.TEXT
         all.forEachIndexed { i, (way, what) ->
             Glass.pane(c, x, 984f, x + wide[i], 1040f, 28f, lone = true)
             Icons.draw(c, way, x + 16f, 998f, 28f, arrow)
             c.drawText(what, x + 54f, 1020.500f, small)
             x += wide[i] + 20f
         }
-        small.color = Kit.gold
+        small.tone = Kit.gold
     }
 
     /** What's on: its own lettering, or its name if it has none. */
     private fun named(c: Canvas) {
         val foot = if (line.isEmpty()) 890f else 840f
-        val l = logo
+        val l = logo.takeUnless { Kit.skin.letters }
         if (l != null) {
             val s = minOf(1f, 600f / l.width, 150f / l.height)
             val under = foot
             box.set(96f, under - l.height * s, 96f + l.width * s, under)
             c.drawBitmap(l, null, box, smooth)
-        } else if (!hold) c.drawText(Kit.cut(title, head, 1500f), 94f, foot, head)
+        } else if (!hold || Kit.skin.letters) c.drawText(Kit.cut(title, head, 1500f), 94f, foot, head)
         if (line.isEmpty()) return badges.draw(c, quality, 96f, 890f)
         val said = Kit.cut(line, quiet, 1500f - badges.width(quality))
         c.drawText(said, 96f, 890f, quiet)
@@ -318,12 +322,12 @@ class Controls(context: Context) : Layer(context) {
             c.save()
             c.translate(960f + (if (off < 0) -1f else 1f) * (near * 388f + maxOf(far - 1f, 0f) * 320f) - WIDE * s / 2f, 905f - h * s)
             c.scale(s, s)
-            if (b != null) stills[i].draw(c, b, WIDE, h, 16f) else c.drawRoundRect(0f, 0f, WIDE, h, 16f, 16f, blank)
+            if (b != null) stills[i].draw(c, b, WIDE, h, 16f) else c.slab(0f, 0f, WIDE, h, 16f, 16f, blank)
             shadow.alpha = (255 * (if (far <= 1f) .3f * far else .3f + .3f * (far - 1f))).toInt().coerceAtMost(255)
-            c.drawRoundRect(0f, 0f, WIDE, h, 16f, 16f, shadow)
+            c.slab(0f, 0f, WIDE, h, 16f, 16f, shadow)
             c.restore()
         }
-        c.drawRoundRect(960f - WIDE / 2f - 2f, 903f - WIDE * shape, 960f + WIDE / 2f + 2f, 907f, 18f, 18f, rim)
+        c.slab(960f - WIDE / 2f - 2f, 903f - WIDE * shape, 960f + WIDE / 2f + 2f, 907f, 18f, 18f, rim)
     }
 
     /** The film dims a little behind a mark in the middle, to be seen from anywhere in the room. */
@@ -336,7 +340,7 @@ class Controls(context: Context) : Layer(context) {
         around.alpha = (0x80 * h).toInt()
         c.drawCircle(960f, MIDDLE, r - 1.5f, around)
         bars.alpha = (255 * h).toInt()
-        for (x in floatArrayOf(932f, 970f)) c.drawRoundRect(x, MIDDLE - 32f, x + 18f, MIDDLE + 32f, 3f, 3f, bars)
+        for (x in floatArrayOf(932f, 970f)) c.slab(x, MIDDLE - 32f, x + 18f, MIDDLE + 32f, 3f, 3f, bars)
     }
 
     /** Where the film has got to by now, between one word of it and the next. */
@@ -377,7 +381,7 @@ class Controls(context: Context) : Layer(context) {
         c.save()
         c.translate(1080f, 16f)
         val b = ahead()
-        if (b == null) c.drawRoundRect(0f, 0f, 370f, 208f, 18f, 18f, blank) else { coming.draw(c, b, 370f, 208f, 18f); shadow.alpha = 72; c.drawRoundRect(0f, 0f, 370f, 208f, 18f, 18f, shadow) }
+        if (b == null) c.slab(0f, 0f, 370f, 208f, 18f, 18f, blank) else { coming.draw(c, b, 370f, 208f, 18f); shadow.alpha = 72; c.slab(0f, 0f, 370f, 208f, 18f, 18f, shadow) }
         shadow.alpha = 158
         c.drawCircle(185f, 104f, if (nextIn >= 0) 42f else 48f, shadow)
         if (nextIn >= 0) ring(c, 185f, 104f, 48.500f, ((length - reached()) / (length - offeredAt).coerceAtLeast(1.0)).toFloat())
@@ -458,7 +462,7 @@ class Panel(context: Context) : Layer(context) {
     private val tick = Kit.stroke(Kit.TEXT, 4.5f)
     private val icon = Kit.stroke(Kit.TEXT, 2.2f)
 
-    override fun dress() { gold.color = Kit.gold; key.color = Kit.gold; invalidate() }
+    override fun dress() { gold.tone = Kit.gold; key.tone = Kit.gold; invalidate() }
 
     /** It can say something before asking: a [lead], and then what it's [about]. There may be nothing to choose. */
     fun show(kind: String, title: String, choices: List<Choice>, from: Int = 0, lead: String = "", about: String = "") {
@@ -507,7 +511,7 @@ class Panel(context: Context) : Layer(context) {
         c.clipRect(0f, if (first) 0f else start - 16f, W, tall - 4f)
         val y0 = start - top.step() * row
         val s = spot.step()
-        if (choices.isNotEmpty()) c.drawRoundRect(22f, y0 + s * row, W - 22f, y0 + s * row + row - 10f, 22f, 22f, gold)
+        if (choices.isNotEmpty()) c.slab(22f, y0 + s * row, W - 22f, y0 + s * row + row - 10f, 22f, 22f, gold)
         choices.forEachIndexed { i, it ->
             val y = y0 + i * row
             if (y < -row || y > tall) return@forEachIndexed
@@ -515,18 +519,18 @@ class Panel(context: Context) : Layer(context) {
             val ink = if (lit) Kit.ink else Kit.TEXT
             val faint = if (lit) Kit.ink else Kit.MUTED
             if (first) {
-                icon.color = ink
+                icon.tone = ink
                 Icons.draw(c, ICONS[it.id] ?: it.id, 50f, y + 26f, 36f, icon)
-                large.color = ink
+                large.tone = ink
                 c.drawText(it.label, 110f, y + 55f, large)
-                value.color = faint
+                value.tone = faint
                 if (it.note.isNotEmpty()) c.drawText(Kit.cut(it.note, value, W - 50f - 140f - large.measureText(it.label)), W - 50f, y + 54f, value)
                 return@forEachIndexed
             }
-            label.color = ink
-            note.color = faint
+            label.tone = ink
+            note.tone = faint
             val left = if (it.on == null) 48f else 98f
-            if (it.on == true) { tick.color = ink; c.drawLine(50f, y + 39f, 59f, y + 49f, tick); c.drawLine(59f, y + 49f, 78f, y + 28f, tick) }
+            if (it.on == true) { tick.tone = ink; c.drawLine(50f, y + 39f, 59f, y + 49f, tick); c.drawLine(59f, y + 49f, 78f, y + 28f, tick) }
             c.drawText(Kit.cut(it.label, label, W - 46f - left), left, y + if (it.note.isEmpty()) 49f else 36f, label)
             if (it.note.isNotEmpty()) c.drawText(Kit.cut(it.note, note, W - 46f - left), left, y + 65f, note)
         }

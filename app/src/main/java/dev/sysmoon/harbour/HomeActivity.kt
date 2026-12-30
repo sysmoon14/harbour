@@ -101,6 +101,7 @@ import dev.sysmoon.harbour.ui.Rail
 import dev.sysmoon.harbour.ui.RecordPage
 import dev.sysmoon.harbour.ui.Rest
 import dev.sysmoon.harbour.ui.Scrim
+import dev.sysmoon.harbour.ui.Skin
 import dev.sysmoon.harbour.ui.Speakers
 import dev.sysmoon.harbour.ui.Tabs
 import dev.sysmoon.harbour.ui.Toast
@@ -265,6 +266,7 @@ class HomeActivity : Activity() {
         root.requestFocus()
         root.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         backdrop.onShade = scrim::to
+        backdrop.onFilled = { on, ms -> scrim.over(on, ms); rest.pictured = on }
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
         viewer = Viewer(screen, director, backdrop, on)
         viewer.covering = { cover(guiding = it) }
@@ -729,6 +731,7 @@ class HomeActivity : Activity() {
             Choice(LiveSettings.TOP, "Live TV", tuning.line),
             Choice(GameSettings.TOP, "Gaming PC", gaming.line),
             Choice(MusicSettings.TOP, "Music", hearing.line),
+            Choice("skin", "Skin", Skin.chosen.label, turns = true),
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
             if (Hub.silo.ready) Choice("rewind", "Rewind after a pause", Rewind.said(Hub.silo.player.rewind), turns = true) else null,
             if (Hub.silo.ready) Choice("lead", "Wait for the sound system", HeadStart.said(Hub.silo.player.lead), turns = true) else null,
@@ -765,6 +768,8 @@ class HomeActivity : Activity() {
     /** What was picked in settings. */
     private fun set(what: String, by: Int = 1) {
         if (what == "idle") return chooser.show("idle", "Backgrounds and screensaver", "[Left][Right] Change", Chooser.Shape.LIST, idling())
+        // Everything is there to be seen in it straight away, this list among it.
+        if (what == "skin") { Skin.chosen = Skin.ALL.let { it[Math.floorMod(it.indexOf(Skin.chosen) + by, it.size)] }; dress(); return chooser.update(settingsNow()) }
         if (what == LiveSettings.TOP) return tuning.open()
         if (what == MusicSettings.TOP) return hearing.open()
         if (what == GameSettings.TOP) { fromSettings = true; return gaming.open() }
@@ -1931,10 +1936,14 @@ class HomeActivity : Activity() {
     private fun dress() {
         val child = Hub.silo.profile?.child == true
         // The lettering is shared, and another copy of this screen may have changed it.
-        if (child == dressed && child == Kit.young) return
-        dressed = child
+        val same = child == dressed && child == Kit.young
         Kit.dress(child)
+        if (same && Kit.skin === wearing) return
+        val skin = Kit.skin !== wearing
+        dressed = child
+        wearing = Kit.skin
         for (layer in listOf(top, headline, tabs, rail, dock, browse, stacks, details.page, details.bill, page, chooser, curtain, rest, toast, corner, tune, song, record, speakers)) layer.dress()
+        if (skin) { for (layer in listOf(scrim, veil, question, murmur)) layer.dress(); doorstep.invalidate(); viewer.dress(); backdrop.dress() }
         director.young = child
     }
 
@@ -1948,6 +1957,8 @@ class HomeActivity : Activity() {
     }
     private var timing = Habits.aside to Habits.away
     private var dressed = false
+    /** What these layers were last drawn in. */
+    private var wearing = Kit.skin
 
     private fun draw() {
         // Nobody can see it. It's all done as the menus come back.

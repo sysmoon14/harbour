@@ -17,11 +17,10 @@ import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Pen
 import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Strokes
-import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.math.abs
 
-/** Colours, type and icons from the designs. Everything is laid out on a 1920 by 1080 grid. */
+/** Colours, type and icons from the designs. Everything is laid out on a 1920 by 1080 grid. The colours are the first [Skin]'s: see there for the others. */
 object Kit {
     const val INK = 0xFF060B14.toInt()
     const val TEXT = 0xFFF3F6FA.toInt()
@@ -40,8 +39,9 @@ object Kit {
 
     private lateinit var grown: List<Typeface>
     private lateinit var small: List<Typeface>
-    private lateinit var fonts: () -> List<Typeface>
-    private val faces get() = if (young) small else grown
+    private lateinit var fonts: (List<String>) -> List<Typeface>
+    /** The lettering that's on: the skin's, or a child's. */
+    private lateinit var faces: List<Typeface>
     val display get() = faces[0]
     val body get() = faces[1]
     val strong get() = faces[2]
@@ -49,36 +49,60 @@ object Kit {
     /** A child is watching, so everything is rounder and brighter. */
     var young = false
         private set
+    /** What everything is drawn in. A child's screen is the first one, in clothes of its own. */
+    var skin = Skin.HARBOUR
+        private set
     val gold get() = if (young) SUN else GOLD
     /** For words on [gold]. */
     val ink get() = if (young) NAVY else INK
-    private val written = Collections.newSetFromMap(WeakHashMap<Paint, Boolean>())
+    /** How a paint was asked for, so that it can be made over for another skin. */
+    private class Made(val colour: Int, val spacing: Float = 0f, val ring: Float = 0f)
+    private val made = WeakHashMap<Paint, Made>()
+    private fun <T : Paint> T.keep(how: Made) = apply { synchronized(made) { made[this] = how } }
 
     fun load(context: Context) {
         if (::grown.isInitialized) return
         val assets = context.applicationContext.assets
-        fun set(vararg names: String) = names.map { Typeface.createFromAsset(assets, "$it.ttf") }
-        grown = set("outfit600", "inter500", "inter600")
-        fonts = { set("fredoka600", "nunito700", "nunito800") }
+        // Each is told from the others by which one it is, so two from the same file have to be two all the same.
+        fonts = { names -> names.mapIndexed { i, it -> if (names.indexOf(it) == i) Typeface.createFromAsset(assets, "$it.ttf") else Typeface.Builder(assets, "$it.ttf").setWeight(400 + 100 * i).build() } }
+        grown = fonts(Skin.HARBOUR.fonts)
+        faces = grown
+        dress(young)
     }
 
-    /** Main thread. Changes the lettering of everything there is; what has been measured needs measuring again. */
+    /** Main thread. Changes the colours and lettering of everything there is; what has been measured needs measuring again. */
     fun dress(child: Boolean) {
-        if (child == young) return
-        if (!::small.isInitialized) small = fonts()
+        val next = if (child) Skin.HARBOUR else Skin.chosen
+        if (child == young && next === skin) return
+        if (child && !::small.isInitialized) small = fonts(CHILD)
         val from = faces
+        val had = skin
         young = child
+        skin = next
+        faces = if (child) small else if (next === Skin.HARBOUR) grown else fonts(next.fonts)
         val to = faces
-        synchronized(written) { for (p in written) from.indexOf(p.typeface).let { if (it >= 0) p.typeface = to[it] } }
+        synchronized(made) {
+            for ((p, how) in made) {
+                from.indexOf(p.typeface).let { if (it >= 0) p.typeface = to[it] }
+                if (had === next) continue
+                // How much of it is there may have been changed since, and is then up to whoever draws it.
+                val seen = p.alpha
+                val own = had.tone(how.colour) ushr 24
+                p.color = next.tone(how.colour)
+                if (seen != own) p.alpha = seen
+                if (how.spacing != 0f) p.letterSpacing = how.spacing * next.tight
+                if (how.ring > 0f) edge(p, how.ring)
+            }
+        }
     }
+    private val CHILD = listOf("fredoka600", "nunito700", "nunito800")
 
     fun text(face: Typeface, size: Float, colour: Int, tracking: Float = 0f) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = face
         textSize = size
-        color = colour
-        letterSpacing = tracking / size
-        synchronized(written) { written += this }
-    }
+        color = skin.tone(colour)
+        letterSpacing = tracking / size * skin.tight
+    }.keep(Made(colour, tracking / size))
 
     /** For words drawn into a picture that is kept: always the same, whoever is watching. Any thread. */
     fun print(size: Float, colour: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = grown[0]; textSize = size; color = colour }
@@ -111,15 +135,36 @@ object Kit {
         return (if (out.size > most) out.take(most - 1) + out.drop(most - 1).joinToString(" ") else out).map { Prompts.cut(it, p, width) }
     }
 
-    fun fill(colour: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour }
+    fun fill(colour: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = skin.tone(colour) }.keep(Made(colour))
 
     fun stroke(colour: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = colour
+        color = skin.tone(colour)
         style = Paint.Style.STROKE
         strokeWidth = width
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
+    }.keep(Made(colour))
+
+    /** What goes round whatever is highlighted. */
+    fun ring(width: Float, colour: Int = GOLD) = stroke(colour, width).keep(Made(colour, ring = width)).also { edge(it, width) }
+
+    /** How thick a [ring] is to be. */
+    fun thick(width: Float) = width * skin.ring
+
+    private fun edge(p: Paint, width: Float) {
+        p.strokeWidth = thick(width)
+        p.pathEffect = if (skin.bulbs) Skin.BULBS else null
+        if (skin.bulbs) p.setShadowLayer(9f, 0f, 0f, skin.tone(GOLD)) else p.clearShadowLayer()
     }
+
+    /** The same in every skin: a code to scan has to stay black on white. */
+    fun plain(colour: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour }
+
+    /** [colour], for words on [gold]. The first skin has browns for some of them, and the others the one ink for all. */
+    fun on(colour: Int) = if (skin === Skin.HARBOUR) colour else INK
+
+    /** [colour] as the skin has it, for what isn't drawn with a paint from here. */
+    fun tone(colour: Int) = skin.tone(colour)
 }
 
 /**
@@ -176,7 +221,7 @@ object Prompts {
         var at = when (align) { Paint.Align.RIGHT -> x - width(s, p); Paint.Align.CENTER -> x - width(s, p) / 2f; else -> x }
         val t = p.textSize
         p.textAlign = Paint.Align.LEFT
-        if (own and 0xFFFFFF == Kit.gold and 0xFFFFFF) p.color = WHITE and 0xFFFFFF or (seen shl 24)
+        if (own and 0xFFFFFF == Kit.tone(Kit.gold) and 0xFFFFFF) p.tone = WHITE and 0xFFFFFF or (seen shl 24)
         // Level with the middle of a capital letter.
         val middle = y - t * .364f
         val half = t * HIGH / 2f
@@ -186,17 +231,17 @@ object Prompts {
             val w = wide(b, p)
             if (!b.key) { if (over) Kit.words(c, b.text, at, y, p) else c.drawText(b.text, at, y, p); at += w; continue }
             val ink = if (Kit.young) Kit.NAVY else Kit.GOLD
-            face.color = if (Kit.young) Kit.SUN else Kit.GOLD
+            face.tone = if (Kit.young) Kit.SUN else Kit.GOLD
             face.alpha = if (Kit.young) seen else seen * 0x24 / 255
-            c.drawRoundRect(at, middle - half, at + w, middle + half, round, round, face)
-            if (!Kit.young) { rim.strokeWidth = t * .076f; rim.alpha = seen; c.drawRoundRect(at, middle - half, at + w, middle + half, round, round, rim) }
+            c.slab(at, middle - half, at + w, middle + half, round, round, face)
+            if (!Kit.young) { rim.strokeWidth = t * .076f; rim.alpha = seen; c.slab(at, middle - half, at + w, middle + half, round, round, rim) }
             if (b.icon != null) {
-                arrow.color = ink
+                arrow.tone = ink
                 arrow.alpha = seen
                 val size = t * .86f
                 Icons.draw(c, b.icon, at + (w - size) / 2f, middle - size / 2f, size, arrow)
             } else {
-                name.color = ink
+                name.tone = ink
                 name.alpha = seen
                 name.textSize = t * NAME
                 c.drawText(b.text, at + w / 2f, middle + t * NAME * .364f, name)
