@@ -70,10 +70,10 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
     // The line to Silo's phone app is kept private with a key and no certificate, which Android's own TLS can't do.
-    implementation("org.bouncycastle:bctls-jdk18on:1.77")
+    implementation("org.bouncycastle:bctls-jdk18on:1.87")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
 // Tested with the very one that's shipped: Robolectric brings a newer half of it, and the halves don't go together.
-configurations.all { resolutionStrategy.eachDependency { if (requested.group == "org.bouncycastle") useVersion("1.77") } }
+configurations.all { resolutionStrategy.eachDependency { if (requested.group == "org.bouncycastle") useVersion("1.87") } }

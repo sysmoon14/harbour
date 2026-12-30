@@ -1,10 +1,14 @@
 package dev.sysmoon.harbour.channels
 
+import dev.sysmoon.harbour.tv.Logs
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.security.SecureRandom
 
 /** What the container has to remember that the TVs have no use for. */
@@ -27,17 +31,39 @@ private val random = SecureRandom()
 private fun secret(length: Int) = String(CharArray(length) { LETTERS[random.nextInt(LETTERS.length)] })
 private const val LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"
 
-/** [Memory], in a file. A power cut leaves the old one or the new one, never half of either. */
+/** [Memory], in a file. A power cut leaves the old one or the new one, never half of either, and the one before is kept beside it in case the disk had other ideas. */
 class Kept(private val file: File) {
-    @Volatile var now: Memory = if (file.exists()) json.decodeFromString(Memory.serializer(), file.readText()) else Memory().also(::write)
+    private val last = File(file.path + ".last")
+
+    @Volatile var now: Memory = read() ?: Memory().also(::write)
         private set
 
     @Synchronized fun change(how: (Memory) -> Memory) { val new = how(now); if (new != now) { write(new); now = new } }
 
+    /**
+     * What was kept, or what was kept before that. Null if there's neither. One that makes no sense is put to one side, as it may still be of use to
+     * somebody. One that's there and can't be opened is another matter: that may well be put right, so it doesn't go on without it.
+     */
+    private fun read(): Memory? {
+        for (f in listOf(file, last)) if (f.exists()) {
+            val text = f.readText()
+            try { return json.decodeFromString(Memory.serializer(), text) } catch (e: IllegalArgumentException) {
+                val aside = File(f.path + ".damaged")
+                Files.move(f.toPath(), aside.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                Logs.w("Channels", "${f.name} was damaged, and is now ${aside.name}. " + if (f == file && last.exists()) "Going back to the one before it" else "Starting again: phones will need the PIN, and Silo its new addresses")
+            }
+        }
+        return null
+    }
+
+    /** It's on the disk, and not only on its way there, before it takes the place of the last. */
     private fun write(m: Memory) {
         val part = File(file.path + ".part")
-        part.writeText(json.encodeToString(Memory.serializer(), m))
+        FileOutputStream(part).use { it.write(json.encodeToString(Memory.serializer(), m).toByteArray()); it.fd.sync() }
+        if (file.exists()) Files.move(file.toPath(), last.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        // And so are their names. Not everywhere lets a folder be asked that.
+        runCatching { FileChannel.open(file.absoluteFile.parentFile.toPath(), StandardOpenOption.READ).use { it.force(true) } }
     }
 
     private companion object { val json = Json { ignoreUnknownKeys = true; encodeDefaults = true } }

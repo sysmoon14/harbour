@@ -72,6 +72,7 @@ Before it sends Silo to a stream, the container asks your provider how many are 
 * The two addresses on its page are private. Anyone who has them can use your provider account, so keep them, and the container, off the internet.
 * Your provider login is kept in the container's folder and is never shown again. It only leaves in a backup you ask for with logins in it, or as part of a stream's address on its way to Silo.
 * If the container can't read your provider, it goes on with the list it has.
+* Its own settings are in `channels.json` in that folder, with the ones before them in `channels.json.last`. If a power cut damages the first, it goes back to the second and says so in its log.
 * BBC iPlayer channels only work in the UK, need a TV Licence, and may not play in Silo.
 
 ## Working on it
