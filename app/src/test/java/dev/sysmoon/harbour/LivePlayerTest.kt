@@ -193,6 +193,24 @@ class LivePlayerTest {
         p.blink(true); p.hold(true); p.blink(false); assertFalse("they've paused it as well", plays()); p.nudge(); assertFalse(plays()); p.hold(false); assertTrue(plays())
     }
 
+    @Test fun `one with nothing more to show is still given up on after the screen has been dark, or they've paused it`() {
+        decoders()
+        // There's only padding after it, so it isn't the line going quiet that gives it away.
+        val none = ByteArray(188) { -1 }.also { it[0] = 0x47; it[1] = 0x1F; it[3] = 0x10 }
+        for (wait in listOf(LivePlayer::blink, LivePlayer::hold)) {
+            ends.clear()
+            val p = player({}) { Answer(200, stream = { out -> out.write(channel); out.flush(); repeat(600) { out.write(none); out.flush(); Thread.sleep(100) } }) }
+            val dry = CopyOnWriteArrayList<Boolean>()
+            p.dry = { dry += it }
+            p.loud(true); p.open()
+            until(p, "run dry") { dry.isNotEmpty() }
+            wait(p, true); repeat(20) { looper.idleFor(Duration.ofMillis(20)); Thread.sleep(5) }; assertTrue(p.showing); wait(p, false)
+            until(p, "given up on") { ends.isNotEmpty() }
+            assertEquals(listOf(Snag.DROPPED), ends)
+            val done = java.util.concurrent.CountDownLatch(1); p.release { done.countDown() }; until(p, "let go") { done.count == 0L }
+        }
+    }
+
     @Test fun `running dry is said once it's more than a blip, and again when it goes on`() {
         val holder = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SurfaceHolder::class.java)) { _, _, _ -> null } as SurfaceHolder
         val p = LivePlayer(RuntimeEnvironment.getApplication(), holder, Stream("1", "http://127.0.0.1:9/1.ts", "Harbour"), {}, {}, {}).also { player = it }

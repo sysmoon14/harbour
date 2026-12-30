@@ -213,9 +213,7 @@ class GamesLink(private val context: Context) {
         if (waking) return
         waking = true
         Hub.gaming.execute {
-            val me = den.passport()
-            var up = false
-            for (n in 1..WAKES) { Dial.wake(p); Thread.sleep(PAUSE); up = runCatching { Dial.to(me, p).info() }.isSuccess; if (up) break }
+            val up = runCatching { val me = den.passport(); (1..WAKES).any { Dial.wake(p); Thread.sleep(PAUSE); runCatching { Dial.to(me, p).info() }.isSuccess } }.getOrDefault(false)
             Hub.main.post { waking = false; if (up) awake = true; publish(); done(up); if (up) refresh(now = true) }
         }
     }

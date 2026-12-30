@@ -195,6 +195,9 @@ class LivePlayer(
     override fun holding() {
         flowing()
         player?.playWhenReady = going
+        // Nobody was counting meanwhile, so it has as long again to come up with something.
+        if (going && player != null && !showing) worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
+        else if (player?.playbackState == Player.STATE_BUFFERING) onPlaybackStateChanged(Player.STATE_BUFFERING)
         look()
     }
 
