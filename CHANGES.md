@@ -75,6 +75,8 @@ If you'd already turned off playing the next episode in Silo, Harbour now does a
 - A controller's Home button no longer takes away the choices when something has gone wrong, and a choice nobody makes no longer keeps the TV on.
 - Backing out of a game that's starting closes it on the PC too.
 - When it's the PC's firewall that's in the way, Harbour says so. **Wake it** says that it's still trying.
+- With 5.1 or 7.1 turned on, a game's sound could drop to stereo if the TV changed its picture mode as the game started, and stay that way. Harbour now notices and starts the sound again. There's a short gap in it when that happens.
+- If Android stops a game's sound because HDMI went away, it comes back by itself. Before, the game could stay silent until you left it and went back.
 
 **Home Assistant**
 
