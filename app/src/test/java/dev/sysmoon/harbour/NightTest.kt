@@ -31,6 +31,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -571,6 +572,22 @@ class NightTest {
         a.key(KeyEvent.KEYCODE_MENU); assertEquals("pin", chooser(a).kind)
         a.key(KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_8); until("nobody is kept out") { chooser(a).open && chooser(a).kind == "settings" }
         assertTrue("but nobody is let in as her", Hub.silo.locked)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `the Guide button doesn't get past a PIN, and says what it's waiting for`() {
+        child(); letMumIn()
+        val c = home(); val a = c.get(); val guide = KeyEvent.KEYCODE_GUIDE
+        fun said() = its<Any>(a, "toast").let { t -> t.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(t) as String }
+        c.pause().stop(); c.restart().start().resume(); looper.idle()
+        assertTrue(Hub.silo.locked); assertEquals("who", chooser(a).kind); assertEquals("", said())
+        a.key(guide); assertEquals("Choose who\u2019s watching first", said()); assertEquals("who", chooser(a).kind); shot(a.window.decorView, "n7-guide-who")
+        a.key(ok); assertEquals("pin", chooser(a).kind); a.key(KeyEvent.KEYCODE_2, guide); assertEquals("Enter the PIN first", said()); assertEquals("pin", chooser(a).kind); assertEquals("with what they'd typed", 1, chooser(a).digits)
+        // With nothing being asked, it asks.
+        a.key(back, back); assertFalse(chooser(a).open); assertTrue(Hub.silo.locked)
+        a.key(guide); assertTrue(chooser(a).open); assertEquals("who", chooser(a).kind); assertTrue(Hub.silo.locked)
+        a.key(ok, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_8); until("she's in") { !Hub.silo.locked && !chooser(a).open }
+        looper.idleFor(Duration.ofSeconds(10)); assertEquals("", said()); a.key(guide); assertNotEquals("and now it's only that there's no TV set up", "", said())
         c.pause().stop().destroy()
     }
 

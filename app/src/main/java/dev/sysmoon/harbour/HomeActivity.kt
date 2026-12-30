@@ -202,6 +202,7 @@ class HomeActivity : Activity() {
             if (on && fresh) Hub.main.postDelayed({ if (chooser.covered) cover(choosing = true) }, 1_500) else cover(choosing = on)
             fresh = false
         }
+        chooser.naming = { toast.above = it }
         doorstep = Doorstep(this) {}.apply { alpha = 0f; visibility = View.INVISIBLE }
         menu = FrameLayout(this)
         scrim = Scrim(this)
@@ -538,12 +539,13 @@ class HomeActivity : Activity() {
                 else if (nav.back()) draw()
                 return true
             }
+            // Over a title's page too, and it's still there after.
             KeyEvent.KEYCODE_MENU -> {
-                if (down && !chooser.open && !page.open && !details.open && !moving) settings()
+                if (down && !chooser.open && !moving) settings()
                 return true
             }
             KeyEvent.KEYCODE_SEARCH -> {
-                if (down && e.repeatCount == 0 && !chooser.open && !page.open && !details.open && !moving) search()
+                if (down && e.repeatCount == 0 && !chooser.open && !moving) { page.close(); details.close(); search() }
                 return true
             }
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> if (viewer.small) {
@@ -1107,8 +1109,9 @@ class HomeActivity : Activity() {
             }
             "title" -> {
                 chooser.close()
-                if (' ' in choice.id) details.does(choice.id) else about?.let { act(choice.id, it) }
+                if (' ' in choice.id) details.does(choice.id) else about?.let { if (choice.id == "seen" && it.silo?.type == "series") sure(it) else act(choice.id, it) }
             }
+            "sure" -> { chooser.close(); if (choice.id == "seen") about?.let { act(choice.id, it) } }
             Details.PART -> { chooser.close(); details.does(choice.id) }
             Details.SEASONS -> { chooser.close(); details.turn(choice.id) }
             "later" -> if (choice.id == "more") tuned?.let(viewer::about) else tune(choice.id)
@@ -1299,6 +1302,9 @@ class HomeActivity : Activity() {
         chooser.update(choosing(), Leaving.tally(leavers.map(Hub.leaving::leaves)))
     }
 
+    /** All of a show, from its card. That's asked about first, as it is on its page. */
+    private fun sure(card: Card) = chooser.show("sure", card.title, Details.LOST, Chooser.Shape.LIST, Details.sure("seen", card.silo?.seen != true))
+
     private fun act(what: String, card: Card) {
         val f = card.silo ?: return
         fun said(yes: String, next: SiloFacts?): (Boolean) -> Unit = { ok ->
@@ -1447,9 +1453,11 @@ class HomeActivity : Activity() {
         return playing === card
     }
 
-    /** The remote's own button for it, wherever you are. Not past somebody's PIN. */
+    /** The remote's own button for it, wherever you are. Not past somebody's PIN: who's watching comes first, and it says so if that's what's being asked. */
     private fun guide(list: String? = null) {
-        if (Hub.askWho || Hub.silo.locked || asking) return
+        if (Hub.askWho) return
+        if (asking) return toast.say(if (chooser.kind == "pin") "Enter the PIN first" else "Choose who\u2019s watching first")
+        if (Hub.silo.locked) return whosWatching()
         if (Hub.LIVE in Hub.gone) return toast.say(NO_LIVE)
         if (moving) settle()
         if (!Hub.live.here) return if (Hub.live.own.stage == Stage.EMPTY && !Hub.kept) tuning.open() else toast.say(Hub.live.why)

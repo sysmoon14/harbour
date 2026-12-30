@@ -89,6 +89,9 @@ class Chooser(context: Context) : Layer(context) {
     var person: Choice? = null
         private set
 
+    /** Runs as it opens and closes, with whether the name of what the highlight is on will be top right. That's where a message goes. */
+    var naming: (Boolean) -> Unit = {}
+
     /** Runs when it has covered the screen, and again as it starts to clear. */
     var covering: (Boolean) -> Unit = {}
     var covered = false
@@ -134,6 +137,7 @@ class Chooser(context: Context) : Layer(context) {
         grid = Grid(choices.size, shape.columns, start)
         aim(jump = true)
         open = true
+        naming(shape == Shape.TILES)
         visibility = View.VISIBLE
         shade.to(1f)
     }
@@ -167,6 +171,7 @@ class Chooser(context: Context) : Layer(context) {
 
     fun close() {
         open = false
+        naming(false)
         if (covered) { covered = false; covering(false) }
         shade.to(0f)
         invalidate()
@@ -321,12 +326,14 @@ class Chooser(context: Context) : Layer(context) {
                 c.drawText(it.lead, 128f, top + i * 92f + 50f, quiet)
                 if (it.on == true) { bell.color = if (on) Kit.ink else Kit.gold; Icons.draw(c, "bell", right - 66f, top + i * 92f + 20f, 38f, bell) }
             }
-            // A programme's name can be any length, so the note after it has its room first.
-            val end = if (it.note.isEmpty()) if (timed) 90f else 32f else 56f + quiet.measureText(it.note)
-            c.drawText(if (timed) Kit.cut(it.label, label, right - x - end) else it.label, x, top + i * 92f + 50f, label)
+            // A name can be any length, so the note after it has its room first: all of it after a programme, and elsewhere enough to go by.
+            val both = if (it.turns) 630f else 700f
+            val end = if (it.note.isEmpty()) if (timed) 90f else 32f else if (timed) 56f + quiet.measureText(it.note) else right - x - both + minOf(quiet.measureText(it.note), NOTE)
+            val name = Kit.cut(it.label, label, right - x - end)
+            c.drawText(name, x, top + i * 92f + 50f, label)
             if (it.note.isEmpty()) continue
             quiet.textAlign = Paint.Align.RIGHT
-            val said = if (timed) it.note else Kit.cut(it.note, quiet, (if (it.turns) 630f else 700f) - label.measureText(it.label))
+            val said = if (timed) it.note else Kit.cut(it.note, quiet, both - label.measureText(name))
             val edge = right - if (it.turns) 66f else 32f
             c.drawText(said, edge, top + i * 92f + 50f, quiet)
             if (it.turns) {
@@ -344,6 +351,8 @@ class Chooser(context: Context) : Layer(context) {
         private const val LINE = 92f
         /** Lines of a list there's room for under its name. */
         private const val FIT = 8
+        /** What a note can count on having, however long the name before it. */
+        private const val NOTE = 200f
         const val PIN = 4
         private val PAD = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back")
     }

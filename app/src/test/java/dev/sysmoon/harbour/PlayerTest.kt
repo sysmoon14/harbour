@@ -189,9 +189,12 @@ class PlayerTest {
     private val chapters get() = ""","trickplay_available":true,"chapters":[${names.indices.joinToString { """{"index":$it,"title":"${names[it]}","start_seconds":${it * 160},"end_seconds":${(it + 1) * 160},"thumbnail_url":"/api/v2/still/$it.jpg?sig=1"}""" }}]"""
 
     private fun sub(n: Int, language: String, more: String = "") = """{"track_id":"file:42:subtitle:$n","combined_index":$n,"source":"embedded","codec":"subrip","language":"$language","forced":false,"hearing_impaired":false,"label":"","delivery":"sidecar"$more}"""
+    /** A film with no subtitles at all. */
+    @Volatile private var wordless = false
+    private val inventory get() = if (wordless) "" else """${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}${if (more.isEmpty()) "" else ",$more"}"""
     private fun decision(sound: Int) = if (refuse) """{"outcome":"adaptation_unavailable","session_id":"s1","terminal":{"reason":"transcode_disabled","message":"This film needs converting","retryable":false}}""" else """{"outcome":"playable","session_id":"s1","playback_plan":{"plan_id":"plan-${++plans}","plan_attempt_key":"v3:$plans","session_id":"s1","delivery":"$delivery",
         "stream":{"url":"/api/v2/stream/s1?n=$plans","protocol":"http_progressive","container":"mkv"},"timeline":{$timeline},"selected_tracks":{"audio":{"id":"","index":$sound}},"effective_recipe":{"video_codec":"hevc","audio_codec":"eac3","audio_channels":6,"height":$tall,"frame_rate":23.976},
-        "claims":{"video":{$looks}},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}${if (more.isEmpty()) "" else ",$more"}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
+        "claims":{"video":{$looks}},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[$inventory]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
 
     /** Who's in it, as Silo has it, and whether it has anything to say about them. */
     @Volatile private var kinds = """["Drama"]"""
@@ -799,6 +802,21 @@ class PlayerTest {
         until("sent from there") { p.played.size == 2 }
         JSONObject(said("/replan").single().body).let { assertEquals("seek_reanchor", it.getString("operation")); assertEquals(131.0, it.getDouble("position_seconds"), 1.0); assertEquals("plan-1", it.getString("failed_plan_id")) }
         p.position = 5_000; p.picture(); looper.idleFor(Duration.ofMillis(400)); key(right); assertEquals("still in the film's own time", 615.0, controls.target!!, 1.0)
+    }
+
+    @Test fun `the button for subtitles goes straight to them`() {
+        val cc = KeyEvent.KEYCODE_CAPTIONS
+        watching(); key(cc); assertEquals("words", panel.kind); assertEquals("they're off", "", panel.picked!!.id); shot("player-straight")
+        choose("file:42:subtitle:0"); assertFalse(panel.open); until("on the screen") { said("0.vtt").isNotEmpty() }
+        key(cc); assertEquals("on the one there is", "file:42:subtitle:0", panel.picked!!.id); key(cc); assertFalse("and it closes what it opened", panel.open)
+        // The rest of the menu is one step back, and it goes there from any of that.
+        key(cc); key(back); assertEquals("menu", panel.kind); assertEquals("words", panel.picked!!.id); key(cc); assertEquals("words", panel.kind); key(back); key(back); assertFalse(panel.open)
+        key(KeyEvent.KEYCODE_MENU); assertEquals("the others open the whole of it", "menu", panel.kind); key(KeyEvent.KEYCODE_MENU); assertFalse(panel.open)
+    }
+
+    @Test fun `with no subtitles it says so`() {
+        wordless = true; watching(); key(KeyEvent.KEYCODE_CAPTIONS); assertFalse(panel.open); assertEquals("No subtitles", toasted())
+        key(down); assertEquals("Off", note("words")); assertFalse(panel.open); key(down); choose("words"); assertEquals("words", panel.kind)
     }
 
     @Test fun `subtitles and sound`() {

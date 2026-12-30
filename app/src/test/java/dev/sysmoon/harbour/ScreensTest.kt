@@ -19,6 +19,7 @@ import dev.sysmoon.harbour.link.Art
 import dev.sysmoon.harbour.setup.SetupActivity
 import dev.sysmoon.harbour.ui.Dock
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -98,6 +99,29 @@ class ScreensTest {
         view.draw(Canvas(b))
         File("build/screens").mkdirs()
         File("build/screens/$name-${android.os.Build.VERSION.SDK_INT}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun `a name of any length stays inside its line of a menu`() {
+        val c = Robolectric.buildActivity(HomeActivity::class.java).setup(); val root = c.get().window.decorView
+        val menu = find(root, dev.sysmoon.harbour.ui.Chooser::class.java)
+        fun drawn(vararg of: dev.sysmoon.harbour.ui.Choice): Bitmap {
+            menu.show("test", "A menu", "", dev.sysmoon.harbour.ui.Chooser.Shape.LIST, of.toList()); looper.idleFor(Duration.ofSeconds(1))
+            root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY)); root.layout(0, 0, 1920, 1080)
+            val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+            repeat(4) { root.draw(Canvas(b)); looper.idleFor(Duration.ofMillis(300)) }
+            b.eraseColor(0); root.draw(Canvas(b)); return b
+        }
+        fun Bitmap.part(x: IntRange) = IntArray(x.count() * 276).also { getPixels(it, 0, x.count(), x.first, 402, x.count(), 276) }
+        val long = "The Extraordinary and Entirely True Adventures of a Lighthouse Keeper and Her Three Remarkable Dogs"
+        fun three(name: String) = drawn(dev.sysmoon.harbour.ui.Choice("a", name), dev.sysmoon.harbour.ui.Choice("b", name, "3 of 10 watched"), dev.sysmoon.harbour.ui.Choice("c", name, "On", turns = true))
+        val short = three("Lighthouse"); val cut = three(long)
+        shot(root, "menu-long")
+        assertArrayEquals("nothing runs past the end of the line", short.part(866..1919), cut.part(866..1919))
+        // What's said after it is still all there: it's in the same place, and drawn the same.
+        fun Bitmap.row(i: Int, x: IntRange) = IntArray(x.count() * 78).also { getPixels(it, 0, x.count(), x.first, 402 + 92 * i, x.count(), 78) }
+        assertArrayEquals("3 of 10 watched", short.row(1, 650..895), cut.row(1, 650..895)); assertArrayEquals("On, and its arrows", short.row(2, 740..895), cut.row(2, 740..895))
+        assertFalse("and the name goes most of the way there", short.row(1, 400..620).contentEquals(cut.row(1, 400..620)))
+        c.pause().stop().destroy()
     }
 
     @Test fun home() {

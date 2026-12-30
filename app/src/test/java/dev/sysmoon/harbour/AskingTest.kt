@@ -252,6 +252,7 @@ class AskingTest {
         until("the rest of it") { page.wish?.facts == "1 h 52 min \u00b7 12 \u00b7 Adventure, Drama" }
         assertTrue("nothing has been asked for by looking", posts("/requests").isEmpty())
         shot("a2-page")
+        key(KeyEvent.KEYCODE_MENU); assertTrue("the settings, over it", list.open); assertEquals("settings", list.kind); key(back); assertFalse(list.open); assertTrue(page.open)
         key(right, ok); assertFalse("Not now", page.open); assertTrue(browse.open); assertTrue(posts("/requests").isEmpty())
         key(ok); key(ok); key(ok)
         until("it has been asked for") { !page.open }

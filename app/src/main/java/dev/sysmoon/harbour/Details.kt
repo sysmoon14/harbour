@@ -389,11 +389,16 @@ class Details(private val context: Context, private val home: Home) {
         when (what.substringBefore(' ')) {
             "play" -> it()?.let { home.play(it) }
             "start" -> it()?.let { home.play(it.copy(position = 0.0), fresh = true) }
-            "seen" -> tick(s, id, true)
-            "unseen" -> tick(s, id, false)
+            "seen" -> if (id == id(s)) sure(s, true) else tick(s, id, true)
+            "unseen" -> if (id == id(s)) sure(s, false) else tick(s, id, false)
+            // They were asked, and they are.
+            "all" -> tick(s, id, true)
+            "none" -> tick(s, id, false)
             "season" -> home.shuffle(whole(s), Mix("season", id))
         }
     }
+
+    private fun sure(s: Sheet, on: Boolean) = home.choose(PART, whole(s).title, LOST, sure((if (on) "all " else "none ") + id(s), on), 0)
 
     /** Marks one episode, a series, or the whole show. It's shown at once, and put back if Silo didn't agree. */
     private fun tick(s: Sheet, id: String, on: Boolean) {
@@ -539,6 +544,10 @@ class Details(private val context: Context, private val home: Home) {
         const val SEASONS = "seasons"
         /** And what can be done with one of them, or with an episode. */
         const val PART = "part"
+        /** Said before all of a show is marked. Nothing else knows which episodes they'd seen. */
+        const val LOST = "This can\u2019t be undone, and you\u2019ll lose your place"
+        /** And what they can say to it. [id] is the answer that does it. */
+        fun sure(id: String, on: Boolean) = listOf(Choice("leave", "Leave it as it is"), Choice(id, "Mark every episode as ${if (on) "watched" else "not watched"}"))
         private const val QUIET = "Silo isn't answering"
         private const val NOT_YET = "Silo is still finding the episode. Try again in a moment."
         private const val BARE = "Nothing to watch here"
