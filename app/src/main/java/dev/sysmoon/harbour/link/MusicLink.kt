@@ -420,8 +420,8 @@ class MusicLink(private val context: Context) {
         over[p.lead]?.let { if (p.on && now > it) over.remove(p.lead) else return false }
         return p.on || lately[p.lead]?.let { now - it < LATELY_MS } == true
     }
-    /** It has got as far as what they asked for. */
-    private fun begun(a: Asked, p: NowOn) = p.on && (p.song.listUri == a.tune.uri || p.song.uri == a.tune.uri || p.song.id != a.was)
+    /** It has got as far as what they asked for. That it's the same list says nothing, as they may have chosen another song from the one that was on. */
+    private fun begun(a: Asked, p: NowOn) = p.on && p.song.id != a.was
 
     /** Asked for with nobody there to ask. It plays as soon as there is. */
     val waiting: Tune? get() = asked?.takeIf { !it.sent && !up && SystemClock.uptimeMillis() - it.at > 1_200 }?.tune
@@ -559,7 +559,8 @@ class MusicLink(private val context: Context) {
         val w = a.wish
         val t = w.tune
         val option = "option" to "replace"
-        val mixed = "shuffle" to if (w.shuffle) true else null
+        // Said either way. Left unsaid, a playlist would still be shuffled because the last one was.
+        val mixed = "shuffle" to w.shuffle
         if (t.kind != "playlist" || t.reader == t.whose) return askAs(t.whose, "player_queues/play_media", "queue_id" to lead, "media" to if (w.songs.isEmpty()) t.uri else JSONArray(w.songs.map { it.uri }), option, mixed, "start_item" to w.from?.id) { _, wrong -> then(wrong) }
         // What's in somebody's own playlist is only for them to see. So they look, and the other account is given the songs, a few first as each is looked up before any is played.
         askAs(t.reader, "music/playlists/playlist_tracks", "item_id" to t.id, "provider_instance_id_or_domain" to t.at, "limit" to if (w.shuffle) 1_000 else MANY, "offset" to 0) { r, wrong ->

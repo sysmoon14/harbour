@@ -40,6 +40,7 @@ import dev.sysmoon.harbour.ui.Toast
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -479,6 +480,17 @@ class MusicScreensTest {
         key(back); assertEquals("Liked Songs", page.tune!!.title); assertEquals("Slack Water", page.picked!!.title)
         repeat(75) { key(down) }; until("more of them") { rows().size == 200 }; repeat(100) { key(down) }; until("all of them") { rows().size == 250 }; repeat(90) { key(down) }; assertEquals(249, of<List<*>>(page, "pile").last()!!.let { l -> l.javaClass.getDeclaredField("at").apply { isAccessible = true }.get(l) })
         shot("record-playlist-end")
+    }
+
+    @Test fun `a song chosen after a shuffle has the rest in order, and its page opens as it does for any other`() {
+        fun coming() = music.here()!!.let { music.ready(it.lead); music.coming(it).map { one -> one.title } }
+        home(); key(ok); assertEquals("Liked Songs", page.tune!!.title); until("songs") { rows().size > 5 }; val all = rows().map { it!!.javaClass.getMethod("getTitle").invoke(it) as String }
+        key(right, ok); until("shuffled") { music.here()?.let { it.on && !it.starting && it.shuffled } == true && coming().size == all.size }; assertNotEquals(all, coming()); assertTrue(the<NowPage>().open); key(back)
+        // The same list is on already, so it isn't that which says this has begun.
+        key(right, right, down, down, down); assertEquals(all[3], page.picked!!.title); key(ok); assertTrue("it's shown", the<NowPage>().open); assertTrue(music.here()!!.starting); assertEquals(all[3], music.here()!!.song.title)
+        playing(all[3]); until("in order") { coming() == all.drop(3) }; assertFalse(ma.tv.shuffled); assertFalse(music.here()!!.shuffled); key(back); assertTrue(page.open)
+        // And from the top.
+        music.shuffle(music.here()!!); until("shuffled") { ma.tv.shuffled }; key(left, left); key(ok); assertTrue(the<NowPage>().open); playing(all[0]); until("in order") { coming() == all }; assertFalse(ma.tv.shuffled)
     }
 
     @Test fun `a record that can't be read says why`() {

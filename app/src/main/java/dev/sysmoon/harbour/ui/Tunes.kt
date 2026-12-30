@@ -202,8 +202,8 @@ class NowPage(context: Context) : Layer(context) {
     private val bar = Kit.fill(Kit.GOLD)
     private val lit = Kit.fill(Kit.LIT)
     private val shade = Fall(480f, 1080f, false, listOf(0x0004080F, 0xC204080F, 0xF204080F), listOf(0f, .46f, .82f))
-    /** For a dark clock: a pale one shows on most pictures as it is. */
-    private val brow = Fall(0f, 210f, false, listOf(0xCC04080F, 0x8004080F, 0x0004080F), listOf(0f, .5f, 1f))
+    /** Behind the time, which can be over a bright sky. */
+    private val lid = Fall(0f, 210f, false, listOf(0x9904080F, 0x6604080F, 0x0004080F), listOf(0f, .5f, 1f))
 
     init { visibility = View.INVISIBLE; alpha = 0f; Glass.watch(this) }
 
@@ -341,7 +341,7 @@ class NowPage(context: Context) : Layer(context) {
     override fun paint(c: Canvas) {
         val s = now ?: return
         val t = turn.step()
-        if (t < 1f) { shade.draw(c); if (Kit.skin.light) brow.draw(c); if (t <= 0f) one(c, s) }
+        if (t < 1f) { shade.draw(c); lid.draw(c); if (t <= 0f) one(c, s) }
         if (t > 0f) {
             val all = if (t < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * t).toInt()) else -1
             Glass.screen(c)
@@ -417,7 +417,7 @@ class NowPage(context: Context) : Layer(context) {
         val what = when {
             moving != null -> "[Up][Down] Move it   [OK] Put it here   [Back] Leave it"
             at < 0 -> if (button == 2 && sure) "[OK] Clear them" else Prompt.line(when (button) { 0 -> if (s.shuffled) "[OK] Back in order" else "[OK] Shuffle"; 1 -> "[OK] Repeat"; else -> "[OK] Clear what's next" }, "[Down] Songs")
-            at > 0 -> "[OK] Play that song   [Hold][OK] Move or remove"
+            at > 0 -> "[OK] Play that song   Hold [OK] Move or remove"
             else -> Prompt.line(if (s.on) "[OK] Pause" else "[OK] Carry on", "[Left] Controls")
         }
         Prompts.draw(c, what, 940f, 990f, hint.apply { textAlign = Paint.Align.LEFT })
