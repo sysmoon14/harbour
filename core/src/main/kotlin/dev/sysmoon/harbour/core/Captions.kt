@@ -63,8 +63,8 @@ object Rates {
         return modes.filter { fits(rate, it) }.maxOrNull()
     }
 
-    /** What films and television are made at. */
-    private val MADE = listOf(24_000 / 1_001.0, 24.0, 25.0, 30_000 / 1_001.0, 30.0, 50.0, 60_000 / 1_001.0, 60.0)
+    /** What films and television are made at, the slowest first. */
+    internal val MADE = listOf(24_000 / 1_001.0, 24.0, 25.0, 30_000 / 1_001.0, 30.0, 50.0, 60_000 / 1_001.0, 60.0)
     /** Which of those something counted at [rate] must be. Null if it's none of them. */
     fun made(rate: Double): Double? = MADE.minByOrNull { Math.abs(rate / it - 1) }?.takeIf { Math.abs(rate / it - 1) < .002 }
 }
@@ -90,12 +90,30 @@ class Beat {
         gaps[n++] = gap
         total += gap
         if (total < ENOUGH && n < gaps.size) return
-        // A film shown as television can have each picture up for longer or shorter by turns. Otherwise a longer gap is where some have gone missing.
-        val usual = gaps.copyOf(n).apply { sort() }[n / 2]
-        val due = (0 until n).sumOf { Math.round(gaps[it] / usual.toDouble()) }
-        (Rates.made(n * 1e6 / total) ?: Rates.made(due * 1e6 / total))?.let { rate = it.toFloat() }
+        Rates.MADE.firstOrNull(::goes)?.let { rate = it.toFloat() }
         n = 0
         total = 0
+    }
+
+    /**
+     * Whether these are [rate] a second. A TV that can't keep up leaves some out, and nobody is told of those, so how many there have been says little: with three
+     * gone from three seconds of 25, there are as many as there would be of 24. But the gap where one was is twice as long, so it's known how many were due.
+     */
+    private fun goes(rate: Double): Boolean {
+        val each = 1e6 / rate
+        var due = 0L
+        var near = 0
+        var next = 0
+        for (i in 0 until n) {
+            val times = gaps[i] / each
+            val whole = Math.round(times).coerceAtLeast(1)
+            due += whole
+            // A film shown as television has each picture up for longer and shorter by turns, by a fifth.
+            if (Math.abs(times - whole) < .3) near++
+            if (whole == 1L) next++
+        }
+        // If hardly any come straight after another, it's something slower.
+        return near >= n * 9 / 10 && next >= n / 4 && Rates.made(due * 1e6 / total) == rate
     }
 
     private companion object {

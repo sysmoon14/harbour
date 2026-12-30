@@ -232,6 +232,29 @@ class PlaybackTest {
         for (i in 0..20) b.next(70_000_000L + i * 71_000L * (1 + i % 3)); assertEquals("what's known stays", 25f, b.rate)
     }
 
+    @Test fun `pictures the TV had no time to show don't make a channel seem slower than it is`() {
+        val made = listOf(24000 / 1001.0, 24.0, 25.0, 30000 / 1001.0, 30.0, 50.0, 60000 / 1001.0, 60.0)
+        /** Four seconds of [rate], each due at a time that's [as] some give it, and only those that are [shown]. */
+        fun of(rate: Double, due: (Double) -> Long, shown: (Int) -> Boolean) = Beat().also { b -> for (i in 0..(rate * 4).toInt()) if (shown(i)) b.next(due(i * 1e6 / rate)) }.rate
+        val ways = listOf<(Double) -> Long>({ Math.round(it) }, { Math.round(it / 1_000) * 1_000 })
+        for (r in made) for (due in ways) {
+            for (every in 3..90) assertEquals("one in $every left out of $r", r.toFloat(), of(r, due) { it % every != 1 })
+            for (first in 1..20) assertEquals("the first $first after one, of $r", r.toFloat(), of(r, due) { it == 0 || it > first / 2 })
+            for (share in 1..9) for (seed in 1..40) {
+                val luck = java.util.Random(seed * 100L + share)
+                assertEquals("${share * 5} in a hundred left out of $r, $seed", r.toFloat(), of(r, due) { luck.nextInt(100) >= share * 5 })
+            }
+        }
+        // Every other one of 50 or 60 is as good as 25 or 30: a screen that suits one suits both.
+        assertEquals(25f, of(50.0, ways[0]) { it % 2 == 0 }); assertEquals(30f, of(60.0, ways[0]) { it % 2 == 0 })
+        // American film with some left out is still film, or it isn't known yet.
+        for (seed in 1..200) {
+            val luck = java.util.Random(seed.toLong()); val film = Beat(); var at = 0.0
+            repeat(100) { i -> if (luck.nextInt(100) >= 8) film.next(Math.round(at)); at += (if (i % 2 == 0) 2 else 3) * 1001e6 / 60_000 }
+            assertTrue("$seed: ${film.rate}", film.rate < 24.01f)
+        }
+    }
+
     @Test fun `the screen changes to a film's rate only when it needs to`() {
         val shield = listOf(23.976f, 24f, 25f, 29.97f, 30f, 50f, 59.94f, 60f)
         assertEquals(23.976f, Rates.best(24000 / 1001.0, 60f, shield)); assertEquals(24f, Rates.best(24.0, 60f, shield)); assertEquals(50f, Rates.best(25.0, 60f, shield)); assertEquals(59.94f, Rates.best(30000 / 1001.0, 60f, shield))

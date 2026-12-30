@@ -949,6 +949,8 @@ class GameScreenTest : GamesCase() {
     }
 
     @Test fun `a game takes itself off a Shield's list as it goes`() {
+        // It's been set up, so it has its key: making one can take longer than a game waits for the TV.
+        den.adb()
         allowed = true; den.listed = true; android.provider.Settings.System.putString(app.contentResolver, "allm_enable_apps", "a.b,dev.sysmoon.harbour"); play(); playing(); seen()
         assertTrue(ran.isEmpty()); key(back); pick("house"); until("home") { a.isFinishing }; assertEquals("a.b", android.provider.Settings.System.getString(app.contentResolver, "allm_enable_apps"))
     }
