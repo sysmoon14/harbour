@@ -121,6 +121,16 @@ class GuideWorkTest {
     }
 
     @Test
+    fun everyHourIsEveryHour() {
+        val hour = 3_600_000L
+        val list = SourceEntity(id = 1, name = "s", type = SourceType.M3U, url = "http://example.com/list.m3u", refreshHours = 1)
+        // Looked at each half hour, and each download is over a few seconds after the look that began it.
+        var last = 0L
+        val at = (1..12).map { it * hour / 2 }.filter { now -> (!GuideWork.due(listOf(list.copy(lastRefreshed = last)), now).none).also { if (it) last = now + 2_000 } }
+        assertEquals((1L..6L).map { it * hour }, at)
+    }
+
+    @Test
     fun onlySourcesWhoseTimeHasComeAndThatCanLoadAreDue() {
         val now = 100 * 3_600_000L
         fun source(id: Long, type: SourceType, url: String, hoursAgo: Long, user: String? = null, retry: Long = 0) =

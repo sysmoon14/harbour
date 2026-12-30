@@ -126,12 +126,15 @@ class GuideWork(
     }
 
     companion object {
+        /** A download takes a few seconds, so an hour after the last look isn't quite an hour after the last download. It would wait for the next look. */
+        private const val NEARLY_MS = 5 * 60_000L
+
         /**
          * The sources whose time has come, and the guides that failed and are worth another try. One that can't
          * load without its login isn't tried until it has it.
          */
         fun due(sources: List<SourceEntity>, now: Long): GuideJobs {
-            val (due, rest) = sources.filter { !it.needsLogin }.partition { now - it.lastRefreshed > it.refreshHours * 3_600_000L }
+            val (due, rest) = sources.filter { !it.needsLogin }.partition { now - it.lastRefreshed > it.refreshHours * 3_600_000L - NEARLY_MS }
             return GuideJobs(due.map { it.id }.toSet(), guides = rest.filter { it.guideRetryAt in 1..now }.map { it.id }.toSet())
         }
 
