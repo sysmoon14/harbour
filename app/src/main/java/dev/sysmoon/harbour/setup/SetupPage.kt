@@ -43,8 +43,8 @@ object SetupPage {
 
     private fun fresh() = UUID.randomUUID().toString().replace("-", "")
 
-    /** On a worker. Where a phone in the house can find this TV, or null if it isn't on the network. */
-    fun address(): String? = NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { it.inetAddresses.toList() }
+    /** On a worker. Where a phone in the house can find this TV, or null if it isn't on the network. A VPN on the TV has an address too, and no phone could get to that. */
+    fun address(): String? = NetworkInterface.getNetworkInterfaces().toList().filter { runCatching { it.isUp && !it.isLoopback && !it.isPointToPoint }.getOrDefault(false) }.flatMap { it.inetAddresses.toList() }
         .filterIsInstance<Inet4Address>().firstOrNull { it.isSiteLocalAddress }?.let { "http://${it.hostAddress}:${SetupServer.PORT}" }
 
     private const val KEPT = "setup.kept"
