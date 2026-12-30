@@ -9,6 +9,8 @@ import org.junit.Test
 
 class SiloTvTest {
     private fun able(vararg modes: String, allowed: Boolean = true) = SiloTv.Able(JSONObject().put("state", "available").put("allowed", allowed).put("supported_modes", modes.toList()))
+    /** Word for word what a Silo of this kind answers. */
+    private val new = SiloTv.Able(JSONObject("""{"state":"available","allowed":true,"supported_modes":["scheduled","live"],"timeshift_window_seconds":1800,"home_rows":false,"live_stall_reports":true,"live_buffer_default_seconds":0,"live_hevc":true,"live_direct":true}"""))
     private val tv = Skills(listOf(Decoder("hevc", depths = listOf(8, 10), width = 3840, height = 2160), Decoder("h264", depths = listOf(8), width = 3840, height = 2160), Decoder("mpeg2video", width = 1920, height = 1080)),
         setOf("aac", "mp3"), mapOf("ac3" to 6), Light(hdr10 = true, hlg = true))
 
@@ -17,11 +19,13 @@ class SiloTvTest {
         assertFalse(able("scheduled").live)
         assertFalse("not for them", able("live", allowed = false).live)
         assertFalse(SiloTv.Able(JSONObject("""{"state":"unavailable","allowed":true,"supported_modes":["live"]}""")).live)
-        assertFalse(able("live").direct)
+        assertFalse(able("live").run { direct || hevc })
+        assertTrue(new.run { live && direct && hevc })
+        assertFalse("they aren't kinds of channel", able("live", "live_hevc", "live_direct").run { direct || hevc })
     }
 
     @Test fun whatThisTvCanBeSent() {
-        val o = SiloTv.skills(tv, able("live", "live_hevc", "live_direct"), mp2 = true, direct = true)
+        val o = SiloTv.skills(tv, new, mp2 = true, direct = true)
         assertEquals("""["hevc"]""", o.getJSONArray("video_codecs").toString())
         assertEquals("""["hdr10","hlg"]""", o.getJSONArray("dynamic_ranges").toString())
         assertEquals(3840 to 2160, o.getInt("max_width") to o.getInt("max_height"))
@@ -34,12 +38,12 @@ class SiloTvTest {
     @Test fun anOlderSiloIsntToldWhatItDoesntKnow() {
         val o = SiloTv.skills(tv, able("live"), mp2 = true, direct = true)
         assertEquals(setOf("max_width", "max_height"), o.keySet())
-        assertFalse(SiloTv.skills(tv, able("live", "live_direct"), mp2 = true, direct = false).has("direct"))
+        assertFalse(SiloTv.skills(tv, new, mp2 = true, direct = false).has("direct"))
     }
 
     /** Main 10 is what Silo means by HEVC, so a decoder for only the other isn't one. */
     @Test fun halfADecoderIsntOne() {
-        val o = SiloTv.skills(Skills(listOf(Decoder("hevc", depths = listOf(8), width = 1920, height = 1080), Decoder("h264", width = 1280, height = 720)), setOf("aac")), able("live", "live_hevc", "live_direct"), mp2 = false, direct = true)
+        val o = SiloTv.skills(Skills(listOf(Decoder("hevc", depths = listOf(8), width = 1920, height = 1080), Decoder("h264", width = 1280, height = 720)), setOf("aac")), new, mp2 = false, direct = true)
         assertFalse(o.has("video_codecs"))
         assertEquals(1280, o.getInt("max_width"))
         assertEquals("""["h264"]""", o.getJSONObject("direct").getJSONArray("video_codecs").toString())

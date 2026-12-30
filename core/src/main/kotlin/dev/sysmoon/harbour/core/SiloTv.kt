@@ -9,13 +9,12 @@ object SiloTv {
     private const val PREFIX = "silo:"
     fun channel(url: String): String? = if (url.startsWith(PREFIX)) url.removePrefix(PREFIX) else null
 
-    /** What Silo's live TV can do: the [modes] it says it has. */
+    /** What Silo's live TV can do, from what it says of itself. An older one says nothing of what it hasn't heard of. */
     class Able(capabilities: JSONObject) {
-        private val modes = capabilities.optJSONArray("supported_modes").let { a -> List(a?.length() ?: 0) { a!!.optString(it) } }
-        val live = capabilities.optBoolean("allowed") && capabilities.optString("state") == "available" && "live" in modes
+        val live = capabilities.optBoolean("allowed") && capabilities.optString("state") == "available" && capabilities.optJSONArray("supported_modes").let { a -> (0 until (a?.length() ?: 0)).any { a!!.optString(it) == "live" } }
         /** The provider's stream just as it comes, which is the quickest to start and costs Silo nothing. */
-        val direct = "live_direct" in modes
-        val hevc = "live_hevc" in modes
+        val direct = live && capabilities.optBoolean("live_direct")
+        val hevc = live && capabilities.optBoolean("live_hevc")
     }
 
     /** What to send with a start: only what's so, as Silo goes by it. [mp2] is broadcast sound. Without [direct] it's in pieces, made to suit any TV. */

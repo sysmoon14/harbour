@@ -214,7 +214,7 @@ class LivePlayerTest {
             val path = a.path.removePrefix("/api/v2")
             also(a) ?: when {
                 path == "/profiles" -> Answer(200, people)
-                path == "/tv/capabilities" -> Answer(200, """{"state":"available","allowed":true,"supported_modes":["live","live_hevc","live_direct"]}""")
+                path == "/tv/capabilities" -> Answer(200, """{"state":"available","allowed":true,"supported_modes":["scheduled","live"],"live_hevc":true,"live_direct":true}""")
                 path == "/playback/capabilities" -> Answer(200, """{"state":"available","allowed":true,"installation_id":"home"}""")
                 path == "/tv/channels/ch%201/session" && a.method == "POST" -> Answer(201, now())
                 path == "/tv/sessions/s1" && a.method == "DELETE" -> Answer(204)
