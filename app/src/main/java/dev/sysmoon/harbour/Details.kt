@@ -424,13 +424,22 @@ class Details(private val context: Context, private val home: Home) {
     /** The remote's own button for it: whatever the highlight is on if that plays, and otherwise the title itself. */
     fun play() {
         val s = page.now ?: return
-        if (bill.open) { bill.film?.takeIf { it.target.isNotEmpty() }?.let { home.play(it) }; return }
+        if (bill.open) { bill.film?.takeIf(::plays)?.let { home.play(it) }; return }
         when (val p = page.pick) {
             is Pick.Watch, is Pick.Look -> press()
-            is Pick.Title -> if (p.card.target.isNotEmpty()) home.play(p.card)
+            is Pick.Title -> if (plays(p.card)) home.play(p.card)
             else -> act(s, "play")
         }
     }
+
+    /** It's here to be played. A show may not say which episode is next, and the player finds that out. */
+    private fun plays(card: Card) = card.target.isNotEmpty() || card.silo != null
+
+    /**
+     * Which episode is next isn't known yet, though Silo can say. So there's no need to wait on this page for the rest of it: the player can be
+     * opened with the show itself, and does its waiting there. Not for a series or an episode they chose, as what comes next needn't be that.
+     */
+    private fun soon(s: Sheet) = s.show && !exact(s) && (!s.told || !s.about?.plays.isNullOrEmpty())
 
     private fun act(s: Sheet, what: String) {
         val p = s.play
@@ -443,7 +452,7 @@ class Details(private val context: Context, private val home: Home) {
             else -> home.game(what, p ?: s.card)
         }
         when (what) {
-            "play" -> if (p != null) home.play(p, file = file)
+            "play" -> if (p != null) home.play(p, file = file) else if (soon(s)) home.play(whole(s).copy(target = "")) else home.say(NOT_YET)
             "start" -> if (p != null) home.play(p.copy(position = 0.0), fresh = true, file = file)
             "keep" -> home.keep(whole(s))
             "trailer" -> s.about?.extras?.firstOrNull { it.trailer }?.let { look(s, it) }
@@ -531,6 +540,7 @@ class Details(private val context: Context, private val home: Home) {
         /** And what can be done with one of them, or with an episode. */
         const val PART = "part"
         private const val QUIET = "Silo isn't answering"
+        private const val NOT_YET = "Silo is still finding the episode. Try again in a moment."
         private const val BARE = "Nothing to watch here"
         private const val NOTHING = "Nothing else with them in your library"
         private const val TUBE = "com.google.android.youtube.tv"

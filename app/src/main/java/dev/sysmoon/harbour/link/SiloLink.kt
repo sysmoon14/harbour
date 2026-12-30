@@ -156,7 +156,7 @@ class SiloLink(context: Context) {
     val silent get() = unchecked || misses >= GONE
 
     /** Checks a PIN with Silo, then chooses them if that is [still] wanted, or with [only] just says whether it's theirs. [answer] gets what went wrong, or null. */
-    fun unlock(who: Profile, pin: String, still: () -> Boolean, only: Boolean = false, answer: (String?) -> Unit) = Hub.quick.execute {
+    fun unlock(who: Profile, pin: String, still: () -> Boolean, only: Boolean = false, answer: (String?) -> Unit) = Hub.tells.execute {
         var asked = true
         var proof: String? = null
         val wrong = try {
@@ -255,15 +255,16 @@ class SiloLink(context: Context) {
         }
     }
 
-    /** Main thread. Titles matching [text] that the person watching may see. Null means Silo didn't answer. */
-    fun find(text: String, found: (List<Card>?) -> Unit) = titles("q=${Uri.encode(text)}&type=video&skip_total=true&limit=30", found)
+    /** Main thread. Titles matching [text] that the person watching may see, if they're [still] wanted by the time there's a chance to ask. Null means Silo didn't answer. */
+    fun find(text: String, still: () -> Boolean = { true }, found: (List<Card>?) -> Unit) = titles("q=${Uri.encode(text)}&type=video&skip_total=true&limit=30", still, found)
 
     /** What is in a collection. */
-    fun inside(card: Card, found: (List<Card>?) -> Unit) = titles(card.target + "&limit=100", found)
+    fun inside(card: Card, found: (List<Card>?) -> Unit) = titles(card.target + "&limit=100", { true }, found)
 
-    private fun titles(query: String, found: (List<Card>?) -> Unit) {
+    private fun titles(query: String, still: () -> Boolean, found: (List<Card>?) -> Unit) {
         val who = profile?.takeIf { ready && open(it) } ?: return found(emptyList())
         Hub.quick.execute {
+            if (!still()) return@execute
             val cards = runCatching { SiloCards.titles(ask("/catalog?$query&$SIZES", who.id).optJSONArray("items") ?: JSONArray(), base) }
                 .onFailure { Log.w("Harbour", "Silo titles: ${it.message}") }.getOrNull()
             // Whoever is watching now may not be allowed what the last person was.
@@ -415,7 +416,7 @@ class SiloLink(context: Context) {
 
     private fun change(card: Card, path: String, method: String, body: JSONObject?, done: (Boolean) -> Unit) {
         val who = profile?.takeIf(::open) ?: return done(false)
-        Hub.quick.execute {
+        Hub.tells.execute {
             val ok = runCatching { call(path, who.id, body, method) }.onFailure { Log.w("Harbour", "${card.title}: ${it.message}") }.isSuccess
             Hub.main.post { done(ok); kept.remove(who.id); at = 0; refresh() }
         }

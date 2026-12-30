@@ -8,7 +8,10 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Fame
+import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.play.Bill
@@ -235,6 +238,43 @@ class DetailsTest {
         until("less of it left") { page.now!!.about!!.at == 4000.0 }
         assertTrue(page.open); assertTrue(page.now!!.about!!.facts().contains("37 min left"))
         key(back); rest(); assertFalse(page.open); assertFalse(a.isFinishing)
+    }
+
+    @Test fun `Play before Silo has said which episode is next waits for that in the player`() {
+        val shut = java.util.concurrent.CountDownLatch(1)
+        try {
+            filmPage(); row(Kind.ALIKE); key(right); assertEquals("Harbour Lights", (page.pick as Pick.Title).card.title)
+            hold = { if ("harbour" in it.path) shut.await() }
+            key(ok); assertTrue(page.now!!.show); assertNull("nobody has said", page.now!!.play); assertEquals("Play", names.first()); nothing("it's only a look")
+            key(ok); val i = films().single(); assertEquals("the show itself", "harbour", i.getStringExtra("film")); assertEquals("Harbour Lights", i.getStringExtra("title"))
+            rest(2_000); assertTrue("it's never guessed", asked.none { "/watch/" in it.path })
+            shut.countDown()
+            until("the one that's next") { asked.any { it.path.endsWith("/playback/start") } }
+            assertEquals(listOf("s2e7"), asked.filter { "/watch/" in it.path }.map { it.path.substringAfterLast('/') })
+            // From here on the page knows as well.
+            c.pause().resume(); until("the page has caught up") { names.first() == "Resume episode 7" }
+            key(ok); assertEquals("s2e7", films().single().getStringExtra("film")); c.pause().resume(); rest()
+            // The remote's own button does the same, from the row it's in.
+            key(back); rest(); assertEquals("lantern", page.now!!.about!!.id); row(Kind.ALIKE); assertEquals("Harbour Lights", (page.pick as Pick.Title).card.title)
+            key(play); assertEquals("harbour", films().single().getStringExtra("film"))
+        } finally { shut.countDown() }
+    }
+
+    @Test fun `with nothing next, or a series they chose, it doesn't play something else instead`() {
+        val shut = java.util.concurrent.CountDownLatch(1)
+        val pages = a.javaClass.getDeclaredField("details").apply { isAccessible = true }.get(a) as Details
+        try {
+            hold = { if (it.path.startsWith("/api/v2/catalog/")) shut.await() }
+            pages.open(Card("silo:bare", CardKind.TITLE, "Nothing Yet", "Silo", silo = SiloFacts("bare", "series", "bare"))); rest()
+            key(ok); val i = films().single(); assertEquals("bare", i.getStringExtra("film")); c.pause().resume(); rest(); key(back); rest()
+            pages.open(Card("silo:hs1", CardKind.TITLE, "Harbour Lights: Season 1", "Silo", silo = SiloFacts("hs1", "season", "harbour", season = 1))); rest()
+            assertNull(page.now!!.play); key(ok); nothing("what's next in the show is in another series")
+            assertEquals("Silo is still finding the episode. Try again in a moment.", find(dev.sysmoon.harbour.ui.Toast::class.java).let { v -> v.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(v) })
+            shut.countDown()
+            assertEquals("Silo hasn't said which episode is next, so choose one", Hub.silo.player.answer(i.getStringExtra("asked")!!)!!.getString("failed"))
+            assertTrue(asked.none { "/watch/" in it.path })
+            until("the series they chose") { page.now!!.play != null }; assertEquals("s1e1", page.now!!.play!!.target)
+        } finally { shut.countDown() }
     }
 
     @Test fun `from the start, the trailer, and the remote's own play button`() {

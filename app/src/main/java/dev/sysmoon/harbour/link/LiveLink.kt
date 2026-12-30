@@ -186,7 +186,7 @@ class LiveLink {
     fun onScreen(channel: String?, stream: String?, state: PlaybackState, tape: Show?) = telly.onScreen(channel, stream, state, tape)
 
     /** Asks something that isn't in a hurry, or does something, and gives back the answer, or null if that went wrong. */
-    fun <T> ask(what: String, ask: (Telly) -> T, then: (T?) -> Unit = {}) = with(Hub.quick) { from ->
+    fun <T> ask(what: String, ask: (Telly) -> T, then: (T?) -> Unit = {}) = with(Hub.channels) { from ->
         val got = runCatching { ask(from) }.onFailure { Log.w("Harbour", "$what: ${it.message}") }.getOrNull()
         Hub.main.post { then(got) }
     }
@@ -263,7 +263,7 @@ class LiveLink {
     fun remind(card: Card, start: Long, on: Boolean, every: Boolean = false, done: (Boolean) -> Unit) =
         set("Reminder", { LiveCards.channel(card).let { id -> if (every) it.every(id, start, on) else it.remind(id, start, on) } }, done)
 
-    private fun set(what: String, how: (Telly) -> Unit, done: (Boolean) -> Unit) = with(Hub.quick) { telly ->
+    private fun set(what: String, how: (Telly) -> Unit, done: (Boolean) -> Unit) = with(Hub.channels) { telly ->
         val ok = runCatching { how(telly) }.onFailure { Log.w("Harbour", "$what: ${it.message}") }.isSuccess
         val set = if (ok) runCatching { telly.bells() }.getOrNull() else null
         Hub.main.post { if (set != null) { rung = turn; bells = set; tick() }; done(ok) }

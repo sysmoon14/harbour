@@ -46,7 +46,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
         Hub.live.own.run {
             if (stage == Stage.STARTING) return again()
             val then = presses
-            Hub.quick.execute {
+            Hub.channels.execute {
                 val k = runCatching { ask { known() } }.getOrNull()
                 Hub.main.post {
                     // Something has been pressed since, and this would undo it. There's another look once that has been done.
@@ -139,7 +139,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
         chooser.fill(if (chooser.kind == BELLS) k.bells.ifEmpty { NO_BELLS } else k.hidden.ifEmpty { NONE_HIDDEN })
     }
 
-    private fun work(what: suspend Tv.() -> Unit) = Hub.quick.execute {
+    private fun work(what: suspend Tv.() -> Unit) = Hub.channels.execute {
         runCatching { Hub.live.own.ask(what) }.onFailure { e -> Hub.main.post { say(e.message ?: "That didn\u2019t work") } }
         Hub.main.post { Hub.live.changed(); look() }
     }

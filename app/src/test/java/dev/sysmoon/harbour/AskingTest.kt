@@ -55,6 +55,7 @@ import java.io.File
 import java.net.URLDecoder
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 
 /** Asking for what Silo hasn't got, and being reminded of what's on later. */
 @RunWith(RobolectricTestRunner::class)
@@ -64,6 +65,8 @@ class AskingTest {
     private val looper = shadowOf(Looper.getMainLooper())
     private val asked = CopyOnWriteArrayList<Asked>()
     @Volatile private var slow: Long? = null
+    /** Silo's library doesn't answer until this is opened. */
+    @Volatile private var shut: CountDownLatch? = null
     private lateinit var web: StandIn
     private lateinit var tv: StandIn
     private lateinit var c: ActivityController<HomeActivity>
@@ -114,8 +117,10 @@ class AskingTest {
                 path.startsWith("/t/") -> Answer(200, file = path.substringAfterLast('/').substringBefore('.').toIntOrNull()?.let { art[it % 6] } ?: poster)
                 path == "/profiles" -> Answer(200, """{"items":[{"id":"ana","name":"Ana Lee"},{"id":"kid","name":"Kit","is_child":true}]}""")
                 path == "/home/sections" -> Answer(200, """{"sections":[]}""")
-                path == "/catalog" -> Answer(200, JSONObject().put("items", JSONArray(listOf("Far From Home", "The Far Shore").plus(requests.filter { it.getString("state") == "available" }.map { it.getString("title") })
-                    .filter { q["q"]!!.lowercase() in it.lowercase() }.map { JSONObject().put("content_id", it.lowercase().replace(' ', '-')).put("type", "movie").put("title", it).put("year", 2019).put("runtime", 100) })).toString())
+                path == "/catalog" -> shut?.await().let { Answer(200, JSONObject().put("items", JSONArray(listOf("Far From Home", "The Far Shore").plus(requests.filter { it.getString("state") == "available" }.map { it.getString("title") })
+                    .filter { q["q"]!!.lowercase() in it.lowercase() }.map { JSONObject().put("content_id", it.lowercase().replace(' ', '-')).put("type", "movie").put("title", it).put("year", 2019).put("runtime", 100) })).toString()) }
+                path.startsWith("/watched/") -> Answer(204, "")
+                path.endsWith("/verify-pin") -> Answer(200, """{"valid":false}""")
                 path == "/requests/status" -> Answer(200, """{"state":"available","allowed":$open,"requests_enabled":$open}""")
                 path == "/requests/search" -> Answer(200, """{"results":[${missing.indices.filter { q["q"]!!.lowercase() in missing[it].first.lowercase() }.joinToString(",") { entry(it + 1) }}]}""")
                 path == "/requests/mine" -> Answer(200, JSONObject().put("items", JSONArray(requests)).toString())
@@ -176,6 +181,7 @@ class AskingTest {
     }
 
     @After fun close() {
+        shut?.countDown()
         if (::c.isInitialized) c.pause().stop().destroy()
         Hub.overlay = null
         web.close(); tv.close()
@@ -261,6 +267,56 @@ class AskingTest {
         key(ok); assertFalse("the first button only closes it", page.open)
         key(ok, right, ok); until("taken back") { !page.open }
         assertEquals(1, posts("/cancel").size); assertEquals(Sign.WANT, cards().first { it.title == "Faraway Hill" }.mark)
+    }
+
+    private val note get() = Browse::class.java.getDeclaredField("note").apply { isAccessible = true }.get(browse) as String
+    /** What the library has been searched for. */
+    private fun sought() = asked.filter { it.path.endsWith("/api/v2/catalog") }.map { it.query.substringAfter("q=").substringBefore('&') }
+    /** A letter, and then a look at the screen before the next. */
+    private fun slowly(s: String) = s.forEach { type("$it"); repeat(8) { looper.idleFor(Duration.ofMillis(50)); Thread.sleep(10) } }
+
+    @Test fun `what's here is found at once, however long Silo takes`() {
+        ready(); until("the channels") { Hub.cards(Hub.LIVE).size >= 2 }
+        shut = CountDownLatch(1)
+        key(find); type("bra"); until("a channel") { cards().map { it.title } == listOf("Bravo") }
+        assertEquals("Searching\u2026", note); shot("a1-waiting")
+        // What's on TV waits a moment, as Silo's go above it. Not for as long as Silo likes.
+        key(KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_DEL); type("the")
+        until("what's on TV") { cards().any { it.title == "Highlights of the Week" } }
+        assertEquals("Searching\u2026", note); assertTrue(cards().none { it.id.startsWith("silo:") })
+        repeat(7) { key(right) }; assertFalse(browse.typing); val on = browse.picked!!; val at = cards().indexOf(on)
+        shut!!.countDown()
+        until("the library, above it") { cards().first().title == "The Far Shore" }
+        assertEquals("the highlight stays where it was", on.id, browse.picked!!.id); assertEquals(at + 1, cards().indexOfFirst { it.id == on.id })
+        assertTrue(note, note.endsWith(" results"))
+        // On the letters it's on nothing yet, so the first there is comes first.
+        shut = CountDownLatch(1); key(find); type("the"); until("what's on TV") { cards().isNotEmpty() }; assertTrue(browse.typing)
+        shut!!.countDown(); until("the library") { cards().first().id.startsWith("silo:") }
+        repeat(6) { key(right) }; assertEquals("The Far Shore", browse.picked!!.title)
+    }
+
+    @Test fun `nothing they've typed past is asked for, and nothing else waits for it`() {
+        ready(); shut = CountDownLatch(1)
+        key(find); slowly("fars"); assertEquals("two at once", listOf("fa", "far"), sought())
+        val done = CopyOnWriteArrayList<String>()
+        Hub.silo.unlock(Hub.silo.profiles[1], "1234", { true }) { done += "PIN" }
+        Hub.silo.seen(Card("silo:x", CardKind.TITLE, "X", "Silo", silo = dev.sysmoon.harbour.core.SiloFacts("x", "movie")), true) { done += "watched" }
+        Hub.live.ask("A channel", { 5 }) { done += "channel" }
+        until("all three") { done.size == 3 }; assertEquals(listOf("fa", "far"), sought())
+        slowly("h"); shut!!.countDown()
+        until("the last of them") { note.startsWith("Nothing called") }; assertEquals(listOf("fa", "far", "farsh"), sought())
+        // What fewer letters found does until there's an answer for these, if it still belongs.
+        key(find); slowly("far"); until("both") { cards().size >= 2 }
+        shut = CountDownLatch(1); key(KeyEvent.KEYCODE_SPACE); type("f")
+        until("only that") { cards().map { it.title } == listOf("Far From Home") }; assertEquals("Searching\u2026", note)
+        shut!!.countDown(); until("and so it was") { note == "1 result" }
+    }
+
+    @Test fun `it says when Silo isn't there, and still has what it can`() {
+        ready(); until("the channels") { Hub.cards(Hub.LIVE).size >= 2 }
+        web.close()
+        key(find); type("bravo"); until("that much") { note == "1 result \u00b7 Silo isn't answering" }; assertEquals("Bravo", cards().single().title); shot("a1-silent")
+        key(find); type("zzz"); until("or nothing") { note == "Silo isn't answering" }; assertTrue(cards().isEmpty())
     }
 
     @Test fun `a show is asked for by the series`() {

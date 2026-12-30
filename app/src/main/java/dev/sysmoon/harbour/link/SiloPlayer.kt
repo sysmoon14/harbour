@@ -118,7 +118,9 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
             val drawn = if (any.isEmpty()) null else draw(film, any, person, proof)
             // Only the one was wanted, and nothing waits for this.
             if (drawn != null && !on) Hub.background("Finished choosing") { silo.call("/shuffles/${Uri.encode(drawn.first)}", person, null, "DELETE", proof) }
-            opening(id, drawn?.second?.id ?: if (show) episode(film, person, proof) else film, person, at, proof, file, film, cue, exact).also {
+            val which = drawn?.second?.id ?: if (show) episode(film, person, proof) else film
+            if (which.isEmpty()) return@FutureTask JSONObject().put("failed", UNSAID)
+            opening(id, which, person, at, proof, file, film, cue, exact).also {
                 if (drawn != null && on) it.put("shuffle", drawn.first).put("drawn", drawn.second.id)
                 // Out of a whole library it could be anything, so it says what it is.
                 if (drawn != null && !Mix(any, film).show) it.put("logo", drawn.second.logo)
@@ -135,9 +137,9 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         runCatching { t.get(40, TimeUnit.SECONDS) }.getOrElse { e -> JSONObject().put("failed", (e.cause ?: e).let { if (it is HttpFailure) "Silo answered ${it.code}" else "Silo isn't answering" }) }
     }
 
-    /** The one of a show to play next. */
+    /** The one of a show to play next. Empty if Silo doesn't say, and then it's for them to choose: the wrong one is worse than none. */
     private fun episode(show: String, person: String, proof: String?): String =
-        silo.call("/catalog/items/${Uri.encode(show)}", person, null, proof = proof).optString("play_content_id").ifEmpty { show }
+        silo.call("/catalog/items/${Uri.encode(show)}", person, null, proof = proof).optString("play_content_id").takeIf { it != "null" }.orEmpty()
 
     /** Shuffles a show, and gives what Silo calls that and the one to play first. It doesn't pick the same one twice until they've all been on. */
     private fun draw(show: String, kind: String, person: String, proof: String?): Pair<String, Following.Episode> =
@@ -247,6 +249,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     fun left() { playing = emptySet(); Hub.main.post { if (Hub.onHome == null) Hub.askWho = true } }
 
     private companion object {
+        const val UNSAID = "Silo hasn't said which episode is next, so choose one"
         /** How long TMDB has to answer, with somebody waiting for it. */
         const val PATIENCE = 4_000L
         /** A box's own way out, and a TV's to a soundbar. */

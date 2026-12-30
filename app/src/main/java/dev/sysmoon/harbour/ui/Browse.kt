@@ -111,7 +111,8 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         looks = art.looks(all, cards, looks)
         cards = all
         note = about
-        val to = if (!keep) 0 else if (all.getOrNull(finder.at)?.id == was) finder.at else all.indexOfFirst { it.id == was }.takeIf { it >= 0 } ?: finder.at
+        // With the highlight still on the letters, the first of them is what it goes to from there, whatever that is by now.
+        val to = if (!keep || finder.typing && finder.at == 0) 0 else if (all.getOrNull(finder.at)?.id == was) finder.at else all.indexOfFirst { it.id == was }.takeIf { it >= 0 } ?: finder.at
         finder.results(*IntArray(groups.size) { groups[it].second.size }, to = to)
         aim(jump = !keep)
     }

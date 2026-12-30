@@ -411,7 +411,7 @@ class HomeActivity : Activity() {
         takeData(now = true)
         Hub.silo.find(title) { found ->
             val card = found?.firstOrNull { it.silo?.id == id }
-            if (card != null) look(card) else toast.say(if (found == null) "Silo isn't answering" else "$title is in Films & shows")
+            if (card != null) look(card) else toast.say(if (found == null) SILENT else "$title is in Films & shows")
         }
         return true
     }
@@ -795,15 +795,15 @@ class HomeActivity : Activity() {
 
     // Search, and looking inside a collection.
 
-    private var asked = 0
+    /** Counts what has been asked for. Whoever is about to ask Silo looks at it from their own thread, to see whether they still should. */
+    @Volatile private var asked = 0
     private val seek = Runnable { seek() }
 
     private fun search() {
         deafen()
         val speech = ears.can || Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(packageManager) != null
         asked++
-        missing = emptyList()
-        aired = emptyList(); earlier = emptyList(); stations = emptyList()
+        blank()
         browse.start = Hub.gone.let { Browse.start(live = Hub.LIVE !in it, games = Hub.GAMES !in it, apps = Hub.APPS !in it) }
         browse.search(speech)
         showWay()
@@ -823,62 +823,82 @@ class HomeActivity : Activity() {
         asked++
         Hub.main.removeCallbacks(seek)
         Hub.main.removeCallbacks(further)
-        if (text.isBlank() && browse.kind == Browse.Kind.SEARCH) { missing = emptyList(); aired = emptyList(); earlier = emptyList(); stations = emptyList(); browse.show(emptyList(), ""); browse.type(text); showWay() } else Hub.main.postDelayed(seek, 220)
+        if (text.isBlank() && browse.kind == Browse.Kind.SEARCH) { blank(); browse.show(emptyList(), ""); browse.type(text); showWay() } else Hub.main.postDelayed(seek, 220)
     }
+
+    /** Nothing has been found. */
+    private fun blank() { here = emptyList(); library = emptyList(); missing = emptyList(); aired = emptyList(); earlier = emptyList(); stations = emptyList() }
 
     private fun seek() {
         val text = browse.text.trim()
         if (browse.open && browse.kind == Browse.Kind.ICONS) return icons(text)
         if (!browse.open || browse.kind != Browse.Kind.SEARCH || text.isEmpty()) return
         val mine = ++asked
-        // Channels and apps are on this TV, so they are here at once.
+        val still = { mine == asked && browse.open }
+        // Channels and apps are on this TV, so they're there at once, whatever Silo is doing.
         val gone = Hub.gone
         val channels = if (Hub.LIVE in gone) emptyList() else Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL }.distinctBy { it.id to it.title }
         // A child finds the apps that were chosen for them, and not the rest of what's on the TV.
         val apps = if (Hub.APPS in gone) emptyList() else if (Hub.silo.young) Hub.cards(Hub.APPS).filter { it.kind == CardKind.APP } else Hub.apps.everything()
         val games = if (Hub.GAMES in gone) emptyList() else Hub.games.all.toList()
         // There can be hundreds, so they don't crowd out the rest.
-        val here = Finding.here(text, channels + apps + if (Hub.APPS in gone) emptyList() else Hub.apps.inputs) + Finding.here(text, games)
+        here = Finding.here(text, channels + apps + if (Hub.APPS in gone) emptyList() else Hub.apps.inputs) + Finding.here(text, games)
         if (text.length < 2) return browse.show(here, "Keep typing")
+        // What was found anywhere else for fewer letters does until there's an answer for these.
+        library = library.filter { Finding.still(it.title, text) }
+        missing = missing.filter { Finding.still(it.title, text) }
+        aired = aired.filter { Finding.still(it.title, text) }
+        earlier = earlier.filter { Finding.still(it.title, text) }
+        stations = stations.filter { Finding.still(it.title, text) }
+        said = null
+        showFound(keep = false)
+        // What's on TV goes under what Silo has. So it gives Silo a moment, rather than be there first and pushed down the screen.
         var ready = false
-        Hub.live.find(text, still = { mine == asked && browse.open }) { found ->
+        Hub.main.postDelayed({ if (still() && !ready) { ready = true; showFound(keep = true) } }, MOMENT_MS)
+        Hub.live.find(text, still) { found ->
             stations = Finding.here(text, found.channels)
             aired = found.coming
             found.past?.let { earlier = it }
             if (ready) showFound(keep = true)
         }
-        // What was found on TV and further afield for fewer letters does until there's an answer for these.
-        missing = missing.filter { Finding.still(it.title, text) }
-        aired = aired.filter { Finding.still(it.title, text) }
-        earlier = earlier.filter { Finding.still(it.title, text) }
-        stations = stations.filter { Finding.still(it.title, text) }
-        Hub.silo.find(text) { found ->
-            if (mine != asked || !browse.open) return@find
+        Hub.silo.find(text, still) { found ->
+            if (!still()) return@find
             ready = true
-            library = here + found.orEmpty()
-            none = if (found == null) "Silo isn't answering" else "Nothing called \u201c$text\u201d"
-            showFound(keep = false)
+            said = found != null
+            if (found != null) library = found
+            showFound(keep = true)
             if (Hub.wishes.on) Hub.main.postDelayed(further, if (text.length < 3) 1_200 else 400)
         }
     }
 
+    /** What's on this TV: channels, apps and games. */
+    private var here = emptyList<Card>()
+    /** What Silo has. */
     private var library = emptyList<Card>()
     private var missing = emptyList<Wanted>()
     private var aired = emptyList<LiveCards.Found>()
     /** What was on in the last few days, and any channel that isn't among the cards. */
     private var earlier = emptyList<LiveCards.Found>()
     private var stations = emptyList<Card>()
-    private var none = ""
+    /** Whether Silo could say what it has. Null until it has done one or the other. */
+    private var said: Boolean? = null
 
     /** What you have comes first, then what's on TV, then what could be asked for. */
     private fun showFound(keep: Boolean) {
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
-        val have = library.mapTo(HashSet()) { it.id }
+        val own = here + library
+        val have = own.mapTo(HashSet()) { it.id }
         val tv = stations.filter { it.id !in have } + aired.filter { it.stop > now }.map { it.card(now, zone) }
         val past = earlier.map { it.card(now, zone) }
-        val n = library.size + tv.size + past.size
-        browse.show(Hub.leaving.mark(library), if (n == 0) none else if (n == 1) "1 result" else "$n results", keep, listOf("On TV" to tv, "Watch again" to past, "Not in your library" to Hub.wishes.cards(missing)))
+        val n = own.size + tv.size + past.size
+        val much = if (n == 0) "" else if (n == 1) "1 result" else "$n results"
+        val note = when (said) {
+            null -> "Searching\u2026"
+            true -> much.ifEmpty { "Nothing called \u201c${browse.text.trim()}\u201d" }
+            false -> if (n == 0) SILENT else "$much \u00b7 $SILENT"
+        }
+        browse.show(Hub.leaving.mark(own), note, keep, listOf("On TV" to tv, "Watch again" to past, "Not in your library" to Hub.wishes.cards(missing)))
     }
 
     /** OK on something that's to come on TV, or has been: sets a reminder for it, or plays it. False when it's some other card. */
@@ -1000,7 +1020,7 @@ class HomeActivity : Activity() {
         val mine = ++asked
         browse.collection(card.title, "Opening")
         Hub.silo.inside(card) { found ->
-            if (mine == asked && browse.open) browse.show(Hub.leaving.mark(found.orEmpty()), if (found == null) "Silo isn't answering" else "Nothing to watch in here")
+            if (mine == asked && browse.open) browse.show(Hub.leaving.mark(found.orEmpty()), if (found == null) SILENT else "Nothing to watch in here")
         }
     }
 
@@ -1398,7 +1418,7 @@ class HomeActivity : Activity() {
             when {
                 // They've gone somewhere else since.
                 stacks.open != where || details.open || chooser.open -> Unit
-                all == null -> toast.say("Silo isn't answering")
+                all == null -> toast.say(SILENT)
                 all.isEmpty() -> toast.say("Nothing to shuffle")
                 all.size == 1 -> shuffled(card.title, Mix("library", all[0].first))
                 else -> chooser.show("mixes", "Shuffle", "Which library?", Chooser.Shape.LIST, all.map { (l, name) -> Choice(l, name) })
@@ -1820,6 +1840,9 @@ class HomeActivity : Activity() {
         private val PLAIN = setOf("movie", "series", "season", "episode")
         const val NO_LIVE = "No live TV on this profile"
         const val TRY = "That didn't work. Try again."
+        const val SILENT = "Silo isn't answering"
+        /** How long Silo has before what's on TV is shown without it. */
+        private const val MOMENT_MS = 600L
         val DRIFT = AccelerateDecelerateInterpolator()
         const val PHONE = "phone"
         const val ALL = "all"

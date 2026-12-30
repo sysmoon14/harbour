@@ -228,6 +228,7 @@ class PlayerTest {
                 "playback_variants":[{"default_file_id":"42","part_count":1}]$had,"versions":[{"file_id":"42","resolution":"1080p"$about,"credits":{"start_seconds":1400},"audio_tracks":[{"codec":"eac3","channels":6,"language":"$tongue","title":""},{"codec":"aac","channels":2,"language":"$second","title":"Commentary"}]}$versions]}""")
             path.startsWith("/sheet/") || path.startsWith("/still/") || path.startsWith("/art/") -> pictures[path]?.takeIf { !expired || x.query == "sig=2" }?.let { Answer(200, file = it) } ?: Answer(403, "")
             silent && path.startsWith("/catalog") -> Answer(500, "")
+            path == "/catalog/items/done" -> Answer(200, """{"content_id":"done","type":"series","play_content_id":null,"cast":[]}""")
             path == "/catalog/items/harbour-lights" -> Answer(200, """{"content_id":"harbour-lights","type":"series","play_content_id":"hl3","cast":[]}""")
             path.startsWith("/catalog/items/") -> Answer(200, """{"content_id":"show","type":"series","genres":$kinds,"cast":[${billed.mapIndexed { i, (n, c) -> """{"person_id":"${i + 1}","name":"$n","character":"$c","order":$i${if (i == 6) "" else ""","photo_url":"/api/v2/face/$i.jpg?sig=1""""}}""" }.joinToString(",")}]}""")
             path == "/catalog" -> Answer(200, """{"items":[${if ("person_id=1&" !in x.query) "" else listOf(title("tides", "Tides", "movie", 2024, ""","tmdb_id":"42","poster_url":"/t/p/w342/tides.jpg?sig=1""""), title("show", "Some Show", "series", 2023), title("harbour-lights", "Harbour Lights", "series", 2021), title("snow", "Snow at Christmas", "movie", 1994, ""","tmdb_id":"41","poster_url":"/t/p/w342/snow.jpg?sig=1","runtime":103,"user_state":{"played":true}"""), title("long", "The Long Road to the Very Edge of the World", "movie", 1988)).joinToString(",")}]}""")
@@ -921,6 +922,13 @@ class PlayerTest {
     @Test fun `a show that doesn't say what's next has it looked up`() {
         open(card = Card("silo:harbour-lights", CardKind.TITLE, "Harbour Lights", "Silo", "2021", silo = SiloFacts("harbour-lights", "series", "harbour-lights")))
         assertEquals(1, said("/catalog/items/harbour-lights").size); assertEquals(1, said("/watch/hl3").size)
+    }
+
+    @Test fun `a show with nothing next says so, rather than play some other episode`() {
+        val show = Card("silo:done", CardKind.TITLE, "All Seen", "Silo", "2021", silo = SiloFacts("done", "series", "done"))
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(show, Hub.silo.profile!!, false)).setup()
+        until("says why") { toasted() == "Silo hasn't said which episode is next, so choose one" }; assertTrue(said("/watch/done").isEmpty())
+        until("back to where they can") { a.isFinishing }
     }
 
     @Test fun `a lost connection is tried again, and a lost session is a new one`() {
