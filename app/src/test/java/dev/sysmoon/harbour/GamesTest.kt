@@ -193,6 +193,7 @@ abstract class GamesCase {
     protected val a get() = at!!.get()
 
     @Before fun start() {
+        settled()
         Later.start(looper)
         Pads.clear(); ShadowBridge.clear()
         shadowOf(app).declareComponentUnbindable(ComponentName(app, UsbDriverService::class.java))
@@ -220,6 +221,15 @@ abstract class GamesCase {
     }
 
     @After fun stop() { at?.pause()?.stop()?.destroy(); Pads.clear(); den.forget(); Hub.prefs.edit().clear().commit() }
+
+    /** Harbour starts afresh for each of these, and reads what it knew about the PC while they're under way. On a busy machine that came so late that it found the test's own, and put another list of games in its place. */
+    private fun settled() {
+        val all = java.util.concurrent.CyclicBarrier(3)
+        fun here() = runCatching { all.await(20, java.util.concurrent.TimeUnit.SECONDS) }
+        // Two threads do the reading, so with both of them here there's nothing left to read.
+        repeat(2) { Hub.io.execute { here() } }
+        here()
+    }
 
     protected fun until(what: String, ok: () -> Boolean) {
         repeat(PATIENCE) { looper.idleFor(Duration.ofMillis(50)); if (ok()) return; Thread.sleep(20) }
