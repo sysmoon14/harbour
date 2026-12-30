@@ -177,7 +177,7 @@ class SetupActions(private val closed: () -> Boolean) {
                 for (n in 1..30) if (onMain { Hub.music.up }) break else Thread.sleep(100)
             }
             "/api/music/look" -> return JSONObject().put("url", Hub.music.nearby())
-            "/api/music/leave" -> o.getString("who").let { who -> onMain { Hub.music.leave(who) } }
+            "/api/music/leave" -> o.getString("who").let { who -> onMain { Hub.music.leave(who, o.optString("user").ifEmpty { null }) } }
             "/api/immich" -> return Hub.immich.connect(o.getString("url"), o.optString("key").trim())
             // So the page can say what there is without being given the key again.
             "/api/immich/look" -> return Hub.immich.choices()
@@ -258,7 +258,7 @@ class SetupActions(private val closed: () -> Boolean) {
                 .put("faces", Hub.silo.player.faces).put("mode", (Hub.prefs.getString("bg.idle", null) ?: Idle.OWN.name)).put("modes", JSONArray().apply { Idle.entries.forEach { put(JSONObject().put("id", it.name).put("label", it.label)) } }))
             .put("games", Hub.games.run { JSONObject().put("name", pc?.name).put("known", known).put("awake", awake).put("count", games.count { it.ready }).put("all", games.size).put("pin", pin).put("to", pairing?.name).put("page", pairing?.let { "https://${it.address}:${it.port + 1}/pin" }).put("trouble", trouble).put("child", forChild)
                 .put("found", JSONArray(pcs.map { JSONObject().put("id", it.id).put("name", it.name).put("address", it.address) })) })
-            .put("music", Hub.music.run { JSONObject().put("url", url).put("up", up).put("note", note).put("called", called()).put("people", JSONArray(singers().map { (id, name) -> JSONObject().put("id", id).put("name", name).put("as", known(id)) })) })
+            .put("music", Hub.music.run { JSONObject().put("url", url).put("up", up).put("note", trouble).put("called", called()).put("people", JSONArray(singers().map { (id, name) -> JSONObject().put("id", id).put("name", name).put("as", JSONArray(known(id).map { (user, by) -> JSONObject().put("user", user).put("name", by) })) })) })
             .put("scryer", Hub.leaving.run { JSONObject().put("url", url).put("key", connected).put("heard", heard).put("count", count).put("found", inSilo).put("note", note) })
             .put("speed", JSONObject().put("count", Hub.presses.total).put("typical", Hub.presses.percentile(50).toDouble()).put("slow", Hub.presses.percentile(95).toDouble()))
             .put("live", JSONObject().put("on", Live.on).put("count", Live.starts.total).put("typical", Live.starts.percentile(50).toDouble()).put("slow", Live.starts.percentile(95).toDouble()).put("presses", JSONObject().put("count", Live.presses.total).put("typical", Live.presses.percentile(50).toDouble()).put("slow", Live.presses.percentile(95).toDouble())).put("note", Live.note)

@@ -39,6 +39,34 @@ class MusicTest {
         assertEquals(emptyList<Tune>(), Tune.kept("nonsense"))
     }
 
+    @Test fun `a song knows its album and who made it, and whose it is`() {
+        val o = JSONObject("""{"provider":"spotify--ab","name":"Low Sun","uri":"spotify--ab://track/9x","media_type":"track","duration":200.0,"year":null,"provider_mappings":[{"provider_domain":"spotify","provider_instance":"spotify--ab","item_id":"9x"}],
+            "artists":[{"name":"The Low Tide","uri":"spotify--ab://artist/7","media_type":"artist"},{"name":"Wren","uri":"spotify--ab://artist/8","media_type":"artist"}],"album":{"name":"Slow Weather","uri":"library://album/1","media_type":"album","year":2020}}""")
+        val t = Tune.of(o, "u-alex")!!
+        assertEquals("spotify--ab" to "9x", t.at to t.id); assertEquals("u-alex", t.whose); assertEquals(0, t.year); assertFalse(t.opens)
+        assertEquals("The Low Tide", t.artist!!.title); assertEquals("spotify--ab://artist/7", t.artist!!.uri); assertEquals("Slow Weather" to 2020, t.album!!.title to t.album!!.year); assertEquals("library" to "1", t.album!!.at to t.album!!.id); assertTrue(t.album!!.opens)
+        assertEquals("u-alex", t.album!!.whose)
+        // Kept without saying whose, as that's which shelf it's on.
+        val kept = JSONArray(listOf(t.toJson())).toString()
+        assertFalse("alex" in kept); assertEquals(listOf(t), Tune.kept(kept, "u-alex"))
+        assertEquals("spotify" to "9x", Tune.origin(o)); assertNull(Tune.origin(JSONObject("""{"provider_mappings":[{"provider_domain":"builtin","item_id":"3"}]}"""))); assertNull(Tune.origin(JSONObject()))
+        assertEquals("abcde", Tune.turnAbout(listOf("ace", "bd").map { l -> l.map { Tune("$it", "album", "$it") } }).joinToString("") { it.title })
+        assertEquals(emptyList<Tune>(), Tune.turnAbout(emptyList()))
+        val bare = Tune("library://album/1", "album", "Slow Weather", from = "library"); val full = bare.copy(by = "The Low Tide", from = "spotify"); val other = bare.copy(uri = "library://album/2")
+        assertEquals("what was played last is as the library has it", listOf(full, other), Tune.fuller(listOf(bare, other), listOf(full)))
+    }
+
+    @Test fun `whose Spotify is on what, as Home Assistant has it`() {
+        fun one(state: String, attributes: String) = Account.of(JSONObject("""{"state":"$state","attributes":$attributes}"""))
+        val ben = one("playing", """{"friendly_name":"SpotifyPlus Ben","sp_user_display_name":"Ben","source":"iPhone"}""")
+        assertEquals("iPhone", ben.elsewhere); assertTrue(ben.of(listOf("Ben Mooney"))); assertTrue(ben.of(listOf("admin", "ben"))); assertFalse(ben.of(listOf("Alex"))); assertFalse(ben.of(listOf("", " "))); assertFalse(ben.sent)
+        assertNull("paused", one("paused", """{"source":"iPhone"}""").elsewhere); assertNull(one("playing", "{}").elsewhere)
+        assertNull("that's Music Assistant's own", one("playing", """{"source":"Music Assistant Playback"}""").elsewhere)
+        val sent = one("playing", """{"friendly_name":"Spotify Alex Jones","source":"Kitchen TV | Music Assistant"}""")
+        assertEquals("Kitchen TV", sent.elsewhere); assertTrue(sent.sent); assertTrue(sent.of(listOf("alex")))
+        assertEquals(listOf("media_player.spotifyplus_ben", "media_player.spotify_alex"), Account.found("media_player.spotifyplus_ben\n media_player.spotify_alex \n\nsensor.x\n[\"a\"]"))
+    }
+
     @Test fun `the lists Music Assistant makes up aren't among yours`() {
         val a = JSONArray("""[{"name":"500 Random tracks","uri":"library://playlist/4","media_type":"playlist","owner":"Music Assistant","is_editable":false},{"name":"Summer BBQ","uri":"library://playlist/9","media_type":"playlist","owner":"ben","is_editable":true}]""")
         assertEquals(listOf("Summer BBQ"), Tune.list(a).map { it.title })
@@ -130,6 +158,36 @@ class MusicTest {
         val s = Music.song(JSONObject("""{"queue_item_id":"1","name":"Harbour FM","duration":null,"media_item":{"uri":"library://radio/1","name":"Harbour FM","media_type":"radio"},"streamdetails":{"provider":"tunein--x","stream_metadata":{"title":"Northbound","artist":"Ada Quill","image_url":null}}}"""))!!
         assertEquals("Northbound", s.title); assertEquals("Ada Quill", s.by); assertEquals(0, s.seconds); assertEquals("tunein", s.from)
         assertNull(Music.song(null))
+    }
+
+    @Test fun `what's lined up can be changed, but never what's playing`() {
+        val all = Queue("tv", 20, listOf("a", "b", "c", "d", "e").map { Song(it, "u$it", it.uppercase()) }); fun Queue.ids() = songs.joinToString("") { it.id }
+        assertEquals("a", all.at(20)?.id); assertEquals("e", all.at(24)?.id); assertNull(all.at(19)); assertNull(all.at(25))
+        assertEquals("cde", Queue("tv", 0, all.after("c")).ids()); assertTrue(all.after("x").isEmpty()); assertTrue(all.has("e")); assertFalse(all.has(""))
+        assertEquals("abdec", all.moved("c", 2, "a").ids()); assertEquals("adbce", all.moved("d", -2, "a").ids())
+        assertEquals("no further than the end", "acdeb", all.moved("b", 9, "a").ids()); assertEquals("or than just after what's playing", "abecd", all.moved("e", -9, "b").ids())
+        assertEquals("what has played stays", "abcde", all.moved("a", 2, "c").ids()); assertEquals("and so does what's playing", "abcde", all.moved("c", 1, "c").ids()); assertEquals("abcde", all.moved("x", 1, "a").ids())
+        assertEquals("abde", all.without("c").ids()); assertEquals("ab", all.only("b").ids()); assertEquals("and where it begins is the same", 20, all.moved("c", 2, "a").from)
+    }
+
+    @Test fun `shuffling and going round again are what the speaker says, or what it has just been asked for`() {
+        begin(listOf(player("tv", "Snug TV", state = "playing")), listOf(queue("tv").put("shuffle_enabled", true).put("repeat_mode", "all")))
+        assertTrue(music.on("tv")!!.shuffled); assertEquals(Lineup.ALL, music.on("tv")!!.again); assertFalse(music.on("tv")!!.endless)
+        music.set("tv", shuffled = false); assertFalse(music.on("tv")!!.shuffled); assertEquals(Lineup.ALL, music.on("tv")!!.again); music.set("tv", again = Lineup.ONE); assertEquals(Lineup.ONE, music.on("tv")!!.again)
+        music.take("queue_updated", "tv", queue("tv").put("is_dynamic", true)); assertEquals(Lineup.OFF, music.on("tv")!!.again); assertTrue(music.on("tv")!!.endless)
+        assertEquals("a song knows its artist", "The Low Tide", music.on("tv")!!.song.tune!!.by.substringBefore(","))
+    }
+
+    @Test fun `pictures of somebody are those meant to go behind things, then whatever else is wide`() {
+        fun of(vararg all: Pair<String, String>) = Tune.behind(JSONObject().put("metadata", JSONObject().put("images", JSONArray(all.map { (k, id) -> JSONObject().put("type", k).put("path", "https://x/$id").put("proxy_id", if (id.startsWith("!")) "" else id) }))))
+        assertEquals(listOf("/imageproxy/b", "/imageproxy/c"), of("thumb" to "a", "landscape" to "d", "fanart" to "b", "fanart" to "c", "fanart" to "b")); assertEquals(listOf("/imageproxy/d"), of("thumb" to "a", "landscape" to "d")); assertEquals(listOf("https://x/!e"), of("fanart" to "!e"))
+        assertTrue("a square one won't do", of("thumb" to "a", "logo" to "b").isEmpty()); assertTrue(Tune.behind(JSONObject()).isEmpty()); assertTrue(Tune.behind(JSONObject("""{"metadata":{"images":null}}""")).isEmpty())
+    }
+
+    @Test fun `played from somebody else's account, it's still whose it was to look inside`() {
+        val t = Tune("library://playlist/1", "playlist", "Running", whose = "alex")
+        val his = t.by("ben"); assertEquals("ben", his.whose); assertEquals("alex", his.reader); assertEquals("alex", his.by("cy").reader)
+        assertEquals("and back again it's as it was", t, his.by("alex")); assertEquals("alex", t.reader)
     }
 
     @Test fun `a speaker is in a room, if that's what it's called after`() {

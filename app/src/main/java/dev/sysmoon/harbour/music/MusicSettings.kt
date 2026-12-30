@@ -8,14 +8,14 @@ import dev.sysmoon.harbour.ui.Chooser
 /** Music in the TV's own settings. Signing in needs a keyboard, so that's done from a phone. Main thread. */
 class MusicSettings(private val chooser: Chooser, private val phone: () -> Unit) {
     /** In a few words, for the line that opens it. */
-    val line get() = if (!Hub.music.set) "Not set up" else if (!Hub.music.here) "Not for ${Hub.silo.profile?.name ?: "this profile"}" else if (Hub.music.note.isNotEmpty()) "Sign in again" else "On"
+    val line get() = if (!Hub.music.set) "Not set up" else if (!Hub.music.here) "Not for ${Hub.silo.profile?.name ?: "this profile"}" else if (Hub.music.trouble.isNotEmpty()) "Needs attention" else "On"
 
     fun open(at: String = "") {
         if (!Hub.music.set) return phone()
         chooser.show(TOP, "Music", said(), Chooser.Shape.LIST, rows(), rows().indexOfFirst { it.id == at }.coerceAtLeast(0))
     }
 
-    private fun said() = Hub.music.note.ifEmpty { if (Hub.music.up) "This TV is ${Hub.music.called()} to the rest of the house" else MusicLink.NOBODY }
+    private fun said() = Hub.music.trouble.ifEmpty { if (Hub.music.up) "This TV is ${Hub.music.called()} to the rest of the house" else MusicLink.NOBODY }
 
     private fun rows(): List<Choice> {
         val gone = Hub.music.speakers.count { it.id in Hub.music.hidden }

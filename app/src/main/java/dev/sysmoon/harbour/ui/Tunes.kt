@@ -14,6 +14,7 @@ import android.view.View
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Music
+import dev.sysmoon.harbour.core.Lineup
 import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Song
 import dev.sysmoon.harbour.core.Tune
@@ -22,7 +23,7 @@ import dev.sysmoon.harbour.link.MusicLink
 // Everything drawn about music, but for its cards: those are cards like any other.
 
 /** A cover, square, with its corners taken off. The one before it stays until this one is here, unless that takes too long. */
-class Cover(private val view: View) {
+class Cover(private val view: View, private val small: Boolean = false) {
     private var art = NONE
     private var wanted = NONE
     private var since = 0L
@@ -35,7 +36,7 @@ class Cover(private val view: View) {
     fun draw(c: Canvas, address: String, x: Float, y: Float, size: Float, r: Float, seen: Float = 1f) {
         if (address != art) {
             if (address != wanted) { wanted = address; since = SystemClock.uptimeMillis() }
-            val b = if (address.isEmpty()) null else Hub.art.cover(address) { view.invalidate() }
+            val b = if (address.isEmpty()) null else Hub.art.cover(address, small) { view.invalidate() }
             val left = 2_500 - (SystemClock.uptimeMillis() - since)
             if (b != null || address.isEmpty() || left <= 0) {
                 bitmap = b
@@ -63,7 +64,7 @@ class Cover(private val view: View) {
     private companion object { const val NONE = "\u0000" }
 }
 
-private fun time(seconds: Double): String = seconds.toInt().let { if (it >= 3600) "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) else "%d:%02d".format(it / 60, it % 60) }
+internal fun time(seconds: Double): String = seconds.toInt().let { if (it >= 3600) "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) else "%d:%02d".format(it / 60, it % 60) }
 
 /** What's playing, in the corner of the menus. */
 class MusicCard(context: Context) : Layer(context) {
@@ -181,8 +182,8 @@ class NowPage(context: Context) : Layer(context) {
         set(v) { if (field != v) { field = v; invalidate() } }
 
     private var songs = emptyList<Song>()
+    /** Which of them the highlight is on, or -1 when it's on the buttons over them. */
     private var at = 0
-    private var asked = false
     private val scroll = Glide(this, 0f, 150)
     private val turn = Glide(this, 0f, 180, fades = true)
     private val cover = Cover(this)
@@ -210,6 +211,8 @@ class NowPage(context: Context) : Layer(context) {
     fun show(s: MusicLink.Showing) {
         now = s
         listing = false
+        at = 0
+        moving = null
         turn.snap(0f)
         open = true
         songs = emptyList()
@@ -232,33 +235,31 @@ class NowPage(context: Context) : Layer(context) {
     /** The same music, whatever has become of it. */
     fun take(s: MusicLink.Showing) {
         if (!open) return
-        val other = s.song.id != now?.song?.id || s.lead != now?.lead
         now = s
-        if (other) {
-            val i = songs.indexOfFirst { it.id == s.song.id }
-            // The highlight stays with its song as those before it go.
-            if (i > 0) { songs = songs.drop(i); at = (at - i).coerceAtLeast(0); scroll.snap(top(at)) }
-            look()
-        }
+        look()
         invalidate()
     }
 
-    /** What's coming is asked for as soon as this opens, so that it's there when they look. */
+    /** What's coming, as it is now. The highlight stays with its song, wherever that has got to. */
     private fun look() {
         val s = now ?: return
         if (s.outside || s.starting) return
-        if (asked) return
-        asked = true
-        Hub.music.songs(s) { got ->
-            asked = false
-            if (got == null || !open) return@songs
-            val on = songs.getOrNull(at)?.id
-            // It may have gone on to another since this was asked.
-            songs = got.dropWhile { g -> g.id != now?.song?.id }.ifEmpty { got }
-            at = songs.indexOfFirst { it.id == on }.coerceAtLeast(0)
-            scroll.snap(top(at))
-            invalidate()
+        Hub.music.ready(s.lead)
+        val next = Hub.music.coming(s)
+        val m = moving
+        if (next.isEmpty()) return
+        if (m != null) {
+            // Somebody has hold of one, so it's where they've put it, and only what has played goes.
+            val i = songs.indexOfFirst { it.id == s.song.id }
+            if (i > 0) { songs = songs.drop(i); at -= i; m.from -= i; scroll.snap(top(at)) }
+            if (at > 0) return
+            moving = null
         }
+        val on = songs.getOrNull(at)?.id
+        val was = at
+        songs = next
+        if (at >= 0) at = next.indexOfFirst { it.id == on }.let { if (it >= 0) it else was.coerceAtMost(next.lastIndex) }
+        if (at != was) scroll.snap(top(at)) else scroll.to(top(at))
     }
 
     /** False when there's nothing that way, or it isn't for this: down from the song is the speakers. */
@@ -270,12 +271,23 @@ class NowPage(context: Context) : Layer(context) {
             Dir.UP -> { if (s.outside) Hub.murmur("What's next is in the app that's playing") else list(true); true }
             Dir.DOWN -> false
         }
-        when (dir) {
+        if (moving != null) {
+            val to = at + when (dir) { Dir.UP -> -1; Dir.DOWN -> 1; else -> 0 }
+            if (to == at || to < 1 || to > songs.lastIndex) return true
+            songs = songs.toMutableList().apply { add(to, removeAt(at)) }
+            at = to
+        } else if (at < 0) when (dir) {
+            Dir.LEFT -> if (button > 0) { button--; sure = false } else list(false)
+            Dir.RIGHT -> if (button < 2) { button++; sure = false } else return true
+            Dir.DOWN -> { at = 0; sure = false }
+            Dir.UP -> return true
+        } else when (dir) {
             Dir.LEFT -> list(false)
-            Dir.UP -> if (at > 0) at-- else return true
+            Dir.UP -> at--
             Dir.DOWN -> if (at < songs.lastIndex) at++ else return true
             Dir.RIGHT -> return true
         }
+        if (at > songs.size - 20) Hub.music.more(s)
         scroll.to(top(at))
         invalidate()
         return true
@@ -284,13 +296,44 @@ class NowPage(context: Context) : Layer(context) {
     fun press() {
         val s = now ?: return
         val song = songs.getOrNull(at)
-        if (!listing || at == 0 || song == null) Hub.music.toggle(s) else Hub.music.jump(s, song)
+        val m = moving
+        if (m != null) { moving = null; if (song != null) Hub.music.move(s, song, at - m.from); invalidate(); return }
+        if (listing && at < 0) when (button) {
+            0 -> Hub.music.shuffle(s)
+            1 -> Hub.music.again(s)
+            // It can't be had back, so it's asked once more.
+            else -> if (Hub.music.left(s) == 0) Unit else if (sure) { sure = false; Hub.music.clear(s) } else sure = true
+        }
+        else if (!listing || at == 0 || song == null) Hub.music.toggle(s)
+        else { Hub.music.jump(s, song); at = 0; scroll.to(0f) }
+        invalidate()
     }
 
-    /** True when there was something to go back from short of closing. */
-    fun back(): Boolean { if (!listing) return false; list(false); return true }
+    /** What holding OK is about: a song that's coming, or the one that's on. */
+    val picked: Song? get() = if (moving != null || listing && at < 0) null else songs.getOrNull(if (listing) at else 0) ?: now?.song
+    /** It's one that's still to come, so it can go somewhere else, or go. */
+    val ahead get() = listing && at > 0
 
-    private fun list(on: Boolean) { listing = on; at = 0; scroll.snap(0f); if (on) look(); turn.to(if (on) 1f else 0f); invalidate() }
+    /** Up and down carry it now, until OK puts it down. */
+    fun lift() { if (ahead) { moving = Lift(at, songs); invalidate() } }
+    private class Lift(var from: Int, val was: List<Song>)
+    private var moving: Lift? = null
+    val lifting get() = moving != null
+    private var button = 0
+    /** They've been asked whether they mean it. */
+    private var sure = false
+
+    /** True when there was something to go back from short of closing. */
+    fun back(): Boolean {
+        val m = moving
+        // Back where it was.
+        if (m != null) { moving = null; at = m.from; look(); invalidate(); return true }
+        if (!listing) return false
+        list(false)
+        return true
+    }
+
+    private fun list(on: Boolean) { listing = on; at = 0; button = 0; sure = false; moving = null; scroll.snap(0f); if (on) look(); turn.to(if (on) 1f else 0f); invalidate() }
 
     private fun top(i: Int) = (i - 5).coerceIn(0, maxOf(0, songs.size - ROWS)) * STEP
 
@@ -300,7 +343,7 @@ class NowPage(context: Context) : Layer(context) {
         if (t < 1f) { shade.draw(c); if (t <= 0f) one(c, s) }
         if (t > 0f) {
             val all = if (t < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * t).toInt()) else -1
-            c.drawColor(if (Kit.young) Kit.NAVY else 0xFF122639.toInt())
+            Glass.screen(c)
             many(c, s)
             if (all >= 0) c.restoreToCount(all)
         }
@@ -350,28 +393,56 @@ class NowPage(context: Context) : Layer(context) {
         c.drawText(where, x + 40f, 976f, word)
         if (s.song.seconds > 0) time(s.song.seconds.toDouble()).let { c.drawText(it, 796f - word.measureText(it), 976f, word) }
         c.drawText("What's next", 940f, 186f, head)
+        buttons(c, s)
         c.save()
-        c.clipRect(900f, FROM - 4f, 1860f, FROM + ROWS * STEP - 6f)
+        c.clipRect(880f, FROM - 4f, 1860f, FROM + ROWS * STEP - 6f)
         val y0 = FROM - scroll.step()
         for ((i, song) in songs.withIndex()) {
             val y = y0 + i * STEP
             if (y > 1080f || y + 104f < FROM) continue
             val on = i == at
-            if (on) c.drawRoundRect(912f, y, 1824f, y + 104f, 18f, 18f, lit)
+            if (on) c.drawRoundRect(if (moving != null) 896f else 912f, y, if (moving != null) 1840f else 1824f, y + 104f, 18f, 18f, lit)
             name.color = if (on) Kit.LIT_TEXT else Kit.TEXT
             sub.color = if (on) Kit.LIT_SUB else 0xFFB9CBD8.toInt()
             end.color = name.color
-            val right = if (i == 0) if (s.on) "Playing" else "Paused" else if (song.seconds > 0) time(song.seconds.toDouble()) else ""
+            val right = if (i == 0) if (s.held) "Starting" else if (s.on) "Playing" else "Paused" else if (song.seconds > 0) time(song.seconds.toDouble()) else ""
             val room = 912f - 84f - end.measureText(right)
             c.drawText(Kit.cut(song.title, name, room), 940f, y + 45f, name)
             c.drawText(Kit.cut(song.by, sub, room), 940f, y + 81f, sub)
             c.drawText(right, 1796f, y + 61f, end)
         }
         c.restore()
-        if (songs.isEmpty()) { sub.color = Kit.MUTED; c.drawText(if (asked) "One moment" else "Nothing after this", 940f, FROM + 50f, sub) }
-        Prompts.draw(c, Prompt.line(if (at > 0) "[OK] Play that song" else if (s.on) "[OK] Pause" else "[OK] Carry on", "[Left] Controls"), 940f, 990f, hint.apply { textAlign = Paint.Align.LEFT })
+        if (songs.isEmpty()) { sub.color = Kit.MUTED; c.drawText("One moment", 940f, FROM + 50f, sub) }
+        val what = when {
+            moving != null -> "[Up][Down] Move it   [OK] Put it here   [Back] Leave it"
+            at < 0 -> if (button == 2 && sure) "[OK] Clear them" else Prompt.line(when (button) { 0 -> if (s.shuffled) "[OK] Back in order" else "[OK] Shuffle"; 1 -> "[OK] Repeat"; else -> "[OK] Clear what's next" }, "[Down] Songs")
+            at > 0 -> "[OK] Play that song   [Hold][OK] Move or remove"
+            else -> Prompt.line(if (s.on) "[OK] Pause" else "[OK] Carry on", "[Left] Controls")
+        }
+        Prompts.draw(c, what, 940f, 990f, hint.apply { textAlign = Paint.Align.LEFT })
         hint.textAlign = Paint.Align.CENTER
     }
+
+    /** What can be done with all of them. */
+    private fun buttons(c: Canvas, s: MusicLink.Showing) {
+        val left = Hub.music.left(s)
+        val all = listOf(Triple("shuffle", "Shuffle", s.shuffled), Triple("again", if (s.again == Lineup.ONE) "Repeat one" else "Repeat", s.again != Lineup.OFF), Triple("clear", if (sure) "Clear $left ${if (left == 1) "song" else "songs"}?" else "Clear", false))
+        var x = 1824f
+        for (i in all.indices.reversed()) {
+            val (sign, said, on) = all[i]
+            val w = word.measureText(said) + 82f
+            x -= w
+            val hot = at < 0 && button == i
+            if (hot) c.drawRoundRect(x, 140f, x + w, 200f, 30f, 30f, lit) else c.drawRoundRect(x, 140f, x + w, 200f, 30f, 30f, pill)
+            val ink = if (hot) Kit.LIT_TEXT else if (on) Kit.gold else if (i == 2 && left == 0) Kit.MUTED else Kit.TEXT
+            word.color = ink; icon.color = ink
+            Icons.draw(c, sign, x + 22f, 157f, 26f, icon)
+            c.drawText(said, x + 58f, 179f, word)
+            word.color = Kit.TEXT; icon.color = Kit.TEXT
+            x -= 12f
+        }
+    }
+    private val pill = Kit.fill(0x24FFFFFF)
 
     private companion object {
         const val FROM = 214f

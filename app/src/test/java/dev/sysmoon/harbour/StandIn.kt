@@ -182,6 +182,7 @@ class PretendHouse(private val token: String = "ha-token") {
         if (x.path == "/api/template") return Answer(200, when {
             "states.camera" in x.body -> """["camera.front", "Front", "den", 2, "d1"]${"\n"}["camera.bell", "Bell", "den", 0, "d2"]"""
             "visitor" in x.body -> """["binary_sensor.bell_visitor", "Bell Visitor", "den", "", "d2"]${"\n"}["binary_sensor.front_person", "Front Person", "den", "", "d1"]"""
+            "spotifyplus" in x.body -> synchronized(states) { states.keys.filter { it.startsWith("media_player.spotify") }.joinToString("\n") }
             "states.weather" in x.body -> if ("weather.home" in states) """["weather.home", "Home"]${"\n"}["weather.festive", "Festive"]""" else ""
             "areas()" in x.body -> """["den", "Den"]${"\n"}["hall", "Hall"]${"\n"}"""
             "states.light" in x.body -> """["light.den_lamp", "Den Lamp", "den"]${"\n"}["cover.garage", "Garage", "den"]${"\n"}["light.hall", "Nell\u0027s Hall Light", "hall"]${"\n"}["switch.pump", "Pump", null]${"\n"}"""

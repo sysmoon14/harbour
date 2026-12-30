@@ -42,8 +42,8 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
     private var busy = false
     private var woken = 0
 
-    /** Null for anything but a film, a show, or a game there's a picture for. The card's own picture is part of it, as that is the one to avoid. A game's is the very one, as there's no other. */
-    fun key(card: Card): String? = if (card.kind == CardKind.GAME) card.behind.takeIf { it.isNotEmpty() }?.let { GAME + it } else card.silo?.takeIf { card.kind == CardKind.TITLE }?.let { "${title(card)} ${card.art.substringBefore('?')}" }
+    /** Null for anything but a film, a show, or a game or some music there's a picture for. The card's own picture is part of it, as that is the one to avoid. A game's or some music's is the very one, as there's no other. */
+    fun key(card: Card): String? = if (card.kind == CardKind.GAME || card.kind == CardKind.MUSIC) card.behind.takeIf { it.isNotEmpty() }?.let { (if (card.kind == CardKind.GAME) GAME else SONG) + it } else card.silo?.takeIf { card.kind == CardKind.TITLE }?.let { "${title(card)} ${card.art.substringBefore('?')}" }
     private fun title(card: Card) = checkNotNull(card.silo).let { it.series.ifEmpty { it.id } }
 
     class Found(val picture: Bitmap, val frosted: Bitmap?)
@@ -51,7 +51,7 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
     /** On a worker. What there is for [key], [none] if there is nothing to be had, or null if that isn't known yet. */
     fun open(key: String, none: Found): Found? {
         val file = file(key, young)
-        if (!file.exists()) return if (refused && !key.startsWith(GAME) || key in failed || missing(key).exists()) none else null
+        if (!file.exists()) return if (refused && !key.startsWith(GAME) && !key.startsWith(SONG) || key in failed || missing(key).exists()) none else null
         return try {
             file.setLastModified(System.currentTimeMillis())
             Found(ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)), runCatching { BitmapFactory.decodeFile(glass(file).path) ?: again(file) }.getOrNull())
@@ -102,7 +102,7 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
             try {
                 if (!(child && shaded(key, file)) && !make(card, key, file, child)) { synchronized(queue) { seen -= key }; continue }
             } catch (e: Exception) {
-                if (e is HttpFailure && (e.code == 401 || e.code == 403)) refused = true
+                if (card.kind == CardKind.TITLE && e is HttpFailure && (e.code == 401 || e.code == 403)) refused = true
                 failed += key
                 Log.w("Harbour", "Scenery: ${e.message}")
             }
@@ -133,6 +133,17 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         if (card.kind == CardKind.GAME) {
             val screen = Hub.app.resources.displayMetrics
             keep(Art.decode(Hub.art.file(card.behind), screen.widthPixels, screen.heightPixels, hardware = false), file, child)
+            prune()
+            return true
+        }
+        if (card.kind == CardKind.MUSIC) {
+            val raw = Hub.art.file(card.behind)
+            val real = BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeFile(raw.path, this) }
+            val screen = Hub.app.resources.displayMetrics
+            // A cover is square and too small to fill a screen, so it's only its colours that go behind, softly.
+            val picture = if (real.outWidth >= ROOMY && real.outWidth * 2 >= real.outHeight * 3) Art.decode(raw, screen.widthPixels, screen.heightPixels, hardware = false)
+                else Bitmap.createScaledBitmap(Art.frosted(Art.decode(raw, 16, 9, hardware = false), Shade.NONE), screen.widthPixels, screen.heightPixels, true).also { Canvas(it).drawColor(0x5C060A14) }
+            keep(picture, file, child)
             prune()
             return true
         }
@@ -212,6 +223,9 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         /** Goes up when the choosing changes, so that every title is chosen for again. */
         const val CHOSEN = "2-"
         const val GAME = "game "
+        const val SONG = "song "
+        /** Any narrower than this and it would look soft over the whole of a TV. */
+        const val ROOMY = 1200
         const val SMALL_W = 240
         const val SMALL_H = 135
         /** How many previews to look at for one title, and how many pictures to fetch before giving up on it. */

@@ -78,6 +78,7 @@ class Stereo(private val context: Context, private val home: Home) {
         open = false
         val (l, w) = synchronized(this) { run++; (line to wire).also { line = null; wire = null } }
         ready = false
+        firm = false
         finish()
         if (l != null || w != null) Hub.tunes.execute { runCatching { l?.close() }; runCatching { w?.close() } }
     }
@@ -107,17 +108,38 @@ class Stereo(private val context: Context, private val home: Home) {
         }
         override fun sound(at: Long, body: ByteArray, from: Int) { record?.reel?.add(at, body, from) }
         // Another song, or another place in this one. It was quiet until now, if they pressed for it here.
-        override fun clear(since: Long?) { record?.run { reel.clear(since); if (since == null) { wiped = true; Hub.main.post { if (hushed === this) unhush() } } } }
+        override fun clear(since: Long?) { record?.run { reel.clear(since); if (since == null) { wiped = true; Hub.main.post { fresh(this) } } } }
         override fun end() { record?.stop() }
         override fun asked(state: Sendspin.State) { Hub.main.post { if (run == mine) { this@Stereo.state = this@Stereo.state.copy(volume = state.volume, muted = state.muted, delay = state.delay); level(); home.turned(state.volume, state.muted, state.delay) } } }
     }
 
     // How loud. Main thread.
 
-    /** Quiet at once, whatever the server has still to say about it. Whatever it starts next is heard. */
-    fun hush() { hushed = now; level() }
-    fun unhush() { hushed = null; level() }
+    /**
+     * Quiet at once, whatever the server has still to say about it. Whatever it starts next is heard, or with [firm] nothing is until
+     * [release]: somebody going through a few songs doesn't want to hear the ones on the way.
+     */
+    fun hush(firm: Boolean = false) { hushes++; hushed = now; this.firm = firm; begun = false; level() }
+    fun unhush() { hushes++; hushed = null; firm = false; level() }
+    private var hushes = 0
     private var hushed: Record? = null
+    private var firm = false
+    /** Something has started since, though nobody can hear it yet. */
+    private var begun = false
+    private fun fresh(r: Record) { if (firm) begun = true else if (hushed === r) unhush() }
+    /** What has started so far isn't what they stopped at. */
+    fun passed() { begun = false }
+    /** What they stopped at is on. It's heard now if it has started, and if it hasn't, as soon as it does. */
+    fun release() {
+        if (!firm) return
+        if (begun) return unhush()
+        firm = false
+        hushed = now
+        level()
+        // It says it's playing. If the start of it was missed, it mustn't be silent all the way through.
+        val was = hushes
+        Hub.main.postDelayed({ if (hushes == was) unhush() }, 2_500)
+    }
     private var ducked = false
     /** Something short has the sound: a doorbell, or somebody talking to the TV. */
     private var held = false
@@ -129,7 +151,7 @@ class Stereo(private val context: Context, private val home: Home) {
     fun free(on: Boolean) { if (state.free != on) { state = state.copy(free = on); tell() } }
     private fun tell() { val s = state; Hub.tunes.execute { runCatching { line?.tell(s) } } }
 
-    private fun level() { now?.gain = if (state.muted || held || now != null && hushed === now) 0f else (state.volume / 100f).pow(1.5f) * if (ducked) .2f else 1f }
+    private fun level() { now?.gain = if (state.muted || held || firm || now != null && hushed === now) 0f else (state.volume / 100f).pow(1.5f) * if (ducked) .2f else 1f }
 
     // The sound itself.
 
@@ -162,14 +184,14 @@ class Stereo(private val context: Context, private val home: Home) {
         private var gone = false
 
         /** The next stretch follows on from this one, if it's not too late. */
-        @Synchronized fun again(): Boolean { if (gone) return false; over = false; reel.clear(); wiped = true; Hub.main.post { if (now === this && hushed === this) unhush() }; return true }
+        @Synchronized fun again(): Boolean { if (gone) return false; over = false; reel.clear(); wiped = true; Hub.main.post { if (now === this) fresh(this) }; return true }
         @Synchronized private fun leave(): Boolean { if (over) gone = true; return gone }
 
         /** Not another note, whatever is still in hand. */
         fun stop() { over = true; reel.clear(); wiped = true }
 
         fun begin() {
-            Hub.main.post { now = this; Hub.main.removeCallbacks(give); level(); if (!take()) { stop(); now = null; home.lost() } }
+            Hub.main.post { now = this; if (firm) begun = true; Hub.main.removeCallbacks(give); level(); if (!take()) { stop(); now = null; home.lost() } }
             Thread(::play, "stereo").apply { priority = Thread.MAX_PRIORITY; start() }
         }
 

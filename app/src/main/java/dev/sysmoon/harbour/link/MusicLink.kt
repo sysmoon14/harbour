@@ -9,8 +9,10 @@ import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Keys
+import dev.sysmoon.harbour.core.Lineup
 import dev.sysmoon.harbour.core.Music
 import dev.sysmoon.harbour.core.NowOn
+import dev.sysmoon.harbour.core.Queue
 import dev.sysmoon.harbour.core.Request
 import dev.sysmoon.harbour.core.Rooms
 import dev.sysmoon.harbour.core.Row
@@ -23,6 +25,7 @@ import dev.sysmoon.harbour.music.Deck
 import dev.sysmoon.harbour.music.Stereo
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.File
 import java.io.IOException
 
@@ -37,7 +40,12 @@ class MusicLink(private val context: Context) {
 
     /** Somebody's way in. Each has their own, as each has their own Spotify. */
     private data class Voice(val token: String, val user: String, val name: String)
-    private var voices = emptyMap<String, Voice>()
+    /** By profile. A profile that two people share has both of theirs, the one who signed in first being the one the line is kept open for. */
+    private var voices = emptyMap<String, List<Voice>>()
+    private val everyone get() = voices.values.flatten()
+    private val ours get() = voices[person].orEmpty()
+    /** More than one person's music is on this profile, so whose it is has to be said. */
+    val several: Boolean get() = ours.size > 1
     var url = ""
         private set
 
@@ -46,17 +54,23 @@ class MusicLink(private val context: Context) {
     val set: Boolean get() = url.isNotEmpty() && voices.isNotEmpty()
     /** They have music of their own here. */
     val here: Boolean get() = url.isNotEmpty() && voices.containsKey(person)
-    fun known(id: String) = voices[id]?.name
+    /** Who is signed in for a profile, as Music Assistant knows them, and by what name. */
+    fun known(id: String): List<Pair<String, String>> = voices[id].orEmpty().map { it.user to it.name }
+
+    /** What to call them where there are others: a first name, unless that's what they're all called. */
+    private fun short(v: Voice): String = v.name.substringBefore(' ').let { f -> if (ours.any { it.user != v.user && it.name.substringBefore(' ').equals(f, ignoreCase = true) }) v.name else f }.replaceFirstChar { it.uppercase() }
 
     private fun settled() {
         url = Hub.prefs.getString("music.url", "").orEmpty()
-        voices = runCatching { JSONObject(Hub.prefs.getString("music.voices", "{}")!!).let { o -> o.keys().asSequence().associateWith { id -> o.getJSONObject(id).let { Voice(it.getString("token"), it.getString("user"), it.getString("name")) } } } }.getOrDefault(emptyMap())
+        // There was only ever one to a profile, once.
+        voices = runCatching { JSONObject(Hub.prefs.getString("music.voices", "{}")!!).let { o -> o.keys().asSequence().associateWith { id -> (o.optJSONArray(id) ?: JSONArray().put(o.getJSONObject(id))).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { Voice(it.getString("token"), it.getString("user"), it.getString("name")) } } } }.getOrDefault(emptyMap()).filterValues { it.isNotEmpty() }
         hidden = Hub.prefs.getStringSet("music.hidden", emptySet())!!.toSet()
     }
 
-    private fun voices(next: Map<String, Voice>) {
-        Hub.prefs.edit().putString("music.voices", JSONObject().apply { next.forEach { (id, v) -> put(id, JSONObject().put("token", v.token).put("user", v.user).put("name", v.name)) } }.toString()).apply()
-        voices = next
+    private fun voices(next: Map<String, List<Voice>>) {
+        val all = next.filterValues { it.isNotEmpty() }
+        Hub.prefs.edit().putString("music.voices", JSONObject().apply { all.forEach { (id, l) -> put(id, JSONArray(l.map { v -> JSONObject().put("token", v.token).put("user", v.user).put("name", v.name) })) } }.toString()).apply()
+        voices = all
     }
 
     /** On a worker. Where Music Assistant seems to be, if nobody has said: most have it on the same machine as Home Assistant. Empty if it isn't. */
@@ -73,7 +87,7 @@ class MusicLink(private val context: Context) {
         return if ("://" in t) t else if (':' in t) "http://$t" else "http://$t:$PORT"
     }
 
-    /** On a worker. Signs [person] in at [url] with a name and password, or with a [token] somebody made there. Nothing is kept but what lets this TV in again. */
+    /** On a worker. Signs somebody in for [person] at [url] with a name and password, or with a [token] they made there. Nothing is kept but what lets this TV in again. Whoever is there already stays, unless this is them. */
     fun join(url: String, person: String, name: String, password: String, token: String) {
         val at = tidy(url)
         try { if ("schema_version" !in Net.text("$at/info", readTimeout = 5_000)) throw IOException() } catch (e: Exception) { throw IOException("Music Assistant isn't answering at $at") }
@@ -88,12 +102,21 @@ class MusicLink(private val context: Context) {
             // Another server has other people.
             val all = if (at == this.url) voices else emptyMap()
             Hub.prefs.edit().putString("music.url", at).apply()
-            voices(all + (person to v))
+            val there = all[person].orEmpty()
+            voices(all + (person to if (there.any { it.user == v.user }) there.map { if (it.user == v.user) v else it } else there + v))
+            out -= v.user
             restart()
         }
     }
 
-    fun leave(person: String) { voices(voices - person); Hub.drop(file(person)); shelves.remove(person); restart() }
+    /** Signs [user] out for [person], or everybody they have. What was kept of their music goes too, unless they're there for somebody else. */
+    fun leave(person: String, user: String? = null) {
+        val (go, stay) = voices[person].orEmpty().partition { user == null || it.user == user }
+        voices(voices + (person to stay))
+        for (v in go) if (everyone.none { it.user == v.user }) { Hub.drop(file(v.user)); shelves.remove(v.user) }
+        Hub.drop(file(person))
+        restart()
+    }
 
     /** What the other rooms call this TV. */
     fun called(): String = Hub.house.room.ifEmpty { null }?.let { if (it.endsWith("TV")) it else "$it TV" } ?: Build.MODEL
@@ -134,6 +157,7 @@ class MusicLink(private val context: Context) {
         end()
         settled()
         if (!set) { stereo.off(); music.begin(JSONArray(), JSONArray()); asked = null; aside = null; said(); fill(); return }
+        Hub.house.listenIn()
         if (!awake) return
         begin()
         stereo.on(url, { keys }, called(), Sendspin.State(true, Hub.prefs.getInt("music.volume", 60), false, Hub.prefs.getInt("music.delay", 0)))
@@ -148,7 +172,7 @@ class MusicLink(private val context: Context) {
     }
 
     /** Whoever hasn't any music of their own can still turn down somebody else's. */
-    private fun token() = (voices[person] ?: voices.values.firstOrNull())?.token.orEmpty()
+    private fun token() = (ours.firstOrNull() ?: everyone.firstOrNull())?.token.orEmpty()
 
     private fun end() {
         running = false
@@ -172,7 +196,7 @@ class MusicLink(private val context: Context) {
                 val since = System.nanoTime()
                 val why = try { follow(mine, at, token); null } catch (e: Exception) { e }
                 if (run != mine) return@Thread
-                Hub.main.post { if (run == mine) { up = false; if (why is Refused) { running = false; note = "Sign in to Music Assistant again" }; said() } }
+                Hub.main.post { if (run == mine) { up = false; if (why is Refused) { running = false; note = again(everyone.firstOrNull { it.token == token }) }; said() } }
                 if (why is Refused) return@Thread
                 Log.i("Harbour", "Music Assistant: ${why?.message}")
                 if (System.nanoTime() - since > 30_000_000_000) pause = 500L
@@ -183,6 +207,7 @@ class MusicLink(private val context: Context) {
     }
 
     private class Refused : IOException("Music Assistant refused the token")
+    private fun again(v: Voice?) = if (v == null || !several) "Sign in to Music Assistant again" else "Sign ${short(v)} in to Music Assistant again"
 
     private fun follow(mine: Int, at: String, token: String) = Wire.open(at, "/ws", 60_000).use { w ->
         synchronized(this) { if (run != mine) return@use; wire = w }
@@ -206,7 +231,7 @@ class MusicLink(private val context: Context) {
                 start["$id."] = all
                 val (players, queues) = (start["players."] ?: continue) to (start["queues."] ?: continue)
                 val news = since.toList(); since.clear()
-                Hub.main.post { if (run == mine) { music.begin(players, queues); news.forEach(::event); opened() } }
+                Hub.main.post { if (run == mine) { music.begin(players, queues); news.forEach(::event); landed(); opened() } }
             } else if (m.has("event")) { if ("queues." !in start || "players." !in start) since += m else Hub.main.post { if (run == mine) event(m) } }
             else if (id.isNotEmpty()) Hub.main.post { if (run == mine) answer(id, m) }
         }
@@ -225,11 +250,30 @@ class MusicLink(private val context: Context) {
     private fun ask(what: String, vararg args: Pair<String, Any?>, then: (Any?, String?) -> Unit = { _, wrong -> if (wrong != null) say(wrong) }) {
         val id = "h${++questions}"
         val o = JSONObject().put("message_id", id).put("command", what).put("args", JSONObject().apply { args.forEach { (k, v) -> if (v != null) put(k, v) } })
-        val a = Asking(o.toString(), "/cmd/" in what || what.startsWith("player_queues/play"), then)
+        val a = Asking(o.toString(), "/cmd/" in what || what.startsWith("player_queues/") && what != "player_queues/all" && what != "player_queues/items", then)
         asking[id] = a
         if (up) send(a)
         Hub.main.postDelayed({ asking.remove(id)?.then?.invoke(null, NOBODY) }, 15_000)
     }
+
+    /** The same, but asked by [user], as only they can ask for what's theirs. The line is somebody's already, so anybody else asks by themselves. */
+    private fun askAs(user: String, what: String, vararg args: Pair<String, Any?>, then: (Any?, String?) -> Unit = { _, wrong -> if (wrong != null) say(wrong) }) {
+        val v = everyone.firstOrNull { it.user == user }?.takeIf { it.token != voice } ?: return ask(what, *args, then = then)
+        val o = JSONObject().put("message_id", "h").put("command", what).put("args", JSONObject().apply { args.forEach { (k, x) -> if (x != null) put(k, x) } })
+        val at = url
+        Hub.pages.execute {
+            var said: Any? = null
+            var wrong: String? = null
+            try { said = JSONTokener(Net.text("$at/api", mapOf("Authorization" to "Bearer ${v.token}"), o, why = true)).nextValue().takeIf { it != JSONObject.NULL } }
+            catch (e: HttpFailure) { wrong = if (e.code == 401) OUT else runCatching { JSONObject(e.said).getString("details") }.getOrDefault("").ifEmpty { "Music Assistant said no" } }
+            catch (e: Exception) { wrong = NOBODY }
+            Hub.main.post { if (wrong == OUT) { out += user; then(null, again(v)) } else { if (wrong == null) out -= user; then(said, wrong) } }
+        }
+    }
+    /** Whose way in has stopped working. The line says so for whoever it's kept open for. */
+    private val out = HashSet<String>()
+    /** Everything that's wrong with how it's set up, in words, or empty. */
+    val trouble: String get() = note.ifEmpty { ours.firstOrNull { it.user in out }?.let(::again) ?: if (several && ours.any { it.user in muddled }) "Set an owner for each Spotify account in Music Assistant. Until then, ${ours.joinToString(" and ", transform = ::short)} see each other's music" else "" }
 
     private fun send(a: Asking) { val w = wire ?: return; a.sent = true; Hub.tunes.execute { runCatching { w.send(a.text) } } }
 
@@ -251,13 +295,16 @@ class MusicLink(private val context: Context) {
         if (now - Hub.prefs.getLong("music.kept", 0) < 3 * 86_400_000L) return
         Hub.prefs.edit().putLong("music.kept", now).apply()
         val at = url
-        for (v in voices.values) if (v.token != voice) Hub.tunes.execute { runCatching { Net.check("$at/auth/me", mapOf("Authorization" to "Bearer ${v.token}")) } }
+        for (v in everyone.distinct()) if (v.token != voice) Hub.tunes.execute { runCatching { Net.check("$at/auth/me", mapOf("Authorization" to "Bearer ${v.token}")) } }
     }
 
     private fun event(m: JSONObject) {
         val what = m.optString("event"); val id = m.optString("object_id")
         val was = here()
-        if (!music.take(what, id, m.opt("data").takeIf { it != JSONObject.NULL })) return
+        val news = music.take(what, id, m.opt("data").takeIf { it != JSONObject.NULL })
+        if (what == "queue_items_updated") changed(id)
+        if (!news) return
+        landed()
         // The time goes by without being told. All that matters of it is when it jumps.
         if (what == "queue_time_updated" && here()?.same(was) == true) return
         said()
@@ -288,8 +335,16 @@ class MusicLink(private val context: Context) {
     fun listen(on: () -> Unit) { watchers += on }
     fun forget(on: () -> Unit) { watchers -= on }
 
+    /** Something to put on: all of [tune], or from one of its songs on, or a few songs that aren't a list of anybody's, the first being [tune]. */
+    data class Wish(val tune: Tune, val shuffle: Boolean = false, val from: Tune? = null, val songs: List<Tune> = emptyList()) {
+        /** What it's called by whoever pressed it. */
+        val title get() = (from ?: tune).title
+        /** The same, from somebody else's account. */
+        fun by(user: String) = copy(tune = tune.by(user))
+    }
+
     /** Something was pressed here, and Music Assistant hasn't got to it yet. */
-    class Asked(val tune: Tune, val who: String, val at: Long, val room: String?, val shuffle: Boolean) { var sent = false; var was = "" }
+    class Asked(val wish: Wish, val who: String, val at: Long, val room: String?) { val tune get() = wish.tune; var sent = false; var was = "" }
     var asked: Asked? = null
         private set
 
@@ -304,7 +359,7 @@ class MusicLink(private val context: Context) {
         private set
 
     /** What has been pressed for, until it's so. */
-    private class Guess(val lead: String, val song: Song?, val on: Boolean?, val from: String, val until: Long)
+    private class Guess(val lead: String, val on: Boolean, val until: Long)
     private var guess: Guess? = null
     /** When each was last heard, so that what was paused last week isn't still offered. */
     private val lately = HashMap<String, Long>()
@@ -312,27 +367,34 @@ class MusicLink(private val context: Context) {
     /** Everything a screen says about the music. */
     data class Showing(val lead: String, val song: Song, val on: Boolean, val starting: Boolean, val rooms: List<String>, val where: String, val who: Profile?, val outside: Boolean, val at: Int, val place: Double, val seen: Long,
         /** Why it's quiet, if something else is why. */
-        val why: String? = null, val steps: Boolean = true) {
-        fun place(now: Long = SystemClock.uptimeMillis()): Double = (place + if (on && !starting) (now - seen) / 1000.0 else 0.0).coerceAtLeast(0.0).let { if (song.seconds > 0) it.coerceAtMost(song.seconds.toDouble()) else it }
+        val why: String? = null, val steps: Boolean = true,
+        /** Whose music it is, by name: the profile's, or the person's when a profile is more than one. */
+        val named: String = who?.name.orEmpty(),
+        val shuffled: Boolean = false, val again: String = Lineup.OFF,
+        /** It's what they've skipped to, and it hasn't begun yet. */
+        val held: Boolean = false) {
+        fun place(now: Long = SystemClock.uptimeMillis()): Double = (place + if (on && !starting && !held) (now - seen) / 1000.0 else 0.0).coerceAtLeast(0.0).let { if (song.seconds > 0) it.coerceAtMost(song.seconds.toDouble()) else it }
         fun through(now: Long = SystemClock.uptimeMillis()): Float = if (song.seconds > 0) (place(now) / song.seconds).toFloat() else 0f
         /** Under its name: who it's by, or what it's up to. */
         val line get() = if (starting) "Starting\u2026" else if (on) song.by else if (why.isNullOrEmpty()) "Paused" else "Paused for $why"
         /** "Ben's music", and the list it's from. */
-        val whose get() = listOf(who?.name?.let { "${owned(it)} music" }.orEmpty(), song.list).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+        val whose get() = listOf(if (named.isEmpty()) "" else "${owned(named)} music", song.list).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
         fun same(o: Showing?) = o != null && copy(place = 0.0, seen = 0) == o.copy(place = 0.0, seen = 0) && kotlin.math.abs(place(seen) - o.place(seen)) < 1.5
     }
 
     private fun showing(p: NowOn): Showing {
         val now = SystemClock.uptimeMillis()
-        val g = guess?.takeIf { it.lead == p.lead && it.until > now && !(it.song != null && p.song.id != it.from) && !(it.on != null && it.on == p.on) }
+        val g = guess?.takeIf { it.lead == p.lead && it.until > now && it.on != p.on }
         if (g == null && guess?.lead == p.lead) guess = null
-        val song = g?.song ?: p.song
-        val on = g?.on ?: p.on
-        return Showing(p.lead, song.copy(art = picture(song.art)), on, false, p.rooms, p.where, owner(p.song.who), p.outside, p.at, if (g?.song != null) 0.0 else p.place(now), now, steps = p.steps)
+        val k = skip?.takeIf { it.lead == p.lead }
+        val song = (if (k != null) k.song ?: Song("", "", "One moment") else p.song).let { o -> lent?.takeIf { it.lead == p.lead && o.listUri.isEmpty() && o.title in it.songs }?.let { o.copy(list = it.tune.title, listUri = it.tune.uri) } ?: o }
+        return Showing(p.lead, song.copy(art = picture(song.art)), if (k != null) true else g?.on ?: p.on, false, p.rooms, p.where, owner(p.song.who), p.outside, k?.at ?: p.at, if (k != null) 0.0 else p.place(now), now, steps = p.steps, named = named(p.song.who),
+            shuffled = p.shuffled, again = p.again, held = k != null)
     }
 
-    /** Whose it is, going by who asked for it. */
-    private fun owner(user: String): Profile? = if (user.isEmpty()) null else voices.entries.firstOrNull { it.value.user == user }?.key?.let { id -> Hub.silo.profiles.firstOrNull { it.id == id } }
+    /** Whose it is, going by who asked for it. Somebody can be on more than one profile, and it's this one if they're on it. */
+    private fun owner(user: String): Profile? = if (user.isEmpty()) null else (if (ours.any { it.user == user }) person else voices.entries.firstOrNull { (_, l) -> l.any { it.user == user } }?.key)?.let { id -> Hub.silo.profiles.firstOrNull { it.id == id } }
+    private fun named(user: String): String = ours.takeIf { it.size > 1 }?.firstOrNull { it.user == user }?.let(::short) ?: owner(user)?.name.orEmpty()
 
     /** What there is to say about the music on this TV, or null when there's none. It counts for a while after it was paused, and until the TV is turned off. */
     fun here(): Showing? {
@@ -341,7 +403,7 @@ class MusicLink(private val context: Context) {
         if (a != null && a.room == null) {
             val p = me?.let(music::on)
             if (p != null && a.sent && begun(a, p)) { if (stereo.sounding || me !in p.rooms || p.place(now) > 1.5) asked = null else return showing(p).copy(starting = true) }
-            else return Showing(me.orEmpty(), Song("", a.tune.uri, a.tune.title, a.tune.by, picture(a.tune.art)), true, true, listOfNotNull(me), if (me == null) called() else p?.where ?: music[me!!]!!.name, Hub.silo.profiles.firstOrNull { it.id == a.who }, false, 0, 0.0, now)
+            else return (a.wish.from ?: a.tune).let { t -> Showing(me.orEmpty(), Song("", t.uri, t.title, t.by, picture(t.art.ifEmpty { a.tune.art }), who = a.tune.whose, listUri = if (t === a.tune) "" else a.tune.uri), true, true, listOfNotNull(me), if (me == null) called() else p?.where ?: music[me!!]!!.name, Hub.silo.profiles.firstOrNull { it.id == a.who }, false, 0, 0.0, now).let { if (several) it.copy(named = named(a.tune.whose)) else it } }
         }
         val p = me?.let(music::on)?.takeIf { recent(it, now) }
         aside?.let { s ->
@@ -375,6 +437,7 @@ class MusicLink(private val context: Context) {
         for (p in music.anywhere()) if (p.on) lately[p.lead] = now
         own?.let { if (it != Hub.prefs.getString("music.me", null)) Hub.prefs.edit().putString("music.me", it).apply() }
         val s = here()
+        s?.takeIf { !it.starting }?.let { ready(it.lead) }
         deck.show(s, stereo.sounding)
         val held = waiting != null
         val other = s?.copy(place = 0.0, seen = 0) != told?.copy(place = 0.0, seen = 0) || held != toldHeld
@@ -386,47 +449,83 @@ class MusicLink(private val context: Context) {
 
     // What can be done with it. All of it shows at once.
 
-    /** Why nothing should start here just now, or null. */
-    class Clash(val tune: Tune, val shuffle: Boolean, val where: String, val inside: String, val many: Boolean, val lead: String,
+    /** What somebody's Spotify is doing somewhere else: in another room, or on something Music Assistant has nothing to do with, such as their phone. */
+    class Busy(val where: String, val inside: String, val many: Boolean,
+        /** The speaker to stop, or empty for a phone: that one stops by itself when something is played here. */
+        val lead: String,
         /** This TV could play along with it. */
         val both: Boolean)
+    /** One of the accounts something can be played from. */
+    class Pick(val user: String, val name: String, val busy: Busy?)
+    /** Why nothing should start here just now. [other] is an account that isn't busy, if there is one to play it from instead. */
+    class Clash(val wish: Wish, val whose: String, val busy: Busy, val other: Pick?)
 
-    /** This person's Spotify, playing something in another room: one account plays one thing at a time. */
-    fun clash(tune: Tune, shuffle: Boolean): Clash? {
-        val user = voices[person]?.user ?: return null
-        if (tune.from !in Music.SINGLE) return null
-        val p = music.anywhere().firstOrNull { it.on && it.song.who == user && it.song.from in Music.SINGLE && me !in it.rooms } ?: return null
-        val s = music[p.lead] ?: return null
-        val one = p.rooms.size == 1
-        return Clash(tune, shuffle, if (one) Rooms.at(s.name) else "on ${p.where}", if (one) Rooms.it(s.name) else p.where, !one, p.lead, me.orEmpty().let { it in s.near || p.lead in music[it]?.near.orEmpty() })
+    /** Whose account [t] plays from: whoever's it is, or else whoever played something last. */
+    private fun player(t: Tune): Voice? = ours.let { l -> l.firstOrNull { it.user == t.whose } ?: l.firstOrNull { it.user == lastly() } ?: l.firstOrNull() }
+    private fun lastly() = Hub.prefs.getString("music.last.$person", null)
+
+    /** It plays from an account that can only do one thing at a time. What was played last comes without saying where it's from, and then it's from whatever they have. */
+    private fun single(t: Tune) = t.from in Music.SINGLE || t.from in Tune.UNSAID && t.kind != "radio" && player(t)?.let { shelves[it.user]?.has } == true
+
+    /** The accounts [t] could be played from, when there's a choice: a profile with two people on it has two. What isn't on Spotify is the same whoever plays it. */
+    fun picks(t: Tune): List<Pick> = if (!single(t)) emptyList() else ours.filter { shelves[it.user]?.has != false }.let { l -> if (l.size < 2) emptyList() else l.map { Pick(it.user, "${owned(short(it))} Spotify", busy(it)) } }
+    /** The one it would be played from as things are. */
+    fun pick(t: Tune): Pick? = picks(t).let { l -> l.firstOrNull { it.user == player(t)?.user } ?: l.firstOrNull() }
+
+    /** One account plays one thing at a time. */
+    private fun busy(v: Voice): Busy? {
+        val p = music.anywhere().firstOrNull { it.on && it.song.who == v.user && it.song.from in Music.SINGLE && me !in it.rooms }
+        if (p != null) return music[p.lead]?.let { s ->
+            val one = p.rooms.size == 1
+            Busy(if (one) Rooms.at(s.name) else "on ${p.where}", if (one) Rooms.it(s.name) else p.where, !one, p.lead, me.orEmpty().let { it in s.near || p.lead in music[it]?.near.orEmpty() })
+        }
+        // Only Home Assistant would know what their phone is up to.
+        val a = Hub.house.accounts.firstOrNull { it.of(listOf(v.name) + shelves[v.user]?.names.orEmpty()) } ?: return null
+        val on = a.elsewhere ?: return null
+        val s = music.all.firstOrNull { a.sent && it.name == on } ?: return Busy("on $on", on, false, "", false)
+        val lead = s.leader.ifEmpty { s.id }
+        return if (me in music.on(lead)?.rooms.orEmpty() || s.id == me) null else Busy(Rooms.at(s.name), Rooms.it(s.name), false, lead, false)
     }
 
-    /** Puts [tune] on: here, or [room] if they said another. [stop] is a room that has to stop first. */
-    fun play(tune: Tune, shuffle: Boolean = false, room: String? = null, stop: String? = null) {
-        remember(tune)
-        aside = null
-        guess = null
-        over.clear()
-        stop?.let { over[it] = SystemClock.uptimeMillis() + 4_000; ask("players/cmd/stop", "player_id" to it) }
-        val a = Asked(tune, person, SystemClock.uptimeMillis(), room, shuffle)
-        asked = a
+    /** This person's Spotify, playing something somewhere else. */
+    fun clash(w: Wish): Clash? {
+        if (!single(w.tune)) return null
+        val v = player(w.tune) ?: return null
+        val b = busy(v) ?: return null
+        return Clash(w, if (several) "${owned(short(v))} Spotify" else "Your Spotify", b, picks(w.tune).firstOrNull { it.user != v.user && it.busy == null })
+    }
+
+    /** Puts [w] on: here, or [room] if they said another. [stop] is a room that has to stop first. */
+    fun play(w: Wish, room: String? = null, stop: String? = null) {
+        val a = begin(w, room)
+        stop?.takeIf { it.isNotEmpty() }?.let { over[it] = SystemClock.uptimeMillis() + 4_000; ask("players/cmd/stop", "player_id" to it) }
         // What was on is over as soon as they press.
         stereo.hush()
         if (up) start(a) else Hub.main.postDelayed({ if (asked === a) said() }, 1_300)
         said()
     }
+    fun play(tune: Tune, shuffle: Boolean = false, room: String? = null) = play(Wish(tune, shuffle), room)
+
+    /** Something is wanted, and nothing that was before it matters now. */
+    private fun begin(w: Wish, room: String?): Asked {
+        val v = player(w.tune)
+        val own = if (v == null) w else w.by(v.user)
+        if (several && v != null) Hub.prefs.edit().putString("music.last.$person", v.user).apply()
+        // A list of somebody's is still theirs, whoever's account it plays from.
+        remember(if (own.tune.kind == "playlist") own.tune.by(own.tune.reader) else own.tune)
+        aside = null
+        guess = null
+        forget()
+        over.clear()
+        return Asked(own, person, SystemClock.uptimeMillis(), room).also { asked = it }
+    }
 
     /** Here, and where they were already playing something. The room joins first, or it would be two lots of music for one account. */
     fun both(c: Clash) {
-        val here = me ?: return play(c.tune, c.shuffle, stop = c.lead)
-        remember(c.tune)
-        aside = null
-        guess = null
-        over.clear()
-        val a = Asked(c.tune, person, SystemClock.uptimeMillis(), null, c.shuffle)
-        asked = a
-        fun joined(left: Int) { if (asked === a) if (left == 0 || music[here]?.leader == c.lead) start(a) else Hub.main.postDelayed({ joined(left - 1) }, 100) }
-        ask("players/cmd/set_members", "target_player" to c.lead, "player_ids_to_add" to JSONArray(listOf(here))) { _, wrong ->
+        val here = me ?: return play(c.wish, stop = c.busy.lead)
+        val a = begin(c.wish, null)
+        fun joined(left: Int) { if (asked === a) if (left == 0 || music[here]?.leader == c.busy.lead) start(a) else Hub.main.postDelayed({ joined(left - 1) }, 100) }
+        ask("players/cmd/set_members", "target_player" to c.busy.lead, "player_ids_to_add" to JSONArray(listOf(here))) { _, wrong ->
             if (asked === a) if (wrong == null) joined(30) else { asked = null; say(wrong); said() }
         }
         said()
@@ -440,14 +539,41 @@ class MusicLink(private val context: Context) {
             return
         }
         a.sent = true
+        val w = a.wish
         val lead = music[to]?.leader?.ifEmpty { null } ?: to
         a.was = music.on(lead)?.song?.id.orEmpty()
-        ask("player_queues/play_media", "queue_id" to lead, "media" to a.tune.uri, "option" to "replace", "shuffle" to if (a.shuffle) true else null) { _, wrong ->
-            if (wrong == null) { if (a.room != null && asked === a) { asked = null; music[a.room]?.let { say("${a.tune.title} is playing ${Rooms.at(it.name)}") } }; return@ask }
+        // Whoever asks is whose account it plays from. A song goes by its number, which is the same for everybody.
+        send(a, lead) { wrong ->
+            if (wrong == null) { if (a.room != null && asked === a) { asked = null; music[a.room]?.let { say("${w.title} is playing ${Rooms.at(it.name)}") } }; return@send }
             if (asked === a) asked = null
-            say(if (wrong == NOBODY) wrong else "${a.tune.title} won't play. $wrong"); said()
+            say(if (wrong == NOBODY) wrong else "${w.title} won't play. $wrong"); said()
         }
-        Hub.main.postDelayed({ if (asked === a) { asked = null; if (me?.let(music::on)?.on != true) say("${a.tune.title} didn't start"); said() } }, 20_000)
+        Hub.main.postDelayed({ if (asked === a) { asked = null; if (me?.let(music::on)?.on != true) say("${w.title} didn't start"); said() } }, 20_000)
+    }
+
+    /** Songs that were sent one by one don't say what list they're from. */
+    private class Lent(val lead: String, val tune: Tune, val songs: Set<String>)
+    private var lent: Lent? = null
+
+    private fun send(a: Asked, lead: String, then: (String?) -> Unit) {
+        val w = a.wish
+        val t = w.tune
+        val option = "option" to "replace"
+        val mixed = "shuffle" to if (w.shuffle) true else null
+        if (t.kind != "playlist" || t.reader == t.whose) return askAs(t.whose, "player_queues/play_media", "queue_id" to lead, "media" to if (w.songs.isEmpty()) t.uri else JSONArray(w.songs.map { it.uri }), option, mixed, "start_item" to w.from?.id) { _, wrong -> then(wrong) }
+        // What's in somebody's own playlist is only for them to see. So they look, and the other account is given the songs, a few first as each is looked up before any is played.
+        askAs(t.reader, "music/playlists/playlist_tracks", "item_id" to t.id, "provider_instance_id_or_domain" to t.at, "limit" to if (w.shuffle) 1_000 else MANY, "offset" to 0) { r, wrong ->
+            if (asked !== a && a.room == null) return@askAs
+            val all = (r as? JSONArray)?.let { Tune.list(it, t.whose) } ?: return@askAs then(wrong ?: "It's empty")
+            val from = w.from?.let { f -> all.indexOfFirst { it.uri == f.uri }.coerceAtLeast(0) } ?: 0
+            val some = (if (w.shuffle) all.shuffled() else all.drop(from)).take(MANY)
+            if (some.isEmpty()) return@askAs then("It's empty")
+            lent = Lent(lead, t, some.mapTo(HashSet()) { it.title })
+            askAs(t.whose, "player_queues/play_media", "queue_id" to lead, "media" to JSONArray(some.take(FEW).map { it.uri }), option, "shuffle" to false) { _, no ->
+                then(no)
+                if (no == null && some.size > FEW) askAs(t.whose, "player_queues/play_media", "queue_id" to lead, "media" to JSONArray(some.drop(FEW).map { it.uri }), "option" to "add") { _, _ -> }
+            }
+        }
     }
 
     /** They've thought better of it. */
@@ -457,7 +583,7 @@ class MusicLink(private val context: Context) {
     fun add(tune: Tune, next: Boolean) {
         val s = here()
         if (s == null || s.outside) return play(tune)
-        ask("player_queues/play_media", "queue_id" to s.lead, "media" to tune.uri, "option" to if (next) "next" else "add") { _, wrong -> say(wrong ?: if (next) "${tune.title} is next" else "${tune.title} is on the end") }
+        askAs(player(tune)?.user.orEmpty(), "player_queues/play_media", "queue_id" to s.lead, "media" to tune.uri, "option" to if (next) "next" else "add") { _, wrong -> say(wrong ?: if (next) "${tune.title} is next" else "${tune.title} is on the end") }
     }
 
     /** The button for it. [s] is the music they were looking at. */
@@ -468,7 +594,8 @@ class MusicLink(private val context: Context) {
     }
 
     fun pause(s: Showing) {
-        guess = Guess(s.lead, null, false, s.song.id, SystemClock.uptimeMillis() + 4_000)
+        forget()
+        guess = Guess(s.lead, false, SystemClock.uptimeMillis() + 4_000)
         if (me in s.rooms) stereo.hush()
         ask("players/cmd/pause", "player_id" to s.lead) { _, wrong -> if (wrong != null) { guess = null; stereo.unhush(); say(wrong); said() } }
         said()
@@ -492,7 +619,7 @@ class MusicLink(private val context: Context) {
         aside = null
         over.remove(s.lead)
         lately[s.lead] = SystemClock.uptimeMillis()
-        guess = Guess(s.lead, null, true, s.song.id, SystemClock.uptimeMillis() + 4_000)
+        guess = Guess(s.lead, true, SystemClock.uptimeMillis() + 4_000)
         ask("players/cmd/play", "player_id" to s.lead, then = failed)
         said()
     }
@@ -515,21 +642,74 @@ class MusicLink(private val context: Context) {
     fun next(s: Showing? = here()) { step(s ?: return, 1) }
     fun previous(s: Showing? = here()) { step(s ?: return, -1) }
 
-    /** The name first, and the sound as soon as it can. */
+    /** Songs they've gone past, and the one they've got to: that's what shows, and nothing is heard until it's what plays. */
+    private class Skip(val lead: String, val at: Int, var song: Song?,
+        /** What was on when it was last heard of, and whether that's the very one. */
+        var on: String, val same: Boolean) { var sent = false }
+    private var skip: Skip? = null
+    private val land = Runnable { skip?.let(::land) }
+    private fun forget() { skip = null; Hub.main.removeCallbacks(land) }
+
+    /**
+     * The name first, and the sound once they've stopped pressing. Music Assistant starts every song it's asked for before it looks at
+     * the next, so a few quick presses would each be heard, one after another. It's only asked for the last of them.
+     */
     private fun step(s: Showing, by: Int) {
         if (s.outside && !s.steps) return say("Change songs in the app that's playing them")
-        val now = SystemClock.uptimeMillis()
-        val to = if (by > 0) lined[s.lead]?.let { l -> l.getOrNull(l.indexOfFirst { it.id == s.song.id } + 1).takeIf { l.any { it.id == s.song.id } } } ?: music.next(s.lead)?.takeIf { it.id != s.song.id } else null
-        val from = music.on(s.lead)?.song?.id.orEmpty()
-        if (to != null) guess = Guess(s.lead, to, null, from, now + 4_000)
-        if (me in s.rooms) stereo.hush()
-        ask(if (by > 0) "players/cmd/next" else "players/cmd/previous", "player_id" to s.lead) { _, wrong -> if (wrong != null) { guess = null; stereo.unhush(); say(wrong); said() } }
+        val p = music.on(s.lead)
+        // What they've just chosen hasn't got as far as having songs. These would be the last thing's.
+        if (s.starting && asked?.let { p == null || !it.sent || !begun(it, p) } == true) return
+        val old = { ask(if (by > 0) "players/cmd/next" else "players/cmd/previous", "player_id" to s.lead) { _, wrong -> if (wrong != null) { stereo.unhush(); say(wrong); said() } } }
+        // Their phone has the songs, so it's gone through one at a time.
+        if (s.outside || p == null || p.at < 0) { if (me in s.rooms) stereo.hush(); return old() }
+        val was = skip?.takeIf { it.lead == s.lead }
+        val at = was?.at ?: p.at
+        // Well into a song, going back is to its start.
+        val to = if (by > 0) at + 1 else if (was == null && s.place() > 5) at else maxOf(0, at - 1)
+        if (to >= p.count) return if (p.again == Lineup.ALL) aim(s, p, 0) else if (p.endless) old() else say("That's the last song")
+        aim(s, p, to)
+    }
+
+    private fun aim(s: Showing, p: NowOn, to: Int, song: Song? = named(p, to), wait: Long = PRESSING_MS) {
+        if (aside?.with?.isEmpty() == true) aside = null
+        guess = null
+        over.remove(s.lead)
+        lately[s.lead] = SystemClock.uptimeMillis()
+        val k = Skip(s.lead, to, song, p.song.id, to == p.at)
+        skip = k
+        if (me in s.rooms) stereo.hush(firm = true)
+        Hub.main.removeCallbacks(land)
+        if (wait > 0) Hub.main.postDelayed(land, wait) else land(k)
+        if (song == null) read(s.lead, to) { l -> skip?.takeIf { it.lead == s.lead && it.song == null }?.let { now -> now.song = l?.at(now.at); said() } }
         said()
+    }
+    /** What's [to] places along, if that's known. */
+    private fun named(p: NowOn, to: Int): Song? = if (to == p.at) p.song else line?.takeIf { it.lead == p.lead && it.at(p.at)?.id == p.song.id }?.at(to) ?: if (to == p.at + 1) music.next(p.lead) else null
+
+    private fun land(k: Skip) {
+        k.sent = true
+        ask("player_queues/play_index", "queue_id" to k.lead, "index" to (k.song?.id?.ifEmpty { null } ?: k.at)) { _, wrong -> if (wrong != null && skip === k) { forget(); stereo.unhush(); say(wrong); said() } }
+        Hub.main.postDelayed({ if (skip === k) { forget(); stereo.unhush(); said() } }, 15_000)
+    }
+
+    /** Something was said of the music. It may be that it has got to where they are. */
+    private fun landed() {
+        val k = skip?.takeIf { it.sent } ?: return
+        val p = music.on(k.lead) ?: return
+        val there = k.song?.id?.takeIf { it.isNotEmpty() }?.let { it == p.song.id } ?: (p.at == k.at)
+        // One of those they went past got as far as starting. That's not to be heard.
+        if (p.song.id != k.on) { k.on = p.song.id; if (!there) stereo.passed() }
+        if (!there) return
+        // Going back to the start of the one that's on, it was there all along.
+        if (!p.on || k.same && p.place(SystemClock.uptimeMillis()) > 4) return
+        forget()
+        stereo.release()
     }
 
     /** That's enough. If other rooms are playing along, only this one stops. */
     fun stop(s: Showing? = here()) {
         asked = null
+        forget()
         val here = me
         val others = s?.rooms.orEmpty() - here.orEmpty()
         if (aside != null && s?.on != true) { aside = null; s?.let { over[it.lead] = 0 }; return said() }
@@ -553,11 +733,12 @@ class MusicLink(private val context: Context) {
     /** Something else has the sound: this TV stops, and any other rooms carry on. It never starts again by itself. */
     private fun aside(quietly: Boolean = false) {
         asked = null
+        forget()
         val s = here()?.takeIf { it.on && !it.starting } ?: me?.let(music::on)?.takeIf { it.on }?.let(::showing) ?: return said()
         val here = me ?: return
         val others = s.rooms - here
         stereo.hush()
-        if (others.isEmpty()) { guess = Guess(s.lead, null, false, s.song.id, SystemClock.uptimeMillis() + 4_000); ask("players/cmd/pause", "player_id" to s.lead) } else ask("players/cmd/ungroup", "player_id" to here)
+        if (others.isEmpty()) { guess = Guess(s.lead, false, SystemClock.uptimeMillis() + 4_000); ask("players/cmd/pause", "player_id" to s.lead) } else ask("players/cmd/ungroup", "player_id" to here)
         aside = if (quietly) null else Aside(making, others, s.copy(rooms = listOf(here), where = music[here]?.name ?: called()))
         if (!quietly) Hub.murmur("${if (s.who == null || s.who.id == person) "Your" else owned(s.who.name)} music is paused here" + if (others.isEmpty()) "" else ". ${going(others)}")
         said()
@@ -637,114 +818,291 @@ class MusicLink(private val context: Context) {
 
     // The songs that are coming.
 
-    private val lined = HashMap<String, List<Song>>()
-    /** From the one that's on. [got] hears null when nobody answers. */
-    fun songs(s: Showing, got: (List<Song>?) -> Unit) {
-        ask("player_queues/items", "queue_id" to s.lead, "limit" to 60, "offset" to maxOf(0, s.at)) { r, _ -> got((r as? JSONArray)?.let(Music::songs)?.also { lined.clear(); lined[s.lead] = it }) }
+    /** What's lined up where the music is that somebody is looking at. */
+    private var line: Queue? = null
+    private var reading = ""
+    /** It has been changed, here or somewhere else, since it was read. */
+    private var stale = false
+    /** How many times it has been changed from here. */
+    private var edits = 0
+
+    private fun read(lead: String, at: Int, many: Int = LOT, got: (Queue?) -> Unit = {}) {
+        val from = maxOf(0, at - BEFORE)
+        val was = edits
+        ask("player_queues/items", "queue_id" to lead, "limit" to many + at - from, "offset" to from) { r, _ ->
+            // It has been changed since, so this is how it used to be.
+            if (was != edits) return@ask read(lead, at, many, got)
+            val l = (r as? JSONArray)?.let { Queue(lead, from, Music.songs(it)) }
+            if (l != null) { line = l; stale = false }
+            got(l)
+        }
     }
+
+    /** Reads what's lined up at [lead], if it isn't here already. It's wanted before anybody asks: the next button has to have names to go through. */
+    fun ready(lead: String) {
+        val p = music.on(lead)?.takeIf { !it.outside && it.count > 0 && it.at >= 0 } ?: return
+        if (line?.let { it.lead == lead && it.has(p.song.id) } == true && !stale) return
+        val what = "$lead ${p.song.id} ${p.count} $stale"
+        if (reading == what) return
+        reading = what
+        read(lead, p.at, maxOf(LOT, line?.takeIf { it.lead == lead }?.let { it.from + it.songs.size - p.at } ?: 0)) { l -> reading = if (l == null) "" else reading; if (l != null) said() }
+    }
+    private val fresh = Runnable { reading = ""; line?.let { ready(it.lead) } }
+    private fun changed(lead: String) { if (line?.lead != lead) return; stale = true; Hub.main.removeCallbacks(fresh); Hub.main.postDelayed(fresh, 250) }
+
+    /** The song that's on and those after it, as far as they've been read. Empty when they haven't. */
+    fun coming(s: Showing): List<Song> = line?.takeIf { it.lead == s.lead }?.after(s.song.id).orEmpty()
+    /** How many come after it altogether. */
+    fun left(s: Showing): Int = music.on(s.lead)?.let { (it.count - 1 - s.at).coerceAtLeast(0) } ?: 0
+    /** Somebody is near the end of what has been read, and there's more. */
+    fun more(s: Showing) {
+        val l = line?.takeIf { it.lead == s.lead } ?: return
+        val end = l.from + l.songs.size
+        if (end >= (music.on(s.lead)?.count ?: 0) || reading == "more $end") return
+        reading = "more $end"
+        ask("player_queues/items", "queue_id" to s.lead, "limit" to LOT, "offset" to end) { r, _ -> (r as? JSONArray)?.let { a -> line?.takeIf { it === l }?.let { line = it.copy(songs = it.songs + Music.songs(a)); said() } } }
+    }
+    /** Straight to a song further on. */
     fun jump(s: Showing, to: Song) {
-        guess = Guess(s.lead, to, null, music.on(s.lead)?.song?.id.orEmpty(), SystemClock.uptimeMillis() + 4_000)
-        if (me in s.rooms) stereo.hush()
-        ask("player_queues/play_index", "queue_id" to s.lead, "index" to to.id) { _, wrong -> if (wrong != null) { guess = null; stereo.unhush(); say(wrong); said() } }
+        val p = music.on(s.lead) ?: return
+        aim(s, p, line?.takeIf { it.lead == s.lead }?.let { l -> l.songs.indexOfFirst { it.id == to.id }.takeIf { it >= 0 }?.plus(l.from) } ?: return, to, wait = 0)
+    }
+
+    /** Changes what's coming, here at once and there as soon as it can be. What's on, and what's about to be, stay where they are. */
+    private fun edit(s: Showing, next: Queue?, what: String, vararg args: Pair<String, Any?>) {
+        if (next != null) line = next
+        edits++
+        ask(what, "queue_id" to s.lead, *args) { _, wrong -> if (wrong != null) { say(if ("lined up next" in wrong) "That one is about to play" else wrong); changed(s.lead) } }
         said()
     }
+    private fun line(s: Showing) = line?.takeIf { it.lead == s.lead }
+    fun remove(s: Showing, song: Song) = edit(s, line(s)?.without(song.id), "player_queues/delete_item", "item_id_or_index" to song.id)
+    /** [by] places on, or back. */
+    fun move(s: Showing, song: Song, by: Int) { if (by != 0) edit(s, line(s)?.moved(song.id, by, s.song.id), "player_queues/move_item", "queue_item_id" to song.id, "pos_shift" to by) }
+    fun soon(s: Showing, song: Song) = edit(s, line(s)?.moved(song.id, -100_000, s.song.id), "player_queues/move_item", "queue_item_id" to song.id, "pos_shift" to 0)
+    fun last(s: Showing, song: Song) = edit(s, line(s)?.let { l -> if (l.from + l.songs.size >= (music.on(s.lead)?.count ?: 0)) l.moved(song.id, 100_000, s.song.id) else l.without(song.id) }, "player_queues/move_item_end", "queue_item_id" to song.id)
+    fun shuffle(s: Showing) { val on = !s.shuffled; music.set(s.lead, shuffled = on); edit(s, null, "player_queues/shuffle", "shuffle_enabled" to on) }
+    /** Not at all, then all of it, then only this one. */
+    fun again(s: Showing) { val to = when (s.again) { Lineup.OFF -> Lineup.ALL; Lineup.ALL -> Lineup.ONE; else -> Lineup.OFF }; music.set(s.lead, again = to); edit(s, null, "player_queues/repeat", "repeat_mode" to to) }
+
+    /** Nothing after this one. There's no one word for that: everything after it is taken out, the last first. */
+    fun clear(s: Showing) {
+        val lead = s.lead
+        line = line(s)?.only(s.song.id)
+        edits++
+        said()
+        ask("player_queues/items", "queue_id" to lead, "limit" to 5_000, "offset" to s.at) { r, wrong ->
+            val all = (r as? JSONArray)?.let(Music::songs) ?: return@ask say(wrong ?: NOBODY)
+            val go = all.drop(all.indexOfFirst { it.id == s.song.id } + 1).asReversed()
+            // The very next one may be on its way out of the speakers already, and then it stays.
+            go.forEach { ask("player_queues/delete_item", "queue_id" to lead, "item_id_or_index" to it.id) { _, _ -> } }
+            edits++
+            changed(lead)
+        }
+    }
+
+    // What to put behind it.
+
+    /**
+     * A picture for the whole screen that has to do with [song]: whoever it's by, if Music Assistant has one of them, or else its own cover.
+     * Null until that's known, and then [then] is told. Empty if there's nothing at all.
+     */
+    fun behind(song: Song, then: () -> Unit): String? = behind(song.tune?.artist, song.who, song.art, song.uri, then)
+    /** The same for what's being looked at. */
+    fun behind(t: Tune, then: () -> Unit): String? = behind(if (t.kind == "artist") t else t.artist, t.reader, t.art, t.uri, then)
+
+    private fun behind(who: Tune?, whose: String, art: String, uri: String, then: () -> Unit): String? {
+        val cover = if (art.startsWith("http")) art.replace("?size=512&fmt=jpg", "?size=0&fmt=jpg") else whole(art)
+        who ?: return cover
+        val known = scenes[who.uri]
+        // It looks for pictures of somebody the first time they're asked about, so there may be one by the next time.
+        if (known == null || known.all?.isEmpty() == true && SystemClock.uptimeMillis() - known.at > AGAIN_MS) {
+            val asked = Known(null, SystemClock.uptimeMillis())
+            scenes[who.uri] = asked
+            askAs(whose, "music/artists/get", "item_id" to who.id, "provider_instance_id_or_domain" to who.at) { r, wrong ->
+                if (scenes[who.uri] === asked) { if (wrong == NOBODY) scenes.remove(who.uri) else scenes[who.uri] = Known((r as? JSONObject)?.let(Tune::behind).orEmpty(), SystemClock.uptimeMillis()) }
+                if (wrong != NOBODY) then()
+            }
+            return null
+        }
+        val all = known.all ?: return null
+        // Not the same one for everything they've done.
+        return if (all.isEmpty()) cover else whole(all[uri.hashCode().mod(all.size)])
+    }
+    private class Known(val all: List<String>?, val at: Long)
+    private val scenes = object : LinkedHashMap<String, Known>(16, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Known>) = size > 200 }
+    /** As big as it comes. */
+    private fun whole(art: String) = if (art.startsWith(Tune.PROXY)) "$url$art?size=0&fmt=jpg" else art
 
     // Each person's own music, kept here so that it's there at once.
 
-    private class Shelf(val last: List<Tune>, val lists: List<Tune>, val albums: List<Tune>) {
-        fun json() = JSONObject().put("last", arr(last)).put("lists", arr(lists)).put("albums", arr(albums)).toString()
+    private class Shelf(val last: List<Tune> = emptyList(), val lists: List<Tune> = emptyList(), val albums: List<Tune> = emptyList(),
+        /** They have a Spotify of their own, once that's known, and what it's called. */
+        val has: Boolean? = null, val names: List<String> = emptyList()) {
+        fun json() = JSONObject().put("last", arr(last)).put("lists", arr(lists)).put("albums", arr(albums)).put("has", has).put("names", JSONArray(names)).toString()
         private fun arr(l: List<Tune>) = JSONArray().apply { l.forEach { put(it.toJson()) } }
         companion object {
-            fun of(text: String) = JSONObject(text).let { o -> Shelf(Tune.kept(o.getString("last")), Tune.kept(o.getString("lists")), Tune.kept(o.getString("albums"))) }
+            fun of(text: String, whose: String) = JSONObject(text).let { o -> Shelf(Tune.kept(o.getString("last"), whose), Tune.kept(o.getString("lists"), whose), Tune.kept(o.getString("albums"), whose), if (o.has("has")) o.getBoolean("has") else null, o.optJSONArray("names")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()) }
         }
     }
+    /** By person, as Music Assistant knows them. */
     private val shelves = HashMap<String, Shelf>()
     private var shown: String? = null
     private var fetched = 0L
     private val tunes = HashMap<String, Tune>()
-    private fun file(person: String) = "music.${person.replace(Regex("[^A-Za-z0-9]"), "_")}.json"
+    private fun file(whose: String) = "music.${whose.replace(Regex("[^A-Za-z0-9]"), "_")}.json"
 
     init { settled() }
 
     /** Everybody's, from last time. */
     fun restore() {
-        for (id in voices.keys) Hub.near.execute {
-            val was = runCatching { Shelf.of(File(Hub.app.filesDir, file(id)).readText()) }.getOrNull() ?: return@execute
-            Hub.main.post { if (id !in shelves) { shelves[id] = was; if (id == person) fill() } }
+        for ((id, l) in voices) for (v in l) Hub.near.execute {
+            // They used to be kept by profile.
+            val was = listOf(v.user, id).firstNotNullOfOrNull { runCatching { Shelf.of(File(Hub.app.filesDir, file(it)).readText(), v.user) }.getOrNull() } ?: return@execute
+            Hub.main.post { if (v.user !in shelves) { shelves[v.user] = was; if (id == person) fill() } }
         }
     }
 
     /** Called as the home screen appears. */
     fun refresh() {
         wake()
-        later?.let { l -> shelves[l.first] = l.second; later = null; fill() }
+        later?.let { (user, shelf) -> shelves[user] = shelf; later = null; front = user; fill() }
         if (up && SystemClock.uptimeMillis() - fetched > 600_000) fetch()
     }
 
     private fun fetch() {
-        val who = person
-        val v = voices[who]?.takeIf { it.token == voice } ?: return
+        val l = ours
+        if (l.isEmpty() || l[0].token != voice) return
         fetched = SystemClock.uptimeMillis()
-        val was = shelves[who]
+        l.forEach(::fetch)
+    }
+
+    /** A music source, and whose it is if it's anybody's. */
+    private class Source(val id: String, val domain: String, val name: String) { var owner = "" }
+
+    private fun fetch(v: Voice) {
+        // First which are theirs to see, and whose they are. Two people who share theirs would each have both, twice over.
+        var sees: List<Source>? = null; val owners = HashMap<String, String>()
+        var left = 2
+        fun known() {
+            if (--left > 0) return
+            val all = sees.orEmpty().onEach { it.owner = owners[it.id].orEmpty() }
+            val others = ours.map { it.user } - v.user
+            val own = all.filter { it.owner !in others }
+            val spotify = own.filter { it.domain in Music.SINGLE }
+            if (spotify.size > 1 && spotify.any { it.owner.isEmpty() }) muddled += v.user else muddled -= v.user
+            music(v, own.map { it.id }.takeIf { own.size < all.size }, sees?.let { spotify.isNotEmpty() }, spotify.takeIf { it.size == 1 }?.map { it.name.substringAfter('[').substringBefore(']') }.orEmpty())
+        }
+        askAs(v.user, "providers", "provider_type" to "music") { r, _ -> sees = (r as? JSONArray)?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Source(it.optString("instance_id"), it.optString("domain"), it.optString("name")) } }; known() }
+        askAs(v.user, "config/providers", "provider_type" to "music") { r, _ -> (r as? JSONArray)?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { o -> o.optJSONObject("access")?.takeIf { !it.isNull("owner") }?.let { owners[o.optString("instance_id")] = it.optString("owner") } } }; known() }
+    }
+    /** Whoever sees more accounts than their own, as nobody has said whose they are. */
+    private val muddled = HashSet<String>()
+
+    /** [v]'s own, from [only] those sources if there are some that aren't. */
+    private fun music(v: Voice, only: List<String>?, has: Boolean?, names: List<String>) {
+        val was = shelves[v.user]
         var last = was?.last; var lists = was?.lists; var albums = was?.albums
         var left = 3
         fun done() {
-            if (--left > 0) return
-            val s = Shelf(last.orEmpty(), lists.orEmpty(), albums.orEmpty())
-            shelves[who] = s
-            val text = s.json()
-            Hub.io.execute { runCatching { File(Hub.app.filesDir, file(who)).writeText(text) } }
+            if (--left > 0 || everyone.none { it.user == v.user }) return
+            val s = Shelf(Tune.fuller(last.orEmpty(), lists.orEmpty() + albums.orEmpty()), lists.orEmpty(), albums.orEmpty(), has ?: was?.has, if (has == null) was?.names.orEmpty() else names)
+            shelves[v.user] = s
+            keep(v.user, s)
             fill()
         }
-        ask("music/recently_played_items", "limit" to MOST, "media_types" to JSONArray(listOf("playlist", "album", "artist", "radio")), "userid" to v.user, "user_initiated_only" to true, "fully_played_only" to false) { r, _ -> (r as? JSONArray)?.let { last = Tune.list(it) }; done() }
-        for (kind in listOf("playlists", "albums")) ask("music/$kind/library_items", "limit" to MOST, "sort_field" to "last_played", "sort_direction" to "desc") { r, _ -> (r as? JSONArray)?.let { if (kind == "albums") albums = Tune.list(it) else lists = Tune.list(it) }; done() }
+        askAs(v.user, "music/recently_played_items", "limit" to MOST, "media_types" to JSONArray(listOf("playlist", "album", "artist", "radio")), "userid" to v.user, "user_initiated_only" to true, "fully_played_only" to false) { r, _ -> (r as? JSONArray)?.let { last = Tune.list(it, v.user) }; done() }
+        for (kind in listOf("playlists", "albums")) askAs(v.user, "music/$kind/library_items", "limit" to MOST, "sort_field" to "last_played", "sort_direction" to "desc", "provider" to only?.let(::JSONArray)) { r, _ -> (r as? JSONArray)?.let { if (kind == "albums") albums = Tune.list(it, v.user) else lists = Tune.list(it, v.user) }; done() }
     }
+
+    private fun keep(user: String, s: Shelf) { val (at, text) = file(user) to s.json(); Hub.io.execute { runCatching { File(Hub.app.filesDir, at).writeText(text) } } }
 
     /** What was just played goes first, next time the screen appears: nothing moves while somebody is looking at it. */
     private var later: Pair<String, Shelf>? = null
+    /** Whose is first among everybody's. */
+    private var front = ""
     private fun remember(tune: Tune) {
         if (tune.kind == "track") return
-        val was = shelves[person] ?: Shelf(emptyList(), emptyList(), emptyList())
-        val next = Shelf((listOf(tune) + was.last.filter { it.uri != tune.uri }).take(MOST), was.lists, was.albums)
-        later = person to next
-        val (at, text) = file(person) to next.json()
-        Hub.io.execute { runCatching { File(Hub.app.filesDir, at).writeText(text) } }
+        val was = later?.takeIf { it.first == tune.whose }?.second ?: shelves[tune.whose] ?: Shelf()
+        later?.takeIf { it.first != tune.whose }?.let { (user, shelf) -> shelves[user] = shelf }
+        val next = Shelf((listOf(tune) + was.last.filter { it.uri != tune.uri }).take(MOST), was.lists, was.albums, was.has, was.names)
+        later = tune.whose to next
+        keep(tune.whose, next)
     }
 
-    /** Lays out whoever's music it is. */
+    /** Lays out whoever's music it is. When it's more than one person's, what was played last is everybody's together, and after that each has their own. */
     private fun fill() {
         val who = person
+        if (who != shown) front = lastly().orEmpty()
         shown = who
-        val s = shelves[who]?.takeIf { here }
-        val rows = if (s == null) emptyList() else listOfNotNull(
-            Row("last", "", s.last.map(::card)).takeIf { s.last.isNotEmpty() },
-            Row("lists", if (s.last.isEmpty()) "" else "Playlists", s.lists.map(::card)).takeIf { s.lists.isNotEmpty() },
-            Row("albums", "Albums", s.albums.map(::card)).takeIf { s.albums.isNotEmpty() })
-        Hub.lay(Hub.MUSIC, rows, save = null)
+        val all = if (here) ours.mapNotNull { v -> shelves[v.user]?.let { v to it } } else emptyList()
+        // Something they've both played is there the once, and from its page it can be from either.
+        val last = Tune.turnAbout(all.sortedBy { (v, _) -> v.user != front }.map { it.second.last }).distinctBy { it.uri }
+        val rows = listOf(Row("last", "", last.map(::card))) + if (!several) all.flatMap { (_, s) -> listOf(
+            Row("lists", if (last.isEmpty()) "" else "Playlists", s.lists.map(::card)),
+            Row("albums", "Albums", s.albums.map(::card))) }
+        else listOf("playlists" to Shelf::lists, "albums" to Shelf::albums).flatMap { (what, of) -> all.map { (v, s) -> Row("$what:${v.user}", "${owned(short(v))} $what", of(s).map(::card)) } }
+        Hub.lay(Hub.MUSIC, rows.filter { it.cards.isNotEmpty() }, save = null)
     }
 
-    private fun source(t: Tune): String { val of = if (t.from.startsWith("spotify")) "Spotify" else "music"; return Hub.silo.profile?.name?.let { "${owned(it)} $of" } ?: of.replaceFirstChar { it.uppercase() } }
+    private fun source(t: Tune): String { val of = if (single(t)) "Spotify" else "music"; return (if (several) player(t)?.let(::short) else Hub.silo.profile?.name)?.let { "${owned(it)} $of" } ?: of.replaceFirstChar { it.uppercase() } }
 
     fun card(t: Tune): Card {
-        tunes[t.uri] = t
+        // Two people can have the same record, and it's a card for each.
+        val id = if (several) "tune:${t.whose}:${t.uri}" else "tune:${t.uri}"
+        tunes[id] = t
         val s = told
-        val mine = s != null && (s.song.listUri == t.uri || asked?.tune?.uri == t.uri)
-        return Card("tune:${t.uri}", CardKind.MUSIC, t.title, source(t), t.line, if (!mine) "[OK] Play" else if (waiting != null) "Waiting to play" else if (s!!.on) "Playing now   [OK] Open" else "Paused   [OK] Carry on", picture(t.art), t.title, target = t.uri)
+        val mine = s != null && isIt(t, s)
+        return Card(id, CardKind.MUSIC, t.title, source(t), t.line, if (!mine) if (t.opens) "[OK] Open" else "[OK] Play" else if (waiting != null) "Waiting to play" else if (s!!.on) "Playing now   [OK] Open" else "Paused   [OK] Carry on", picture(t.art), t.title, target = t.uri)
     }
-    fun tune(card: Card): Tune? = tunes[card.target]
+    fun tune(card: Card): Tune? = tunes[card.id]
+    /** [s] is all of [t] or from it, and played by the same person. */
+    private fun isIt(t: Tune, s: Showing) = (s.song.listUri == t.uri || asked?.tune?.uri == t.uri) && (!several || t.whose.isEmpty() || s.song.who.isEmpty() || s.song.who == t.whose)
     /** [card] is what's on here, or paused. */
-    fun isOn(card: Card): Showing? = here()?.takeIf { it.song.listUri == card.target || asked?.tune?.uri == card.target }
+    fun isOn(card: Card): Showing? = tune(card)?.let(::isOn)
+    fun isOn(t: Tune): Showing? = here()?.takeIf { isIt(t, it) }
+
+    // What's inside something.
+
+    /** Some of the songs of [t], from [from], or an artist's best. Null when nobody answers, with why. */
+    fun inside(t: Tune, from: Int = 0, got: (List<Tune>?, String?) -> Unit) = origin(t) { at, id ->
+        val back = { r: Any?, wrong: String? -> got((r as? JSONArray)?.let { Tune.list(it, t.whose) }, wrong) }
+        when (t.kind) {
+            "album" -> if (from > 0) got(emptyList(), null) else askAs(t.reader, "music/albums/album_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, then = back)
+            "playlist" -> askAs(t.reader, "music/playlists/playlist_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to LOT, "offset" to from, then = back)
+            else -> if (from > 0) got(emptyList(), null) else askAs(t.reader, "music/artists/top_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to FOUND, then = back)
+        }
+    }
+
+    /** An artist's records, newest first. */
+    fun albums(t: Tune, got: (List<Tune>?) -> Unit) = origin(t) { at, id ->
+        askAs(t.reader, "music/artists/artist_albums", "item_id" to id, "provider_instance_id_or_domain" to at, "sort_field" to "year", "sort_direction" to "desc") { r, _ -> got((r as? JSONArray)?.let { Tune.list(it, t.whose) }) }
+    }
+
+    /** All there is to say of [t], when all there was before was its name. */
+    fun about(t: Tune, got: (Tune) -> Unit) { askAs(t.reader, "music/item_by_uri", "uri" to t.uri) { r, _ -> (r as? JSONObject)?.let { Tune.of(it, t.whose) }?.let(got) } }
+
+    /** The library has only those records of an artist's that are in it, so they're looked up where they came from. Anything else is asked for as it is. */
+    private fun origin(t: Tune, then: (String, String) -> Unit) {
+        if (t.kind != "artist" || t.at != "library") return then(t.at, t.id)
+        origins[t.uri]?.let { (at, id) -> return then(at, id) }
+        askAs(t.reader, "music/item_by_uri", "uri" to t.uri) { r, _ -> val o = (r as? JSONObject)?.let(Tune::origin)?.also { origins[t.uri] = it } ?: (t.at to t.id); then(o.first, o.second) }
+    }
+    private val origins = HashMap<String, Pair<String, String>>()
 
     fun picture(art: String): String = if (art.startsWith(Tune.PROXY)) "$url$art?size=512&fmt=jpg" else art
 
     // Looking for something.
 
     /** What's theirs already, at once. */
-    fun mine(words: String): List<Tune> = shelves[person]?.takeIf { here }?.let { Tune.among(words, (it.last + it.lists + it.albums).distinctBy { t -> t.uri }) }.orEmpty().take(FOUND)
+    fun mine(words: String): List<Tune> = Tune.among(words, stock().distinctBy { it.uri }).take(FOUND)
+    private fun stock() = if (!here) emptyList() else ours.sortedBy { it.user != lastly() }.mapNotNull { shelves[it.user] }.let { l -> l.flatMap { it.last } + l.flatMap { it.lists } + l.flatMap { it.albums } }
     /** And then everything else. Null when nobody answered. */
     fun find(words: String, got: (List<Tune>?) -> Unit) {
         if (!here || !up) return got(null)
-        ask("music/search", "search_query" to words, "limit" to 6, "media_types" to JSONArray(Tune.KINDS)) { r, _ -> got((r as? JSONObject)?.let { Tune.found(words, it).take(FOUND) }) }
+        // Everything there is, is there for everybody, so it's whoever played something last who looks.
+        val user = (ours.firstOrNull { it.user == lastly() } ?: ours[0]).user
+        askAs(user, "music/search", "search_query" to words, "limit" to 6, "media_types" to JSONArray(Tune.KINDS)) { r, _ -> got((r as? JSONObject)?.let { Tune.found(words, it, user).take(FOUND) }) }
     }
 
     /** "Play Slow Weather in the kitchen": what they want and where, or null if it wasn't an order. */
@@ -755,7 +1113,7 @@ class MusicLink(private val context: Context) {
         got(t, r.where?.takeIf { it != me })
     }
     /** Something of theirs they could say, and somewhere to say it for. */
-    val saying: String? get() = shelves[person]?.takeIf { here }?.let { it.albums.firstOrNull() ?: it.lists.firstOrNull() }?.let { t -> "play ${t.title}" + speakers.firstNotNullOfOrNull { Rooms.of(it.name) }?.let { " in $it" }.orEmpty() }
+    val saying: String? get() = ours.firstOrNull()?.let { shelves[it.user] }?.takeIf { here }?.let { it.albums.firstOrNull() ?: it.lists.firstOrNull() }?.let { t -> "play ${t.title}" + speakers.firstNotNullOfOrNull { Rooms.of(it.name) }?.let { " in $it" }.orEmpty() }
 
     private fun say(what: String) = Hub.murmur(what)
 
@@ -763,6 +1121,17 @@ class MusicLink(private val context: Context) {
         /** Where Music Assistant is, on the machine it's on. */
         @JvmField var PORT = 8095
         const val NOBODY = "Music Assistant isn't answering"
+        private const val OUT = "out"
+        /** How many songs of a playlist are asked for at a time. */
+        const val LOT = 100
+        /** How many of what has been played are kept to go back to. */
+        private const val BEFORE = 20
+        /** Presses closer together than this are one going past a few songs. */
+        private const val PRESSING_MS = 400L
+        /** How many songs of a list are sent when they have to be sent one by one, and how many of those go first. */
+        private const val MANY = 100
+        private const val FEW = 5
+        private const val AGAIN_MS = 5 * 60_000L
         /** How long something paused is still there to go on with. */
         private const val LATELY_MS = 3 * 3_600_000L
         private const val MOST = 40

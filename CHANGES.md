@@ -1,5 +1,41 @@
 # Changes
 
+## 0.25.0: Two Spotify accounts, album pages, and a queue you can change
+
+**Skipping**
+
+- Skip through a few songs quickly and Harbour goes straight to the one you stop at. Before, it could catch up with the songs in between and leave you on the wrong one.
+- Each song's name shows as you pass it, and nothing plays until you've stopped.
+- Going back starts the song again if you're more than a few seconds in, and goes to the one before if you aren't.
+
+**What's next**
+
+- Hold OK on a song to play it next, move it, put it at the end, or take it out.
+- Press up from the songs to shuffle, repeat, or clear what's next.
+- Hold OK on what's playing to go to its album or artist.
+
+**Pictures behind the music**
+
+- The artist is now behind the song that's playing, and behind the pages for albums and artists. The pictures come from Music Assistant, at their full size.
+- Music Assistant finds pictures for artists in your library. With anyone else, the colours of the album's cover are there instead.
+
+**Two people on one profile**
+
+- Sign more than one person in to Music Assistant under the same profile, on the phone page. The **Music** tab then has a row of playlists and a row of albums for each of them. The first row is what either of them played last.
+- Something plays from the account of whoever's row it's in. To use the other account, open it and choose whose, or hold OK on it. That works for private playlists too, for the first 100 songs.
+- If that account is already playing in another room, Harbour says so before it starts, and offers the other account if that's free.
+- It knows about a phone too, for an account that's in Home Assistant through SpotifyPlus or Spotify.
+- If Music Assistant can't tell whose account is whose, the phone page and **Music** under the gear say what to change.
+
+Each person needs a user of their own in Music Assistant, and to be the owner of their own Spotify in it. The README has the steps.
+
+**Albums, artists and playlists**
+
+- OK on an album, playlist or artist now opens it, with its songs. OK again plays it. The remote's Play button still plays it straight away.
+- OK on a song plays from there on.
+- An artist has their top songs and their albums, newest first.
+- Hold OK on a song to play it next, put it on the end, or go to its album or artist.
+
 ## 0.24.0: Music, and steadier live TV
 
 **Music**

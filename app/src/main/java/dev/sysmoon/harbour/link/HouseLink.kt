@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.SystemClock
 import dev.sysmoon.harbour.BuildConfig
 import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Account
 import dev.sysmoon.harbour.core.Caller
 import dev.sysmoon.harbour.core.Callers
 import dev.sysmoon.harbour.core.Camera
@@ -51,6 +52,9 @@ class HouseLink {
     private val post get() = Hub.prefs.getString("ha.post", "").orEmpty()
     /** Outside, for the clock. Main thread. */
     var weather: Weather? = null
+        private set
+    /** Every Spotify account it knows of, and what each is playing on. Main thread. */
+    var accounts = emptyList<Account>()
         private set
     val ready get() = url.isNotEmpty() && (ids.isNotEmpty() || cameras.isNotEmpty() || guarding)
 
@@ -111,6 +115,7 @@ class HouseLink {
         real = emptyList()
         known = emptyMap()
         weather = null
+        accounts = emptyList()
         warmed = null
         Hub.cameras = emptyList()
         ours.clear()
@@ -174,8 +179,10 @@ class HouseLink {
             }
             w.send(JSONObject().put("id", 1).put("type", "subscribe_entities").put("entity_ids", JSONArray((order + looks + doors + watched.keys + listOf(outside, unless).filter { it.isNotEmpty() }).distinct())).toString())
             own = w
-            synchronized(replies) { hangUp(); questions = 1; line = w; letters = -1 }
+            synchronized(replies) { hangUp(); questions = 1; line = w; letters = -1; tunes = -1 }
             if (told) subscribe(w)
+            songs = HouseStates()
+            listenIn()
             // It said so twice running, as it could while it's still finding its feet.
             var gone = false
             // Every card there is, and any there will be.
@@ -185,6 +192,12 @@ class HouseLink {
             while (run == mine) {
                 val m = JSONObject(w.receive() ?: throw IOException("Closed"))
                 if (m.optInt("id") == letters) { gone = letter(mine, w, m, gone); continue }
+                if (m.optInt("id") == tunes) {
+                    songs.take(m.optJSONObject("event") ?: continue)
+                    val all = players.mapNotNull { songs[it]?.let(Account::of) }
+                    Hub.main.post { if (run == mine) accounts = all }
+                    continue
+                }
                 if (m.optInt("id") == cards) {
                     // A Home Assistant too old to be asked this way says no, and there are no cards.
                     val e = m.optJSONObject("event") ?: continue
@@ -212,6 +225,27 @@ class HouseLink {
     private fun outside(): String = Hub.prefs.getString("ha.weather", null) ?: runCatching {
         Weather.choices(Net.text("$url/api/template", auth, JSONObject().put("template", Weather.TEMPLATE))).firstOrNull()?.first.orEmpty()
     }.getOrNull()?.also { Hub.prefs.edit().putString("ha.weather", it).apply() }.orEmpty()
+
+    // Whose Spotify is on what. Music Assistant only knows of what it's playing itself, so without this one person's music would be taken off their phone unasked.
+
+    @Volatile private var tunes = -1
+    @Volatile private var players = emptyList<String>()
+    @Volatile private var songs = HouseStates()
+
+    /** They're looked for each time, as somebody's may have been added since. Any thread. */
+    fun listenIn() {
+        if (!Hub.music.set) return
+        val w = synchronized(replies) { line.takeIf { tunes < 0 } } ?: return
+        Hub.background("Finding Spotify in Home Assistant") {
+            val all = Account.found(Net.text("$url/api/template", auth, JSONObject().put("template", Account.TEMPLATE)))
+            synchronized(replies) {
+                if (all.isEmpty() || line !== w || tunes >= 0) return@background
+                players = all
+                tunes = questions + 1
+                send(w, JSONObject().put("type", "subscribe_entities").put("entity_ids", JSONArray(all)))
+            }
+        }
+    }
 
     // Notifications. Home Assistant treats this TV as it would a phone with its app on, and sends over the line already open.
 

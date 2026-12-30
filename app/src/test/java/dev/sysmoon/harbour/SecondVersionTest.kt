@@ -318,7 +318,7 @@ class SecondVersionTest {
         until("signed in as the same person") { Hub.silo.profile?.id == "p3" }
         assertEquals(listOf("http://ha", "T", "K", "http://im:3003", "Den", "r2"), listOf("ha.url", "ha.token", "immich.key", "faces.url", "ha.room", "silo.refresh").map { Hub.prefs.getString(it, "") })
         assertEquals("Copied: Home Assistant, Immich, Music, Silo", Courier.status)
-        until("music for the same people") { Hub.music.known("p3") == "Nell" }; assertFalse("each TV is a speaker of its own", Hub.prefs.getString("music.key", "") == "its own")
+        until("music for the same people") { Hub.music.known("p3").map { it.second } == listOf("Nell") }; assertFalse("each TV is a speaker of its own", Hub.prefs.getString("music.key", "") == "its own")
         assertFalse("one use only", runCatching { Socket("127.0.0.1", Courier.PORT).close() }.isSuccess)
     }
 

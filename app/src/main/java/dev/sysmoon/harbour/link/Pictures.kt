@@ -110,15 +110,15 @@ class Art(context: Context) : Pictures {
     }
 
     private val hoping = HashMap<String, ArrayList<() -> Unit>>()
-    /** A record's cover, large enough for the page that's about it. Whoever asks hears when it lands. */
-    fun cover(address: String, landed: () -> Unit): Bitmap? {
-        val key = "cover " + address.substringBefore('?')
+    /** A record's cover, large enough for the page that's about it, or [small] for one of a list. Whoever asks hears when it lands. */
+    fun cover(address: String, small: Boolean = false, landed: () -> Unit): Bitmap? {
+        val key = (if (small) "small " else "cover ") + address.substringBefore('?')
         tall.get(key)?.let { return it }
         if (key in failed) return null
         hoping[key]?.let { it += landed; return null }
         hoping[key] = arrayListOf(landed)
         Hub.pictures.execute {
-            val b = runCatching { decode(save(address), COVER, COVER) }.getOrNull()
+            val b = runCatching { (if (small) COVER / 5 else COVER).let { decode(save(address), it, it) } }.getOrNull()
             Hub.main.post { if (b != null) tall.put(key, b) else failed.add(key); hoping.remove(key)?.forEach { it() } }
         }
         return null

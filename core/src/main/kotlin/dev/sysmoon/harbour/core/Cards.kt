@@ -51,7 +51,7 @@ data class Card(
     val leaves: Leaves? = null,
     /** Address of its poster, where it's drawn as one: see [Library]. Not kept, because nothing on the home screen is. */
     val tall: String = "",
-    /** Address of a picture for the whole screen behind it. Only a game says so: a title's are looked for. */
+    /** Address of a picture for the whole screen behind it. Only a game or some music says so: a title's are looked for. */
     val behind: String = "",
 ) {
     /** The same for as long as the picture is the same. Signed addresses change their query every time they are read. */

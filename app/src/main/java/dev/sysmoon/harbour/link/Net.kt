@@ -8,7 +8,8 @@ import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 
-class HttpFailure(val code: Int, message: String) : IOException(message)
+/** [said] is what came with it, when that was asked for. */
+class HttpFailure(val code: Int, message: String, val said: String = "") : IOException(message)
 
 /** The few HTTP calls the app makes, on the platform's own client. Never call from the main thread. */
 object Net {
@@ -23,7 +24,7 @@ object Net {
             headers.forEach(::setRequestProperty)
         }
 
-    fun text(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, follow: Boolean = true, method: String? = null, readTimeout: Int = 12_000): String {
+    fun text(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, follow: Boolean = true, method: String? = null, readTimeout: Int = 12_000, why: Boolean = false): String {
         val c = open(url, headers, readTimeout, follow)
         try {
             if (method != null) c.requestMethod = method
@@ -33,7 +34,7 @@ object Net {
                 c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
             }
-            if (c.responseCode !in 200..299) throw HttpFailure(c.responseCode, "${c.url.host} answered ${c.responseCode}")
+            if (c.responseCode !in 200..299) throw HttpFailure(c.responseCode, "${c.url.host} answered ${c.responseCode}", if (why) c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty() else "")
             return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
         } finally {
             c.disconnect()

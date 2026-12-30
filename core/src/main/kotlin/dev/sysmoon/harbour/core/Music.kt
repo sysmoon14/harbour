@@ -5,29 +5,59 @@ import org.json.JSONObject
 import kotlin.math.abs
 
 /** Something that can be played. [kind] is Music Assistant's own word for it. [art] is a picture's address, or its path on the server. */
-data class Tune(val uri: String, val kind: String, val title: String, val by: String = "", val art: String = "", val from: String = "", val seconds: Int = 0) {
+data class Tune(
+    val uri: String, val kind: String, val title: String, val by: String = "", val art: String = "", val from: String = "", val seconds: Int = 0, val year: Int = 0,
+    /** Who it's by and what it's on, when it says, to go on to from here. */
+    val artist: Tune? = null, val album: Tune? = null,
+    /** Whose music it is, as Music Assistant knows them, and so whose account it plays from. Not kept with it: it goes by whose shelf it's on. */
+    val whose: String = "",
+    /** Whose it is to look at, when somebody else's account is playing it. Nobody else may be able to see what's in it. */
+    val seer: String = "",
+) {
+    /** The same, played from [user]'s account. It's still whoever's it was to look inside. */
+    fun by(user: String) = copy(whose = user, seer = reader.takeIf { it != user }.orEmpty())
+    val reader get() = seer.ifEmpty { whose }
     val what get() = when (kind) { "track" -> "Song"; "radio" -> "Station"; else -> kind.replaceFirstChar { it.uppercase() } }
+    /** It has a page: there's more to it than playing it. */
+    val opens get() = kind == "album" || kind == "playlist" || kind == "artist"
+    /** What it's called where it's from, and where that is: "library" and "12", or "spotify--ab" and what Spotify calls it. */
+    val at get() = uri.substringBefore("://")
+    val id get() = uri.substringAfterLast('/')
     /** Under its name. */
     val line get() = listOf(what, by).filter { it.isNotEmpty() }.joinToString(" · ")
 
-    fun toJson(): JSONObject = JSONObject().put("uri", uri).put("kind", kind).put("title", title).put("by", by).put("art", art).put("from", from).put("seconds", seconds)
+    fun toJson(): JSONObject = JSONObject().put("uri", uri).put("kind", kind).put("title", title).put("by", by).put("art", art).put("from", from).put("seconds", seconds).put("year", year)
+        .put("artist", artist?.toJson()).put("album", album?.toJson())
 
     companion object {
         val KINDS = listOf("artist", "album", "track", "playlist", "radio")
+        /** Where something is from, when it hasn't said: that it's in the library is no answer. */
+        val UNSAID = setOf("", "library")
 
-        fun kept(json: String): List<Tune> = runCatching { JSONArray(json).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { o ->
-            Tune(o.getString("uri"), o.getString("kind"), o.getString("title"), o.optString("by"), o.optString("art"), o.optString("from"), o.optInt("seconds")) } }.getOrDefault(emptyList())
+        fun kept(json: String, whose: String = ""): List<Tune> = runCatching { JSONArray(json).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { kept(it, whose) } }.getOrDefault(emptyList())
+        private fun kept(o: JSONObject, whose: String): Tune = Tune(o.getString("uri"), o.getString("kind"), o.getString("title"), o.optString("by"), o.optString("art"), o.optString("from"), o.optInt("seconds"), o.optInt("year"),
+            o.optJSONObject("artist")?.let { kept(it, whose) }, o.optJSONObject("album")?.let { kept(it, whose) }, whose)
 
         /** As Music Assistant describes it, or null for something this TV has no use for. */
-        fun of(o: JSONObject): Tune? {
+        fun of(o: JSONObject, whose: String = ""): Tune? {
             val kind = o.said("media_type"); val uri = o.said("uri")
             if (kind !in KINDS || uri.isEmpty() || !o.optBoolean("is_playable", true)) return null
             val from = o.optJSONArray("provider_mappings")?.optJSONObject(0)?.said("provider_domain").orEmpty().ifEmpty { o.said("provider").substringBefore("--") }
-            return Tune(uri, kind, o.said("name") + o.said("version").let { if (it.isEmpty() || kind == "playlist") "" else " ($it)" }, by(o), picture(o), from, o.optDouble("duration", 0.0).let { if (it.isNaN()) 0 else it.toInt() })
+            return Tune(uri, kind, o.said("name") + o.said("version").let { if (it.isEmpty() || kind == "playlist") "" else " ($it)" }, by(o), picture(o), from, o.optDouble("duration", 0.0).let { if (it.isNaN()) 0 else it.toInt() }, if (o.isNull("year")) 0 else o.optInt("year"),
+                o.optJSONArray("artists").objects().firstOrNull { it.said("media_type") == "artist" }?.let { of(it, whose) }, o.optJSONObject("album")?.takeIf { it.said("media_type") == "album" }?.let { of(it, whose) }, whose)
         }
 
         /** Everything in an answer, without the lists Music Assistant makes up for itself. */
-        fun list(a: JSONArray?): List<Tune> = a.objects().filterNot { it.said("media_type") == "playlist" && it.said("owner") == "Music Assistant" && !it.optBoolean("is_editable") }.mapNotNull(::of)
+        fun list(a: JSONArray?, whose: String = ""): List<Tune> = a.objects().filterNot { it.said("media_type") == "playlist" && it.said("owner") == "Music Assistant" && !it.optBoolean("is_editable") }.mapNotNull { of(it, whose) }
+
+        /** Something of the library's as the service it's from knows it, or as it is when that isn't said. The library has only what was added to it; the service has everything. */
+        fun origin(o: JSONObject): Pair<String, String>? = o.optJSONArray("provider_mappings").objects().firstOrNull { it.said("provider_domain") !in listOf("", "library", "builtin") }?.let { it.said("provider_domain") to it.said("item_id") }
+
+        /** What was played last comes with only a name and a picture, so it's as it is in [known] when it's there too. */
+        fun fuller(last: List<Tune>, known: List<Tune>): List<Tune> = known.associateBy { it.uri }.let { by -> last.map { by[it.uri] ?: it } }
+
+        /** Several people's, turn about, so that the first of each is near the front. */
+        fun turnAbout(all: List<List<Tune>>): List<Tune> = (0 until (all.maxOfOrNull { it.size } ?: 0)).flatMap { i -> all.mapNotNull { it.getOrNull(i) } }
 
         /** Whose it is: the artists, however many. A playlist from somebody else is theirs. */
         internal fun by(o: JSONObject): String = o.optJSONArray("artists").objects().map { it.said("name") }.filter { it.isNotEmpty() }.joinToString(", ")
@@ -37,15 +67,18 @@ data class Tune(val uri: String, val kind: String, val title: String, val by: St
             ?: o.optJSONObject("metadata")?.optJSONArray("images").objects().let { all -> all.firstOrNull { it.said("type") == "thumb" } ?: all.firstOrNull { it.said("type") !in listOf("fanart", "logo", "banner") } }.let(::image)
             ?: o.optJSONObject("album")?.let { picture(it).ifEmpty { null } } ?: ""
 
+        /** Pictures of whoever [o] is that would do for a whole screen: those meant for behind things or, without any, whatever else is wide. */
+        fun behind(o: JSONObject): List<String> = o.optJSONObject("metadata")?.optJSONArray("images").objects().let { all -> listOf("fanart", "landscape").firstNotNullOfOrNull { kind -> all.filter { it.said("type") == kind }.mapNotNull(::image).distinct().ifEmpty { null } } }.orEmpty()
+
         /** The server shrinks a picture to fit, so it's asked for there whenever it can be. */
         internal fun image(o: JSONObject?): String? = o?.let { i -> i.said("proxy_id").let { if (it.isNotEmpty()) "$PROXY$it" else i.said("path").takeIf { p -> p.startsWith("http") } } }
 
         const val PROXY = "/imageproxy/"
 
         /** Everything found, best first: what was asked for by name, then what begins that way, and a mixture of kinds after that. */
-        fun found(words: String, o: JSONObject): List<Tune> {
+        fun found(words: String, o: JSONObject, whose: String = ""): List<Tune> {
             val said = plain(words)
-            val kinds = listOf("artists", "albums", "tracks", "playlists", "radio").map { list(o.optJSONArray(it)) }
+            val kinds = listOf("artists", "albums", "tracks", "playlists", "radio").map { list(o.optJSONArray(it), whose) }
             val mixed = (0 until (kinds.maxOfOrNull { it.size } ?: 0)).flatMap { i -> kinds.mapNotNull { it.getOrNull(i) } }.distinctBy { it.uri }
             return rank(said, mixed)
         }
@@ -62,7 +95,28 @@ data class Tune(val uri: String, val kind: String, val title: String, val by: St
 }
 
 /** A song as it's being played, or waiting to be: who asked for it, and out of which list. */
-data class Song(val id: String, val uri: String, val title: String, val by: String = "", val art: String = "", val seconds: Int = 0, val who: String = "", val list: String = "", val listUri: String = "", val from: String = "")
+data class Song(val id: String, val uri: String, val title: String, val by: String = "", val art: String = "", val seconds: Int = 0, val who: String = "", val list: String = "", val listUri: String = "", val from: String = "",
+    /** The same as something to go on from: its album, and who it's by. */
+    val tune: Tune? = null)
+
+/** The songs lined up on one speaker, or as many of them as have been asked for: [songs] begins with the one that's [from] places along. */
+data class Queue(val lead: String, val from: Int, val songs: List<Song>) {
+    fun at(place: Int): Song? = songs.getOrNull(place - from)
+    fun has(id: String) = id.isNotEmpty() && songs.any { it.id == id }
+    /** [id] and everything after it. */
+    fun after(id: String): List<Song> = songs.indexOfFirst { it.id == id }.let { if (it < 0) emptyList() else songs.drop(it) }
+    fun without(id: String) = copy(songs = songs.filter { it.id != id })
+    /** [id] is [by] places further on, or back, and never in front of [on], which is playing. */
+    fun moved(id: String, by: Int, on: String): Queue {
+        val i = songs.indexOfFirst { it.id == id }
+        if (i < 0) return this
+        val first = songs.indexOfFirst { it.id == on } + 1
+        if (i < first) return this
+        return copy(songs = songs.toMutableList().apply { val s = removeAt(i); add((i + by).coerceIn(first, size), s) })
+    }
+    /** Nothing after [on]. */
+    fun only(on: String) = copy(songs = songs.take(songs.indexOfFirst { it.id == on } + 1))
+}
 
 /** Somewhere music can be heard. */
 data class Speaker(
@@ -76,7 +130,12 @@ data class Speaker(
 )
 
 /** The songs lined up on a speaker. */
-data class Lineup(val id: String, val state: String, val count: Int, val at: Int, val song: Song?, val next: Song?, val place: Double, val since: Double, val list: String, val listUri: String)
+data class Lineup(val id: String, val state: String, val count: Int, val at: Int, val song: Song?, val next: Song?, val place: Double, val since: Double, val list: String, val listUri: String,
+    val shuffled: Boolean = false,
+    /** "off", "all" or "one". */
+    val again: String = OFF,
+    /** More is found as it goes, so there's no end to it. */
+    val endless: Boolean = false) { companion object { const val OFF = "off"; const val ALL = "all"; const val ONE = "one" } }
 
 /** Music that's on, or paused, somewhere in the house. */
 data class NowOn(
@@ -87,6 +146,7 @@ data class NowOn(
     val outside: Boolean, val steps: Boolean, val at: Int, val count: Int,
     /** How far into it, in seconds, when [seen] was the time by this TV's own clock. */
     val place: Double, val seen: Long,
+    val shuffled: Boolean = false, val again: String = Lineup.OFF, val endless: Boolean = false,
 ) {
     fun place(now: Long): Double = (place + if (on) (now - seen) / 1000.0 else 0.0).coerceAtLeast(0.0).let { if (song.seconds > 0) it.coerceAtMost(song.seconds.toDouble()) else it }
     /** Where, in words short enough for a card. */
@@ -137,8 +197,11 @@ class Music(private val now: () -> Long, private val clock: () -> Double = { Sys
         val q = lineups[lead.id] ?: return null
         val song = q.song ?: return null
         if (q.count == 0) return null
-        return NowOn(lead.id, song.copy(list = song.list.ifEmpty { q.list }, listUri = song.listUri.ifEmpty { q.listUri }), q.state == "playing", rooms, names, false, true, q.at, q.count, place(q.place, q.since, q.state), now())
+        return NowOn(lead.id, song.copy(list = song.list.ifEmpty { q.list }, listUri = song.listUri.ifEmpty { q.listUri }), q.state == "playing", rooms, names, false, true, q.at, q.count, place(q.place, q.since, q.state), now(), q.shuffled, q.again, q.endless)
     }
+
+    /** It has been asked for, and it will say so itself in a moment. */
+    fun set(id: String, shuffled: Boolean? = null, again: String? = null) { lineups[id]?.let { lineups[id] = it.copy(shuffled = shuffled ?: it.shuffled, again = again ?: it.again) } }
 
     private fun place(place: Double, since: Double, state: String): Double {
         if (state != "playing" || since <= 0) return place
@@ -183,7 +246,8 @@ class Music(private val now: () -> Long, private val clock: () -> Double = { Sys
     private fun lineup(q: JSONObject): Lineup {
         val list = q.optJSONArray("sources").objects().lastOrNull()
         return Lineup(q.said("queue_id"), q.said("state"), q.optInt("items"), q.optInt("current_index", -1), song(q.optJSONObject("current_item")), song(q.optJSONObject("next_item")),
-            q.optDouble("elapsed_time", 0.0), q.optDouble("elapsed_time_last_updated", 0.0), list?.said("name").orEmpty(), list?.said("uri").orEmpty())
+            q.optDouble("elapsed_time", 0.0), q.optDouble("elapsed_time_last_updated", 0.0), list?.said("name").orEmpty(), list?.said("uri").orEmpty(),
+            q.optBoolean("shuffle_enabled"), q.said("repeat_mode").ifEmpty { Lineup.OFF }, q.optBoolean("is_dynamic"))
     }
 
     companion object {
@@ -198,13 +262,40 @@ class Music(private val now: () -> Long, private val clock: () -> Double = { Sys
             val title = now?.said("title").orEmpty().ifEmpty { m?.said("name").orEmpty().ifEmpty { i.said("name") } }
             return Song(i.said("queue_item_id"), m?.said("uri").orEmpty(), title, now?.said("artist").orEmpty().ifEmpty { m?.let(Tune::by).orEmpty() },
                 now?.said("image_url").orEmpty().ifEmpty { Tune.image(i.optJSONObject("image")) ?: m?.let(Tune::picture).orEmpty() }, i.optDouble("duration", 0.0).let { if (it.isNaN()) 0 else it.toInt() },
-                i.said("userid"), box?.said("name").orEmpty(), box?.said("uri").orEmpty(), i.optJSONObject("streamdetails")?.said("provider").orEmpty().ifEmpty { m?.optJSONArray("provider_mappings")?.optJSONObject(0)?.said("provider_domain").orEmpty() }.substringBefore("--"))
+                i.said("userid"), box?.said("name").orEmpty(), box?.said("uri").orEmpty(), i.optJSONObject("streamdetails")?.said("provider").orEmpty().ifEmpty { m?.optJSONArray("provider_mappings")?.optJSONObject(0)?.said("provider_domain").orEmpty() }.substringBefore("--"), m?.let { Tune.of(it, i.said("userid")) })
         }
 
         fun songs(a: JSONArray?): List<Song> = a.objects().mapNotNull(::song)
 
         /** Services that let one account play one thing at a time. */
         val SINGLE = setOf("spotify")
+    }
+}
+
+/** A Spotify account as Home Assistant sees it: what it's playing on, wherever that is. Music Assistant only knows of what it's playing itself. */
+data class Account(val names: Set<String>, val on: Boolean, val source: String) {
+    /** It's this person's, going by any of the [names] they have. A first name does. */
+    fun of(names: List<String>): Boolean = names.map(Tune::plain).filter { it.isNotEmpty() }.any { n -> this.names.any { it == n || it.substringBefore(' ') == n.substringBefore(' ') } }
+    /** What it's playing on, when that isn't anything of Music Assistant's own doing. */
+    val elsewhere: String? get() = source.takeIf { on && it.isNotEmpty() && it != OWN }?.removeSuffix(CAST)
+    /** It was sent to one of Music Assistant's speakers from the Spotify app. */
+    val sent: Boolean get() = source.endsWith(CAST)
+
+    companion object {
+        private const val OWN = "Music Assistant Playback"
+        private const val CAST = " | Music Assistant"
+        private val KINDS = Regex("\\bspotify\\s?plus\\b|\\bspotify\\b")
+
+        /** The accounts it has, one to a line. */
+        const val TEMPLATE = "{{ (integration_entities('spotifyplus') + integration_entities('spotify')) | select('match', 'media_player') | unique | join('\n') }}"
+        fun found(said: String): List<String> = said.lines().map { it.trim() }.filter { Regex("media_player\\.[a-z0-9_]+").matches(it) }
+
+        /** One of them, by its state. */
+        fun of(o: JSONObject): Account {
+            val a = o.optJSONObject("attributes") ?: JSONObject()
+            val names = listOf(a.said("sp_user_display_name"), a.said("friendly_name").lowercase().replace(KINDS, " ")).map(Tune::plain).filter { it.isNotEmpty() }
+            return Account(names.toSet(), o.said("state") == "playing", a.said("source").ifEmpty { a.said("sp_device_name") })
+        }
     }
 }
 

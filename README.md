@@ -380,16 +380,26 @@ Harbour plays music from [Music Assistant](https://www.music-assistant.io), whic
 ### Setting it up
 
 1. Install Music Assistant, 2.11 or later. It's an app for Home Assistant, or runs in Docker.
-2. Add everybody's Spotify in it. Each needs Premium. Give everyone a user of their own in Music Assistant, and their own Spotify to it, so that what they play and see is theirs.
-3. Open **Music** on the phone page and sign each person in. If you open Music Assistant through Home Assistant you may not have a password there: make a long-lived access token on your profile in Music Assistant and paste that instead.
+2. Give everyone a user of their own in Music Assistant, under **Settings**, then **Users**.
+3. Add everybody's Spotify in it. Each needs Premium. Under **Access** on each one, make the person it belongs to its owner, and share it with **Only me**. What they play and see is then theirs.
+4. Open **Music** on the phone page and sign each person in. If you open Music Assistant through Home Assistant you may not have a password there: make a long-lived access token on your profile in Music Assistant and paste that instead.
 
 The password isn't kept. A TV without Silo has one sign-in for everyone. A child's profile has no music of its own.
 
+### Two people on one profile
+
+If two of you share a profile, sign you both in to it. The first row of the **Music** tab is then what either of you played last, and below it you each have your own playlists and albums.
+
+What you choose plays from the account of whoever's row it's in. To play it from the other one, open it and choose whose, or hold OK on it. Whatever you find in search plays from the account that was used last, until you choose. A playlist only one of you can see can still be played from the other's account, up to 100 songs of it at a time.
+
 ### Playing it
 
-* The **Music** tab has what you played last, then your playlists and albums. OK plays one. Hold OK to shuffle it, play it next, or put it on the end.
+* The **Music** tab has what you played last, then your playlists and albums. OK opens one, and OK again plays it. The Play button on the remote plays it straight away. Hold OK to shuffle it, play it next, or put it on the end.
+* An album or playlist has its songs, and OK on one plays from there. An artist has their top songs and their albums. Hold OK on a song to go to its album or artist.
 * What's playing sits in the top corner while you do other things. Go up to it: OK opens it, and Back stops it. Home opens it too, from the menus.
-* With it open, OK pauses, and left and right change song. Up shows what's next, and OK on one of those jumps to it.
+* With it open, OK pauses, and left and right change song. Press a few times to go past several: only the one you stop at is played. Hold OK to go to its album or artist.
+* Up shows what's next. OK on a song jumps to it, and holding OK has moving it, playing it next and taking it out. Above the songs are shuffle, repeat and clear.
+* The artist is behind the song, in a picture from Music Assistant. It looks for them the first time an artist in your library is played, so one may take a few minutes to turn up. It gets them from fanart.tv and TheAudioDB, which are on unless you've turned them off there. Without one, the colours of the album's cover are used. Turning off **Matching backgrounds** turns these off too.
 * The buttons for playing and skipping on the remote work anywhere in the menus, and over the screensaver.
 * The screensaver has the song in its corner, and the TV stays on while the music does.
 * Search finds music too. Say "play" and a name to start it straight away, or "play Slow Weather in the kitchen" to start it there.
@@ -402,7 +412,9 @@ Press down on what's playing for the speakers. OK adds one or takes it away, and
 
 If this TV stops, or a film starts on it, the other rooms carry on. Hold Home over anything for what's playing in the house, with pause, next and the speakers.
 
-One Spotify plays one thing at a time. If yours is already playing in another room, Harbour asks whether to stop it there, play in both, or leave it.
+One Spotify plays one thing at a time. If yours is already playing in another room, Harbour asks whether to stop it there, play in both, or leave it. With two accounts on the profile it offers the other one first, if that's free.
+
+It can only tell that your phone is using the account if the account is in Home Assistant too, through [SpotifyPlus](https://github.com/thlucas1/homeassistantcomponent_spotifyplus) or Spotify, and the TV is connected to Home Assistant.
 
 ### From Spotify's own app
 

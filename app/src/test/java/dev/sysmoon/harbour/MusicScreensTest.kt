@@ -33,6 +33,7 @@ import dev.sysmoon.harbour.ui.Murmur
 import dev.sysmoon.harbour.ui.MusicCard
 import dev.sysmoon.harbour.ui.NowPage
 import dev.sysmoon.harbour.ui.Question
+import dev.sysmoon.harbour.ui.RecordPage
 import dev.sysmoon.harbour.ui.Rest
 import dev.sysmoon.harbour.ui.Speakers
 import dev.sysmoon.harbour.ui.Toast
@@ -81,12 +82,25 @@ class MusicScreensTest {
         return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
+    /** Somebody on a stage, near enough, at the size of a TV. */
+    private fun scene(other: Boolean): ByteArray {
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        Canvas(b).apply {
+            drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 1920f, 1080f, if (other) 0xFF6A3B1E.toInt() else 0xFF20405E.toInt(), if (other) 0xFF1D0F12.toInt() else 0xFF3A1838.toInt(), Shader.TileMode.CLAMP) })
+            for (i in 0 until 5) drawPath(android.graphics.Path().apply { moveTo(260f + i * 350f, 0f); lineTo(60f + i * 380f, 1080f); lineTo(420f + i * 380f, 1080f); close() }, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.HSVToColor(60, floatArrayOf(190f + i * 28f, .5f, 1f)) })
+            for (i in 0 until 4) { val x = 420f + i * 360f; val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF07090F.toInt() }; drawCircle(x, 470f, 62f, p); drawRoundRect(x - 95f, 540f, x + 95f, 1080f, 70f, 70f, p) }
+        }
+        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+    }
+
     @Before fun open() {
         android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(File(Hub.app.cacheDir, "warm.png").apply { writeBytes(paint(1, 2, 2)) })).recycle()
         Later.start(looper)
         dev.sysmoon.harbour.ui.Glass.behind(null)
         val art = (0..12).map { paint(it) }
-        ma = PretendMusic { art[it] }
+        val wide = listOf(false, true).map { b -> lazy { scene(b) } }
+        ma = PretendMusic { if (it >= 20) wide[it - 20].value else art[it] }
+        File(Hub.app.cacheDir, "behind").deleteRecursively()
         web = StandIn { x ->
             when (x.path.removePrefix("/api/v2")) {
                 "/profiles" -> Answer(200, """{"items":[{"id":"ben","name":"Ben"},{"id":"ana","name":"Ana"},{"id":"kid","name":"Kit","is_child":true}]}""")
@@ -170,12 +184,12 @@ class MusicScreensTest {
         File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test fun `OK plays it, and its card says so before anything has answered`() {
+    @Test fun `Play plays it, and its card says so before anything has answered`() {
         ma.slow = 300
         home()
         assertEquals(listOf("", "Playlists", "Albums"), Hub.shelves[Hub.MUSIC].map { it.title })
         shot("music-tab")
-        key(ok)
+        key(play)
         val card = the<MusicCard>()
         assertTrue(card.up); assertEquals("Starting\u2026", music.here()!!.line); assertEquals("Liked Songs", music.here()!!.song.title)
         shot("music-starting")
@@ -194,7 +208,7 @@ class MusicScreensTest {
     }
 
     @Test fun `the song has the screen to itself, and what's next is up from there`() {
-        home(); key(ok); begun(); key(ok)
+        home(); key(play); begun(); key(ok)
         val page = the<NowPage>()
         until("songs") { of<List<*>>(page, "songs").size > 5 }
         key(right); assertEquals("Slack Water", page.now!!.song.title); until("skipped") { ma.tv.at == 1 }
@@ -210,7 +224,7 @@ class MusicScreensTest {
     }
 
     @Test fun `speakers come and go, and each has its own volume`() {
-        home(); key(ok); begun(); key(ok, down)
+        home(); key(play); begun(); key(ok, down)
         val s = the<Speakers>()
         assertTrue(s.open)
         assertEquals(listOf("Snug TV", "Bedroom Portal", "Hall Tablet", "Kitchen TV", "Living Room Speaker"), music.choices("tv").map { it.speaker.name })
@@ -229,23 +243,23 @@ class MusicScreensTest {
 
     @Test fun `one Spotify in two rooms is a question`() {
         ma.put(ma.kitchen, ma.liked, "ben"); until("heard of") { music.house()?.let { it.lead == "kitchen" && it.on } == true }
-        home(); key(right, ok)
+        home(); key(right, play)
         val q = the<Question>()
         assertTrue(q.open); shot("music-ask"); assertNull(music.here())
         key(back); assertFalse(q.open); assertNull(music.here()); assertEquals("playing", ma.kitchen.state)
-        key(ok, ok); assertTrue(music.here()!!.starting); until("here instead") { ma.tv.state == "playing" && ma.kitchen.state == "idle" }
+        key(play, ok); assertTrue(music.here()!!.starting); until("here instead") { ma.tv.state == "playing" && ma.kitchen.state == "idle" }
         music.stop(); until("stopped") { ma.tv.state == "idle" }
         ma.put(ma.kitchen, ma.liked, "ben"); until("heard of") { music.house()?.let { it.lead == "kitchen" && it.on } == true }
-        key(ok, down, ok); until("both") { ma.kitchen.with == listOf("kitchen", "tv") && ma.kitchen.songs[0].getJSONObject("origin").getJSONObject("container").getString("name") == "Summer BBQ" }
+        key(play, down, ok); until("both") { ma.kitchen.with == listOf("kitchen", "tv") && ma.kitchen.songs[0].getJSONObject("origin").getJSONObject("container").getString("name") == "Summer BBQ" }
         until("card") { music.here()?.let { !it.starting && it.rooms.size == 2 } == true }; assertEquals("Kitchen TV and Snug TV", music.here()!!.where)
         // Somebody else's is no business of theirs.
         music.stop(); until("left") { music.house()?.rooms == listOf("kitchen") }; music.stop(music.house()); until("quiet") { ma.kitchen.state == "idle" }
         ma.put(ma.kitchen, ma.liked, "ana"); until("heard of") { music.house()?.let { it.lead == "kitchen" && it.on } == true }
-        key(ok); assertFalse(q.open); until("both of them") { ma.tv.state == "playing" && ma.kitchen.state == "playing" }
+        key(play); assertFalse(q.open); until("both of them") { ma.tv.state == "playing" && ma.kitchen.state == "playing" }
     }
 
     @Test fun `something else with the sound pauses it, and Play brings it back`() {
-        home(); key(ok); begun(); wait(200)
+        home(); key(play); begun(); wait(200)
         ma.asked.clear()
         music.make("Sintel"); music.giveWay("Sintel")
         assertEquals("Paused for Sintel", music.here()!!.line); shot("music-aside")
@@ -273,14 +287,14 @@ class MusicScreensTest {
     @Test fun `nobody answering, it waits and says so`() {
         home()
         ma.close(); until("down") { !music.up }
-        key(ok); wait(1_800)
+        key(play); wait(1_800)
         val card = the<MusicCard>(); assertTrue(card.up); shot("music-waiting")
         assertEquals("Waiting to play", Hub.cards(Hub.MUSIC)[0].hint)
         key(back); assertNull(music.waiting); wait(100); assertFalse(card.up)
     }
 
     @Test fun `each person has their own, and a child has none`() {
-        home(); key(ok); begun()
+        home(); key(play); begun()
         assertEquals("Ben's Spotify", Hub.cards(Hub.MUSIC)[0].source)
         Hub.silo.choose("ana"); until("hers") { Hub.cards(Hub.MUSIC).firstOrNull()?.source == "Ana's Spotify" }
         assertEquals("Ben", music.here()!!.who?.name); assertTrue(music.here()!!.on)
@@ -292,11 +306,11 @@ class MusicScreensTest {
     }
 
     @Test fun `a line that drops before the answer doesn't have the same thing done twice`() {
-        home(); key(ok); begun(); wait(200)
+        home(); key(play); begun(); wait(200)
         ma.asked.clear(); ma.slow = 600
-        key(KeyEvent.KEYCODE_MEDIA_NEXT); until("heard") { ma.asked.any { "cmd/next" in it } }
+        key(KeyEvent.KEYCODE_MEDIA_NEXT); until("heard") { ma.asked.any { "play_index" in it } }
         ma.drop(); until("down") { !music.up }; ma.slow = 0; until("back") { music.up }; wait(500)
-        assertEquals(ma.asked.toString(), 1, ma.asked.count { "cmd/next" in it }); assertEquals(1, ma.tv.at)
+        assertEquals(ma.asked.toString(), 1, ma.asked.count { "play_index" in it }); assertEquals(1, ma.tv.at)
     }
 
     @Test fun `music that stops as soon as it has started never has Android stop Harbour`() {
@@ -323,7 +337,9 @@ class MusicScreensTest {
         repeat(6) { key(right) }; assertFalse(b.typing); key(right, right); shot("music-search")
         assertEquals(b.cards[2], b.picked); key(down); assertEquals("under it", CardKind.TITLE, b.picked!!.kind); key(up)
         val picked = b.picked!!; assertEquals(CardKind.MUSIC, picked.kind)
-        key(ok); assertTrue(the<NowPage>().open); assertEquals(picked.title, music.here()!!.song.title); begun(); key(back, back, back)
+        // It has a page, over the results, and Play is where the highlight is.
+        key(ok); val page = the<RecordPage>(); assertTrue(page.open); assertEquals(picked.title, page.tune!!.title); assertFalse(the<NowPage>().open)
+        key(ok); assertTrue(the<NowPage>().open); assertEquals(picked.title, music.here()!!.song.title); begun(); key(back); assertTrue(page.open); key(back); assertFalse(page.open); assertTrue(b.open); key(back, back)
         assertFalse(b.open)
         val r = music.order("play Slow Weather in the hall")!!; assertEquals("hall", r.where)
         var got: String? = null; music.fetch(r) { t, room -> got = "${t.title} $room" }; until("found") { got != null }; assertEquals("Slow Weather hall", got)
@@ -345,7 +361,7 @@ class MusicScreensTest {
     }
 
     @Test fun `the menu and search buttons work from a song's page`() {
-        home(); key(ok); begun(); key(ok); val page = the<NowPage>(); val menu = the<Chooser>(); assertTrue(page.open)
+        home(); key(play); begun(); key(ok); val page = the<NowPage>(); val menu = the<Chooser>(); assertTrue(page.open)
         key(KeyEvent.KEYCODE_MENU); assertTrue(menu.open); assertEquals("settings", menu.kind); shot("music-now-settings")
         key(back); assertFalse(menu.open); assertTrue("it's still there after", page.open)
         // With the speakers up they're what's being asked about.
@@ -355,7 +371,7 @@ class MusicScreensTest {
     }
 
     @Test fun `left alone, the pictures have the song by them`() {
-        home(); key(ok); begun()
+        home(); key(play); begun()
         Hub.onRest!!(); wait(1_600)
         val rest = the<Rest>()
         assertEquals("Paper Lanterns", rest.tune!!.song.title); shot("music-rest")
@@ -375,10 +391,10 @@ class MusicScreensTest {
     }
 
     @Test fun `holding OK has the rest of what can be done, and settings have the speakers`() {
-        home(); key(ok); begun(); key(right); key(ok, holdMs = 700)
+        home(); key(play); begun(); key(right); key(ok, holdMs = 700)
         val list = the<Chooser>()
-        assertTrue(list.open); assertEquals(4, list.count); shot("music-hold")
-        key(down, down, ok); until("next") { ma.tv.songs[1].getString("name") == "Small Hours" }
+        assertTrue(list.open); assertEquals(5, list.count); shot("music-hold")
+        key(down, down, down, ok); until("next") { ma.tv.songs[1].getString("name") == "Small Hours" }
         until("said") { of<String>(the<Toast>(), "text").contains("Summer BBQ is next") }
         key(KeyEvent.KEYCODE_MENU); assertTrue(list.open)
         until("line") { repeat(12) { if (list.picked?.id != "music") key(down) }; list.picked?.id == "music" }; assertEquals("On", list.picked!!.note)
@@ -402,7 +418,7 @@ class MusicScreensTest {
         }
         until("page") { page("/api/state").first == 200 }
         try {
-            fun people() = org.json.JSONObject(page("/api/state").second).getJSONObject("music").getJSONArray("people").let { l -> List(l.length()) { l.getJSONObject(it) }.map { it.getString("name") + (if (it.isNull("as")) "" else " as " + it.getString("as")) } }
+            fun people() = org.json.JSONObject(page("/api/state").second).getJSONObject("music").getJSONArray("people").let { l -> List(l.length()) { l.getJSONObject(it) }.map { it.getString("name") + it.getJSONArray("as").let { l -> List(l.length()) { l.getJSONObject(it).getString("name") } }.let { if (it.isEmpty()) "" else " as " + it.joinToString(" and ") } } }
             assertEquals("never a child", listOf("Ben as ben", "Ana as ana"), people())
             page("/api/music/leave", "who" to "ana"); page("/api/music/leave", "who" to "ben"); assertEquals(listOf("Ben", "Ana"), people()); assertFalse(music.set)
             until("no music") { Hub.MUSIC in Hub.gone }
@@ -417,9 +433,203 @@ class MusicScreensTest {
             val said = page("/api/music", "url" to " 127.0.0.1/ ", "who" to "ana", "name" to "ana", "password" to "right"); assertEquals(said.second, 200, said.first)
             assertEquals(200, page("/api/music", "url" to at, "who" to "ben", "token" to "t-benny").first)
             assertEquals(listOf("Ben as benny", "Ana as ana"), people())
+            // Two to a profile, the same one twice being only once, and either can go.
+            assertEquals(200, page("/api/music", "url" to at, "who" to "ben", "name" to "alex", "password" to "right").first); assertEquals(200, page("/api/music", "url" to at, "who" to "ben", "name" to "alex", "password" to "right").first)
+            assertEquals(listOf("Ben as benny and alex", "Ana as ana"), people())
+            page("/api/music/leave", "who" to "ben", "user" to "u-alex"); assertEquals(listOf("Ben as benny", "Ana as ana"), people())
             assertFalse("t-" in page("/api/state").second.substringAfter("\"music\"").substringBefore("\"scryer\"")); assertFalse("right" in Hub.prefs.all["music.voices"].toString())
             until("their music") { music.up && Hub.MUSIC !in Hub.gone }
         } finally { setup.stop(); dev.sysmoon.harbour.link.MusicLink.PORT = 8095 }
+    }
+
+    // An album, a playlist or an artist, and what's in it.
+
+    private val page get() = the<RecordPage>()
+    private fun rows() = of<List<*>>(page, "pile").last()!!.let { l -> l.javaClass.getDeclaredField("songs").apply { isAccessible = true }.get(l) as List<*> }
+    private fun playing(title: String) = until("$title is playing") { music.here()?.let { it.on && !it.starting && it.song.title == title } == true }
+
+    @Test fun `OK opens an album, and any song on it can be played`() {
+        home(); key(down); repeat(6) { if (of<HomeNav>(a, "nav").shelf < 2) key(down) }; assertEquals("Slow Weather", Hub.shelves[Hub.MUSIC][2].cards[0].title); assertEquals("[OK] Open", Hub.shelves[Hub.MUSIC][2].cards[0].hint)
+        key(ok); assertTrue(page.open); assertNull("nothing plays yet", music.here()); until("songs") { rows().size == 9 }; shot("record-album")
+        key(right, right); assertTrue(page.listing); assertEquals("Paper Lanterns", page.picked!!.title)
+        key(down, down, down); assertEquals("Low Sun", page.picked!!.title); shot("record-song")
+        key(ok); assertTrue("it's shown", the<NowPage>().open); assertEquals("Low Sun", music.here()!!.song.title); assertTrue(music.here()!!.starting)
+        playing("Low Sun"); assertEquals("and the rest of it after", "Harbour Lights", ma.tv.songs[1].getString("name")); assertEquals("Ben's music \u00b7 Slow Weather", music.here()!!.whose)
+        // Back is the list, where it was, and OK on what's playing is the way to that.
+        key(back); assertTrue(page.open); assertEquals("Low Sun", page.picked!!.title); shot("record-playing"); key(ok); assertTrue(the<NowPage>().open); key(back)
+        key(left); assertFalse(page.listing); key(back); assertFalse(page.open); assertTrue(music.here()!!.on)
+    }
+
+    @Test fun `from an album to who made it, to another of theirs, and all the way back`() {
+        home(); key(down); repeat(6) { if (of<HomeNav>(a, "nav").shelf < 2) key(down) }; key(ok); until("songs") { rows().size == 9 }
+        key(down); key(ok); assertEquals("The Low Tide", page.tune!!.title); until("best") { rows().size == 5 }; wait(200); shot("record-artist")
+        key(right, right); assertEquals("Paper Lanterns", page.picked!!.title); key(down); ma.asked.clear(); key(ok); playing("Slack Water"); assertEquals("only from there on", 4, ma.tv.songs.size); key(back)
+        repeat(4) { key(down) }; assertEquals("Slow Weather", page.picked!!.title); key(down); assertEquals("Tidelands", page.picked!!.title); shot("record-artist-albums")
+        key(ok); assertEquals("Tidelands", page.tune!!.title); until("its songs") { rows().size == 9 }
+        key(back); assertEquals("The Low Tide", page.tune!!.title); assertEquals("where it was left", "Tidelands", page.picked!!.title)
+        key(back); assertEquals("Slow Weather", page.tune!!.title); key(back); assertFalse(page.open)
+    }
+
+    @Test fun `holding OK on a song has the rest, and a long playlist comes a piece at a time`() {
+        ma.long = true
+        home(); key(ok); assertEquals("Liked Songs", page.tune!!.title); until("songs") { rows().size == 100 }; shot("record-playlist")
+        key(play); begun(); assertTrue(the<NowPage>().open); key(back); key(right, right); assertTrue(page.listing); key(down)
+        key(ok, holdMs = 700); val list = the<Chooser>(); assertTrue(list.open); assertEquals("Slack Water", of<String>(list, "title")); shot("record-hold")
+        until("the album") { if (list.picked?.id != "album") key(down); list.picked?.id == "album" }; key(ok); assertFalse(list.open); assertEquals("Slow Weather", page.tune!!.title)
+        key(back); assertEquals("Liked Songs", page.tune!!.title); assertEquals("Slack Water", page.picked!!.title)
+        repeat(75) { key(down) }; until("more of them") { rows().size == 200 }; repeat(100) { key(down) }; until("all of them") { rows().size == 250 }; repeat(90) { key(down) }; assertEquals(249, of<List<*>>(page, "pile").last()!!.let { l -> l.javaClass.getDeclaredField("at").apply { isAccessible = true }.get(l) })
+        shot("record-playlist-end")
+    }
+
+    @Test fun `a record that can't be read says why`() {
+        ma.no["music/playlists/playlist_tracks"] = "Spotify isn't available"
+        home(); key(ok); until("why") { of<List<*>>(page, "pile").last()!!.let { l -> l.javaClass.getDeclaredField("wrong").apply { isAccessible = true }.get(l) } == "Spotify isn't available" }; shot("record-wrong")
+        key(right, right); assertFalse("there's nothing there to go to", page.listing); key(back); assertFalse(page.open)
+    }
+
+    // Going through songs, and changing what's to come.
+
+    private fun titles() = of<List<dev.sysmoon.harbour.core.Song>>(the<NowPage>(), "songs").map { it.title }
+    private fun there() = ma.tv.songs.map { it.getString("name") }
+
+    @Test fun `a few quick presses go to the song they stop at, and none of the others is played`() {
+        ma.loads = 500
+        home(); key(play); begun(); key(ok); val page = the<NowPage>(); until("songs") { titles().size == 9 }; ma.asked.clear(); ma.began.clear()
+        for (name in listOf("Slack Water", "Everything the Lighthouse Knew About Us", "Low Sun", "Harbour Lights")) { key(right); assertEquals("each is named as it's passed", name, page.now!!.song.title); wait(120) }
+        repeat(100) { wait(20); assertEquals("and it never goes back to one of them", "Harbour Lights", page.now!!.song.title) }
+        assertEquals(listOf("Harbour Lights"), ma.began.toList()); assertEquals(1, ma.asked.count { "play_index" in it }); assertTrue(ma.asked.none { "cmd/next" in it }); assertFalse(page.now!!.held); assertTrue(page.now!!.on)
+        // Back two, one after the other, and on again before the first of them has begun.
+        ma.began.clear(); key(left); wait(60); key(left); assertEquals("Everything the Lighthouse Knew About Us", page.now!!.song.title); wait(600); key(right, right)
+        repeat(100) { wait(20); assertEquals("Harbour Lights", page.now!!.song.title) }
+        assertEquals("the one it had set off for is all that got in the way", listOf("Everything the Lighthouse Knew About Us", "Harbour Lights"), ma.began.toList())
+        // The remote's own buttons do the same with the page shut.
+        key(back); ma.began.clear(); key(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_NEXT); assertEquals("Salt", music.here()!!.song.title); wait(1_500); assertEquals(listOf("Salt"), ma.began.toList())
+        key(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_NEXT); assertEquals("there's nothing past the last", "Small Hours", music.here()!!.song.title); wait(1_500); assertEquals("Small Hours", ma.began.last())
+    }
+
+    @Test fun `next does nothing to what was on, once something else has been chosen`() {
+        ma.put(ma.tv, ma.slowWeather, "ben"); home(); begun(); ma.slow = 500; ma.asked.clear(); key(right); key(ok); assertEquals("Summer BBQ", page.tune!!.title); key(ok); assertEquals("Summer BBQ", music.here()!!.song.title)
+        key(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_NEXT); assertEquals("Summer BBQ", music.here()!!.song.title); until("on") { music.here()?.let { it.on && !it.starting && it.song.list == "Summer BBQ" } == true }; wait(800)
+        assertEquals("Small Hours", music.here()!!.song.title); assertTrue(ma.asked.none { "play_index" in it })
+    }
+
+    @Test fun `well into a song, back is to its start, and one that won't play says so`() {
+        ma.put(ma.tv, ma.liked, "ben", place = 60.0); home(); begun(); key(ok); val page = the<NowPage>(); if (!page.open) { key(up, up, up); music.here()?.let { a.javaClass.getDeclaredMethod("sing", dev.sysmoon.harbour.link.MusicLink.Showing::class.java).apply { isAccessible = true }.invoke(a, it) } }
+        until("songs") { titles().size == 9 }; ma.asked.clear()
+        key(right); wait(1_000); key(left); wait(1_000); assertEquals("Paper Lanterns", page.now!!.song.title)
+        ma.put(ma.tv, ma.liked, "ben", place = 60.0); until("a minute in") { page.now!!.place() > 50 && titles().size == 9 }; val id = page.now!!.song.id; ma.asked.clear()
+        key(left); assertEquals(id, page.now!!.song.id); assertTrue(page.now!!.place() < 1); until("begun again") { ma.asked.any { "play_index" in it } && !page.now!!.held }; assertTrue(page.now!!.place() < 3)
+        ma.no["player_queues/play_index"] = "Spotify isn't answering"; key(right); assertEquals("Slack Water", page.now!!.song.title); until("back to what's on") { page.now!!.song.title == "Paper Lanterns" }; assertFalse(page.now!!.held)
+    }
+
+    @Test fun `what's next can be moved about, taken out, shuffled and cleared`() {
+        home(); key(play); begun(); key(ok, up); val page = the<NowPage>(); until("songs") { titles().size == 9 }; val list = the<Chooser>()
+        fun choose(what: String) { key(ok, holdMs = 700); assertTrue(list.open); until(what) { if (list.picked?.id != what) key(down); list.picked?.id == what }; key(ok); assertFalse(list.open) }
+        key(down, down, down); assertEquals("Low Sun", page.picked!!.title); key(ok, holdMs = 700); shot("music-line-hold"); key(back)
+        choose("soon"); assertEquals("at once", "Low Sun", titles()[1]); assertEquals("the highlight went with it", "Low Sun", page.picked!!.title); until("there too") { there()[1] == "Low Sun" }
+        choose("last"); assertEquals("Low Sun", titles().last()); until("there too") { there().last() == "Low Sun" }; assertEquals("Low Sun", page.picked!!.title)
+        repeat(6) { key(up) }; assertEquals("Everything the Lighthouse Knew About Us", page.picked!!.title); choose("out"); assertFalse("Everything the Lighthouse Knew About Us" in titles()); until("gone") { there().size == 8 }; assertEquals("the next is where it was", "Harbour Lights", page.picked!!.title)
+        // By hand, and Back leaves it where it was.
+        choose("move"); assertTrue(page.lifting); key(down, down); assertEquals("The Long Way Home, Weather Station, Harbour Lights", titles().subList(2, 5).joinToString()); shot("music-line-move"); key(ok); assertFalse(page.lifting); until("moved") { there() == titles() }
+        val was = titles(); choose("move"); key(up, up, up, up, up, up); assertEquals("never in front of what's on", 1, titles().indexOf("Harbour Lights")); key(back); assertEquals(was, titles()); assertTrue(page.listing); wait(500); assertEquals(was, there())
+        // Somebody adds one from their phone.
+        ma.put(ma.tv, PretendMusic.Record("track", 0, "", songs = listOf("Everything the Lighthouse Knew About Us")), "ana", "add"); until("it's here too") { titles().last() == "Everything the Lighthouse Knew About Us" }
+        // The buttons over them.
+        repeat(6) { key(up) }; assertEquals(-1, of<Int>(page, "at")); shot("music-line-buttons"); key(ok); assertTrue("it says so at once", page.now!!.shuffled); until("shuffled") { ma.tv.shuffled && there() == titles() }
+        key(right); key(ok); until("all of it") { ma.tv.again == "all" }; key(ok); assertEquals("one", page.now!!.again); until("the one") { ma.tv.again == "one" }; shot("music-line-on"); key(ok); until("off") { ma.tv.again == "off" }
+        key(right); key(ok); assertEquals("not until it's been asked twice", 9, titles().size); shot("music-line-clear"); key(ok); assertEquals(1, titles().size); until("cleared") { there().size == 1 }; assertTrue(page.now!!.on); shot("music-line-none")
+        key(down); key(back); assertFalse(page.listing); assertTrue(page.open)
+    }
+
+    @Test fun `one that's about to play stays, and from a song there's its album and who made it`() {
+        home(); key(play); begun(); key(ok); val page = the<NowPage>(); until("songs") { titles().size == 9 }; val list = the<Chooser>()
+        ma.no["player_queues/delete_item"] = "This item was already played, is playing or is lined up next on Snug TV, so it can not be moved or removed anymore."
+        key(up, down); assertEquals("Slack Water", page.picked!!.title); key(ok, holdMs = 700); until("out") { if (list.picked?.id != "out") key(down); list.picked?.id == "out" }; key(ok); assertFalse("Slack Water" in titles()); until("it's back") { titles()[1] == "Slack Water" }
+        key(left); key(ok, holdMs = 700); assertTrue("the one that's on, too", list.open); shot("music-now-hold"); until("artist") { if (list.picked?.id != "artist") key(down); list.picked?.id == "artist" }; key(ok); assertFalse(page.open); assertEquals("The Low Tide", the<RecordPage>().tune!!.title)
+    }
+
+    @Test fun `whoever made it is behind the song, or its cover until there's a picture of them`() {
+        fun behind() = the<Backdrop>().let { a.javaClass.getDeclaredField("director").apply { isAccessible = true }.get(a) }.let { d -> d!!.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(d) as String? }
+        ma.scenic = true
+        home(); key(play); begun(); key(ok); until("them") { behind()?.endsWith("/imageproxy/20?size=0&fmt=jpg") == true }; assertTrue(behind()!!.startsWith("song ")); wait(600); shot("music-behind"); key(up); wait(200); shot("music-behind-next"); key(back)
+        // Somebody there's no picture of.
+        repeat(4) { key(right) }; assertEquals("Harbour Lights", the<NowPage>().now!!.song.title); until("the cover") { behind()?.let { "/imageproxy/20" !in it && it.endsWith("?size=0&fmt=jpg") } == true }; wait(600); shot("music-behind-cover")
+        key(back); assertFalse(the<NowPage>().open); wait(600)
+        // A record's page has whoever made it too.
+        key(down, down); key(ok); assertEquals("Slow Weather", the<RecordPage>().tune!!.title); until("them again") { behind()?.endsWith("/imageproxy/20?size=0&fmt=jpg") == true }; wait(600); shot("music-behind-record")
+    }
+
+    // Two people on one profile.
+
+    @Test fun `somebody's own playlist can be played from the other's account, though only they can see it`() {
+        both(); home(); at(2); assertEquals("Running", the<Headline>().let { Hub.shelves[Hub.MUSIC][2].cards[0].title }); val list = the<Chooser>()
+        key(ok, holdMs = 700); until("his") { if (list.picked?.label != "Play from Ben's Spotify") key(down); list.picked?.label == "Play from Ben's Spotify" }; key(ok)
+        playing("Low Sun"); assertEquals("ben", ma.starters.last()); assertEquals("Ben's music \u00b7 Running", music.here()!!.whose); until("all of it") { there() == listOf("Low Sun", "Harbour Lights", "The Long Way Home", "Weather Station", "Salt", "Small Hours") }; assertTrue(ma.starters.all { it == "ben" })
+        // It's still hers, and looking inside it is still up to her.
+        assertEquals("Alex's Spotify", Hub.shelves[Hub.MUSIC][0].cards.take(2).single { it.title == "Running" }.source)
+        key(ok); assertEquals("Running", page.tune!!.title); until("songs") { rows().size == 6 }; key(down); key(ok); assertEquals("whose", list.kind); until("Ben") { if (list.picked?.label != "Ben's Spotify") key(up); list.picked?.label == "Ben's Spotify" }; key(ok); assertFalse(list.open); shot("two-list-his")
+        key(up); key(right, right); key(down, down); assertEquals("The Long Way Home", page.picked!!.title); key(ok); playing("The Long Way Home"); assertEquals("ben", ma.starters.last()); until("the rest") { there() == listOf("The Long Way Home", "Weather Station", "Salt", "Small Hours") }
+    }
+
+    private fun both() {
+        Thread { music.join(ma.url, "ben", "alex", "right", "") }.apply { start(); join(5_000) }
+        until("both") { music.up && Hub.shelves[Hub.MUSIC].size == 5 }
+    }
+    private fun at(shelf: Int) { key(up, up, up, up, up, up); if (of<HomeNav>(a, "nav").focus.zone != Zone.TABS) key(down); key(down); repeat(shelf) { key(down) } }
+
+    @Test fun `two people on one profile each have their own, and the last played is everybody's`() {
+        both()
+        val rows = Hub.shelves[Hub.MUSIC]
+        assertEquals(listOf("", "Ben's playlists", "Alex's playlists", "Ben's albums", "Alex's albums"), rows.map { it.title })
+        assertEquals(listOf("Liked Songs", "Running", "Summer BBQ", "Slow Weather"), rows[0].cards.take(4).map { it.title }); assertEquals(listOf("Ben's Spotify", "Alex's Spotify"), rows[0].cards.take(2).map { it.source }); assertEquals("what both have played is there once", 1, rows[0].cards.count { it.title == "Slow Weather" })
+        assertEquals("the same record is a card for each", 2, (rows[3].cards + rows[4].cards).filter { it.title == "Slow Weather" }.map { it.id }.distinct().size)
+        home(); shot("two-tab"); key(down, down); shot("two-hers")
+        // Hers is hers, whoever's line it is.
+        key(play); playing("Low Sun"); assertEquals(listOf("alex"), ma.starters.toList()); assertEquals("Alex's music \u00b7 Running", music.here()!!.whose); assertEquals("Ben", music.here()!!.who?.name)
+        key(ok); shot("two-now"); key(back)
+        // It's still all there with nobody answering, and gone when she has.
+        val f = dev.sysmoon.harbour.link.MusicLink(Hub.app); f.restore(); until("kept") { f.javaClass.getDeclaredField("shelves").apply { isAccessible = true }.get(f).let { (it as Map<*, *>).size >= 2 } }
+        music.leave("ben", "u-alex"); until("only his") { Hub.shelves[Hub.MUSIC].map { it.title } == listOf("", "Playlists", "Albums") }; assertFalse(File(Hub.app.filesDir, "music.u_alex.json").exists())
+    }
+
+    @Test fun `whose account is a choice, and a busy one says so`() {
+        both(); ma.put(ma.kitchen, ma.liked, "ben"); until("heard of") { music.house()?.let { it.lead == "kitchen" && it.on } == true }
+        home(); at(3); key(ok); assertEquals("Slow Weather", page.tune!!.title); until("songs") { rows().size == 9 }; shot("two-record-busy")
+        // He's busy in the kitchen, so hers comes first.
+        key(ok); val q = the<Question>(); assertTrue(q.open); shot("two-ask"); assertEquals("Ben's Spotify is playing in the kitchen", of<String>(q, "title"))
+        key(ok); playing("Paper Lanterns"); assertEquals("alex", ma.starters.last()); assertEquals("playing", ma.kitchen.state); assertEquals("and this page is hers now", "u-alex", page.tune!!.whose)
+        key(back); shot("two-record-hers"); key(down); assertFalse(q.open); key(ok); val list = the<Chooser>(); assertEquals("whose", list.kind); assertEquals("Alex's Spotify", list.picked!!.label); shot("two-whose")
+        key(up); assertEquals("Playing in the kitchen", list.picked!!.note); key(ok); assertFalse(list.open); assertEquals("u-ben", page.tune!!.whose)
+        // From the list that holding OK brings up, too.
+        key(back); key(ok, holdMs = 700); until("hers") { if (list.picked?.label != "Play from Alex's Spotify") key(down); list.picked?.label == "Play from Alex's Spotify" }; shot("two-hold"); ma.starters.clear(); key(ok); until("again") { ma.starters.toList() == listOf("alex") }
+        // With both busy there's only the one to take over, or to leave.
+        music.stop(); until("quiet") { music.here() == null }; ma.put(ma.hall, ma.running, "alex"); wait(300)
+        key(play); assertTrue(q.open); assertEquals(listOf("Play Slow Weather here instead", "Play it in both rooms", "Leave the kitchen alone"), of<List<Question.Answer>>(q, "answers").map { it.what }); key(back)
+    }
+
+    @Test fun `an account that's busy on a phone says so, going by Home Assistant`() {
+        val house = PretendHouse(); val ha = StandIn { house.answer(it) }
+        try {
+            house.put("media_player.spotifyplus_ben", "playing", """{"friendly_name":"SpotifyPlus Ben","source":"iPhone","sp_user_display_name":"Ben"}""")
+            house.put("light.den", "on")
+            Hub.prefs.edit().putString("ha.url", ha.url).putString("ha.token", "ha-token").putString("ha.chips", "light.den").commit(); Hub.house.restart()
+            both(); home(); until("heard of it") { Hub.house.accounts.size == 1 }
+            key(play); val q = the<Question>(); assertTrue(q.open); assertEquals("Ben's Spotify is playing on iPhone", of<String>(q, "title")); shot("two-phone")
+            assertEquals(listOf("Play it from Alex's Spotify", "Play Liked Songs here instead", "Leave iPhone alone"), of<List<Question.Answer>>(q, "answers").map { it.what }); assertEquals("iPhone carries on", of<List<Question.Answer>>(q, "answers")[0].then)
+            key(down, ok); playing("Paper Lanterns"); assertEquals(listOf("ben"), ma.starters.toList()); assertTrue("there's nothing to stop but the phone, and that does it by itself", ma.asked.none { "cmd/stop" in it })
+            music.stop(); until("quiet") { music.here() == null }
+            // It's this TV that's playing it, as far as Spotify knows, or nothing is.
+            house.put("media_player.spotifyplus_ben", "playing", """{"friendly_name":"SpotifyPlus Ben","source":"Music Assistant Playback","sp_user_display_name":"Ben"}"""); until("told") { Hub.house.accounts[0].elsewhere == null }
+            key(play); assertFalse(q.open); begun()
+        } finally { Hub.prefs.edit().remove("ha.url").remove("ha.chips").commit(); Hub.house.restart(); ha.close() }
+    }
+
+    @Test fun `accounts that everybody can see aren't there twice, and one that nobody owns is said to be`() {
+        ma.shared = true; both()
+        val rows = Hub.shelves[Hub.MUSIC]
+        assertEquals("each only has their own", listOf("Running"), rows[2].cards.map { it.title }); assertTrue(rows[1].cards.none { it.title == "Running" }); assertEquals("", music.trouble)
+        ma.owned = false; music.restart(); until("said") { "Set an owner for each Spotify account" in music.trouble }
+        ma.gone = "alex"; ma.owned = true; music.restart(); until("signed out") { music.trouble == "Sign Alex in to Music Assistant again" }
     }
 
     @Test fun `with nothing of theirs yet it says where it comes from`() {

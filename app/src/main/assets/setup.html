@@ -42,6 +42,7 @@
 <label id="mu-who-l">Whose music<select id="mu-who"></select></label>
 <label>Name<input id="mu-name" autocapitalize="none" autocomplete="off"></label><label>Password<input id="mu-pass" type="password" autocomplete="off"></label>
 <p>What they sign in to Music Assistant with. The password isn't kept.</p>
+<p id="mu-more" hidden>Two people can share a profile. Sign them both in to it, and it has both their music, each from their own account.</p>
 <label>Or a token<input id="mu-token" type="password" autocomplete="off" autocapitalize="none"></label><p>If you open Music Assistant through Home Assistant, you may not have a password. Make a long-lived access token on your profile in Music Assistant instead.</p>
 <button>Sign in</button><p class="err" role="alert"></p></form></div></details>
 
@@ -169,13 +170,14 @@ function show(s) {
   $('sc-key').placeholder = sc.key ? 'Saved. Leave empty to keep it.' : ''; $('sc-none').hidden = !sc.key;
   $('sc').textContent = !sc.key ? '' : sc.note ? sc.note[0].toUpperCase() + sc.note.slice(1) + '.' : !sc.heard ? 'Asking Scryer what\u2019s leaving.' : !sc.count ? 'Scryer isn\u2019t about to delete anything.' : many(sc.count, 'title') + (sc.count === 1 ? ' is' : ' are') + ' leaving.' + (sc.found < 0 ? '' : sc.found === sc.count ? ' Silo has ' + (sc.count === 1 ? 'it' : 'them all') + '.' : ' Silo has ' + sc.found + ' of them for this profile. The rest are only in the list you get from the row\u2019s first card.');
 
-  const m = s.music, sung = m.people.filter(p => p.as != null);
+  const m = s.music, sung = m.people.filter(p => p.as.length);
   tag('t-music', sung.length > 0 && m.up, sung.length === 1 && !sung[0].id ? 'Connected' : sung.map(p => p.name).join(', '), sung.length ? 'Not answering' : 'Not set up');
-  $('mu-note').textContent = sung.length && !m.up ? m.note || 'Music Assistant isn\u2019t answering.' : '';
-  fill('mu-have', [m.called, sung], () => [...(sung.length ? [said('Music Assistant calls this TV \u201c' + m.called + '\u201d.')] : []), ...sung.map(p => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Sign out'}); b.dataset.leave = p.id; b.setAttribute('aria-label', 'Sign ' + p.name + ' out'); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: p.name}), el('small', {textContent: 'as ' + p.as})), b) })]);
+  $('mu-note').textContent = !sung.length ? '' : m.note ? m.note + '.' : m.up ? '' : 'Music Assistant isn\u2019t answering.';
+  fill('mu-have', [m.called, sung], () => [...(sung.length ? [said('Music Assistant calls this TV \u201c' + m.called + '\u201d.')] : []), ...sung.flatMap(p => p.as.map(v => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Sign out'}); b.dataset.leave = p.id; b.dataset.user = v.user; b.setAttribute('aria-label', 'Sign ' + v.name + ' out of ' + p.name); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: p.name}), el('small', {textContent: 'as ' + v.name})), b) }))]);
   $('mu-head').textContent = sung.length ? 'Sign someone else in' : 'Sign in'; $('mu-who-l').hidden = m.people.length < 2;
   if (!$('mu-url').value) $('mu-url').value = m.url;
-  options($('mu-who'), m.people.map(p => [p.id, p.name]), $('mu-who').value || (m.people.find(p => p.as == null) || m.people[0] || {}).id);
+  options($('mu-who'), m.people.map(p => [p.id, p.name]), $('mu-who').value || (m.people.find(p => !p.as.length) || m.people[0] || {}).id);
+  $('mu-more').hidden = !sung.length;
 
   const g = s.games, had = !!g.name;
   tag('t-games', had && g.known, g.name, had ? 'Needs pairing again' : 'Not set up');
@@ -348,7 +350,7 @@ form('music', async () => {
   const s = await call('/api/music', {url: $('mu-url').value, who: $('mu-who').value, name: $('mu-name').value, password: $('mu-pass').value, token: $('mu-token').value});
   $('mu-name').value = $('mu-pass').value = $('mu-token').value = ''; $('mu-url').value = s.music.url; $('mu-who').replaceChildren(); show(s); toast('Signed in');
 });
-on('mu-have', 'click', e => { const who = e.target.dataset.leave; if (who != null && confirm('Sign out? Nothing in Music Assistant changes.')) set('/api/music/leave', {who}) });
+on('mu-have', 'click', e => { const {leave: who, user} = e.target.dataset; if (who != null && confirm('Sign out? Nothing in Music Assistant changes.')) set('/api/music/leave', {who, user}) });
 form('immich', async () => { const f = await call('/api/immich', {url: $('im-url').value, key: $('im-key').value}); $('im-key').value = ''; show(await call('/api/state')); picks(f) });
 form('tmdb', async () => { const k = $('tm-key').value.trim(); if (!k) return; const s = await call('/api/tmdb', {key: k}); $('tm-key').value = ''; show(s) });
 form('scryer', async () => { const s = await call('/api/scryer', {url: $('sc-url').value, key: $('sc-key').value}); $('sc-key').value = ''; $('sc-url').value = s.scryer.url; show(s) });
