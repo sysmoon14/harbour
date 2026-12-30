@@ -30,6 +30,9 @@ function tag(id, on, yes, no) { $(id).textContent = on ? yes : no; $(id).classNa
 function options(sel, list, value) { if (!busy(sel)) sel.replaceChildren(...list.map(([v, t]) => { const o = new Option(t, v); o.selected = String(v) === String(value); return o })) }
 const listed = l => l.map(m => [m.id, m.label]);
 const many = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+/** Fills [id], unless it's just as it was: somebody may be on one of its buttons. */
+const drawn = {};
+function fill(id, from, kids) { const now = JSON.stringify(from); if (drawn[id] === now) return; drawn[id] = now; $(id).replaceChildren(...kids().filter(k => k != null)) }
 
 const on = (id, what, work) => $(id).addEventListener(what, work);
 const saves = (id, path, body) => on(id, 'change', e => { const b = body(e.target); e.target.blur(); set(path, b) });

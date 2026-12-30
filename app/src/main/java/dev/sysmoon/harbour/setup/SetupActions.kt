@@ -166,6 +166,8 @@ class SetupActions(private val closed: () -> Boolean) {
             "/api/games/forget" -> onMain { Hub.games.forget() }
             "/api/games/child" -> onMain { Hub.games.forChild = o.getBoolean("on") }
             "/api/immich" -> return Hub.immich.connect(o.getString("url"), o.optString("key").trim())
+            // So the page can say what there is without being given the key again.
+            "/api/immich/look" -> return Hub.immich.choices()
             "/api/photos" -> {
                 Hub.immich.choose(o.getJSONArray("picks").let { a -> List(a.length()) { a.getString(it) } })
                 changePhotos()

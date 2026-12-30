@@ -5,7 +5,7 @@
 <title>Harbour channels</title>
 <link rel="stylesheet" href="/page.css">
 <style>
-.link{display:flex;gap:8px;align-items:center;margin-top:6px}.link input{margin:0;font-size:15px;text-overflow:ellipsis}.link button{margin:0;flex:none}
+.link{display:flex;gap:8px;align-items:center;margin-top:6px}.link input{margin:0;text-overflow:ellipsis}.link button{margin:0;flex:none}
 .streams{padding:0 0 10px;border-bottom:1px solid var(--line)}.streams .pick small{white-space:nowrap}
 .item.open{border:0}
 </style>
@@ -91,16 +91,13 @@ let kind = 'M3U', editing = null, groups = null, sky = false, found = {total: 0,
 const n = x => x.toLocaleString('en-GB');
 const small = (text, bad) => text ? el('small', {textContent: text, className: bad ? 'err' : ''}) : null;
 const item = (name, notes, ...buttons) => el('div', {className: 'item'}, el('span', {}, name, ...notes.filter(Boolean)), ...buttons);
-/** A small button that does [work], with its label for those who can't see what it's beside. */
-const button = (text, label, work, pressed) => { const b = el('button', {type: 'button', className: 'plain', textContent: text, onclick: async () => { b.disabled = true; try { await work() } catch (f) { toast(why(f), true) } b.disabled = false }}); b.setAttribute('aria-label', label); if (pressed != null) b.setAttribute('aria-pressed', pressed); return b };
+/** A small button that does [work], which is told which button it was, with its label for those who can't see what it's beside. */
+const button = (text, label, work, pressed) => { const b = el('button', {type: 'button', className: 'plain', textContent: text, onclick: async () => { b.disabled = true; try { await work(b) } catch (f) { toast(why(f), true) } b.disabled = false }}); b.setAttribute('aria-label', label); if (pressed != null) b.setAttribute('aria-pressed', pressed); return b };
 const tick = (value, text, checked, note) => el('label', {className: 'pick'}, el('input', {type: 'checkbox', value, checked}), el('span', {textContent: text}), note ? el('small', {textContent: note}) : null);
 /** "14:05", or with the day if that wasn't today. */
 function at(t) { const d = new Date(t), clock = d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'}); return d.toDateString() === new Date().toDateString() ? clock : d.toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short'}) + ' at ' + clock }
 /** "at 14:05", or "on Mon 4 Jan at 14:05". */
 const when = t => (/ at /.test(at(t)) ? 'on ' : 'at ') + at(t);
-/** Fills [id], unless it's just as it was: somebody may be on one of its buttons. */
-const drawn = {};
-function fill(id, from, kids) { const now = JSON.stringify(from); if (drawn[id] === now) return; drawn[id] = now; $(id).replaceChildren(...kids().filter(k => k != null)) }
 
 function show(s) {
   state = s; $('gone').hidden = true;
@@ -131,8 +128,8 @@ function show(s) {
   tag('t-sky', k.on, k.total ? n(k.matched) + ' of ' + n(k.total) : 'On', 'Off');
   if (!busy($('sky'))) $('sky').checked = k.on; options($('sky-region'), listed(k.regions), k.region); $('sky-region').disabled = !k.on;
   $('sky-note').textContent = !k.on ? '' : k.busy ? 'Working it out. This takes up to a minute.' : k.error ? 'That didn\u2019t work: ' + k.error : k.total ? n(k.matched) + ' of Sky\u2019s ' + n(k.total) + ' channels are in your playlists.' : '';
-  fill('sky-lost', k.on && !k.busy ? k.missing : [], () => k.on && k.missing.length ? [el('details', {}, el('summary', {}, el('h3', {textContent: 'Not found in your playlists', style: 'margin:0 auto 0 0'}), el('span', {className: 'tag', textContent: n(k.missing.length)})), el('div', {}, said('If you know you have one of these, choose it by hand.'), ...k.missing.map(m => item(m.number + ' ' + m.title, [small(m.section)], button('Choose', 'Choose a channel for ' + m.title, async () => pick(m))))))] : []);
-  fill('sky-found', k.on && !k.busy ? [k.notes, k.picked] : [], () => k.on && k.notes.length ? [el('details', {}, el('summary', {}, el('h3', {textContent: 'Worked out, or chosen by you', style: 'margin:0 auto 0 0'}), el('span', {className: 'tag', textContent: n(k.notes.length)})), el('div', {}, ...k.notes.map(m => item(m.number + ' ' + m.title, [small(m.channel + ', ' + m.how)], button(k.picked.includes(m.number) ? 'Undo' : 'Change', 'Change ' + m.title, k.picked.includes(m.number) ? async () => show(await call('/api/sky/pick', {number: m.number, id: null})) : async () => pick(m))))))] : []);
+  fill('sky-lost', k.on && !k.busy ? k.missing : [], () => k.on && k.missing.length ? [el('details', {}, el('summary', {}, el('h3', {textContent: 'Not found in your playlists', style: 'margin:0 auto 0 0'}), el('span', {className: 'tag', textContent: n(k.missing.length)})), el('div', {}, said('If you know you have one of these, choose it by hand.'), ...k.missing.map(m => item(m.number + ' ' + m.title, [small(m.section)], button('Choose', 'Choose a channel for ' + m.title, async b => pick(m, b))))))] : []);
+  fill('sky-found', k.on && !k.busy ? [k.notes, k.picked] : [], () => k.on && k.notes.length ? [el('details', {}, el('summary', {}, el('h3', {textContent: 'Worked out, or chosen by you', style: 'margin:0 auto 0 0'}), el('span', {className: 'tag', textContent: n(k.notes.length)})), el('div', {}, ...k.notes.map(m => item(m.number + ' ' + m.title, [small(m.channel + ', ' + m.how)], button(k.picked.includes(m.number) ? 'Undo' : 'Change', 'Change ' + m.title, k.picked.includes(m.number) ? async () => show(await call('/api/sky/pick', {number: m.number, id: null})) : async b => pick(m, b))))))] : []);
 
   const b = s.football, extra = b.parts.reduce((a, x) => a + x.count, 0);
   tag('t-football', b.on, n(extra), 'Off');
@@ -249,9 +246,9 @@ async function loadGroups() {
 
 on('sky', 'change', e => { const b = {on: e.target.checked, region: +$('sky-region').value}; e.target.blur(); set('/api/sky', b) });
 on('sky-region', 'change', e => { const b = {on: true, region: +e.target.value}; e.target.blur(); set('/api/sky', b) });
-/** A search of its own, in the place of the line it's for. */
-function pick(m) {
-  const line = document.activeElement.closest('.item'), q = el('input', {type: 'search', autocomplete: 'off'}), out = el('div'), box = el('div', {className: 'box'}, el('label', {textContent: m.number + ' ' + m.title + ' is'}, q), out, button('Never mind', 'Never mind', async () => box.replaceWith(line)));
+/** A search of its own, in the place of the line that [b] is on. A tap on an iPhone doesn't leave the button focused, so it has to be said. */
+function pick(m, b) {
+  const line = b.closest('.item'), q = el('input', {type: 'search', autocomplete: 'off'}), out = el('div'), box = el('div', {className: 'box'}, el('label', {textContent: m.number + ' ' + m.title + ' is'}, q), out, button('Never mind', 'Never mind', async () => box.replaceWith(line)));
   let t;
   const look = async () => { const f = await call('/api/channels', {q: q.value, group: ''}); out.replaceChildren(...f.channels.slice(0, 12).map(c => item(c.name, [small(c.group)], button('Choose', 'Choose ' + c.name, async () => { drawn['sky-lost'] = drawn['sky-found'] = null; show(await call('/api/sky/pick', {number: m.number, id: c.id})); toast('Saved') })))) };
   q.oninput = () => { clearTimeout(t); t = setTimeout(look, 300) };

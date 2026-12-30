@@ -26,6 +26,16 @@ class ImmichLink {
         // A saved key is only ever used with the address it was saved for.
         val use = given.ifEmpty { if (base == url) key else "" }
         require(use.isNotEmpty()) { "add an API key" }
+        val found = choices(base, use)
+        if (base != url) forget()
+        Hub.prefs.edit().putString("immich.url", base).putString("immich.key", use).apply()
+        return found
+    }
+
+    /** What there is to choose from, with what this TV already has. */
+    fun choices(): JSONObject { require(connected) { "add an API key" }; return choices(url, key) }
+
+    private fun choices(base: String, use: String): JSONObject {
         val version = JSONObject(get(base, use, "server/version"))
         val missing = ArrayList<String>()
         fun <T> need(permission: String, ask: () -> T): T? = try { ask() } catch (e: HttpFailure) { if (e.code != 403) throw e; missing += permission; null }
@@ -43,8 +53,6 @@ class ImmichLink {
         need("memory.read") { get(base, use, "memories?for=${LocalDate.now()}") }
         val any = need("asset.read") { JSONArray(Net.text("$base/api/search/random", mapOf("x-api-key" to use), JSONObject().put("size", 1), follow = false)) }
         any?.optJSONObject(0)?.let { a -> need("asset.view") { Net.check("$base/api/assets/${a.getString("id")}/thumbnail?size=preview", mapOf("x-api-key" to use)) } }
-        if (base != url) forget()
-        Hub.prefs.edit().putString("immich.url", base).putString("immich.key", use).apply()
         return JSONObject().put("albums", JSONArray(albums.values.sortedBy { it.getString("name").lowercase() }))
             .put("people", JSONArray(people.sortedBy { it.getString("name").lowercase() })).put("missing", JSONArray(missing))
     }
