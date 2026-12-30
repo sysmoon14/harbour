@@ -45,6 +45,8 @@ enum class Snag(val said: String) {
     DROPPED("it stopped part way"),
     /** For a reason that another go by itself wouldn't change. */
     STOPPED("Silo wouldn\u2019t send it"),
+    /** Silo has had several goes at it already, so there's no sense in having it do the same again. */
+    SPENT("Silo couldn\u2019t get it"),
 }
 
 /**
@@ -69,6 +71,7 @@ class LiveRules(private val clock: () -> Long) {
             in STREAMS -> if (before.none { it in STREAMS }) return Again(0, other = true) else rest(2 * 60_000, channel)
             Snag.DROPPED -> if (times < 2) return Again(1_000, other = false) else rest(2 * 60_000, channel)
             Snag.NONE, Snag.STOPPED -> rest(10 * 60_000, channel)
+            Snag.SPENT -> rest(2 * 60_000, channel)
             else -> rest(15_000)
         }
         return null
@@ -107,7 +110,7 @@ class Keeping {
         // Some turn a stream down for a moment when the last one has only just been let go, and then allow it. One that's really refused is again.
         Snag.REFUSED -> if (refused < PAUSES.size) Next(PAUSES[refused++], "Trying again\u2026") else Next(0, "Trying another stream\u2026", other = true)
         Snag.NONE -> if (rounds++ < 2) Next(1_500, "Trying again\u2026", afresh = true) else null
-        Snag.STOPPED -> null
+        Snag.STOPPED, Snag.SPENT -> null
         else -> Next(0, "Trying another stream\u2026", other = true)
     }
 

@@ -93,6 +93,8 @@ class WatchingTest {
     @Volatile private var streams: (String) -> List<String> = { listOf("$it-1", "$it-2") }
     @Volatile private var sharp = emptySet<String>()
     @Volatile private var full = false
+    /** They come through Silo. */
+    @Volatile private var silo = false
     private val telly = object : Telly {
         override fun shelves() = LiveCards.Shelves(if (!guided) emptyList() else listOf(LiveCards.Shelf("sport", "Sport", 40, listOf(channel("ch5", "Channel number 5"), channel("ch6", "Channel number 6")))), emptyMap())
         override fun favourites() = channels.filter { it.kind == CardKind.CHANNEL }
@@ -103,7 +105,7 @@ class WatchingTest {
             asked += id + (if (chosen) " chosen" else "") + tried.joinToString("") { " -$it" }
             if (full) return null to Snag.FULL
             val s = streams(id).firstOrNull { it !in tried && (chosen && most == null || it !in sharp) } ?: return null to Snag.NONE
-            return Stream(s, "http://tv/$s.ts", "Harbour") to null
+            return Stream(s, if (silo) "silo:$s" else "http://tv/$s.ts", "Harbour") to null
         }
         override fun failed(id: String, stream: String) { turnedDown += stream }
         override fun find(text: String) = emptyList<LiveCards.Found>()
@@ -1013,6 +1015,20 @@ class WatchingTest {
         played[2].picture(); pass(1_000)
         assertEquals("nothing to explain", "", banner.note)
         assertTrue("nor to hold against it", turnedDown.isEmpty())
+    }
+
+    @Test fun `a channel Silo is a long time over says so, and when Silo couldn't get it that's that`() {
+        silo = true
+        streams = { listOf("$it-1") }
+        watching()
+        pass(20_000); assertEquals("it has its picture", "", banner.note)
+        key(KeyEvent.KEYCODE_CHANNEL_UP); until("the next channel", 50) { played.size == 2 }
+        pass(4_000); assertEquals("not long yet", "", banner.note)
+        pass(3_000); assertEquals("Still waiting for a picture\u2026", banner.note); assertTrue(banner.up)
+        played[1].picture(); pass(200); assertEquals("", banner.note)
+        key(KeyEvent.KEYCODE_CHANNEL_UP); until("another", 50) { played.size == 3 }; pass(7_000)
+        played[2].trouble(Snag.SPENT); pass(20_000)
+        assertFalse(Hub.watching); assertEquals("it isn't asked to do all that again", 3, played.size)
     }
 
     @Test fun `turned down for good, another is tried and it says why`() {

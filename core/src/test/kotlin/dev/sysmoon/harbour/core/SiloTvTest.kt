@@ -66,6 +66,8 @@ class SiloTvTest {
         assertEquals(Snag.FULL, SiloTv.snag(JSONObject("""{"state":"ended","end_reason":"ingest_ended","refusal":{"type":"tv_stream_limit_reached","code":"source"}}""")))
         assertNull("nothing goes on trying by itself", Keeping().after(Snag.STOPPED))
         assertNull(LiveRules { 0 }.after(Snag.STOPPED, "c"))
+        assertNull("it has had half a minute at it already", Keeping().after(Snag.SPENT))
+        assertNull(LiveRules { 0 }.after(Snag.SPENT, "c"))
     }
 
     @Test fun oneOfSilosIsKnownByItsAddress() {

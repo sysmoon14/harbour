@@ -116,7 +116,7 @@ class SiloLive(private val silo: SiloLink, private val context: Context) : SiloD
         private fun look(o: JSONObject) {
             if (over) return end()
             when (o.optString("state")) {
-                "ended" -> { id = ""; Log.w("Harbour", "Channel: Silo ended it: ${o.optString("end_reason")} ${o.optJSONObject("refusal") ?: ""}"); off(SiloTv.snag(o)) }
+                "ended" -> { id = ""; Log.w("Harbour", "Channel: Silo ended it: ${o.optString("end_reason")} ${o.optJSONObject("refusal") ?: ""}"); off(SiloTv.snag(o).let { if (!up && (it == Snag.LATE || it == Snag.DROPPED)) Snag.SPENT else it }) }
                 "starting" -> later(LOOK_MS) { tell { look(silo.call("/tv/sessions/$id", who?.id, null)) } }
                 else -> {
                     direct = o.optString("delivery") == "direct"

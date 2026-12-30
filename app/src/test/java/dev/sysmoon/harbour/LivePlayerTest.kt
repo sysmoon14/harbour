@@ -299,6 +299,58 @@ class LivePlayerTest {
     @Test fun `Silo won't, whoever asks`() = assertEquals(Snag.STOPPED, refused(problem(422, "tv_unsupported_source", "")))
     @Test fun `Silo couldn't just now`() = assertEquals(Snag.LATE, refused(problem(503, "dependency_unavailable", "")))
 
+    @Test fun `Silo wants a moment before there's a picture, and gets it`() {
+        decoders()
+        said += listOf(whole)
+        val p = through { a -> if (a.path.endsWith("/live/s/secret/stream") && asks("GET", "/tv/live/s/secret/stream").size < 5) Answer(503) else null }
+        p.loud(true)
+        p.open()
+        until(p, "a picture") { p.showing }
+        assertEquals(emptyList<Snag>(), ends)
+        assertEquals("it's the same one all along", 1, asks("POST", "/tv/channels/ch%201/session").size)
+    }
+
+    @Test fun `Silo has tried and tried, and couldn't get it`() {
+        said += listOf(session("starting"), session("ended", ""","end_reason":"upstream_lost","refusal":{"type":"dependency_unavailable","retry_after_seconds":5}"""))
+        val p = through()
+        p.loud(true)
+        p.open()
+        until(p, "given up on") { ends.isNotEmpty() }
+        assertEquals(listOf(Snag.SPENT), ends)
+    }
+
+    @Test fun `Silo never says either way`() {
+        said += session("starting")
+        val p = through()
+        p.open()
+        until(p, "given up on") { ends.isNotEmpty() }
+        assertEquals(listOf(Snag.SPENT), ends)
+        p.release()
+        until(p, "given back") { asks("DELETE", "/tv/sessions/s1").isNotEmpty() }
+    }
+
+    @Test fun `when Silo sends it another way, it goes on from there`() {
+        decoders()
+        said += listOf(session("ready", ""","delivery":"hls","master_url":"/api/v2/tv/live/s/other/master.m3u8""""))
+        val lists = java.util.concurrent.atomic.AtomicInteger()
+        fun list(first: Int) = Answer(200, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:$first\n#EXTINF:6.0,\nseg_$first.ts\n")
+        val p = through { a ->
+            when (a.path.removePrefix("/api/v2").removePrefix("/tv/live/s/other/")) {
+                "master.m3u8" -> Answer(200, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,CODECS=\"avc1.64002a,mp4a.40.2\"\ne/${if (lists.get() < 2) 1 else 2}/index.m3u8\n")
+                "e/1/index.m3u8" -> if (lists.incrementAndGet() < 2) list(0) else problem(410, "tv_epoch_retired", "")
+                "e/2/index.m3u8" -> list(7)
+                "e/1/seg_0.ts", "e/2/seg_7.ts" -> Answer(200, file = channel)
+                else -> null
+            }
+        }
+        p.loud(true)
+        p.open()
+        until(p, "a picture") { p.showing }
+        until(p, "the new way") { asked.any { it.path.endsWith("e/2/seg_7.ts") } }
+        assertEquals("nobody hears of it", emptyList<Snag>(), ends)
+        assertEquals("it's the same one all along", 1, asks("POST", "/tv/channels/ch%201/session").size)
+    }
+
     @Test fun `it's over when Silo says so`() {
         decoders()
         said += listOf(whole)

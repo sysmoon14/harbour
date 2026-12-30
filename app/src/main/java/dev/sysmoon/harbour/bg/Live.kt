@@ -8,6 +8,7 @@ import dev.sysmoon.harbour.core.Keeping
 import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.LiveRules
 import dev.sysmoon.harbour.core.Show
+import dev.sysmoon.harbour.core.SiloTv
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.core.Supply
@@ -50,6 +51,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     /** Counts what has been asked for, so an answer can tell that it's too late. */
     private var turn = 0
     private val again = Runnable { ask() }
+    /** Silo goes on trying for half a minute, which is a long time to look at nothing. */
+    private val waiting = Runnable { if (watched && !showing && !paused && tape == null) said("Still waiting for a picture\u2026", false) }
 
     /** How well it's keeping up, and the [turn] that has already been seen to for that, or had nothing to be done about it. */
     private val supply = Supply { SystemClock.elapsedRealtime() }
@@ -276,6 +279,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         if (card == null) return
         turn++
         Hub.main.removeCallbacks(again)
+        Hub.main.removeCallbacks(waiting)
         Hub.main.removeCallbacks(steady)
         Hub.main.removeCallbacks(land)
         going = null
@@ -313,8 +317,11 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     private fun tune(s: Stream) {
         val mine = turn
         tuned = true
+        Hub.main.removeCallbacks(waiting)
+        if (SiloTv.channel(s.url) != null) Hub.main.postDelayed(waiting, WAITING_MS)
         view.tune(s, began = {
             if (mine != turn) return@tune
+            Hub.main.removeCallbacks(waiting)
             showing = true
             tape?.let { if (seen != it.show) { seen = it.show; stumbles = 0 } }
             if (watched) { Hub.main.removeCallbacks(steady); Hub.main.postDelayed(steady, STEADY_MS) }
@@ -329,6 +336,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         val s = stream
         Log.w("Harbour", "${c.big}: ${why.said}")
         note = "${c.big}: ${why.said}"
+        Hub.main.removeCallbacks(waiting)
         stream = null
         val was = showing
         tape?.let { return ended(c, it) }
@@ -411,6 +419,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     companion object {
         /** Playing for this long, a channel has settled. */
         private const val STEADY_MS = 30_000L
+        /** Longer than a channel usually takes. */
+        private const val WAITING_MS = 6_000L
         private const val MINUTE_MS = 60_000L
         /** Played for this long, a recording is there to be played. */
         private const val WORKING_MS = 60_000L
