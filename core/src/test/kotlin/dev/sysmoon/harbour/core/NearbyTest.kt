@@ -1,5 +1,6 @@
 package dev.sysmoon.harbour.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +19,13 @@ class NearbyTest {
         assertNull("that's all", Nearby.read(from))
         assertThrows(IOException::class.java) { Nearby.read(two.copyOf(9).inputStream()) }
         assertThrows("nobody has that much to say", IOException::class.java) { Nearby.read(byteArrayOf(127, 0, 0, 0).inputStream()) }
+        fun said(s: String) = s.toByteArray().let { b -> Nearby.read((byteArrayOf(0, (b.size ushr 16).toByte(), (b.size ushr 8).toByte(), b.size.toByte()) + b).inputStream())!! }
+        for (n in listOf(33, 200_000)) for (open in listOf("[", "{\"a\":")) assertThrows("$n of $open", IOException::class.java) { said("{\"type\":" + open.repeat(n)) }
+        // The same, hidden from the count behind what isn't quite JSON.
+        for (sly in listOf("{'a\"':", "{a\":", "{/*\"*/\"a\":", "{\"a\":b\",\"c\":", "{#\"\n\"a\":")) assertThrows(sly, IOException::class.java) { said(sly + "[".repeat(200_000)) }
+        // Brackets in what somebody says are only what they say, however many there are.
+        val title = "[".repeat(500) + "\\\"{" + "\"" + "'#/"
+        assertEquals(title, said(JSONObject().put("type", "launch").put("title", title).put("list", JSONArray(List(200) { JSONObject().put("n", it) })).toString()).getString("title"))
     }
 
     @Test fun `the same server, however it's written`() {

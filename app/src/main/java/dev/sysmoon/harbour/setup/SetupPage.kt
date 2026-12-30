@@ -12,7 +12,7 @@ import java.util.UUID
  */
 object SetupPage {
     private var server: SetupServer? = null
-    private var showing = false
+    @Volatile private var showing = false
     private val stop = Runnable { settle() }
 
     /** Left on until it is turned off, even if the TV restarts. */
@@ -38,7 +38,7 @@ object SetupPage {
         if (if (want) server?.open == open else server == null) return
         server?.stop()
         // A page that has closed can't be got back into with what opened it.
-        server = if (want) SetupServer(Hub.app, if (open) Hub.prefs.getString(KEY, null) ?: fresh() else fresh(), open).also { it.start() } else null
+        server = if (want) SetupServer(Hub.app, if (open) Hub.prefs.getString(KEY, null) ?: fresh() else fresh(), open) { showing }.also { it.start() } else null
     }
 
     private fun fresh() = UUID.randomUUID().toString().replace("-", "")

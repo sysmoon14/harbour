@@ -280,7 +280,7 @@ class LivePageTest {
         var alive = true
         val den = StandIn(host = "127.0.0.2") { r ->
             if (!alive) Answer(503) else when (r.path) {
-                "/api/unlock" -> if (JSONObject(r.body).getString("pin") == "1234") Answer(200, """{"key":"k"}""") else Answer(401, "{}")
+                "/api/unlock" -> when (JSONObject(r.body).getString("pin")) { "1234" -> Answer(200, """{"key":"k"}"""); "42" -> Answer(429, "{}"); "43" -> Answer(403, "{}"); else -> Answer(401, "{}") }
                 "/api/tv/meet" -> if (r.headers["x-key"] == "k") Answer(200, """{"token":"t","name":"Den","playlists":1}""") else Answer(401, "{}")
                 "/api/tv/copy" -> if (r.headers["x-follow"] == "t") Answer(200, there.toString()) else Answer(401, "{}")
                 else -> Answer(404)
@@ -292,6 +292,8 @@ class LivePageTest {
             assertEquals("That\u2019s this TV. Enter the address that\u2019s on the other one.", wrong("/follow", of("url" to "127.0.0.1:1", "pin" to "1234")))
             val url = den.url
             assertEquals("That isn\u2019t the PIN on the other TV", wrong("/follow", of("url" to url, "pin" to "9")))
+            assertEquals("The other TV has had too many wrong PINs. Wait a few minutes, then try again.", wrong("/follow", of("url" to url, "pin" to "42")))
+            assertTrue(wrong("/follow", of("url" to url, "pin" to "43")).startsWith("The PIN only works while it\u2019s on the other TV."))
             val s = tv("/follow", of("url" to url, "pin" to "1234"))
             assertEquals("Den", s.getJSONObject("follow").getString("name")); assertEquals("", s.getJSONObject("follow").getString("trouble"))
             until("its star is here") { names(tv().list("mine")) == listOf("ITV1") }

@@ -101,7 +101,55 @@ class ConnectionsTest {
         assertEquals(401, page("/api/house", JSONObject().put("url", "http://x").put("token", "t")).first)
         val bad = if (setup.pin == "0000") "1111" else "0000"
         repeat(5) { assertEquals(401, page("/api/unlock", JSONObject().put("pin", bad)).first) }
-        assertEquals("even the right PIN waits", 429, page("/api/unlock", JSONObject().put("pin", setup.pin)).first)
+        fun right() = page("/api/unlock", JSONObject().put("pin", setup.pin))
+        assertEquals("even the right PIN waits", 429, right().first)
+        // It's longer every time.
+        for ((n, wait) in listOf(1 to "a minute", 2 to "2 minutes", 4 to "4 minutes")) {
+            assertEquals("Too many tries. Wait $wait, or scan the code on the TV.", right().second.getString("error"))
+            looper.idleFor(Duration.ofSeconds(n * 60L + 1))
+            repeat(5) { assertEquals(401, page("/api/unlock", JSONObject().put("pin", bad)).first) }
+        }
+        assertEquals(429, right().first); looper.idleFor(Duration.ofSeconds(8 * 60 + 1)); assertEquals(200, right().first)
+        repeat(5) { page("/api/unlock", JSONObject().put("pin", bad)) }
+        assertTrue("whoever got it right starts again", "a minute" in right().second.getString("error"))
+    }
+
+    @Test fun `the PIN is only good while it can be read`() {
+        setup.stop()
+        fun ask(pin: String) = runCatching { page("/api/unlock", JSONObject().put("pin", pin)) }.getOrNull()
+        SetupPage.show(true)
+        until("open") { ask(SetupPage.pin)?.first == 200 }
+        val pin = SetupPage.pin; key = ask(pin)!!.second.getString("key")
+        try {
+            SetupPage.keep(true); SetupPage.show(false); looper.idle()
+            val refused = ask(pin)!!
+            assertEquals("a page that's been left on isn't there to be guessed at", 403, refused.first); assertTrue(refused.second.getString("error").startsWith("The PIN only works while it\u2019s on the TV."))
+            repeat(9) { assertEquals(403, ask("0000")!!.first) }
+            assertEquals("a phone that's already in stays in", 200, page("/api/state").first)
+            SetupPage.show(true)
+            assertEquals("and none of that counts against whoever is standing at the TV", 200, ask(SetupPage.pin)!!.first)
+        } finally { SetupPage.keep(false); SetupPage.show(false); looper.idleFor(Duration.ofSeconds(1)) }
+    }
+
+    @Test fun `nothing anybody sends can bring Harbour down`() {
+        val died = CopyOnWriteArrayList<Throwable>(); val was = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> died += e }
+        /** As it's sent by something that isn't a browser. The first line of the answer. */
+        fun send(path: String, body: String) = java.net.Socket("127.0.0.1", SetupServer.PORT).use { s ->
+            s.soTimeout = 8_000
+            runCatching { s.getOutputStream().run { write("POST $path HTTP/1.1\r\nX-Key: $key\r\nContent-Length: ${body.length}\r\n\r\n$body".toByteArray()); flush() } }
+            runCatching { s.getInputStream().bufferedReader().readLine() }.getOrNull().orEmpty()
+        }
+        try {
+            assertTrue(send("/api/unlock", "{\"pin\":" + "[".repeat(900)).startsWith("HTTP/1.1 400"))
+            // It's hung up on without being read, so it may not hear why.
+            send("/api/unlock", "{\"pin\":" + "[".repeat(60_000)).let { assertTrue(it, it.isEmpty() || it.startsWith("HTTP/1.1 413")) }
+            unlock()
+            assertTrue(send("/api/room", "{\"chips\":" + "[".repeat(60_000)).startsWith("HTTP/1.1 400"))
+            assertTrue(send("/api/tv/restore", "{\"a\":".repeat(400_000)).startsWith("HTTP/1.1 400"))
+            assertEquals("still there", 200, page("/api/state").first)
+        } finally { Thread.setDefaultUncaughtExceptionHandler(was) }
+        assertEquals("$died", 0, died.size)
     }
 
     @Test fun `the code on the TV goes straight in, and the page can be left on`() {

@@ -35,7 +35,7 @@ object Nearby {
         if (!fill(from, size, true)) return null
         val n = size.fold(0) { all, b -> all shl 8 or (b.toInt() and 0xFF) }
         if (n !in 1..MOST) throw IOException("something $n long")
-        return ByteArray(n).let { fill(from, it, false); JSONObject(String(it)) }
+        return ByteArray(n).let { fill(from, it, false); Strangers.json(String(it)) }
     }
 
     private fun fill(from: InputStream, into: ByteArray, ends: Boolean): Boolean {

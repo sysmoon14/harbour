@@ -327,6 +327,18 @@ class PlayerTest {
         val quiet = nearby(answers = false); until("it's let go") { Thread.sleep(10); quiet.over }
     }
 
+    @Test fun `whatever is said to the door, it's only ever hung up on`() {
+        val died = CopyOnWriteArrayList<Throwable>(); val was = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> died += e }
+        try {
+            for (text in listOf("{\"type\":" + "[".repeat(200_000), "{'\"':" + "[".repeat(200_000), "not even that")) {
+                val somebody = nearby(hello = false); runCatching { somebody.nonsense(text) }; until("hung up on") { somebody.over }; somebody.close()
+            }
+            nearby().close()
+        } finally { Thread.setDefaultUncaughtExceptionHandler(was) }
+        assertEquals("$died", 0, died.size)
+    }
+
     // Silo's phone app, by way of the server: what it asks for, and what it's told.
     private val orders = CopyOnWriteArrayList<String>()
     private val replies = CopyOnWriteArrayList<JSONObject>()
