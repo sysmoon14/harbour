@@ -169,6 +169,19 @@ class GuideTest {
         assertEquals("but not away from what they went to", at(24, 20), g.from)
     }
 
+    @Test fun `a highlight on something later stays on it when the half hour comes`() {
+        val g = guide()
+        g.move(Dir.RIGHT); g.move(Dir.RIGHT)
+        val later = g.show
+        assertEquals(at(24, 15), later?.start)
+        for (m in listOf(29, 30, 31)) { val was = now; now = at(24, 14, m); g.tick(was) }
+        assertEquals("the screen goes along", at(24, 14, 30), g.from); assertEquals(later, g.show)
+        var was = now; now = at(24, 15); g.tick(was)
+        assertEquals("and now it's on", later, g.show)
+        was = now; now = at(24, 15, 30); g.tick(was)
+        assertEquals("and that's over, so it's on what's on now", at(24, 15, 30), g.show?.start)
+    }
+
     @Test fun `a time nobody has listings for is nobody's problem`() {
         val r = row(30, 30, 60)
         assertEquals("p1", GuideNav.nearest(r, 45 * min, 0, 2 * hour)?.title)

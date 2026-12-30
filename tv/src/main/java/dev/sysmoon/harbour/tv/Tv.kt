@@ -282,12 +282,12 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
 
     /**
      * What [id] showed from [start] until [stop], from the provider's recording of it, beginning at [at]. Another of the channel's streams
-     * may be the one that's recorded. Null when none of them is.
+     * may be the one that's recorded, or that's kept for long enough. Null when none of them is.
      */
     suspend fun replay(id: String, start: Long, stop: Long, at: Long = start): Playable? {
         val c = channel(id) ?: return null
         val all = if (id.startsWith(EXACTLY)) listOf(c) else listOf(c) + streams(c)
-        val s = all.firstOrNull { it.catchupDays > 0 } ?: return null
+        val s = keeping(all, start, System.currentTimeMillis()) ?: return null
         // It can only be asked for from a whole minute on.
         val from = start + (at - start).coerceAtLeast(0) / 60_000 * 60_000
         val url = XtreamClient.timeshiftUrl(s.streamUrl, from, stop, db.sources().get(s.sourceId)?.serverTimezone) ?: return null
@@ -317,6 +317,10 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         const val EXACTLY = "="
     }
 }
+
+/** Which of [streams] to ask for what was on at [start]: the first that's kept for that long, or else the one that's kept the longest. */
+internal fun keeping(streams: List<ChannelEntity>, start: Long, now: Long): ChannelEntity? =
+    streams.firstOrNull { it.catchupDays > 0 && start > now - it.catchupDays * 86_400_000L } ?: streams.filter { it.catchupDays > 0 }.maxByOrNull { it.catchupDays }
 
 /** One answer, kept until [forget]. */
 internal class Kept<T : Any>(private val work: suspend () -> T) {

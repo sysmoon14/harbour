@@ -3,12 +3,21 @@ package dev.sysmoon.harbour.channels
 import android.content.Context
 import dev.sysmoon.harbour.tv.data.BbcIplayer
 import dev.sysmoon.harbour.tv.data.ChannelRepository
+import dev.sysmoon.harbour.tv.data.FootballData
+import dev.sysmoon.harbour.tv.data.ReminderManager
+import dev.sysmoon.harbour.tv.data.ReminderRules
 import dev.sysmoon.harbour.tv.data.Settings
 import dev.sysmoon.harbour.tv.data.SkyLineup
 import dev.sysmoon.harbour.tv.data.SourceEntity
 import dev.sysmoon.harbour.tv.data.SourceType
 import dev.sysmoon.harbour.tv.data.TvDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -123,6 +132,26 @@ class PlaylistsTest {
         web["http://epg.example/a.xml"] = guide(on("bbc1", "The Late News"), on("sport", "Darts"))
         all.refreshAll(emptySet(), setOf(two))
         assertEquals(listOf("The Late News"), titles("bbc1"))
+    }
+
+    @Test fun aReminderFollowsItsProgrammeWhenTheGuideMovesIt() = runBlocking {
+        val mine = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            web["http://tv.example/one.m3u"] = list("Film" to "film")
+            web["http://epg.example/a.xml"] = guide(on("film", "Shorts", 1, 4), on("film", "Jaws", 5, 2), on("film", "Alien", 7, 2))
+            val id = add("one", "http://epg.example/a.xml")
+            all.refreshAll(setOf(id))
+            val bells = ReminderManager(settings, mine)
+            ReminderRules(settings, db, FootballData(http, folder.root), mine, quietMs = 100)
+            val film = db.channels().visible().single()
+            suspend fun remind(title: String) = bells.set(film, db.programmes().upcoming("film", began, 10).first { it.title == title }, true)
+            remind("Jaws"); remind("Alien")
+            // The film's an hour later, and what was to follow has gone.
+            web["http://epg.example/a.xml"] = guide(on("film", "Shorts", 1, 5), on("film", "Jaws", 6, 2), on("film", "Snooker", 8, 2))
+            all.refreshAll(emptySet(), setOf(id))
+            withTimeout(10_000) { while (bells.all().none { it.start == began + 6 * hour }) delay(20) }
+            assertEquals(listOf(Triple("Jaws", began + 6 * hour, began + 8 * hour), Triple("Alien", began + 7 * hour, began + 9 * hour)), bells.all().map { Triple(it.title, it.start, it.stop) })
+        } finally { mine.cancel() }
     }
 
     @Test fun skyFillsThreeDaysAndOnlyTheEmptyChannelsCountAsEmpty() = runBlocking {

@@ -263,6 +263,9 @@ class LiveLink {
     fun remind(card: Card, start: Long, on: Boolean, every: Boolean = false, done: (Boolean) -> Unit) =
         set("Reminder", { LiveCards.channel(card).let { id -> if (every) it.every(id, start, on) else it.remind(id, start, on) } }, done)
 
+    /** They've changed, perhaps by themselves: a programme is on at another time, or there's more of one in the guide. */
+    fun rang() = set("Reminders", {}, {})
+
     private fun set(what: String, how: (Telly) -> Unit, done: (Boolean) -> Unit) = with(Hub.channels) { telly ->
         val ok = runCatching { how(telly) }.onFailure { Log.w("Harbour", "$what: ${it.message}") }.isSuccess
         val set = if (ok) runCatching { telly.bells() }.getOrNull() else null

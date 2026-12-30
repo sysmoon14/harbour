@@ -25,6 +25,13 @@ class ChannelRepositoryTest {
         assertFalse("another address, another list", ChannelRepository.tooShort(300, 5_000, SourceEntity.ANY_SIZE, 0))
     }
 
+    @Test fun catchUpIsOnlyWhereItCanBeAskedFor() {
+        fun days(url: String, said: Int?) = with(ChannelRepository) { dev.sysmoon.harbour.tv.parse.M3uEntry("BBC One", url, null, null, null, null, null, catchupDays = said).toChannel(1, 0).catchupDays }
+        assertEquals(7, days("http://tv.example:8080/live/me/secret/12.ts", 7))
+        assertEquals(0, days("http://tv.example:8080/live/me/secret/12.ts", null)); assertEquals(0, days("http://tv.example:8080/live/me/secret/12.ts", -1))
+        assertEquals("a way of its own", 0, days("https://cdn.example/bbc1/index.m3u8?token=1", 7))
+    }
+
     @Test fun onlyTheServerOfALinkIsNamed() {
         for (url in listOf("http://tv.example:8080/get.php?username=me&password=secret", "http://me:secret@tv.example:8080/list.m3u", "http://tv.example:8080/me/secret/12", "http://tv.example:8080?token=secret"))
             assertEquals("tv.example:8080", ChannelRepository.redact(url))

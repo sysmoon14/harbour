@@ -77,6 +77,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -196,7 +197,8 @@ class OwnTv(private val context: Context) : Telly {
             made.complete(t)
             t.start()
             launch { t.goals.said.collect { w -> val m = match(w.fixture); Hub.main.post { goal(m, w.goal) } } }
-            launch { t.reminders.fired.collect { Hub.main.post { Hub.live.take() } } }
+            launch { t.reminders.due.collect { if (it != null) Hub.main.post { Hub.live.take() } } }
+            launch { t.reminders.reminders.drop(1).collect { Hub.main.post { Hub.live.rang() } } }
             launch { t.settings.idleStopHours.collect { patience = it } }
             // Something about the channels or the guide is different, whoever asked for it.
             launch { t.worked.collect { Hub.main.post { Hub.live.changed() } } }
@@ -223,7 +225,8 @@ class OwnTv(private val context: Context) : Telly {
         }
         if (next == stage) return
         stage = next
-        Hub.main.post { Hub.live.changed() }
+        // A reminder may have come due before there was anything to show it with.
+        Hub.main.post { Hub.live.changed(); Hub.live.take() }
     }
 
     /** Someone is watching something, here or in any other app, or has just pressed a button, so the guide can wait. */
@@ -308,7 +311,7 @@ class OwnTv(private val context: Context) : Telly {
         // Numbered as they come, since the provider's own list may have the same channel many times over.
         if (list.startsWith(Listings.SOURCE)) all.mapIndexed { i, c -> exactly(c, i + 1) } else all.map(::station)
     }
-    private fun exactly(c: ChannelEntity, number: Int) = station(c).copy(id = Tv.EXACTLY + c.id, number = number, name = c.name)
+    private fun exactly(c: ChannelEntity, number: Int) = station(c).copy(id = Tv.EXACTLY + c.id, number = number, name = c.name, archive = c.catchupDays)
     override fun station(id: String) = ask { channel(id) }?.let { if (id.startsWith(Tv.EXACTLY)) exactly(it, 0) else station(it) }
     internal fun station(c: ChannelEntity) = Station(c.id, c.shownNumber, c.displayName, c.logo.orEmpty(), c.epgKey, c.favourite, c.archiveDays, c.tvgId)
     override fun listings(keys: List<String>, from: Long, until: Long) = ask { listings(keys, from, until) }.mapValues { (_, all) -> all.map { Show(it.title, it.start, it.stop, it.description.orEmpty()) } }

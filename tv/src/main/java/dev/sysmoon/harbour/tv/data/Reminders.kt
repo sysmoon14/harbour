@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -43,6 +42,8 @@ data class Reminder(
     val rule: String? = null,
 ) {
     val key: String get() = "$epgKey@$start"
+    /** Somebody asked for this one, and it's a programme. */
+    internal val single: Boolean get() = rule == null && fixtureId == null
     val lead: Long get() = if (fixtureId != null) FIXTURE_LEAD_MS else LEAD_MS
 
     /** The showing itself, for telling two reminders for the same thing apart from two showings. A match keeps its own when its kick-off moves. */
@@ -110,6 +111,22 @@ internal fun withRule(old: List<Reminder>, rule: String, wanted: List<Reminder>,
     val have = kept.mapTo(HashSet()) { it.showing }
     return (kept + wanted.filter { it.showing !in have }).sortedBy { it.start }
 }
+
+/** How much earlier or later a programme can be and still be the one somebody asked about, rather than another showing of it. */
+internal const val MOVES_MS = 3 * 3_600_000L
+
+/**
+ * [old] after a look at the latest [listings], by channel: a reminder for one programme goes along when that's on earlier or later than it
+ * was. One that isn't there any more stays where it is, as the guide may only have lost it.
+ */
+internal fun withListings(old: List<Reminder>, listings: Map<String, List<ProgrammeEntity>>, now: Long): List<Reminder> = old.map { r ->
+    // It's too late to say that one about to go off has moved. The rest are a rule's, or the fixtures'.
+    if (!r.single || r.start <= now + r.lead) return@map r
+    val name = ReminderRule.showName(r.title)
+    val p = listings[r.epgKey].orEmpty().filter { it.stop > now && kotlin.math.abs(it.start - r.start) <= MOVES_MS && ReminderRule.showName(it.title) == name }
+        .minWithOrNull(compareBy({ kotlin.math.abs(it.start - r.start) }, { -it.start }))
+    if (p == null) r else r.copy(start = p.start, stop = p.stop)
+}.distinctBy { it.key }.sortedBy { it.start }
 
 /**
  * [old] after a look at the latest [fixtures]: follows kick-offs that have moved, drops matches
@@ -279,8 +296,10 @@ class ReminderManager(private val settings: Settings, scope: CoroutineScope) {
  * Turns each [ReminderRule] into ordinary reminders, so everything that knows about reminders (the
  * guide, the phone page, Home Assistant, Harbour) needs to know nothing about rules.
  *
- * Listings are only looked at after they change, at most every [LISTINGS_GAP_MS], and only for the
- * channels that have a rule. Fixtures are looked at a few times a day and shortly before a match
+ * It also has a reminder for a single programme follow it when the listings say it's on at another time.
+ *
+ * Listings are only looked at once they've changed and then been left alone for [quietMs], and only for the
+ * channels there's a rule or a reminder for. Fixtures are looked at a few times a day and shortly before a match
  * someone is to be reminded of.
  */
 @OptIn(FlowPreview::class)
@@ -289,6 +308,8 @@ class ReminderRules(
     private val db: TvDatabase,
     private val football: FootballData,
     scope: CoroutineScope,
+    /** A guide refresh writes for minutes. */
+    private val quietMs: Long = 2 * 60_000L,
 ) {
     val rules: StateFlow<List<ReminderRule>> = settings.reminderRules.stateIn(scope, SharingStarted.Eagerly, emptyList())
     /** Those there are at this very moment. */
@@ -348,6 +369,10 @@ class ReminderRules(
                 withRule(list, rule.key, current.showings(upcoming, now), now) to rules
             }
         }
+        val single = settings.reminders.first().filter { it.single && it.start > now + it.lead }.groupBy { it.epgKey }
+        if (single.isEmpty()) return
+        val listings = withContext(Dispatchers.IO) { single.mapValues { (key, all) -> db.programmes().window(listOf(key), all.minOf { it.start } - MOVES_MS, all.maxOf { it.start } + MOVES_MS) } }
+        settings.updateReminders { withListings(it, listings, now) }
     }
 
     private suspend fun lookAtFixtures() {
@@ -367,13 +392,8 @@ class ReminderRules(
 
     init {
         scope.launch(Dispatchers.IO) {
-            settings.reminderRules.map { list -> list.any { !it.teams } }.distinctUntilChanged().collectLatest { any ->
-                if (!any) return@collectLatest
-                // A guide refresh writes for minutes: wait for it to go quiet, then look once.
-                listingChanges().debounce(QUIET_MS).conflate().collect {
-                    runCatching { lookAtListings() }.onFailure { Logs.w("Reminders", "Couldn't look for later showings", it) }
-                    delay(LISTINGS_GAP_MS)
-                }
+            combine(settings.reminderRules, settings.reminders) { rules, set -> rules.any { !it.teams } || set.any { it.single } }.distinctUntilChanged().collectLatest { any ->
+                if (any) listingChanges().debounce(quietMs).collect { runCatching { lookAtListings() }.onFailure { Logs.w("Reminders", "Couldn't look for later showings", it) } }
             }
         }
         scope.launch {
@@ -390,10 +410,5 @@ class ReminderRules(
                 }
             }
         }
-    }
-
-    private companion object {
-        const val QUIET_MS = 2 * 60_000L
-        const val LISTINGS_GAP_MS = 5 * 3_600_000L
     }
 }

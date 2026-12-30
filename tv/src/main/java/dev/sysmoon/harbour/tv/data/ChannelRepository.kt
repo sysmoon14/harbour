@@ -748,7 +748,8 @@ class ChannelRepository(
             streamUrl = url,
             position = index,
             number = number,
-            catchupDays = catchupDays ?: 0,
+            // Some playlists have a way of their own of asking for what was on, and it isn't one that Harbour knows.
+            catchupDays = catchupDays?.takeIf { it > 0 && XtreamClient.replays(url) } ?: 0,
         )
     }
 }

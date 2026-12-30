@@ -29,6 +29,15 @@ class FoundTest {
             past("news", on("dave", "The News at Ten", -2), on("bbc1 hd", "The News at Ten", -2), on("bbc1 hd", "The News at Ten", -26), on("dave", "The News at Ten", -4)))
     }
 
+    @Test fun whatWasOnIsAskedOfOneThatStillHasIt() {
+        fun copy(id: String, days: Int) = channel(id).copy(catchupDays = days)
+        val all = listOf(copy("best", 0), copy("a day", 1), copy("three", 3), copy("a week", 7))
+        fun asked(hoursAgo: Int, of: List<ChannelEntity> = all) = keeping(of, now - hoursAgo * hour, now)?.id
+        assertEquals(listOf("a day", "three", "a week"), listOf(asked(2), asked(30), asked(100)))
+        assertEquals("nobody says they have it, so the likeliest", "a week", asked(200))
+        assertEquals(null, asked(2, all.take(1)))
+    }
+
     @Test fun theChannelsPeopleKnowComeFirst() {
         assertEquals(listOf("The News bbc1 hd 0", "News Now dave 0", "News Bulletin mystery 0"), find("news", on("mystery", "News Bulletin", 0), on("dave", "News Now", 0), on("bbc1 hd", "The News", 0)))
         assertEquals("but not before the very thing", listOf("Friends mystery 0", "Fake Friends bbc1 hd 0"), find("friends", on("bbc1 hd", "Fake Friends", 0), on("mystery", "Friends", 0)))
