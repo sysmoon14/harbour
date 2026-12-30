@@ -214,7 +214,7 @@ class Sendspin(private val wire: Wire, private val me: Keys, private val name: S
         const val ROOM = 4_000_000
         val RATES = listOf(48_000, 44_100)
         /** How long before it's heard the first of it should come, and how much there should always be, in ms. */
-        const val LEAD = 250
+        const val LEAD = 500
         const val LEAST = 200
         /** The key for a speaker anyone may play on. It's published, so it proves nothing. */
         val ANYONE = Noise.sha("sendspin-sentinel-psk-v1".toByteArray())

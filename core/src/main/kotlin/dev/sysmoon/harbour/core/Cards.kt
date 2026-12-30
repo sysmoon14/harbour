@@ -12,7 +12,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /** A [COLLECTION] opens into its own titles rather than playing. A [WISH] is something Silo hasn't got. A [MATCH] is football. A [GAME] is on a PC: see [GameCards]. */
-enum class CardKind { TITLE, CHANNEL, APP, LINK, COLLECTION, INPUT, WISH, MATCH, GAME }
+enum class CardKind { TITLE, CHANNEL, APP, LINK, COLLECTION, INPUT, WISH, MATCH, GAME, MUSIC }
 
 /** What a card has in its corner: it could be asked for, it has been, or a reminder is set. */
 enum class Sign { NONE, WANT, ASKED, BELL }
@@ -61,7 +61,7 @@ data class Card(
     val does: String get() = leaves?.hint ?: hint
 
     /** Worth saying above the title: which competition a match is in. Where a card comes from isn't. */
-    val tag: String get() = if (kind == CardKind.MATCH || kind == CardKind.CHANNEL && source != LiveCards.SOURCE) source else ""
+    val tag: String get() = if (kind == CardKind.MATCH || kind == CardKind.MUSIC || kind == CardKind.CHANNEL && source != LiveCards.SOURCE) source else ""
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("k", kind.name).put("t", title).put("s", source).put("m", meta).put("h", hint)
         .put("a", art).put("b", big).put("c", colour).put("p", progress.toDouble()).put("g", target).put("o", position).put("l", logo).put("n", now).put("f", silo?.toJson())

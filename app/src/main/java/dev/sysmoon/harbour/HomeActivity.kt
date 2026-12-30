@@ -1378,7 +1378,7 @@ class HomeActivity : Activity() {
                 CardKind.TITLE -> film(card, checkNotNull(Hub.silo.profile), fresh, file, mix, cue)
                 CardKind.GAME -> play(card)
                 CardKind.INPUT -> startActivity(Inputs.open(card))
-                CardKind.COLLECTION, CardKind.WISH, CardKind.CHANNEL, CardKind.MATCH, CardKind.LINK -> Unit
+                CardKind.COLLECTION, CardKind.WISH, CardKind.CHANNEL, CardKind.MATCH, CardKind.LINK, CardKind.MUSIC -> Unit
                 CardKind.APP -> {
                     Hub.apps.used(card)
                     startActivity(Intent(Intent.ACTION_MAIN).setComponent(ComponentName.unflattenFromString(card.target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
