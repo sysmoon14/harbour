@@ -212,6 +212,8 @@ ${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop=
         try {
             val own = begin()
             until("the guide") { Hub.live.here && own.showing().size == 2 }
+            // The settings outlive a test, so another may have left teams in them.
+            own.fans().clubs.forEach { own.support(it, false) }
             own.ask { follow(listOf("PREMIER_LEAGUE")) }
             assertEquals(listOf("Premier League"), own.fans().cups.map { it.name }); assertTrue(own.fans().clubs.isEmpty())
             val cups = own.fans().cups
