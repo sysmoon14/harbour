@@ -263,10 +263,11 @@ class LayoutsTest {
         a.key(ok); assertTrue(list.open); assertEquals("skin", list.also { l -> repeat(12) { if (l.picked?.id != "skin") a.key(KeyEvent.KEYCODE_DPAD_DOWN) } }.picked?.id)
         leave("the settings") { !list.open }
         for (tab in listOf(Hub.LIVE, Hub.LIBRARY, Hub.APPS, Hub.CARRY_ON)) to(Hub.TABS[tab]) { nav.tab == tab && nav.focus.zone == Zone.RAIL }
-        to("the last thing on a row") { nav.focus.zone == Zone.RAIL && nav.tab == Hub.CARRY_ON && nav.card == Hub.rows(Hub.CARRY_ON)[nav.shelf].cards.lastIndex }
+        to("the last thing on a row") { nav.focus.zone == Zone.RAIL && nav.tab == Hub.CARRY_ON && nav.card == Hub.shelves[Hub.CARRY_ON][nav.shelf].cards.lastIndex }
         to("the first thing there is") { nav.focus.zone == Zone.RAIL && nav.tab == Hub.CARRY_ON && nav.shelf == 0 && nav.card == 0 }
         a.key(KeyEvent.KEYCODE_MENU); assertTrue(list.open); leave("the settings") { !list.open }
-        to("the room") { nav.focus.zone == Zone.ROOM }
+        // On the board the room is a tile among others, so it's opened and not come across.
+        if (skin === Skin.TODAY) { to("the room's tile") { nav.focus.zone == Zone.DEN }; a.key(ok) } else to("the room") { nav.focus.zone == Zone.ROOM }
         assertTrue(dock.up); leave("the room") { !dock.up }
         to("who's watching") { on(Zone.TOP, TopBar.WHO) }
         to("search") { on(Zone.TOP, TopBar.FIND) }

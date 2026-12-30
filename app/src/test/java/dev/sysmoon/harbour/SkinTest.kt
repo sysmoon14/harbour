@@ -48,6 +48,8 @@ class SkinTest {
     @Before fun later() {
         Later.start(looper)
         Hub.askWho = false
+        // Whatever time the tests are run.
+        Skin.dark = { false }
         Hub.prefs.edit().putString("bg.mode", "PLAIN").commit()
         Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
         Hub.house.heard(emptyList<Chip>(), emptySet())
@@ -55,7 +57,7 @@ class SkinTest {
     }
 
     /** The next test, in this class or any other, starts in the first one. */
-    @After fun undressed() { Hub.prefs.edit().remove(Skin.KEY).commit(); Kit.dress(false) }
+    @After fun undressed() { Skin.dark = { false }; Hub.prefs.edit().remove(Skin.KEY).commit(); Kit.dress(false) }
 
     private fun <T : View> find(v: View, type: Class<T>): T = seek(v, type)!!
     private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }

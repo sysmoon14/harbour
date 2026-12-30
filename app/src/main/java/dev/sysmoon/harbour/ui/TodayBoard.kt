@@ -379,13 +379,15 @@ class TodayBoard(context: Context, pictures: Pictures) : Board(context, pictures
     }
 
     private fun control(c: Canvas, chip: Chip, x: Float, y: Float, w: Float, h: Float) {
-        val on = chip.lit
+        // The same as when they're opened: heating that's on is warm and not lit, and something open isn't on.
+        val hot = chip.lit && Fitting.warm(chip)
+        val on = chip.lit && !hot && !chip.entity.startsWith("cover.")
         fill(c, x, y, x + w, y + h, 26f, if (on) LIT else well)
-        val words = if (on) OVER else ink
+        val words = if (on) OVER else if (hot) Fitting.glowing else ink
         icon(c, chip.icon, x + 24f, y + h / 2f - 22f, 44f, words, 1.7f)
         val value = chip.big.ifEmpty { chip.value.substringAfter(", ") }
         write(c, Kit.cut(value, head, w - 104f), x + 86f, y + h / 2f + 1f, head, words)
-        write(c, Kit.cut(chip.label, small, w - 104f), x + 86f, y + h / 2f + 34f, small, if (on) part(OVER, .8f) else dim)
+        write(c, Kit.cut(chip.label, small, w - 104f), x + 86f, y + h / 2f + 34f, small, if (on) part(OVER, .8f) else if (hot) words else dim)
     }
 
     private fun tab(d: Desk, i: Int): FloatArray {

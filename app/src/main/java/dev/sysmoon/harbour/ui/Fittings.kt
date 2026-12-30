@@ -62,7 +62,6 @@ internal abstract class Fitting(protected val view: View) {
     /** What it says large, and how far up it is: a light that can't be dimmed is all or nothing. */
     protected fun much(chip: Chip) = chip.big.ifEmpty { chip.value.substringAfter(", ") }
     protected fun level(chip: Chip): Float = chip.dial?.takeIf { chip.lit || chip.big.isNotEmpty() }?.let { ((it.now - it.min) / (it.max - it.min)).toFloat().coerceIn(.02f, 1f) } ?: if (chip.lit) 1f else 0f
-    protected fun warm(chip: Chip) = chip.entity.startsWith("climate.") || chip.entity.startsWith("water_heater.")
 
     private class Look(val of: Bitmap) { val pane = Pane(of); var taken = "" }
     private val looks = HashMap<String, Look>()
@@ -88,6 +87,10 @@ internal abstract class Fitting(protected val view: View) {
 
     companion object {
         fun of(plan: Plan, view: View): Fitting? = when (plan) { Plan.HARBOUR -> null; Plan.FOCUS -> Sliders(view); Plan.GALLERY -> Drawer(view); Plan.TODAY -> Tiles(view) }
+        /** It gives off heat, rather than light. */
+        fun warm(chip: Chip) = chip.entity.startsWith("climate.") || chip.entity.startsWith("water_heater.")
+        /** What says that it's doing so on a tile, whatever colour the tile is. */
+        val glowing get() = if (Kit.skin.light) 0xFFB2420C.toInt() else 0xFFFF9E5C.toInt()
     }
 }
 
@@ -335,7 +338,7 @@ internal class Tiles(view: View) : Fitting(view) {
         // Something open isn't on, and says so for itself.
         val yellow = chip.lit && !hot && !chip.entity.startsWith("cover.")
         fill(c, x, y, x + w, y + h, ROUND, if (yellow) LIT else Kit.skin.tile)
-        val words = if (yellow) OVER else if (hot) (if (Kit.skin.light) 0xFFB2420C.toInt() else 0xFFFF9E5C.toInt()) else ink
+        val words = if (yellow) OVER else if (hot) glowing else ink
         val soft = if (yellow) part(OVER, .8f) else if (hot) words else dim
         val low = y + h - 40f - if (chip.dial != null && h >= 200f) 44f else 0f
         val said = much(chip)
