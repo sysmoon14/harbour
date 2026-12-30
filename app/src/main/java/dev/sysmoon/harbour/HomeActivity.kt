@@ -210,6 +210,7 @@ class HomeActivity : Activity() {
         tune = MusicCard(this)
         song = NowPage(this)
         song.covering = { cover(singing = it) }
+        song.bared = { gaze() }
         record = RecordPage(this, object : RecordPage.Home {
             override fun play(w: MusicLink.Wish) = put(w)
             override fun choose(t: Tune) = whose(t)
@@ -266,6 +267,7 @@ class HomeActivity : Activity() {
         root.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         backdrop.onShade = scrim::to
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
+        director.missed = { if (song.open || record.open) scene() }
         viewer = Viewer(screen, director, backdrop, on)
         viewer.covering = { cover(guiding = it) }
         director.clear = { !browse.open && !stacks.open && !details.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up && !viewer.football && !musing }
@@ -295,6 +297,7 @@ class HomeActivity : Activity() {
         takeData(now = true)
         returning = false
         tick.run()
+        gaze()
         // After the first frame: the screen comes first, the freshening second.
         window.decorView.post { Hub.refresh() }
     }
@@ -368,6 +371,7 @@ class HomeActivity : Activity() {
         Hub.main.removeCallbacks(drift)
         Hub.main.removeCallbacks(rehearse)
         Hub.main.removeCallbacks(lateData)
+        gaze(false)
         Hub.main.postDelayed(unseen, UNSEEN_MS)
         super.onStop()
     }
@@ -1630,11 +1634,29 @@ class HomeActivity : Activity() {
     /** Behind a song, or a record, is whoever it's by. The next one's is fetched while this one plays. */
     private fun scene() {
         val again = { if (song.open || record.open) scene() }
-        fun of(at: String) = if (at.isEmpty()) SONG else SONG.copy(id = "song $at", behind = at)
+        val lost = ::lost
         val s = song.now?.takeIf { song.open }
         // Whatever is up stays there until this one is known.
-        val at = (if (s != null) Hub.music.behind(s.song, again) else record.tune?.let { Hub.music.behind(it, again) }) ?: return
-        director.about(of(at), listOfNotNull(s?.let { Hub.music.coming(it).getOrNull(1) }?.let { Hub.music.behind(it, again) }?.takeIf { it.isNotEmpty() }?.let(::of)))
+        val at = (if (s != null) Hub.music.behind(s.song, lost, again) else record.tune?.let { Hub.music.behind(it, lost, again) }) ?: return
+        val soon = if (s == null) emptyList() else listOfNotNull(Hub.music.coming(s).getOrNull(1), s.song).mapNotNull { Hub.music.soon(it, lost, again) }
+        director.about(sung(at), soon.filter { it.isNotEmpty() && it != at }.distinct().map(::sung))
+        if (s != null && at != gazed) { gazed = at; gaze() }
+    }
+    private fun sung(at: String) = if (at.isEmpty()) SONG else SONG.copy(id = "song $at", behind = at)
+    private fun lost(at: String) = at.isNotEmpty() && director.lost(sung(at))
+
+    /** The last picture there was behind a song. */
+    private var gazed = ""
+    /** With a song's picture there to be looked at it moves a little, and before long there's another. */
+    private fun gaze(on: Boolean = song.bare) {
+        director.gazing = on
+        Hub.main.removeCallbacks(another)
+        if (on) Hub.main.postDelayed(another, ANOTHER_MS)
+    }
+    private val another = Runnable {
+        // The next song has one of its own, so there's none for the last few seconds.
+        song.now?.takeIf { !chooser.open && (it.song.seconds == 0 || it.song.seconds - it.place() > ENDING) }?.let { if (Hub.music.turn(it.song, ::lost)) scene() }
+        gaze()
     }
 
     /** The song that's on, with the screen to itself. */
@@ -2163,6 +2185,9 @@ class HomeActivity : Activity() {
         /** As many as fit without the list touching the top of the screen. */
         const val MOST_LATER = 7
         private val SONG = Card("song", CardKind.MUSIC, "", "")
+        /** How long a picture is behind a song before there's another, and how near the end of it is too near, in seconds. */
+        private const val ANOTHER_MS = 20_000L
+        private const val ENDING = 8
         private const val FROM = "from:"
         /** Whatever was on last. */
         const val LAST = "live:last"

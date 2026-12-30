@@ -399,7 +399,8 @@ What you choose plays from the account of whoever's row it's in. To play it from
 * What's playing sits in the top corner while you do other things. Go up to it: OK opens it, and Back stops it. Home opens it too, from the menus.
 * With it open, OK pauses, and left and right change song. Press a few times to go past several: only the one you stop at is played. Hold OK to go to its album or artist.
 * Up shows what's next. OK on a song jumps to it, and holding OK has moving it, playing it next and taking it out. Above the songs are shuffle, repeat and clear.
-* The artist is behind the song, in a picture from Music Assistant. It looks for them the first time an artist in your library is played, so one may take a few minutes to turn up. It gets them from fanart.tv and TheAudioDB, which are on unless you've turned them off there. Without one, the colours of the album's cover are used. Turning off **Matching backgrounds** turns these off too.
+* The artist is behind the song, in a picture from Music Assistant. When there's more than one of them it changes every 20 seconds, and each song starts with a different one, up to eight for each artist. They move slowly while the song plays, and stay still while you're looking at what's next.
+* Music Assistant looks for the pictures the first time an artist in your library is played, so they may take a few minutes to turn up. It gets them from fanart.tv and TheAudioDB, which are on unless you've turned them off there. Without any, the colours of the album's cover are used. Turning off **Matching backgrounds** turns these off too.
 * The buttons for playing and skipping on the remote work anywhere in the menus, and over the screensaver.
 * The screensaver has the song in its corner, and the TV stays on while the music does.
 * Search finds music too. Say "play" and a name to start it straight away, or "play Slow Weather in the kitchen" to start it there.

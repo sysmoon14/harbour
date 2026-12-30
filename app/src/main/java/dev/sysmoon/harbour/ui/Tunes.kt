@@ -177,7 +177,12 @@ class NowPage(context: Context) : Layer(context) {
     var covering: (Boolean) -> Unit = {}
     /** The speakers are open over the end of it, and have buttons of their own to tell of. */
     var beside = false
-        set(v) { field = v; invalidate() }
+        set(v) { field = v; invalidate(); tell() }
+    /** A song is playing with nothing over its picture but its name, so the picture is there to be looked at. */
+    var bare = false
+        private set
+    var bared: () -> Unit = {}
+    private fun tell() { val b = open && !listing && !beside && now?.on == true; if (b != bare) { bare = b; bared() } }
     var clock = ""
         set(v) { if (field != v) { field = v; invalidate() } }
 
@@ -224,12 +229,14 @@ class NowPage(context: Context) : Layer(context) {
         animate().alpha(1f).setDuration(160)
         covering(true)
         invalidate()
+        tell()
     }
 
     fun close() {
         if (!open) return
         open = false
         covering(false)
+        tell()
         animate().cancel()
         animate().alpha(0f).setDuration(140).withEndAction { if (!open) visibility = View.INVISIBLE }
     }
@@ -240,6 +247,7 @@ class NowPage(context: Context) : Layer(context) {
         now = s
         look()
         invalidate()
+        tell()
     }
 
     /** What's coming, as it is now. The highlight stays with its song, wherever that has got to. */
@@ -335,7 +343,7 @@ class NowPage(context: Context) : Layer(context) {
         return true
     }
 
-    private fun list(on: Boolean) { listing = on; at = 0; button = 0; sure = false; moving = null; scroll.snap(0f); if (on) look(); turn.to(if (on) 1f else 0f); invalidate() }
+    private fun list(on: Boolean) { listing = on; at = 0; button = 0; sure = false; moving = null; scroll.snap(0f); if (on) look(); turn.to(if (on) 1f else 0f); invalidate(); tell() }
 
     private fun top(i: Int) = (i - 5).coerceIn(0, maxOf(0, songs.size - ROWS)) * STEP
 

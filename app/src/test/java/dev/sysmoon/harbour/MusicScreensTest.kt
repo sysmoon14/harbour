@@ -84,10 +84,11 @@ class MusicScreensTest {
     }
 
     /** Somebody on a stage, near enough, at the size of a TV. */
-    private fun scene(other: Boolean): ByteArray {
+    private fun scene(n: Int): ByteArray {
+        val other = n == 1
         val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
         Canvas(b).apply {
-            drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 1920f, 1080f, if (other) 0xFF6A3B1E.toInt() else 0xFF20405E.toInt(), if (other) 0xFF1D0F12.toInt() else 0xFF3A1838.toInt(), Shader.TileMode.CLAMP) })
+            drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 1920f, 1080f, if (other) 0xFF6A3B1E.toInt() else if (n == 0) 0xFF20405E.toInt() else Color.HSVToColor(floatArrayOf(n * 95f % 360, .7f, .45f)), if (other) 0xFF1D0F12.toInt() else 0xFF3A1838.toInt(), Shader.TileMode.CLAMP) })
             for (i in 0 until 5) drawPath(android.graphics.Path().apply { moveTo(260f + i * 350f, 0f); lineTo(60f + i * 380f, 1080f); lineTo(420f + i * 380f, 1080f); close() }, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.HSVToColor(60, floatArrayOf(190f + i * 28f, .5f, 1f)) })
             for (i in 0 until 4) { val x = 420f + i * 360f; val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF07090F.toInt() }; drawCircle(x, 470f, 62f, p); drawRoundRect(x - 95f, 540f, x + 95f, 1080f, 70f, 70f, p) }
         }
@@ -99,7 +100,7 @@ class MusicScreensTest {
         Later.start(looper)
         dev.sysmoon.harbour.ui.Glass.behind(null)
         val art = (0..12).map { paint(it) }
-        val wide = listOf(false, true).map { b -> lazy { scene(b) } }
+        val wide = (0..4).map { b -> lazy { scene(b) } }
         ma = PretendMusic { if (it >= 20) wide[it - 20].value else art[it] }
         File(Hub.app.cacheDir, "behind").deleteRecursively()
         web = StandIn { x ->
@@ -569,6 +570,30 @@ class MusicScreensTest {
         key(back); assertFalse(the<NowPage>().open); wait(600)
         // A record's page has whoever made it too.
         key(down, down); key(ok); assertEquals("Slow Weather", the<RecordPage>().tune!!.title); until("them again") { behind()?.endsWith("/imageproxy/20?size=0&fmt=jpg") == true }; wait(600); shot("music-behind-record")
+    }
+
+    @Test fun `there's another picture of them before long, as long as there's one to be looked at`() {
+        fun behind() = of<Any>(a, "director").let { d -> d.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(d) as String? }?.substringAfterLast("/imageproxy/")?.substringBefore('?')?.toInt()
+        fun pass(s: Int) { looper.idleFor(Duration.ofSeconds(s.toLong())); wait(400) }
+        fun moved(): Boolean { val still = of<Any>(the<Backdrop>(), "still"); return of<Long>(still, "held") == 0L }
+        ma.scenic = true; ma.scenes = listOf(20, 22, 23, 24); ma.broken = setOf(23)
+        home(); key(play); begun(); assertFalse(moved()); key(ok); until("them") { behind() != null }; assertTrue(moved())
+        val first = behind()!!; assertTrue("$first", first in listOf(20, 22, 24)); pass(8); assertEquals("not yet", first, behind()); shot("music-turn-one")
+        val seen = mutableListOf(first); repeat(5) { val was = behind(); pass(20); until("another") { behind() != was }; seen += behind()!! }; shot("music-turn-another")
+        assertEquals("each in its turn, and never the one that can't be had", setOf(20, 22, 24), seen.take(3).toSet()); assertEquals(seen.take(3), seen.drop(3))
+        // Still while there's something to read over it, or nothing playing.
+        key(up); assertFalse(moved()); var was = behind(); pass(45); assertEquals(was, behind()); key(back)
+        assertTrue(moved()); key(ok); assertFalse(moved()); pass(45); assertEquals(was, behind()); key(ok); until("on") { moved() }; assertEquals(was, behind())
+        // The next song by them starts with another.
+        until("known") { music.coming(music.here()!!).size > 2 }; pass(5); was = behind(); key(right); until("the next song's") { behind() != was }
+        key(back); assertFalse(the<NowPage>().open); assertFalse(moved()); was = behind(); pass(45)
+    }
+
+    @Test fun `with only one picture of them it stays, and still moves`() {
+        fun behind() = of<Any>(a, "director").let { d -> d.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(d) as String? }
+        ma.scenic = true; home(); key(play); begun(); key(ok); until("them") { behind()?.endsWith("/imageproxy/20?size=0&fmt=jpg") == true }; val was = behind()
+        repeat(3) { looper.idleFor(Duration.ofSeconds(20)); wait(200); assertEquals(was, behind()) }
+        val still = of<Any>(the<Backdrop>(), "still"); assertTrue(of<dev.sysmoon.harbour.core.Drift?>(still, "drift")!!.moving(android.os.SystemClock.uptimeMillis())); assertEquals(0L, of<Long>(still, "held"))
     }
 
     // Two people on one profile.

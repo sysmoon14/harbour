@@ -1,5 +1,12 @@
 # Changes
 
+## 0.26.0: The pictures behind the music change
+
+- The picture of the artist changes every 20 seconds while a song plays, when Music Assistant has more than one of them. Each song starts with a different one.
+- The pictures move slowly, so there's something to look at even when there's only one. They stay still when the music is paused, and while you're looking at what's next or the speakers. If you've turned animations off on the TV, they don't move.
+- If a picture can't be fetched, the next one is used. Before, a landscape took its place.
+- **Play from** says **Playing here** beside an account that's playing on this TV. Before, it said **Not in use**.
+
 ## 0.25.1: Small fixes to music, from trying it on a TV
 
 - Choosing a song from a playlist plays the rest of it in order. If you'd used Shuffle before, it stayed shuffled.

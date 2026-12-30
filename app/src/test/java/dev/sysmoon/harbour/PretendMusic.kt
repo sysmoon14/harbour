@@ -43,6 +43,9 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
     private fun load(p: Player, at: Int) { if (loads == 0L) { p.at = at; go(p, 0.0) } else loader.execute { Thread.sleep(loads); synchronized(this) { p.at = at; go(p, 0.0) } } }
     /** There are pictures of whoever made it that would fill a screen. */
     @Volatile var scenic = false
+    /** Which of them there are, and which can't be fetched. */
+    @Volatile var scenes = listOf(20)
+    @Volatile var broken = emptySet<Int>()
     /** Who asked for it to play, each time. */
     val starters = CopyOnWriteArrayList<String>()
 
@@ -51,7 +54,7 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
             x.path == "/auth/login" -> JSONObject(x.body).getJSONObject("credentials").let { c -> if (c.getString("password") == "right") Answer(200, """{"success":true,"token":"t-${c.getString("username")}","user":{}}""") else Answer(401, "{}") }
             x.path == "/auth/me" -> x.headers["authorization"].orEmpty().removePrefix("Bearer t-").let { n -> if (n.isEmpty() || "Bearer" in n) Answer(401) else Answer(200, """{"user_id":"u-$n","username":"$n","display_name":null}""") }
             x.path == "/info" -> Answer(200, """{"server_id":"x","server_version":"2.11.0","schema_version":30}""")
-            x.path.startsWith("/imageproxy/") -> Answer(200, file = paint(x.path.substringAfterLast('/').toInt()))
+            x.path.startsWith("/imageproxy/") -> x.path.substringAfterLast('/').toInt().let { if (it in broken) Answer(404) else Answer(200, file = paint(it)) }
             x.path == "/ws" -> Answer(101, talk = ::talk)
             // The same questions one at a time, from anybody, without a line of their own.
             x.path == "/api" -> {
@@ -104,7 +107,7 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
             "providers" -> return JSONArray().put(JSONObject().put("domain", "builtin").put("instance_id", "builtin").put("name", "Music Assistant")).also { l -> for (n in if (shared) listOf("ben", "alex") else listOf(who)) l.put(JSONObject().put("domain", "spotify").put("instance_id", "spotify--$n").put("name", "Spotify [$n]")) }
             "config/providers" -> return JSONArray(listOf("ben", "ana", "alex").map { n -> JSONObject().put("domain", "spotify").put("instance_id", "spotify--$n").put("name", JSONObject.NULL).put("access", if (owned) JSONObject().put("owner", "u-$n") else JSONObject().put("owner", JSONObject.NULL)) })
             "music/item_by_uri" -> return lots.firstOrNull { it.uri == a.getString("uri") }?.let { record(it).put("year", 2021) }
-            "music/artists/get" -> return record(lots.first { it.kind == "artist" }).put("metadata", JSONObject().put("images", JSONArray((listOf("thumb" to 6) + if (scenic) listOf("landscape" to 21, "fanart" to 20) else emptyList()).map { (k, n) -> JSONObject().put("type", k).put("path", "x").put("proxy_id", "$n") })))
+            "music/artists/get" -> return record(lots.first { it.kind == "artist" }).put("metadata", JSONObject().put("images", JSONArray((listOf("thumb" to 6) + if (scenic) listOf("landscape" to 21) + scenes.map { "fanart" to it } else emptyList()).map { (k, n) -> JSONObject().put("type", k).put("path", "x").put("proxy_id", "$n") })))
             "music/albums/album_tracks", "music/playlists/playlist_tracks" -> if ("playlist" in what && !sees(who, a.getInt("item_id"))) throw Hidden() else return JSONArray(lots.first { it.id == a.getInt("item_id") }.songs.let { s -> if ("playlist" in what) (if (long) List(250) { i -> s[i % s.size] } else s).drop(a.optInt("offset")).take(a.optInt("limit", 500)) else s }.map { track(songs.indexOf(it), it) })
             "music/artists/top_tracks" -> return JSONArray(songs.take(5).mapIndexed { i, s -> track(i, s) })
             "music/artists/artist_albums" -> return list(lots.filter { it.kind == "album" }).also { l -> for (i in 0 until l.length()) l.getJSONObject(i).put("year", 2024 - i) }
