@@ -340,6 +340,7 @@ If Silo has live TV, Harbour can take its channels from there instead of from yo
 * Football still looks through everything. Turn on **Football** in the container, and the channels it finds for a match are found here too. They're not in the guide.
 * What a programme is about isn't fetched until you stop on it.
 * The provider's stream is sent on as it comes if this TV can play it. Otherwise Silo makes one that it can.
+* Silo tries a channel for half a minute before it says it can't get it, so one that's off the air takes that long to say so. Harbour says it's still waiting.
 * Recordings are only there without Silo, so there's no starting from the beginning and no winding back past what's in hand.
 * It's for this TV alone: it isn't in a backup, and a TV that follows this one chooses for itself. Your playlists are kept, so turning it off goes back to your provider in about a minute.
 * The TV asks as somebody in Silo who isn't a child and has no PIN. If everyone has a PIN, somebody has to enter theirs after the TV restarts before the lists are read again.
