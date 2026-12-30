@@ -111,9 +111,9 @@ class Source(val title: String, val wing: Wing?, val fields: Map<String, String>
             // How long a show is, Silo mostly doesn't know.
             if (wing == Wing.SHOWS) SORTED - Order.SHORT else SORTED, wing != Wing.COLLECTIONS && wing != Wing.LISTS)
 
-        /** Its card says which it is: see [SiloCards]. */
+        /** Its card says which it is: see [SiloCards]. What somebody is in has no order of its own, so it's the newest first: see [Cast.found]. */
         fun inside(card: Card) = Source(card.title, null, card.target.split('&').associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8") } + ("type" to "video"),
-            listOf(Order.OWN) + SORTED, (card.meta.substringBefore(' ').replace(",", "").toIntOrNull() ?: Int.MAX_VALUE) > FEW, card.id)
+            if (card.target.startsWith("source=" + Cast.PERSON)) listOf(Order.NEWEST) + (SORTED - Order.NEWEST) else listOf(Order.OWN) + SORTED, (card.meta.substringBefore(' ').replace(",", "").toIntOrNull() ?: Int.MAX_VALUE) > FEW, card.id)
 
         /** All of one of their own lists. Silo doesn't know how to sort by what they gave things, so that's done here: see [Lists.RATED]. */
         fun list(l: Lists) = if (l == Lists.RATED) Source(l.title, null, mapOf("source" to l.source), listOf(Order.OWN, Order.RATED), true, l.source, listOf(Sieve.SORT))
@@ -306,6 +306,9 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
     /** There is something to be done about it's being empty. */
     val wipes get() = empty && (failed || sift.on)
     private var kept = -1
+    /** Which of their own lists the highlight is in, or null. */
+    val among: Lists? get() = if (spot.part != Part.CARD) null else if (source.wing == Wing.LISTS) names.getOrNull(racks.group(spot.at))?.let { n -> Lists.entries.firstOrNull { it.title == n } } else if (source.list) Lists.of(source.id) else null
+
     /** Asks again for what's here, as it may have changed, and stays where it is. */
     fun again() { if (total >= 0 && !failed) { kept = if (spot.part == Part.CARD) spot.at else -1; load() } }
 
@@ -603,7 +606,7 @@ object SiloLibrary {
     private fun JSONArray.words() = List(length()) { optString(it) }.filter { it.isNotBlank() }
 
     /** One for every title there was, so that the rest are still in their places if one can't be shown. */
-    fun titles(o: JSONObject, base: String): Titles = Titles((o.optJSONArray("items") ?: JSONArray()).objects().map { SiloCards.titles(JSONArray().put(it), base).firstOrNull()?.copy(tall = SiloCards.address(base, it.optString("poster_url"))) }, o.optInt("total", -1))
+    fun titles(o: JSONObject, base: String, veils: Boolean = false): Titles = Titles((o.optJSONArray("items") ?: JSONArray()).objects().map { SiloCards.titles(JSONArray().put(it), base, veils).firstOrNull()?.copy(tall = SiloCards.address(base, SiloCards.picture(it, "poster_url", veils))) }, o.optInt("total", -1))
     fun letters(o: JSONObject): List<Letter> = (o.optJSONArray("letters") ?: JSONArray()).objects().map { Letter(it.getString("letter"), it.getInt("position")) }.sortedBy { it.at }
 
     fun choices(o: JSONObject, oldest: JSONObject): Choices = Choices((o.optJSONArray("genres") ?: JSONArray()).words().distinct().sortedBy { it.lowercase() },
@@ -623,7 +626,7 @@ object SiloLibrary {
     }
 
     /** The ones asked for by [ids], each in its place, with a gap for any that's gone. */
-    fun batch(o: JSONObject, ids: List<String>, base: String): List<Card?> = titles(o, base).cards.filterNotNull().associateBy { it.silo?.id }.let { all -> ids.map { all[it] } }
+    fun batch(o: JSONObject, ids: List<String>, base: String, veils: Boolean = false): List<Card?> = titles(o, base, veils).cards.filterNotNull().associateBy { it.silo?.id }.let { all -> ids.map { all[it] } }
 
     /**
      * Every collection there is, once each, in the groups Silo has them in. Someone's own come first. Those in no group are

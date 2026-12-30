@@ -151,5 +151,8 @@ object Finding {
     /** Whether something found for a shorter search still belongs in this one. */
     fun still(title: String, text: String) = plain(text) in plain(title)
 
+    /** Whether it's called that, or has a word in its name that starts that way. Silo finds a film by who's in it as well. */
+    fun named(title: String, text: String) = " " + plain(text) in " " + plain(title)
+
     private fun plain(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).filter { it.isLetterOrDigit() || it == ' ' }.trim().replace(Regex(" +"), " ")
 }

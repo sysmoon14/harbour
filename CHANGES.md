@@ -1,5 +1,28 @@
 # Changes
 
+## 0.24.0: Your own way of watching
+
+**Silo's settings**
+
+Harbour now goes by what each person has chosen in Silo's own apps, so there's nothing to set here:
+
+- How far left and right skip.
+- Whether the next episode is offered, whether it plays by itself, and how long before the end.
+- Hiding the pictures of episodes you haven't started, and what they're about.
+- The age a film or show is suggested for, on its page.
+
+If you'd already turned off playing the next episode in Silo, Harbour now does as you asked.
+
+**Search**
+
+- **People**: type a name, and OK on somebody shows their films and shows. It isn't on a child's screen.
+- What's really called that comes first, then people, then everything else Silo found.
+
+**Films & shows**
+
+- **Remove from Watched**, when you hold OK on a title or behind the three dots on its page, has Silo forget you've watched it. It can't be undone, so it asks first.
+- A collection with no picture had its name on it twice. It doesn't any more.
+
 ## 0.23.0: Send a film from your phone
 
 - Silo's phone app now lists this TV when you choose where to play something, even with nothing on. Before, you had to start it on the phone and move it.

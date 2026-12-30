@@ -719,7 +719,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         val titled = card.kind == CardKind.TITLE || card.kind == CardKind.COLLECTION || wish
         if (titled && (!look.named || said)) c.drawRoundRect(look.shape.box, R, R, look.shape.shade)
         // How long it has left goes where the big name would be. Its name is along the bottom as well.
-        if (look.bitmap == null && !wish && card.leaves == null) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
+        if (look.bitmap == null && !wish && card.leaves == null && card.kind != CardKind.COLLECTION) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
         if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", w - 64f, h - STRIP - 50f, 42f, faint)
         else if (card.kind == CardKind.COLLECTION && !look.named) look.big.asReversed().forEachIndexed { n, s -> c.drawText(s, 20f, h - 22f - n * 38f, big) }
         if (card.now.isNotEmpty() || card.progress >= 0f) {

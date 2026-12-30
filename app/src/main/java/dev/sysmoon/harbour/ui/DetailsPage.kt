@@ -21,6 +21,7 @@ import dev.sysmoon.harbour.core.Episode
 import dev.sysmoon.harbour.core.Extra
 import dev.sysmoon.harbour.core.Series
 import dev.sysmoon.harbour.core.railStart
+import dev.sysmoon.harbour.core.Tastes
 import dev.sysmoon.harbour.play.Still
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -71,6 +72,8 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         var season: Series? = null
         /** Null while they're on their way. */
         var episodes: List<Episode>? = null
+        /** How whoever is looking likes them shown. */
+        var tastes = Tastes()
         /** Those after them that aren't here yet, and which asking that was for. */
         var coming = emptyList<Episode>()
         var awaited = ""
@@ -636,7 +639,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
                 else b.row(c, under) { i, lift -> episode(c, b, s, s.parts.getOrNull(i), i, lift) }
                 s.parts.getOrNull(b.at)?.let { e ->
                     c.drawText(e.came, 96f, y + 412f, came)
-                    read(e).forEachIndexed { i, it -> c.drawText(it, 96f, y + (if (e.came.isEmpty()) 412f else 460f) + i * 42f, words) }
+                    read(e.id, e.about(s.tastes)).forEachIndexed { i, it -> c.drawText(it, 96f, y + (if (e.came.isEmpty()) 412f else 460f) + i * 42f, words) }
                 }
             }
             Kind.PEOPLE -> b.row(c, under) { i, lift -> person(c, b, s.people.getOrNull(i), i, lift) }
@@ -669,7 +672,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         val k = b.kind
         val here = e?.here != false
         val layer = if (here) 0 else c.saveLayer(-4f, -4f, k.w + 4f, k.h + 4f, grey)
-        b.still(c, i, e?.still?.ifEmpty { s.card.art }.orEmpty(), R)
+        b.still(c, i, e?.picture(s.tastes)?.ifEmpty { s.card.art }.orEmpty(), R)
         if (e == null) return
         // It's there to be seen that it's coming, and no more than that.
         if (!here) {
@@ -690,7 +693,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     private var reading = ""
     private var read = emptyList<String>()
     /** What the highlighted episode is about, set out once. */
-    private fun read(e: Episode): List<String> { if (reading != e.id + e.overview.length) { reading = e.id + e.overview.length; read = Kit.wrap(e.overview, words, 1180f, 4) }; return read }
+    private fun read(id: String, said: String): List<String> { if (reading != id + said.length) { reading = id + said.length; read = Kit.wrap(said, words, 1180f, 4) }; return read }
 
     private fun person(c: Canvas, b: Band, p: Actor?, i: Int, lift: Float) {
         val there = b.still(c, i, p?.picture.orEmpty(), FACE)

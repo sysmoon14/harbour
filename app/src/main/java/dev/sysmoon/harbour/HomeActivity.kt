@@ -40,6 +40,7 @@ import dev.sysmoon.harbour.core.Face
 import dev.sysmoon.harbour.core.Leaver
 import dev.sysmoon.harbour.core.Leaving
 import dev.sysmoon.harbour.core.Library
+import dev.sysmoon.harbour.core.Lists
 import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.MatchCards
 import dev.sysmoon.harbour.core.Finding
@@ -530,7 +531,7 @@ class HomeActivity : Activity() {
                     if (browse.kind != Browse.Kind.COLLECTION && !browse.typing) browse.letters()
                     else { browse.close(); if (browse.kind == Browse.Kind.ICONS) facing?.let(::chooseFace) }
                 }
-                else if (stacks.open) { if (!stacks.back()) stacks.close() }
+                else if (stacks.open) { if (!stacks.back()) { if (stacks.led) regain() else stacks.close() } }
                 else if (moving) settle()
                 else if (nav.focus.zone == Zone.CORNER || viewer.offered) { swallowed = e.keyCode; viewer.stop() }
                 else if (dock.up) { if (!dock.back()) lower() }
@@ -802,8 +803,9 @@ class HomeActivity : Activity() {
         val speech = ears.can || Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(packageManager) != null
         asked++
         missing = emptyList()
-        aired = emptyList(); earlier = emptyList(); stations = emptyList()
-        browse.start = Hub.gone.let { Browse.start(live = Hub.LIVE !in it, games = Hub.GAMES !in it, apps = Hub.APPS !in it) }
+        aired = emptyList(); earlier = emptyList(); stations = emptyList(); people = emptyList()
+        stacks.led = false
+        browse.start = Hub.gone.let { Browse.start(live = Hub.LIVE !in it, games = Hub.GAMES !in it, apps = Hub.APPS !in it, people = peopled) }
         browse.search(speech)
         showWay()
         Hub.wishes.refresh(now = true, ::showWay)
@@ -822,7 +824,7 @@ class HomeActivity : Activity() {
         asked++
         Hub.main.removeCallbacks(seek)
         Hub.main.removeCallbacks(further)
-        if (text.isBlank() && browse.kind == Browse.Kind.SEARCH) { missing = emptyList(); aired = emptyList(); earlier = emptyList(); stations = emptyList(); browse.show(emptyList(), ""); browse.type(text); showWay() } else Hub.main.postDelayed(seek, 220)
+        if (text.isBlank() && browse.kind == Browse.Kind.SEARCH) { missing = emptyList(); aired = emptyList(); earlier = emptyList(); stations = emptyList(); people = emptyList(); browse.show(emptyList(), ""); browse.type(text); showWay() } else Hub.main.postDelayed(seek, 220)
     }
 
     private fun seek() {
@@ -851,16 +853,30 @@ class HomeActivity : Activity() {
         aired = aired.filter { Finding.still(it.title, text) }
         earlier = earlier.filter { Finding.still(it.title, text) }
         stations = stations.filter { Finding.still(it.title, text) }
+        // Two letters start half the names there are.
+        val who = peopled && text.length > 2
+        people = if (who) people.filter { Finding.named(it.title, text) } else emptyList()
+        if (who) Hub.silo.people(text) { found ->
+            if (mine != asked || !browse.open) return@people
+            people = found.orEmpty()
+            if (ready) showFound(keep = true)
+        }
         Hub.silo.find(text) { found ->
             if (mine != asked || !browse.open) return@find
             ready = true
             library = here + found.orEmpty()
+            sought = text
             none = if (found == null) "Silo isn't answering" else "Nothing called \u201c$text\u201d"
             showFound(keep = false)
             if (Hub.wishes.on) Hub.main.postDelayed(further, if (text.length < 3) 1_200 else 400)
         }
     }
 
+    /** Whether people can be looked for. A child's collections aren't pages of their own, and what somebody is in would be one. */
+    private val peopled get() = !Hub.silo.young && Hub.silo.can("people")
+    private var people = emptyList<Card>()
+    /** What [library] was found for. */
+    private var sought = ""
     private var library = emptyList<Card>()
     private var missing = emptyList<Wanted>()
     private var aired = emptyList<LiveCards.Found>()
@@ -869,15 +885,19 @@ class HomeActivity : Activity() {
     private var stations = emptyList<Card>()
     private var none = ""
 
-    /** What you have comes first, then what's on TV, then what could be asked for. */
+    /**
+     * What you have comes first, then what's on TV, then what could be asked for. Silo finds a film by who's in it too, so looking
+     * for somebody finds a screenful of those. The person comes before them, and after anything that's really called that.
+     */
     private fun showFound(keep: Boolean) {
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val have = library.mapTo(HashSet()) { it.id }
         val tv = stations.filter { it.id !in have } + aired.filter { it.stop > now }.map { it.card(now, zone) }
         val past = earlier.map { it.card(now, zone) }
-        val n = library.size + tv.size + past.size
-        browse.show(Hub.leaving.mark(library), if (n == 0) none else if (n == 1) "1 result" else "$n results", keep, listOf("On TV" to tv, "Watch again" to past, "Not in your library" to Hub.wishes.cards(missing)))
+        val n = library.size + people.size + tv.size + past.size
+        val (called, rest) = Hub.leaving.mark(library).partition { people.isEmpty() || it.kind != CardKind.TITLE || Finding.named(it.title, sought) }
+        browse.show(called, if (n == 0) none else if (n == 1) "1 result" else "$n results", keep, listOf("People" to people, "Also in your library" to rest, "On TV" to tv, "Watch again" to past, "Not in your library" to Hub.wishes.cards(missing)))
     }
 
     /** OK on something that's to come on TV, or has been: sets a reminder for it, or plays it. False when it's some other card. */
@@ -995,12 +1015,20 @@ class HomeActivity : Activity() {
 
     /** A child's collections open as they always have. Anybody else's are part of the library, with what there is to choose by. */
     private fun lookInside(card: Card) {
-        if (!Hub.silo.young) return stacks.open(Source.inside(card))
+        if (!Hub.silo.young) return if (finding) { stacks.follow(Source.inside(card)); browse.aside() } else stacks.open(Source.inside(card))
         val mine = ++asked
         browse.collection(card.title, "Opening")
         Hub.silo.inside(card) { found ->
             if (mine == asked && browse.open) browse.show(Hub.leaving.mark(found.orEmpty()), if (found == null) "Silo isn't answering" else "Nothing to watch in here")
         }
+    }
+
+    /** Back to the search that led here, just as it was. */
+    private fun regain() {
+        browse.again()
+        stacks.leave()
+        // What Silo hasn't got may have turned up while nobody was there to see it.
+        if (missing.isEmpty() && Hub.wishes.on) Hub.main.post(further)
     }
 
     // Choosing.
@@ -1088,6 +1116,7 @@ class HomeActivity : Activity() {
                 chooser.close()
                 if (' ' in choice.id) details.does(choice.id) else about?.let { act(choice.id, it) }
             }
+            "forget" -> { chooser.close(); if (choice.id == "yes") about?.let { act("forgotten", it.copy(position = 0.0, progress = -1f)) } }
             Details.PART -> { chooser.close(); details.does(choice.id) }
             Details.SEASONS -> { chooser.close(); details.turn(choice.id) }
             "later" -> if (choice.id == "more") tuned?.let(viewer::about) else tune(choice.id)
@@ -1181,6 +1210,7 @@ class HomeActivity : Activity() {
         override fun game(what: String, card: Card) { if (what == "close") closeGame(card) else games() }
         override fun changed(card: Card) { Hub.leaving.mark(listOf(card)).first().let { browse.swap(it); stacks.swap(it) }; stacks.listed(); Hub.leaving.marked(card) }
         override fun keep(card: Card) = this@HomeActivity.keep(card)
+        override fun forget(card: Card) = this@HomeActivity.forget(card)
 
         override fun seldom(card: Card?, whole: Card) = dots(card, whole).isNotEmpty()
 
@@ -1232,10 +1262,20 @@ class HomeActivity : Activity() {
             if (!child && (f.type == "movie" || f.type == "series")) Choice("love", if (f.loved) "Remove from your favourites" else "Add to your favourites") else null,
             if (!child && (f.type == "movie" || f.type == "series") && Hub.silo.can("not-interested")) Choice("spurn", if (f.unwanted) "Interested after all" else "Not interested") else null,
             if (Hub.tags.able && !child) Choice("tag", "Put it on a card") else null,
+            // What they've only begun is on Watched as well, and so is what they've since said they haven't seen.
+            if (!child && (f.type == "movie" || f.type == "series") && (f.seen || stacks.open && !browse.open && !details.open && stacks.among == Lists.WATCHED)) Choice("forget", FORGET) else null,
             // Silo hides the whole show until you watch some of it again.
             if (f.from == "next_up" && f.series.isNotEmpty() || f.from == "in_progress" && f.stamp.isNotEmpty()) Choice("drop", "Remove from Carry on") else null)
         // Something that's leaving is held to keep it, so that's where it starts.
         chooser.show("title", card.title, card.meta, Chooser.Shape.LIST, all, all.indexOfFirst { it.id == "keep" }.coerceAtLeast(0))
+    }
+
+    /** There's no undoing it, so they're asked, and the highlight starts on leaving it alone. */
+    private fun forget(card: Card) {
+        val f = card.silo ?: return
+        about = card
+        chooser.show("forget", "Remove ${card.title}?", if (f.type == "movie") "Silo forgets you\u2019ve watched it. You can\u2019t undo this." else "Silo forgets every episode you\u2019ve watched. You can\u2019t undo this.",
+            Chooser.Shape.LIST, listOf(Choice("yes", FORGET), Choice("no", "Leave it")), 1)
     }
 
     // What's leaving: see [Leaving].
@@ -1290,6 +1330,8 @@ class HomeActivity : Activity() {
             "start" -> open(card.copy(position = 0.0), fresh = true)
             "mix" -> open(card.copy(meta = ""), mix = if (f.type == "season") Mix("season", f.id) else Mix("series", f.series.ifEmpty { f.id }))
             "tag" -> putOnCard(card)
+            "forget" -> forget(card)
+            "forgotten" -> Hub.silo.forget(card, said("Removed from Watched", f.copy(seen = false)))
             "keep" -> keep(card)
             "want" -> Hub.silo.want(card, !f.listed, said(if (f.listed) "Removed from your watchlist" else "Added to your watchlist", f.copy(listed = !f.listed)))
             "love" -> Hub.silo.love(card, !f.loved, said(if (f.loved) "Removed from your favourites" else "Added to your favourites", f.copy(loved = !f.loved)))
@@ -1408,7 +1450,7 @@ class HomeActivity : Activity() {
 
     /** Holding OK on a collection. */
     private fun aboutCollection(card: Card) {
-        if (Hub.silo.locked || !Hub.silo.can("shuffle ${Source.inside(card).mix}")) return stacks.let { if (it.open) it.enter(card) else open(card) }
+        if (Hub.silo.locked || !Hub.silo.can("shuffle ${Source.inside(card).mix}")) return if (stacks.open && !browse.open) stacks.enter(card) else open(card)
         about = card
         chooser.show("collection", card.title, card.meta, Chooser.Shape.LIST, listOf(Choice("open", "Open"), Choice("mix", "Shuffle")), 1)
     }
@@ -1794,6 +1836,7 @@ class HomeActivity : Activity() {
     private class Group(context: Context) : FrameLayout(context) { override fun hasOverlappingRendering() = false }
 
     internal companion object {
+        const val FORGET = "Remove from Watched"
         /** Said by a film that has finished and couldn't see this behind it. */
         const val AS_IT_WAS = "as_it_was"
         /** A title that has come, as its id in Silo and its name. */

@@ -337,7 +337,9 @@ data class Mix(val kind: String, val id: String) {
 /** What comes after this one, out of a season's list or a shuffle. */
 object Following {
     /** [name] may not be known, and [number] says which it is without it. [title] and [logo] are its show's, or its own if it's a [film], where that could be something new. */
-    data class Episode(val id: String, val name: String, val number: String, val picture: String = "", val title: String = "", val logo: String = "", val film: Boolean = false) {
+    data class Episode(val id: String, val name: String, val number: String, val picture: String = "", val title: String = "", val logo: String = "", val film: Boolean = false,
+        /** [picture] is from the episode itself, and they haven't begun it: see [Tastes.veils]. */
+        val unseen: Boolean = false) {
         val line get() = listOf(number, name).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
     }
 
@@ -348,7 +350,7 @@ object Following {
         // One file can hold two episodes. Having seen it, both have been seen.
         val seen = all.firstOrNull { it.optInt("episode_number") == after }?.optInt("episode_number_end", after)?.coerceAtLeast(after) ?: after
         return all.filter { it.optInt("episode_number") > seen && (it.optJSONArray("files")?.length() ?: 0) > 0 }.minByOrNull { it.optInt("episode_number") }
-            ?.let { Episode(it.getString("content_id"), it.said("title"), Seasons.episode(it.optInt("season_number"), it.optInt("episode_number"), names[it.optInt("season_number")].orEmpty()), it.said("still_url").let { p -> if (p.isEmpty()) "" else Plan.address(base, p) }) }
+            ?.let { Episode(it.getString("content_id"), it.said("title"), Seasons.episode(it.optInt("season_number"), it.optInt("episode_number"), names[it.optInt("season_number")].orEmpty()), it.said("still_url").let { p -> if (p.isEmpty()) "" else Plan.address(base, p) }, unseen = Veil.unbegun(it) && Veil.own(it, "still")) }
     }
 
     /** What a shuffle plays after the one called [on]. Null when there's only the one. */
@@ -359,10 +361,12 @@ object Following {
     fun picked(e: JSONObject, base: String, names: Map<Int, String> = emptyMap()): Episode {
         val film = e.optString("type") == "movie"
         val still = listOf("poster", "backdrop").firstOrNull { e.optBoolean("${it}_is_episode_still") }
-        val picture = listOf("${still}_url", "backdrop_url", "series_backdrop_url").firstNotNullOfOrNull { k -> e.said(k).ifEmpty { null } }.orEmpty()
+        val from = listOf("${still}_url", "backdrop_url", "series_backdrop_url").firstOrNull { e.said(it).isNotEmpty() }.orEmpty()
+        val picture = e.said(from)
         fun at(url: String) = if (url.isEmpty()) "" else Plan.address(base, url)
         return if (film) Episode(e.getString("content_id"), e.said("title"), e.optInt("year").let { if (it > 0) "$it" else "Film" }, at(picture), e.said("title"), at(e.said("logo_url")), true)
-        else Episode(e.getString("content_id"), e.said("title"), Seasons.episode(e.optInt("season_number"), e.optInt("episode_number"), names[e.optInt("season_number")].orEmpty()), at(picture), e.said("series_title"), at(e.said("logo_url")))
+        else Episode(e.getString("content_id"), e.said("title"), Seasons.episode(e.optInt("season_number"), e.optInt("episode_number"), names[e.optInt("season_number")].orEmpty()), at(picture), e.said("series_title"), at(e.said("logo_url")),
+            unseen = Veil.unbegun(e) && !from.startsWith("series_") && Veil.own(e, from.removeSuffix("_url")))
     }
 
     /** The season after [season], leaving out specials. */

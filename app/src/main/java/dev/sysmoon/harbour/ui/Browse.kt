@@ -83,6 +83,19 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         looks = emptyList()
         spot.snap(0, 0); scroll.snap(0f); heat.snap(0f)
         ear = null
+        aside = false
+        open = true
+        visibility = VISIBLE
+        shade.to(1f)
+        invalidate()
+    }
+
+    /** Still as it was, behind something it led to. */
+    private var aside = false
+    fun aside() { close(); aside = true }
+    /** Back from there. */
+    fun again() {
+        aside = false
         open = true
         visibility = VISIBLE
         shade.to(1f)
@@ -91,6 +104,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
 
     fun close() {
         open = false
+        aside = false
         if (covered) { covered = false; covering(false) }
         shade.to(0f)
         invalidate()
@@ -111,21 +125,22 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         looks = art.looks(all, cards, looks)
         cards = all
         note = about
-        val to = if (!keep) 0 else if (all.getOrNull(finder.at)?.id == was) finder.at else all.indexOfFirst { it.id == was }.takeIf { it >= 0 } ?: finder.at
+        // Nobody has gone to them yet while the highlight is on the letters, so what turns up in front of the first is where they'd start.
+        val to = if (!keep || finder.typing && finder.at == 0) 0 else if (all.getOrNull(finder.at)?.id == was) finder.at else all.indexOfFirst { it.id == was }.takeIf { it >= 0 } ?: finder.at
         finder.results(*IntArray(groups.size) { groups[it].second.size }, to = to)
         aim(jump = !keep)
     }
 
     /** The same title with something changed about it. */
     fun swap(card: Card) {
-        if (!open || groups.isEmpty()) return
+        if (!open && !aside || groups.isEmpty()) return
         val next = groups.map { (name, list) -> name to list.map { if (it.id == card.id) card else it } }
         show(next[0].second, note, keep = true, next.drop(1))
     }
 
     /** The same titles, with something else to say about some of them. */
     fun mark(how: (List<Card>) -> List<Card>) {
-        if (!open || groups.isEmpty()) return
+        if (!open && !aside || groups.isEmpty()) return
         val next = groups.map { (name, list) -> name to how(list) }
         if (next != groups) show(next[0].second, note, keep = true, next.drop(1))
     }
@@ -243,8 +258,8 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         private const val TALL = 84f
         private const val START = "Films and shows on Silo"
         /** What a search looks through, for whoever is watching. */
-        fun start(live: Boolean, games: Boolean, apps: Boolean): String {
-            val also = listOfNotNull("your channels".takeIf { live }, "your games".takeIf { games }, "your apps".takeIf { apps })
+        fun start(live: Boolean, games: Boolean, apps: Boolean, people: Boolean = false): String {
+            val also = listOfNotNull("who\u2019s in them".takeIf { people }, "your channels".takeIf { live }, "your games".takeIf { games }, "your apps".takeIf { apps })
             return START + if (also.isEmpty()) "" else also.dropLast(1).joinToString("") { ", $it" } + " and " + also.last()
         }
     }

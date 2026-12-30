@@ -53,8 +53,15 @@ data class Episode(
     val last: Int = number,
     /** One that isn't here to be watched: when it's on, in a word or two. */
     val airs: String = "",
+    /** Whether [still] is from the episode, and not just something of the show's. */
+    val own: Boolean = true,
 ) {
     val here get() = airs.isEmpty()
+
+    private val unbegun get() = !seen && at <= 0
+    /** Its picture and what it's about, as far as they'd like to see before they've begun it. */
+    fun picture(t: Tastes): String = if (t.veils && own && unbegun) Veil.over(still) else still
+    fun about(t: Tastes): String = if (t.hushes && unbegun && overview.isNotEmpty()) HIDDEN else overview
 
     /** Plenty are only called by their number, and that needn't be said twice. */
     val name: String get() = "$number".let { if (last > number) "$it\u2013$last" else it }.let { n -> if (title.isEmpty() || title.equals("Episode $number", true)) "Episode $n" else "$n. $title" }
@@ -66,6 +73,8 @@ data class Episode(
         art = show.art, progress = progress, target = id, position = at, logo = show.logo, silo = SiloFacts(id, "episode", show.silo?.id.orEmpty(), seen = seen, season = series, episode = number))
 
     companion object {
+        const val HIDDEN = "What happens is hidden until you start it"
+
         /** Those there are to be watched. */
         fun list(o: JSONObject, base: String): List<Episode> = o.optJSONArray("items").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
             .filter { (it.optJSONArray("files")?.length() ?: 0) > 0 }.mapNotNull { of(it, base) }.sortedBy { it.number }
@@ -101,7 +110,7 @@ data class Episode(
             if (id.isEmpty() || number < 0) return null
             val (at, length) = About.place(o)
             return Episode(id, o.optInt("season_number"), number, o.said("title"), o.said("overview"), About.day(o.said("air_date")), length, SiloCards.address(base, o.said("still_url")),
-                o.optJSONObject("user_data")?.optBoolean("played") == true, at, maxOf(number, o.optInt("episode_number_end", number)))
+                o.optJSONObject("user_data")?.optBoolean("played") == true, at, maxOf(number, o.optInt("episode_number_end", number)), own = Veil.own(o, "still"))
         }
     }
 }
@@ -132,6 +141,8 @@ data class About(
     val rated: Int = 0,
     /** For a game, how long it has been played for, and when. */
     val played: String = "",
+    /** The age it's suggested for, if they like to be told: see [Tastes.ages]. That's somebody's advice, where [rating] is what it was given. */
+    val advice: Int = 0,
 ) {
     val show get() = type == "series" || type == "season"
 
@@ -139,7 +150,7 @@ data class About(
     fun facts(brief: Boolean = false): String = listOf(
         if (year > 0) "$year" else "",
         if (show) (if (series > 0) "$series series" else "Series") else if (at > 0) "${SiloCards.span(length - at)} left" else if (length > 0) SiloCards.span(length) else "",
-        rating, played, if (brief) "" else kinds.take(3).joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+        rating, if (advice > 0) "Suggested for $advice+" else "", played, if (brief) "" else kinds.take(3).joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
 
     /** The same thing as a card. [had] is one there was already, which may know why it's on Carry on. */
     fun card(had: Card? = null): Card {
@@ -157,7 +168,12 @@ data class About(
         private val JOBS = listOf("creator", "director", "writer", "screenplay", "story", "novel", "author", "original music composer", "composer", "music", "director of photography", "cinematography", "editor", "producer", "executive producer")
         private val SAID = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK)
 
-        fun of(o: JSONObject, base: String): About {
+        /** Who suggests an age, as they're called. */
+        private val ADVISERS = mapOf("commonsense" to "Common Sense Media", "mdblist" to "MDBList")
+
+        /** With [ages], it says what age it's suggested for. */
+        fun of(o: JSONObject, base: String, ages: Boolean = false): About {
+            val advice = if (ages) o.optInt("advisory_age").coerceAtLeast(0) else 0
             val type = o.said("type")
             val show = type == "series" || type == "season"
             val (at, length) = if (show) 0.0 to 0.0 else place(o)
@@ -178,9 +194,10 @@ data class About(
                     (if (show) o.words("networks").ifEmpty { o.words("studios") } else o.words("studios")).firstOrNull()?.let { if (show && o.words("networks").isNotEmpty()) "Shown on $it" else "Made by $it" }.orEmpty(),
                     o.words("countries").take(3).joinToString(", ", transform = ::country)) .filter { it.isNotEmpty() }
                     + scores.map { (who, n) -> "Scored $n out of 10 on $who" }
-                    + (if (critics > 0) listOf("$critics% on Rotten Tomatoes") else emptyList()),
+                    + (if (critics > 0) listOf("$critics% on Rotten Tomatoes") else emptyList())
+                    + (ADVISERS[o.said("advisory_source")]?.takeIf { advice > 0 }?.let { listOf("$it suggests it for $advice and over") } ?: emptyList()),
                 o.said("play_content_id"), state?.optBoolean("in_watchlist") == true, state?.optBoolean("played") == true || o.optJSONObject("user_data")?.optBoolean("played") == true,
-                state?.takeIf { it.has("is_favorite") }?.optBoolean("is_favorite"), o.optInt("user_rating").coerceIn(0, 10))
+                state?.takeIf { it.has("is_favorite") }?.optBoolean("is_favorite"), o.optInt("user_rating").coerceIn(0, 10), advice = advice)
         }
 
         /** How far they are through it, or 0 at the beginning or the end, and how long it is. */
