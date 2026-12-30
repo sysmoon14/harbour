@@ -185,7 +185,7 @@ class HomeActivity : Activity() {
     private val onData: () -> Unit = { takeData() }
     private val lateData = Runnable { takeData() }
     /** Somebody may be sitting back to watch what's in the corner, of the guide as well as of the menus, so that has the screen rather than anything else. */
-    private val doze = Runnable { if (viewer.small) { closeAll(); viewer.shut(); viewer.grow() } else setResting(true) }
+    private val doze = Runnable { if (viewer.small) { closeAll(); viewer.shut(); viewer.grow() } else if (song.open && song.now?.on == true) linger() else setResting(true) }
     private val drift = Runnable { setAside(true) }
     private val tick = object : Runnable {
         override fun run() {
@@ -218,6 +218,8 @@ class HomeActivity : Activity() {
         tune = MusicCard(this)
         song = NowPage(this)
         song.covering = { cover(singing = it) }
+        // It was left alone with the music on, and now it isn't on.
+        song.bared = { gaze(); if (song.alone && !song.bare) sleepLater() }
         record = RecordPage(this, object : RecordPage.Home {
             override fun play(w: MusicLink.Wish) = put(w)
             override fun choose(t: Tune) = whose(t)
@@ -275,6 +277,7 @@ class HomeActivity : Activity() {
         backdrop.onShade = scrim::to
         backdrop.onFilled = { on -> rest.pictured = on }
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
+        director.missed = { if (song.open || record.open) scene() }
         viewer = Viewer(screen, director, backdrop, on)
         viewer.covering = { cover(guiding = it) }
         director.clear = { !browse.open && !stacks.open && !details.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up && !viewer.football && !musing }
@@ -304,6 +307,7 @@ class HomeActivity : Activity() {
         takeData(now = true)
         returning = false
         tick.run()
+        gaze()
         // After the first frame: the screen comes first, the freshening second.
         window.decorView.post { Hub.refresh() }
     }
@@ -377,6 +381,7 @@ class HomeActivity : Activity() {
         Hub.main.removeCallbacks(drift)
         Hub.main.removeCallbacks(rehearse)
         Hub.main.removeCallbacks(lateData)
+        gaze(false)
         Hub.main.postDelayed(unseen, UNSEEN_MS)
         super.onStop()
     }
@@ -436,7 +441,7 @@ class HomeActivity : Activity() {
         if (Hub.silo.locked) return false
         if (Hub.LIVE in Hub.gone) { toast.say(NO_LIVE); return false }
         if (resting) setResting(false)
-        Hub.askWho = false
+        Hub.askWho = false; lingered = false
         if (moving) settle()
         if (match != null) { football(match.ifEmpty { null }); return true }
         if (listings) { guide(); return true }
@@ -451,7 +456,7 @@ class HomeActivity : Activity() {
             intent.removeExtra(LEAVING)
             if (resting) setResting(false)
             if (Hub.silo.locked) return false
-            Hub.askWho = false
+            Hub.askWho = false; lingered = false
             closeAll()
             goThrough()
             return true
@@ -461,7 +466,7 @@ class HomeActivity : Activity() {
         if (resting) setResting(false)
         // Whoever it is has a PIN, and hasn't entered it. That comes first.
         if (Hub.silo.locked) return false
-        Hub.askWho = false
+        Hub.askWho = false; lingered = false
         // Its page has the screen to itself, so whatever was on goes on in its corner.
         if (viewer.full || viewer.guide && viewer.on != null) viewer.shrink() else viewer.shut()
         closeAll()
@@ -486,7 +491,7 @@ class HomeActivity : Activity() {
     private var underRecord = false
     private fun cover(browsing: Boolean = underBrowse, choosing: Boolean = underChooser, paging: Boolean = underPage, guiding: Boolean = underGuide, telling: Boolean = underDetails, shelving: Boolean = underLibrary, singing: Boolean = underSong, reading: Boolean = underRecord) {
         // What was behind those has nothing to do with what's under them.
-        if (underSong && !singing || underRecord && !reading) Hub.main.post { if (!isDestroyed) draw() }
+        if (underSong && !singing || underRecord && !reading) Hub.main.post { if (!isDestroyed) { draw(); left() } }
         underBrowse = browsing
         underChooser = choosing
         underPage = paging
@@ -806,6 +811,7 @@ class HomeActivity : Activity() {
     /** Asked whenever you come home from an app, or the TV wakes. */
     private fun askWho() {
         if (!Hub.askWho) return
+        lingered = false
         // The TV's own screensaver came up over Harbour's. One press ends both.
         if (resting) setResting(false)
         // A PIN is for keeping others out, so it doesn't outlast whoever entered it. Not even if Silo has signed this TV out.
@@ -1599,7 +1605,7 @@ class HomeActivity : Activity() {
     private fun phoned(card: Card, cue: Cue): Boolean {
         if (isFinishing || Hub.silo.locked) return false
         if (resting) setResting(false)
-        Hub.askWho = false
+        Hub.askWho = false; lingered = false
         allowed = null
         closeAll()
         if (moving) settle()
@@ -1634,7 +1640,7 @@ class HomeActivity : Activity() {
         val before = tune.up
         tune.show(if (viewer.small) null else s, if (viewer.small) null else Hub.music.waiting)
         toast.low = tune.up && !song.open
-        if (song.open) if (s == null) { speakers.close(); song.close() } else { song.take(s); scene() }
+        if (song.open) if (s != null) { song.take(s); scene() } else if (song.alone) setResting(true) else { speakers.close(); song.close() }
         speakers.again()
         record.again()
         rest.tune = s?.takeIf { it.on }
@@ -1645,11 +1651,30 @@ class HomeActivity : Activity() {
     /** Behind a song, or a record, is whoever it's by. The next one's is fetched while this one plays. */
     private fun scene() {
         val again = { if (song.open || record.open) scene() }
-        fun of(at: String) = if (at.isEmpty()) SONG else SONG.copy(id = "song $at", behind = at)
+        val lost = ::lost
         val s = song.now?.takeIf { song.open }
         // Whatever is up stays there until this one is known.
-        val at = (if (s != null) Hub.music.behind(s.song, again) else record.tune?.let { Hub.music.behind(it, again) }) ?: return
-        director.about(of(at), listOfNotNull(s?.let { Hub.music.coming(it).getOrNull(1) }?.let { Hub.music.behind(it, again) }?.takeIf { it.isNotEmpty() }?.let(::of)))
+        val at = (if (s != null) Hub.music.behind(s.song, lost, again) else record.tune?.let { Hub.music.behind(it, lost, again) }) ?: return
+        val soon = if (s == null) emptyList() else listOfNotNull(Hub.music.coming(s).getOrNull(1), s.song).mapNotNull { Hub.music.soon(it, lost, again) }
+        director.about(sung(at), soon.filter { it.isNotEmpty() && it != at }.distinct().map(::sung))
+        if (s != null && at != gazed) { gazed = at; gaze() }
+    }
+    private fun sung(at: String) = if (at.isEmpty()) SONG else SONG.copy(id = "song $at", behind = at)
+    private fun lost(at: String) = at.isNotEmpty() && director.lost(sung(at))
+
+    /** The last picture there was behind a song. */
+    private var gazed = ""
+    /** With a song's picture there to be looked at it moves a little, and before long there's another. */
+    private fun gaze(on: Boolean = song.bare) {
+        director.gazing = on
+        Hub.main.removeCallbacks(another)
+        if (on) Hub.main.postDelayed(another, ANOTHER_MS)
+    }
+    private val another = Runnable {
+        // The next song has one of its own, so there's none for the last few seconds.
+        song.nudge()
+        song.now?.takeIf { !chooser.open && (it.song.seconds == 0 || it.song.seconds - it.place() > ENDING) }?.let { if (Hub.music.turn(it.song, ::lost)) scene() }
+        gaze()
     }
 
     /** The song that's on, with the screen to itself. */
@@ -1705,7 +1730,7 @@ class HomeActivity : Activity() {
     /** Whose account to play from, and what each is doing. */
     private fun whose(t: Tune) {
         val all = Hub.music.picks(t)
-        chooser.show("whose", "Play from", t.title, Chooser.Shape.LIST, all.map { Choice(it.user, it.name, it.busy?.let { b -> "Playing ${b.where}" } ?: "Not in use") }, all.indexOfFirst { it.user == Hub.music.pick(t)?.user }.coerceAtLeast(0))
+        chooser.show("whose", "Play from", t.title, Chooser.Shape.LIST, all.map { Choice(it.user, it.name, it.doing) }, all.indexOfFirst { it.user == Hub.music.pick(t)?.user }.coerceAtLeast(0))
     }
 
     /** Holding OK on some. */
@@ -2106,14 +2131,34 @@ class HomeActivity : Activity() {
     }
 
     private fun dozeLater() {
-        Hub.main.removeCallbacks(doze)
+        song.alone = false
         Hub.main.removeCallbacks(drift)
+        sleepLater()
         if (away) return
-        if (Habits.away > 0) Hub.main.postDelayed(doze, Habits.away * 60_000L)
         if (Habits.aside > 0) Hub.main.postDelayed(drift, Habits.aside * 1_000L)
         Hub.main.removeCallbacks(rehearse)
         Hub.main.postDelayed(rehearse, 700)
     }
+    private fun sleepLater() {
+        Hub.main.removeCallbacks(doze)
+        if (!away && Habits.away > 0) Hub.main.postDelayed(doze, Habits.away * 60_000L)
+    }
+
+    /** Left alone with a song's page up and the music on, that's what they want to look at. Anything open over it goes. */
+    private fun linger() {
+        question.close(); chooser.close(); speakers.close()
+        if (dock.up) lower()
+        song.alone = true
+        lingered = true
+    }
+    /** It has been up for as long as the screensaver would have waited, so whoever leaves it may be someone else, as with that. */
+    private var lingered = false
+    private fun left() {
+        if (!lingered || song.open || record.open || resting || isDestroyed) return
+        Hub.askWho = true
+        askWho()
+    }
+
     /**
      * A moment without a press is the time to get the home controls ready to open. That includes the rest making way for them:
      * for two frames it's a shade less than solid, which takes the graphics chip some work the first time and can't be seen.
@@ -2160,6 +2205,7 @@ class HomeActivity : Activity() {
         resting = on
         // Left alone this long, whoever ends it may be someone else, however they do it.
         if (!on) Hub.askWho = true
+        lingered = false
         if (on) { chooser.close(); page.close(); details.close(); browse.close(); stacks.close(); hushed(); if (moving) settle(); if (dock.up) lower() }
         if (!on) standUp()
         director.rest(on)
@@ -2228,6 +2274,9 @@ class HomeActivity : Activity() {
         /** As many as fit without the list touching the top of the screen. */
         const val MOST_LATER = 7
         private val SONG = Card("song", CardKind.MUSIC, "", "")
+        /** How long a picture is behind a song before there's another, and how near the end of it is too near, in seconds. */
+        private const val ANOTHER_MS = 20_000L
+        private const val ENDING = 8
         private const val FROM = "from:"
         /** Whatever was on last. */
         const val LAST = "live:last"

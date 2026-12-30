@@ -338,7 +338,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
             before = now
             driftBefore = this.drift.takeIf { front == null }
             now = bitmap
-            this.drift = drift
+            // Put up while nothing moves, it sets off from the start when things do.
+            this.drift = if (held == 0L) drift else drift?.held(held - SystemClock.uptimeMillis())
             val fade = if (before == null) 0 else ms
             // Someone who has turned animations off on their TV means these too.
             val slide = if (fade == 0 || !ValueAnimator.areAnimatorsEnabled()) 0 else if (ms < SLOW) Sheet.QUICK else Sheet.SLIDE

@@ -8,6 +8,7 @@ import android.view.KeyEvent
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Gallery
 import dev.sysmoon.harbour.core.Keys
 import dev.sysmoon.harbour.core.Lineup
 import dev.sysmoon.harbour.core.Music
@@ -455,8 +456,8 @@ class MusicLink(private val context: Context) {
         val lead: String,
         /** This TV could play along with it. */
         val both: Boolean)
-    /** One of the accounts something can be played from. */
-    class Pick(val user: String, val name: String, val busy: Busy?)
+    /** One of the accounts something can be played from. [doing] is what it's up to, or nothing when there's no knowing. */
+    class Pick(val user: String, val name: String, val busy: Busy?, val doing: String)
     /** Why nothing should start here just now. [other] is an account that isn't busy, if there is one to play it from instead. */
     class Clash(val wish: Wish, val whose: String, val busy: Busy, val other: Pick?)
 
@@ -468,9 +469,19 @@ class MusicLink(private val context: Context) {
     private fun single(t: Tune) = t.from in Music.SINGLE || t.from in Tune.UNSAID && t.kind != "radio" && player(t)?.let { shelves[it.user]?.has } == true
 
     /** The accounts [t] could be played from, when there's a choice: a profile with two people on it has two. What isn't on Spotify is the same whoever plays it. */
-    fun picks(t: Tune): List<Pick> = if (!single(t)) emptyList() else ours.filter { shelves[it.user]?.has != false }.let { l -> if (l.size < 2) emptyList() else l.map { Pick(it.user, "${owned(short(it))} Spotify", busy(it)) } }
+    fun picks(t: Tune): List<Pick> = if (!single(t)) emptyList() else ours.filter { shelves[it.user]?.has != false }.let { l -> if (l.size < 2) emptyList() else l.map { v -> busy(v).let { Pick(v.user, "${owned(short(v))} Spotify", it, doing(v, it)) } } }
     /** The one it would be played from as things are. */
     fun pick(t: Tune): Pick? = picks(t).let { l -> l.firstOrNull { it.user == player(t)?.user } ?: l.firstOrNull() }
+
+    /** Only Home Assistant would know what their phone is up to, if it has their account. */
+    private fun account(v: Voice) = Hub.house.accounts.firstOrNull { it.of(listOf(v.name) + shelves[v.user]?.names.orEmpty()) }
+
+    private fun doing(v: Voice, b: Busy?) = when {
+        b != null -> "Playing ${b.where}"
+        music.anywhere().any { it.on && it.song.who == v.user && it.song.from in Music.SINGLE && me in it.rooms } -> "Playing here"
+        account(v) != null -> "Not in use"
+        else -> ""
+    }
 
     /** One account plays one thing at a time. */
     private fun busy(v: Voice): Busy? {
@@ -479,8 +490,7 @@ class MusicLink(private val context: Context) {
             val one = p.rooms.size == 1
             Busy(if (one) Rooms.at(s.name) else "on ${p.where}", if (one) Rooms.it(s.name) else p.where, !one, p.lead, me.orEmpty().let { it in s.near || p.lead in music[it]?.near.orEmpty() })
         }
-        // Only Home Assistant would know what their phone is up to.
-        val a = Hub.house.accounts.firstOrNull { it.of(listOf(v.name) + shelves[v.user]?.names.orEmpty()) } ?: return null
+        val a = account(v) ?: return null
         val on = a.elsewhere ?: return null
         val s = music.all.firstOrNull { a.sent && it.name == on } ?: return Busy("on $on", on, false, "", false)
         val lead = s.leader.ifEmpty { s.id }
@@ -906,31 +916,36 @@ class MusicLink(private val context: Context) {
 
     /**
      * A picture for the whole screen that has to do with [song]: whoever it's by, if Music Assistant has one of them, or else its own cover.
-     * Null until that's known, and then [then] is told. Empty if there's nothing at all.
+     * Null until that's known, and then [then] is told. Empty if there's nothing at all. It's the same one until it's [turn]ed, and any
+     * that are [lost], because they couldn't be fetched, are passed over.
      */
-    fun behind(song: Song, then: () -> Unit): String? = behind(song.tune?.artist, song.who, song.art, song.uri, then)
-    /** The same for what's being looked at. */
-    fun behind(t: Tune, then: () -> Unit): String? = behind(if (t.kind == "artist") t else t.artist, t.reader, t.art, t.uri, then)
+    fun behind(song: Song, lost: (String) -> Boolean = { false }, then: () -> Unit): String? = behind(song.tune?.artist, song.who, song.art, lost, then) { at(song.id, it) }
+    /** What will be behind [song] when it's on, if it's the next to be. */
+    fun soon(song: Song, lost: (String) -> Boolean = { false }, then: () -> Unit): String? = behind(song.tune?.artist, song.who, song.art, lost, then) { next(it) }
+    /** The same for what's being looked at. It stays as it is, as there's something to read over it. */
+    fun behind(t: Tune, lost: (String) -> Boolean = { false }, then: () -> Unit): String? = behind(if (t.kind == "artist") t else t.artist, t.reader, t.art, lost, then) { of(t.uri, it) }
+    /** Another of whoever [song] is by. False when there's no other. */
+    fun turn(song: Song, lost: (String) -> Boolean = { false }): Boolean = song.tune?.artist?.let { scenes[it.uri]?.all }?.turn { lost(whole(it)) } == true
 
-    private fun behind(who: Tune?, whose: String, art: String, uri: String, then: () -> Unit): String? {
-        val cover = if (art.startsWith("http")) art.replace("?size=512&fmt=jpg", "?size=0&fmt=jpg") else whole(art)
+    private fun behind(who: Tune?, whose: String, art: String, lost: (String) -> Boolean, then: () -> Unit, pick: Gallery.((String) -> Boolean) -> String?): String? {
+        val cover = (if (art.startsWith("http")) art.replace("?size=512&fmt=jpg", "?size=0&fmt=jpg") else whole(art)).let { if (lost(it)) "" else it }
         who ?: return cover
         val known = scenes[who.uri]
         // It looks for pictures of somebody the first time they're asked about, so there may be one by the next time.
-        if (known == null || known.all?.isEmpty() == true && SystemClock.uptimeMillis() - known.at > AGAIN_MS) {
-            val asked = Known(null, SystemClock.uptimeMillis())
+        if (known == null || known.none && SystemClock.uptimeMillis() - known.at > AGAIN_MS) {
+            val asked = Known(null, SystemClock.uptimeMillis(), told = false)
             scenes[who.uri] = asked
             askAs(whose, "music/artists/get", "item_id" to who.id, "provider_instance_id_or_domain" to who.at) { r, wrong ->
-                if (scenes[who.uri] === asked) { if (wrong == NOBODY) scenes.remove(who.uri) else scenes[who.uri] = Known((r as? JSONObject)?.let(Tune::behind).orEmpty(), SystemClock.uptimeMillis()) }
+                if (scenes[who.uri] === asked) { if (wrong == NOBODY) scenes.remove(who.uri) else scenes[who.uri] = Known((r as? JSONObject)?.let(Tune::behind).orEmpty().let { l -> if (l.isEmpty()) null else Gallery(l.shuffled().take(PICTURES)) }, SystemClock.uptimeMillis(), told = true) }
                 if (wrong != NOBODY) then()
             }
             return null
         }
-        val all = known.all ?: return null
-        // Not the same one for everything they've done.
-        return if (all.isEmpty()) cover else whole(all[uri.hashCode().mod(all.size)])
+        if (!known.told) return null
+        return known.all?.pick { lost(whole(it)) }?.let(::whole) ?: cover
     }
-    private class Known(val all: List<String>?, val at: Long)
+    /** What there is of somebody, once that has been [told]. */
+    private class Known(val all: Gallery?, val at: Long, val told: Boolean) { val none get() = told && all == null }
     private val scenes = object : LinkedHashMap<String, Known>(16, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Known>) = size > 200 }
     /** As big as it comes. */
     private fun whole(art: String) = if (art.startsWith(Tune.PROXY)) "$url$art?size=0&fmt=jpg" else art
@@ -1133,6 +1148,8 @@ class MusicLink(private val context: Context) {
         private const val MANY = 100
         private const val FEW = 5
         private const val AGAIN_MS = 5 * 60_000L
+        /** Some have dozens, and each is a picture the size of the screen to fetch and keep. */
+        private const val PICTURES = 8
         /** How long something paused is still there to go on with. */
         private const val LATELY_MS = 3 * 3_600_000L
         private const val MOST = 40

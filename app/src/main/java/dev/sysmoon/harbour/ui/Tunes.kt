@@ -177,7 +177,28 @@ class NowPage(context: Context) : Layer(context) {
     var covering: (Boolean) -> Unit = {}
     /** The speakers are open over the end of it, and have buttons of their own to tell of. */
     var beside = false
-        set(v) { field = v; invalidate() }
+        set(v) { field = v; invalidate(); tell() }
+    /** A song is playing with nothing over its picture but its name, so the picture is there to be looked at. */
+    var bare = false
+        private set
+    var bared: () -> Unit = {}
+    private fun tell() { val b = open && !listing && !beside && now?.on == true; if (b != bare) { bare = b; bared() } }
+
+    /** Nobody has pressed anything for a while, and the music is still on. What the buttons do goes, and the rest moves about a little, so that nothing is on the same spot for hours. */
+    var alone = false
+        set(v) {
+            if (field == v) return
+            field = v
+            if (v && listing) list(false)
+            quiet.to(if (v) 1f else 0f, if (v) 900 else 150)
+            if (!v) { spot = 0; go(150) }
+        }
+    fun nudge() { if (alone) { spot = (spot + 1) % SPOTS.size; go(2_000) } }
+    private var spot = 0
+    private fun go(ms: Int) { across.to(SPOTS[spot].first, ms, gentle = true); down.to(SPOTS[spot].second, ms, gentle = true) }
+    private val quiet = Glide(this, 0f, 900, fades = true)
+    private val across = Glide(this, 0f, 2_000)
+    private val down = Glide(this, 0f, 2_000)
     var clock = ""
         set(v) { if (field != v) { field = v; invalidate() } }
 
@@ -224,12 +245,15 @@ class NowPage(context: Context) : Layer(context) {
         animate().alpha(1f).setDuration(160)
         covering(true)
         invalidate()
+        tell()
     }
 
     fun close() {
         if (!open) return
         open = false
+        alone = false
         covering(false)
+        tell()
         animate().cancel()
         animate().alpha(0f).setDuration(140).withEndAction { if (!open) visibility = View.INVISIBLE }
     }
@@ -240,6 +264,7 @@ class NowPage(context: Context) : Layer(context) {
         now = s
         look()
         invalidate()
+        tell()
     }
 
     /** What's coming, as it is now. The highlight stays with its song, wherever that has got to. */
@@ -335,21 +360,27 @@ class NowPage(context: Context) : Layer(context) {
         return true
     }
 
-    private fun list(on: Boolean) { listing = on; at = 0; button = 0; sure = false; moving = null; scroll.snap(0f); if (on) look(); turn.to(if (on) 1f else 0f); invalidate() }
+    private fun list(on: Boolean) { listing = on; at = 0; button = 0; sure = false; moving = null; scroll.snap(0f); if (on) look(); turn.to(if (on) 1f else 0f); invalidate(); tell() }
 
     private fun top(i: Int) = (i - 5).coerceIn(0, maxOf(0, songs.size - ROWS)) * STEP
 
     override fun paint(c: Canvas) {
         val s = now ?: return
         val t = turn.step()
-        if (t < 1f) { shade.draw(c); lid.draw(c); if (t <= 0f) one(c, s) }
+        if (t < 1f) { shade.draw(c); lid.draw(c) }
+        // Most of these pictures are of a dark stage, so a dark clock needs more behind it than a pale one does.
+        if (t < 1f && Kit.skin.light) lid.draw(c)
         if (t > 0f) {
             val all = if (t < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * t).toInt()) else -1
             Glass.screen(c)
             many(c, s)
             if (all >= 0) c.restoreToCount(all)
         }
+        c.save()
+        c.translate(across.step(), down.step())
+        if (t <= 0f) one(c, s)
         Kit.words(c, clock, 1824f, 94f, hour)
+        c.restore()
         if (open && s.on && !s.starting) postInvalidateDelayed(500)
     }
 
@@ -369,7 +400,11 @@ class NowPage(context: Context) : Layer(context) {
         c.drawText(if (s.starting) "0:00" else time(s.place()), 96f, 1002f, word)
         if (s.song.seconds > 0) time(s.song.seconds.toDouble()).let { c.drawText(it, 1824f - word.measureText(it), 1002f, word) }
         val what = if (s.starting) s.line else if (!s.on) "${s.line}   [OK] Carry on" else Prompt.line("[OK] Pause", "[Left][Right] Change song", if (s.outside) "" else "[Up] What's next", "[Down] Speakers")
-        if (!beside) Prompts.draw(c, what, 960f, 1001f, hint)
+        val seen = if (s.on) 1f - quiet.step() else 1f
+        if (beside || seen <= 0f) return
+        val all = if (seen < 1f) c.saveLayerAlpha(0f, 940f, 1920f, 1080f, (255 * seen).toInt()) else -1
+        Prompts.draw(c, what, 960f, 1001f, hint)
+        if (all >= 0) c.restoreToCount(all)
     }
 
     private fun through(c: Canvas, s: MusicLink.Showing, x: Float, y: Float, w: Float) {
@@ -450,6 +485,8 @@ class NowPage(context: Context) : Layer(context) {
         const val FROM = 214f
         const val STEP = 114f
         const val ROWS = 6
+        /** Where everything stands while nobody is pressing anything, one after another. */
+        val SPOTS = listOf(0f to 0f, 16f to -10f, 32f to -20f, 16f to -30f, -16f to -20f, -32f to -10f)
     }
 }
 

@@ -1,6 +1,6 @@
 # Changes
 
-## 0.26.0: Three new layouts, and pictures in the guide
+## 0.26.0: Three new layouts, pictures in the guide, and a song's page to leave up
 
 **Skins**
 
@@ -19,6 +19,15 @@
 - The new skins show a picture from each programme, in the guide and on the channels' cards.
 - They come from your own guide if it has them. If it doesn't, and you use **Sky numbers**, they come from Sky, for today and tomorrow.
 - They arrive the next time the guide is fetched. Until then, and for a programme that hasn't got one, you see the channel's logo.
+
+**Music**
+
+- The picture of the artist changes every 20 seconds while a song plays, when Music Assistant has more than one of them. Each song starts with a different one.
+- The pictures move slowly, so there's something to look at even when there's only one. They stay still when the music is paused, and while you're looking at what's next or the speakers. If you've turned animations off on the TV, they don't move.
+- Leave a song's page open and it stays up for as long as the music plays. The screensaver used to take over after 3 minutes, and still does from anywhere else, or once the music is paused or over.
+- While it's left alone the hints go, and the words move about a little so that nothing marks the screen. If more than one of you uses Harbour, it asks who's watching when somebody leaves the page.
+- If a picture can't be fetched, the next one is used. Before, a landscape took its place.
+- **Play from** says **Playing here** beside an account that's playing on this TV. Before, it said **Not in use**.
 
 ## 0.25.1: Small fixes to music, from trying it on a TV
 
