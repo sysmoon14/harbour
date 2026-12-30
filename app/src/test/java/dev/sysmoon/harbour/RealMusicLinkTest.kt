@@ -195,6 +195,21 @@ class RealMusicLinkTest {
         var at: String? = null; until("behind") { at = music.behind(here().song) {}; at != null }; println("behind: $at"); assertTrue(at!!, at!!.isEmpty() || "size=0" in at!! || "imageproxy" !in at!!)
     }
 
+    @Test fun `a song chosen from a list that's being shuffled has the rest of it in order`() {
+        assumeTrue(System.getenv("MUSIC_ALSO").orEmpty().isNotEmpty())
+        until("playlists") { Hub.shelves[Hub.MUSIC].any { it.title.endsWith("laylists") && it.cards.isNotEmpty() } }
+        val list = Hub.shelves[Hub.MUSIC].first { it.title.endsWith("laylists") }.cards.map { music.tune(it)!! }.first { it.kind == "playlist" && it.from == "spotify" }
+        var songs: List<dev.sysmoon.harbour.core.Tune>? = null; music.inside(list) { l, _ -> songs = l }; until("what's in it") { songs != null }; val all = songs!!.map { it.title }; println("${list.title}: $all")
+        fun here() = music.here()!!
+        fun coming() = music.here()?.let { music.ready(it.lead); music.coming(it) }.orEmpty().map { it.title }
+        music.play(MusicLink.Wish(list, shuffle = true)); until("shuffled") { !here().starting && here().shuffled && Loudspeaker.sounding && coming().size > 3 }; println("shuffled: ${coming()}")
+        music.play(MusicLink.Wish(list, from = songs!![2])); assertTrue(here().starting); assertEquals(all[2], here().song.title); assertTrue("not already begun", music.asked != null); wait(20); assertTrue(here().starting)
+        val ms = until("from there") { assertEquals("only ever that one", all[2], here().song.title); !here().starting && Loudspeaker.sounding }; println("heard after $ms ms")
+        until("in order") { coming() == all.drop(2) }; wait(1_000); assertEquals(all.drop(2), coming()); assertFalse(here().shuffled)
+        // The same one again is a song of its own.
+        music.play(MusicLink.Wish(list, from = songs!![2])); assertTrue(here().starting); until("again") { !here().starting && Loudspeaker.sounding }; assertTrue("${here().place()}", here().place() < 5); assertEquals(all[2], here().song.title); assertEquals("$said", 0, said.size)
+    }
+
     private fun ask(what: String, with: String = "{}"): String = (java.net.URL("http://$at:8095/api").openConnection(java.net.Proxy.NO_PROXY) as java.net.HttpURLConnection).run {
         val key = org.json.JSONObject(Hub.prefs.getString("music.voices", "")!!).let { it.getJSONArray(it.keys().next()) }.getJSONObject(0).getString("token")
         setRequestProperty("Authorization", "Bearer $key"); setRequestProperty("Content-Type", "application/json"); doOutput = true; outputStream.use { it.write("""{"command":"$what","args":$with}""".toByteArray()) }; inputStream.use { it.readBytes().decodeToString() }

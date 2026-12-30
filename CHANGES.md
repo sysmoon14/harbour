@@ -1,5 +1,12 @@
 # Changes
 
+## 0.25.1: Small fixes to music, from trying it on a TV
+
+- Choosing a song from a playlist plays the rest of it in order. If you'd used Shuffle before, it stayed shuffled.
+- Choosing another song from the playlist that's already on opens the song's page, as it does the rest of the time.
+- The time at the top is easier to read over a bright picture.
+- The hint for moving or removing a song in **What's next** shows the button properly.
+
 ## 0.25.0: Two Spotify accounts, album pages, and a queue you can change
 
 **Skipping**

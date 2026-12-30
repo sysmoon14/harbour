@@ -119,7 +119,9 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
                 fun song(uri: String) = songs[uri.substringAfterLast('/').toInt() - 100]
                 val some = a.optJSONArray("media")
                 val r = if (some != null) Record("track", 0, "", songs = List(some.length()) { song(some.getString(it)) }) else lots.firstOrNull { it.uri == a.getString("media") } ?: Record("track", 0, "", songs = listOf(song(a.getString("media"))))
-                put(p!!, a.optString("start_item").takeIf { it.isNotEmpty() }?.let { from -> Record(r.kind, r.id, r.title, r.by, r.songs.dropWhile { it != song(from) }) } ?: r, who, a.optString("option"))
+                put(p!!, a.optString("start_item").takeIf { it.isNotEmpty() }?.let { from -> Record(r.kind, r.id, r.title, r.by, r.songs.dropWhile { it != song(from) }) } ?: r, who, a.optString("option"),
+                    // As the real one does: not told, a playlist goes on being shuffled if what was on before it was. Anything with an order of its own doesn't.
+                    mixed = if (a.has("shuffle")) a.getBoolean("shuffle") else p.shuffled && r.kind == "playlist")
             }
             "player_queues/play_index" -> load(p!!, a.get("index").let { to -> if (to is Int) to else p.songs.indexOfFirst { it.getString("queue_item_id") == to } })
             "player_queues/delete_item", "player_queues/move_item", "player_queues/move_item_end" -> {
@@ -162,13 +164,13 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
     private fun go(p: Player, place: Double) { p.state = "playing"; p.with.forEach { find(it).state = "playing" }; p.place = place; p.since = now(); p.songs.getOrNull(p.at)?.let { began += it.getString("name") }; tell(p) }
 
     /** Has it playing there, as [who] would have it. */
-    @Synchronized fun put(p: Player, r: Record, who: String, option: String = "replace", place: Double = 0.0) {
+    @Synchronized fun put(p: Player, r: Record, who: String, option: String = "replace", place: Double = 0.0, mixed: Boolean = false) {
         val new = r.songs.map { s -> songs.indexOf(s).let { i ->
             JSONObject().put("queue_item_id", "q${++made}").put("name", s).put("duration", 201 + i * 13).put("userid", "u-$who").put("media_item", track(i, s)).put("streamdetails", JSONObject().put("provider", "spotify--9"))
                 .put("origin", if (r.title.isEmpty()) JSONObject.NULL else JSONObject().put("container", JSONObject().put("name", r.title).put("uri", r.uri)))
         } }
-        p.shuffled = false
-        if (option == "add") p.songs += new else if (option == "next") p.songs = p.songs.take(p.at + 1) + new + p.songs.drop(p.at + 1) else { p.songs = new; p.at = 0; go(p, place) }
+        p.shuffled = mixed
+        if (option == "add") p.songs += new else if (option == "next") p.songs = p.songs.take(p.at + 1) + new + p.songs.drop(p.at + 1) else { p.songs = if (mixed) new.take(1) + new.drop(1).reversed() else new; p.at = 0; go(p, place) }
         tell(p, lined = true)
     }
     private var made = 0
