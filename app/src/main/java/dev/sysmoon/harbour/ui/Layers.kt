@@ -1077,7 +1077,7 @@ class Rest(context: Context) : Layer(context) {
     private val foot = Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, 0x0004080F, 0xB804080F.toInt(), Shader.TileMode.CLAMP) }
 
     override fun paint(c: Canvas) {
-        tune?.let { return playing(c, it) }
+        tune?.takeIf { words.frame == null }?.let { return playing(c, it) }
         foot.alpha = (255 * dark.step()).toInt()
         c.drawRect(0f, 620f, 1920f, 1080f, foot)
         val x = x.step()
@@ -1087,6 +1087,15 @@ class Rest(context: Context) : Layer(context) {
         val t = turn.step()
         if (t < GO) old?.let { write(c, it, oldSeen * (1f - t / GO)) }
         write(c, words, arrived(t))
+        val f = words.frame ?: return
+        tune?.let { beside(c, it, x, y, (if (right) 1824f else f.x - 80f) - x) }
+    }
+
+    /** With a photo down one side, it goes over the time on the other: they'd both be on the photo in their corners. */
+    private fun beside(c: Canvas, t: MusicLink.Showing, x: Float, y: Float, wide: Float) {
+        cover.draw(c, t.song.art, x, 604f + y, 104f, 14f)
+        c.drawText(Kit.cut(t.song.title, song, wide - 130f), x + 130f, 647f + y, song)
+        c.drawText(Kit.cut(t.song.by, by, wide - 130f), x + 130f, 688f + y, by)
     }
 
     private fun write(c: Canvas, w: Words, seen: Float) {

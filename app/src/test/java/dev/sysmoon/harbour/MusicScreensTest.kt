@@ -16,7 +16,10 @@ import android.view.ViewGroup
 import dev.sysmoon.harbour.bg.Backdrop
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
+import dev.sysmoon.harbour.core.Frame
 import dev.sysmoon.harbour.core.HomeNav
+import dev.sysmoon.harbour.core.Scene
+import dev.sysmoon.harbour.core.SceneKind
 import dev.sysmoon.harbour.core.Zone
 import dev.sysmoon.harbour.link.Art
 import dev.sysmoon.harbour.link.Profile
@@ -321,6 +324,16 @@ class MusicScreensTest {
         val rest = the<Rest>()
         assertEquals("Paper Lanterns", rest.tune!!.song.title); shot("music-rest")
         key(KeyEvent.KEYCODE_MEDIA_NEXT); until("next") { ma.tv.at == 1 }; assertEquals("still there", View.VISIBLE, rest.visibility); assertEquals("Slack Water", rest.tune!!.song.title)
+        // An upright photo of theirs has one side to itself, and all of this has the other.
+        for (left in listOf(true, false)) {
+            val f = Frame(690f, 920f, left)
+            rest.show(Scene("x", SceneKind.OWN, "", "", "2024-08-14"), f, right = left); wait(300)
+            val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888); Canvas(b).let { c -> c.scale(1920f / rest.width, 1920f / rest.width); rest.draw(c) }
+            var on = 0; for (y in f.y.toInt() until (f.y + f.height).toInt() step 3) for (x in f.x.toInt() until (f.x + f.width).toInt() step 3) if (Color.red(b.getPixel(x, y)) > 60) on++
+            assertEquals("nothing's written on it", 0, on)
+            val whole = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888); Canvas(whole).run { drawColor(0xFF1B2A38.toInt()); drawRoundRect(f.x, f.y, f.x + f.width, f.y + f.height, 26f, 26f, Paint().apply { color = 0xFF7A8C5A.toInt() }); drawBitmap(b, 0f, 0f, null) }
+            File("build/screens/music-rest-${if (left) "left" else "right"}.png").outputStream().use { whole.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
         assertTrue(a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0)
         key(play); assertNull(rest.tune); assertTrue(a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON == 0)
     }
