@@ -3,22 +3,37 @@ package com.limelight.binding.audio;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.media.audiofx.AudioEffect;
 import android.os.Build;
+import android.os.SystemClock;
 
 import com.limelight.LimeLog;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
 
+import java.util.Arrays;
+
+/**
+ * Changed for Harbour, December 2026. Sound that Android has ended, or has left in stereo after HDMI went away and came back, is
+ * started again. Moonlight's goes on without it until the game is started again. After Nightjar: see SurroundRoute.
+ */
 public class AndroidAudioRenderer implements AudioRenderer {
 
     private final Context context;
     private final boolean enableAudioFx;
 
     private AudioTrack track;
+
+    // Harbour: what it takes to start the sound again. All of it is for the thread that plays the sound, once there is one.
+    private static final long RESTART_MS = 1000;
+    private MoonBridge.AudioConfiguration audioConfiguration;
+    private int sampleRate, samplesPerFrame;
+    private SurroundRoute route;
+    private long restartAt;
 
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
         this.context = context;
@@ -66,6 +81,15 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public int setup(MoonBridge.AudioConfiguration audioConfiguration, int sampleRate, int samplesPerFrame) {
+        this.audioConfiguration = audioConfiguration;
+        this.sampleRate = sampleRate;
+        this.samplesPerFrame = samplesPerFrame;
+        route = new SurroundRoute();
+        restartAt = 0;
+        return open();
+    }
+
+    private int open() {
         int channelConfig;
         int bytesPerFrame;
 
@@ -198,11 +222,73 @@ public class AndroidAudioRenderer implements AudioRenderer {
             // This will block until the write is completed. That can cause a backlog
             // of pending audio data, so we do the above check to be able to bound
             // latency at 40 ms in that situation.
-            track.write(audioData, 0, audioData.length);
+            play(audioData);
         }
         else {
             LimeLog.info("Too much pending audio data: " + MoonBridge.getPendingAudioDuration() +" ms");
         }
+    }
+
+    // Harbour: Moonlight's only writes it.
+    private void play(short[] audioData) {
+        long now = SystemClock.uptimeMillis();
+
+        if (track != null && audioConfiguration.channelCount > 2 && route.due(now) && leftInStereo()) {
+            LimeLog.info("HDMI was replaced, so the sound is started again");
+            restart();
+            route.restarted();
+        }
+
+        if (track != null && track.write(audioData, 0, audioData.length) != AudioTrack.ERROR_DEAD_OBJECT) {
+            return;
+        }
+
+        // Android has ended it, as it does when what it was playing on goes away, or it wouldn't start last time.
+        // There may be nothing to play on for a moment, so it isn't tried with every piece of sound.
+        if (now < restartAt) {
+            return;
+        }
+        restartAt = now + RESTART_MS;
+        LimeLog.warning("The sound has ended, so it's started again");
+        if (restart()) {
+            route = new SurroundRoute();
+            track.write(audioData, 0, audioData.length);
+        }
+    }
+
+    /** The old one goes first, as there may only be room for one that isn't mixed. */
+    private boolean restart() {
+        stop();
+        cleanup();
+        if (open() != 0) {
+            LimeLog.warning("The sound wouldn't start again");
+            return false;
+        }
+        start();
+        return true;
+    }
+
+    private boolean leftInStereo() {
+        try {
+            AudioDeviceInfo at = track.getRoutedDevice();
+            int[] hdmi = Arrays.stream(context.getSystemService(AudioManager.class).getDevices(AudioManager.GET_DEVICES_OUTPUTS))
+                    .filter(d -> d.getType() == AudioDeviceInfo.TYPE_HDMI || d.getType() == AudioDeviceInfo.TYPE_HDMI_ARC ||
+                            d.getType() == AudioDeviceInfo.TYPE_HDMI_EARC)
+                    .mapToInt(AudioDeviceInfo::getId).toArray();
+            return route.look(at == null ? 0 : at.getId(), hdmi, this::playsDirect);
+        } catch (RuntimeException e) {
+            // Android's sound service can be starting again itself. There'll be another look.
+            LimeLog.warning("Couldn't tell where the sound is: " + e);
+            return false;
+        }
+    }
+
+    /** Whether Android can send this out as it is. It can't be asked before Android 10. */
+    private boolean playsDirect() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return AudioManager.getDirectPlaybackSupport(track.getFormat(), track.getAudioAttributes()) != AudioManager.DIRECT_PLAYBACK_NOT_SUPPORTED;
+        }
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && AudioTrack.isDirectPlaybackSupported(track.getFormat(), track.getAudioAttributes());
     }
 
     @Override
@@ -219,7 +305,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void stop() {
-        if (enableAudioFx) {
+        if (enableAudioFx && track != null) {
             // Close our audio effect control session when we're stopping
             Intent i = new Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
             i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, track.getAudioSessionId());
@@ -230,10 +316,16 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void cleanup() {
+        // Harbour: it may have ended without starting again
+        if (track == null) {
+            return;
+        }
+
         // Immediately drop all pending data
         track.pause();
         track.flush();
 
         track.release();
+        track = null;
     }
 }

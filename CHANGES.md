@@ -1,5 +1,10 @@
 # Changes
 
+## 0.23.1: Surround sound that stays surround
+
+- With 5.1 or 7.1 turned on, a game's sound could drop to stereo if the TV changed its picture mode as the game started, and stay that way. Harbour now notices and starts the sound again. There's a short gap in it when that happens.
+- If Android stops a game's sound because HDMI went away, it comes back by itself. Before, the game could stay silent until you left it and went back.
+
 ## 0.23.0: Send a film from your phone
 
 - Silo's phone app now lists this TV when you choose where to play something, even with nothing on. Before, you had to start it on the phone and move it.
