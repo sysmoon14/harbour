@@ -596,6 +596,39 @@ class MusicScreensTest {
         val still = of<Any>(the<Backdrop>(), "still"); assertTrue(of<dev.sysmoon.harbour.core.Drift?>(still, "drift")!!.moving(android.os.SystemClock.uptimeMillis())); assertEquals(0L, of<Long>(still, "held"))
     }
 
+    private fun sing() { a.javaClass.getDeclaredMethod("sing", dev.sysmoon.harbour.link.MusicLink.Showing::class.java).apply { isAccessible = true }.invoke(a, music.here()!!); key(KeyEvent.KEYCODE_VOLUME_UP) }
+    private fun resting() = of<Boolean>(a, "resting")
+    /** As long as it takes the screensaver to come up. */
+    private fun leave() { looper.idleFor(Duration.ofSeconds(181)); wait(1_200) }
+
+    @Test fun `left alone with a song's page up it stays for as long as there's music, and nothing stays on one spot`() {
+        ma.scenic = true; ma.scenes = listOf(20, 22, 23); home(); key(play); begun(); key(ok); val page = the<NowPage>(); wait(600); assertFalse(page.alone)
+        fun spot() = of<dev.sysmoon.harbour.ui.Glide>(page, "across").target
+        leave(); assertFalse(resting()); assertTrue(page.open && page.alone && page.bare); shot("music-alone")
+        val spots = (1..6).map { looper.idleFor(Duration.ofSeconds(20)); spot() }; assertEquals("$spots", 5, spots.toSet().size)
+        leave(); leave(); leave(); assertFalse(resting()); assertTrue(page.open)
+        // A press does what it always does, and it's all as it was.
+        key(up); assertTrue(page.listing); assertFalse(page.alone); assertEquals(0f, spot(), 0f); wait(400); shot("music-alone-pressed")
+        leave(); assertFalse(resting()); assertTrue("what was open over it goes", page.alone && !page.listing)
+        key(down); val rooms = the<Speakers>(); assertTrue(rooms.open); leave(); assertFalse(rooms.open); assertTrue(page.alone)
+        // Paused from somewhere else, there's nothing to stay for.
+        music.toggle(music.here()!!); until("paused") { !music.here()!!.on }; assertFalse(resting()); leave(); assertTrue(resting()); assertFalse(page.open)
+    }
+
+    @Test fun `whoever comes back to a song's page may be somebody else, so they're asked as they leave it`() {
+        home(); key(play); begun(); key(ok); val page = the<NowPage>(); val list = the<Chooser>()
+        key(back); wait(300); assertFalse("not if they were here all along", list.open); sing(); assertTrue(page.open)
+        leave(); assertTrue(page.alone); key(right); assertTrue("still theirs to use", page.open); assertFalse(list.open)
+        key(back); until("asked") { list.open && list.kind == "who" }; assertFalse(page.open)
+    }
+
+    @Test fun `with the music over there's the screensaver, as there is from anywhere else`() {
+        home(); key(play); begun(); assertFalse(the<NowPage>().open); leave(); assertTrue("it's only in the corner", resting()); key(ok); wait(300); assertFalse(resting())
+        if (the<Chooser>().open) key(ok); wait(300)
+        sing(); leave(); assertFalse(resting()); assertTrue(the<NowPage>().alone)
+        music.stop(); until("over") { resting() }; assertFalse(the<NowPage>().open); assertFalse(the<Chooser>().open)
+    }
+
     // Two people on one profile.
 
     @Test fun `somebody's own playlist can be played from the other's account, though only they can see it`() {
