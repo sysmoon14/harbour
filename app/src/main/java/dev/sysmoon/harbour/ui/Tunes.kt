@@ -14,6 +14,7 @@ import android.view.View
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Music
+import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Song
 import dev.sysmoon.harbour.core.Tune
 import dev.sysmoon.harbour.link.MusicLink
@@ -117,7 +118,8 @@ class MusicCard(context: Context) : Layer(context) {
         if (wait != null) {
             Icons.draw(c, "away", l + 28f, T + 46f, 60f, gold)
             c.drawText(MusicLink.NOBODY, l + 116f, T + 50f, title)
-            Kit.wrap("${wait.title} will play as soon as it does. Press Back to forget it.", line, 480f, 2).forEachIndexed { i, w -> c.drawText(w, l + 116f, T + 86f + i * 34f, line) }
+            c.drawText("${Kit.cut(wait.title, line, 480f - line.measureText(SOON))}$SOON", l + 116f, T + 86f, line)
+            Prompts.draw(c, "[Back] Forget it", l + 116f, T + 126f, line)
         } else if (s != null) {
             cover.draw(c, s.song.art, l + 14f, T + 14f, 118f, 12f)
             val who = s.who
@@ -157,6 +159,7 @@ class MusicCard(context: Context) : Layer(context) {
         const val B = 302f
         private const val ROUND = 20f
         internal const val SOFT = 0xFFD5DDE6.toInt()
+        private const val SOON = " plays as soon as it does"
     }
 }
 
@@ -317,8 +320,8 @@ class NowPage(context: Context) : Layer(context) {
         through(c, s, 96f, 946f, 1728f)
         c.drawText(if (s.starting) "0:00" else time(s.place()), 96f, 1002f, word)
         if (s.song.seconds > 0) time(s.song.seconds.toDouble()).let { c.drawText(it, 1824f - word.measureText(it), 1002f, word) }
-        val what = if (s.starting) s.line else if (!s.on) "${s.line}. OK carries on" else if (s.outside) "OK pauses \u00b7 Left and right change song \u00b7 Down for speakers" else "OK pauses \u00b7 Left and right change song \u00b7 Up for what's next \u00b7 Down for speakers"
-        c.drawText(what, 960f, 1001f, hint)
+        val what = if (s.starting) s.line else if (!s.on) "${s.line}   [OK] Carry on" else Prompt.line("[OK] Pause", "[Left][Right] Change song", if (s.outside) "" else "[Up] What's next", "[Down] Speakers")
+        Prompts.draw(c, what, 960f, 1001f, hint)
     }
 
     private fun through(c: Canvas, s: MusicLink.Showing, x: Float, y: Float, w: Float) {
@@ -363,7 +366,7 @@ class NowPage(context: Context) : Layer(context) {
         }
         c.restore()
         if (songs.isEmpty()) { sub.color = Kit.MUTED; c.drawText(if (asked) "One moment" else "Nothing after this", 940f, FROM + 50f, sub) }
-        c.drawText(if (at == 0) "OK ${if (s.on) "pauses" else "carries on"} \u00b7 Left for the controls" else "OK plays that song \u00b7 Left for the controls", 940f, 990f, hint.apply { textAlign = Paint.Align.LEFT })
+        Prompts.draw(c, Prompt.line(if (at > 0) "[OK] Play that song" else if (s.on) "[OK] Pause" else "[OK] Carry on", "[Left] Controls"), 940f, 990f, hint.apply { textAlign = Paint.Align.LEFT })
         hint.textAlign = Paint.Align.CENTER
     }
 
@@ -471,8 +474,8 @@ class Speakers(context: Context) : Layer(context) {
         }
         c.restore()
         val on = rows.firstOrNull { it.speaker.id == id }
-        val what = when { on == null -> "No speakers yet"; on.fit == Music.Fit.ALONE && !on.on -> "OK moves the music there"; on.on -> "OK takes it away \u00b7 Left and right change how loud"; else -> "OK adds it" }
-        c.drawText(what, 1172f, 1046f, hint)
+        val what = when { on == null -> "No speakers yet"; on.fit == Music.Fit.ALONE && !on.on -> "[OK] Move the music there"; on.on -> "[OK] Take it away   [Left][Right] Volume"; else -> "[OK] Add it" }
+        Prompts.draw(c, what, 1172f, 1046f, hint)
     }
 
     private fun row(c: Canvas, r: Music.Choice, y: Float) {

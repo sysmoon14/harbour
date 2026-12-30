@@ -131,7 +131,7 @@ If [Scryer](https://github.com/scryer-media/scryer) clears old films and shows o
 
 ## Search
 
-The magnifying glass at the top, or the remote's search button. Results come as you type or speak: Silo's films and shows for whoever is watching, channels, and apps on the TV.
+The magnifying glass at the top, or the remote's search button. Results come as you type or speak: Silo's films and shows for whoever is watching, music, channels, and apps on the TV.
 
 To speak, press the microphone under the letters and wait for **Listening**. The words appear as you say them. Android asks the first time whether Harbour may use the microphone. Harbour only listens while the microphone is lit, keeps nothing, and leaves turning speech into words to the TV's own voice service, which is usually Google's.
 
@@ -356,6 +356,47 @@ harbour://football          the football, or with /<id> one match
 adb shell am start -a android.intent.action.VIEW -d "harbour://tvg/BBCOne.uk"
 ```
 
+## Music
+
+Harbour plays music from [Music Assistant](https://www.music-assistant.io), which brings together Spotify, your own files and more. The TV becomes one of its speakers, and can play in time with others around the house. There's nothing else to install on the TV.
+
+### Setting it up
+
+1. Install Music Assistant, 2.11 or later. It's an app for Home Assistant, or runs in Docker.
+2. Add everybody's Spotify in it. Each needs Premium. Give everyone a user of their own in Music Assistant, and their own Spotify to it, so that what they play and see is theirs.
+3. Open **Music** on the phone page and sign each person in. If you open Music Assistant through Home Assistant you may not have a password there: make a long-lived access token on your profile in Music Assistant and paste that instead.
+
+The password isn't kept. A TV without Silo has one sign-in for everyone. A child's profile has no music.
+
+### Playing it
+
+* The **Music** tab has what you played last, then your playlists and albums. OK plays one. Hold OK to shuffle it, play it next, or put it on the end.
+* What's playing sits in the top corner while you do other things. Go up to it: OK opens it, and Back stops it. Home opens it too, from the menus.
+* With it open, OK pauses, and left and right change song. Up shows what's next, and OK on one of those jumps to it.
+* The buttons for playing and skipping on the remote work anywhere in the menus, and over the screensaver.
+* The screensaver has the song in its corner, and the TV stays on while the music does.
+* Search finds music too. Say "play" and a name to start it straight away, or "play Slow Weather in the kitchen" to start it there.
+
+Films, live TV, games and other apps have the sound first. The music pauses and doesn't start again by itself: Play carries on from the same place.
+
+### Other rooms
+
+Press down on what's playing for the speakers. OK adds one or takes it away, and left and right change how loud it is. Speakers that can keep in time with this TV come first. The ones that can't can have the music to themselves instead.
+
+If this TV stops, or a film starts on it, the other rooms carry on. Hold Home over anything for what's playing in the house, with pause, next and the speakers.
+
+One Spotify plays one thing at a time. If yours is already playing in another room, Harbour asks whether to stop it there, play in both, or leave it.
+
+### From Spotify's own app
+
+Turn on Spotify Connect in Music Assistant and choose this TV as its speaker. The TV is then in Spotify's list of devices on your phone while it's on. Songs you queue there and Jams work as they do on any speaker. Spotify keeps that list to itself, so **What's next** isn't shown for it, and other speakers are added in Music Assistant or on the TV.
+
+### If it isn't quite right
+
+* The gear, then **Music**, has **Play ahead by**, for a TV that's a little behind the other rooms because of a soundbar or amplifier. Turn it up until they match.
+* **Speakers to offer** leaves out any you'd never choose, such as a TV's own speaker when it plays through a soundbar.
+* If Music Assistant isn't answering, what you chose plays as soon as it does. Back forgets it.
+
 ## Games from your PC
 
 Harbour plays the games on a gaming PC in the house, on this TV. The PC needs [Rubylight](https://rubylight.de/) or [Sunshine](https://github.com/LizardByte/Sunshine), and the games that can be played are the ones in its own list. The streaming is [Moonlight](https://moonlight-stream.org)'s, built in, so there's nothing else to install on the TV. Moonlight on your other devices carries on as it was.
@@ -508,7 +549,7 @@ adb -s <new tv> shell content call --uri content://dev.sysmoon.harbour.setup --m
 adb -s <old tv> shell content call --uri content://dev.sysmoon.harbour.setup --method send --arg <new tv address> --extra key:s:$KEY
 ```
 
-The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, Scryer, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Live TV isn't sent this way: set the new TV to follow this one, under **Another TV** on its live TV page. Each room keeps its own controls.
+The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, Scryer, music, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Live TV isn't sent this way: set the new TV to follow this one, under **Another TV** on its live TV page. Each room keeps its own controls.
 
 Everything on the phone page can be done the same way, for example:
 

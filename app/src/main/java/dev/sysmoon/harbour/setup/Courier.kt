@@ -18,7 +18,7 @@ import java.net.SocketTimeoutException
  */
 object Courier {
     @JvmField var PORT = 8771
-    private val COPIED = listOf("ha.url", "ha.token", "ha.cameras", "ha.callers", "immich.url", "immich.key", "immich.picks", "faces.url", "tmdb.key", "scryer.url", "scryer.key", "bg.mode", "bg.idle", "bg.art", "ha.plain")
+    private val COPIED = listOf("ha.url", "ha.token", "ha.cameras", "ha.callers", "immich.url", "immich.key", "immich.picks", "faces.url", "tmdb.key", "scryer.url", "scryer.key", "music.url", "music.voices", "bg.mode", "bg.idle", "bg.art", "ha.plain")
 
     @Volatile var status = "Nothing copied yet"
         private set
@@ -61,6 +61,7 @@ object Courier {
         if (settings.has("ha.token")) said += "Home Assistant"
         if (settings.has("immich.key")) said += "Immich"
         if (settings.has("scryer.key")) said += "Scryer"
+        if (settings.has("music.voices")) said += "Music"
         val silo = given.optString("silo")
         if (silo.isEmpty() || Hub.silo.ready) line.send("{}") else {
             val code = Hub.silo.begin(silo)
@@ -73,7 +74,7 @@ object Courier {
         }
         line.send(JSONObject().put("done", said.joinToString(", ")).toString())
         if (settings.has("immich.key")) Hub.backdrops.changeOwn() else Hub.backdrops.askAgain()
-        Hub.main.post { Hub.house.restart(); Hub.leaving.refresh(now = true); Hub.changed() }
+        Hub.main.post { Hub.house.restart(); if (settings.has("music.voices")) Hub.music.restart(); Hub.leaving.refresh(now = true); Hub.changed() }
         return "Copied: ${said.joinToString(", ")}"
     }
 

@@ -172,8 +172,8 @@ class SetupActions(private val closed: () -> Boolean) {
                 if (singers().none { it.first == who }) throw Said("That profile isn't on this TV")
                 if (token.isEmpty() && name.isEmpty()) throw Said("Enter a name and password, or a token")
                 try { Hub.music.join(o.getString("url"), who, name, o.optString("password"), token) } catch (e: IOException) { throw Said(e.message.orEmpty()) }
-                // It's told on the main thread, and this waits for that.
-                onMain { }
+                // It's told on the main thread, and has a moment to get through, so the page needn't say it isn't answering.
+                for (n in 1..30) if (onMain { Hub.music.up }) break else Thread.sleep(100)
             }
             "/api/music/look" -> return JSONObject().put("url", Hub.music.nearby())
             "/api/music/leave" -> o.getString("who").let { who -> onMain { Hub.music.leave(who) } }

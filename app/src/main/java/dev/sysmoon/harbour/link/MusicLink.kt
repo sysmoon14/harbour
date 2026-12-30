@@ -721,7 +721,7 @@ class MusicLink(private val context: Context) {
         tunes[t.uri] = t
         val s = told
         val mine = s != null && (s.song.listUri == t.uri || asked?.tune?.uri == t.uri)
-        return Card("tune:${t.uri}", CardKind.MUSIC, t.title, source(t), t.line, if (!mine) "OK to play" else if (waiting != null) "Waiting to play" else if (s!!.on) "Playing now. OK opens it" else "OK carries on", picture(t.art), t.title, target = t.uri)
+        return Card("tune:${t.uri}", CardKind.MUSIC, t.title, source(t), t.line, if (!mine) "[OK] Play" else if (waiting != null) "Waiting to play" else if (s!!.on) "Playing now   [OK] Open" else "Paused   [OK] Carry on", picture(t.art), t.title, target = t.uri)
     }
     fun tune(card: Card): Tune? = tunes[card.target]
     /** [card] is what's on here, or paused. */
