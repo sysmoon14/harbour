@@ -67,6 +67,9 @@ class MusicScreensTest {
     private lateinit var c: ActivityController<HomeActivity>
     private val a get() = c.get()
     private val music get() = Hub.music
+    /** Silo says nothing about what it has until this is let go, and with [lost] it can't then either. */
+    private var shut = java.util.concurrent.CountDownLatch(0)
+    @Volatile private var lost = false
 
     private fun paint(n: Int, w: Int = 300, h: Int = 300): ByteArray {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -88,7 +91,7 @@ class MusicScreensTest {
             when (x.path.removePrefix("/api/v2")) {
                 "/profiles" -> Answer(200, """{"items":[{"id":"ben","name":"Ben"},{"id":"ana","name":"Ana"},{"id":"kid","name":"Kit","is_child":true}]}""")
                 "/home/sections" -> Answer(200, """{"sections":[]}""")
-                "/catalog" -> Answer(200, """{"items":[{"content_id":"low","type":"movie","title":"Low Tide at Dawn","year":2019},{"content_id":"turn","type":"movie","title":"The Tide Turns","year":2021}]}""")
+                "/catalog" -> if (shut.await(20, java.util.concurrent.TimeUnit.SECONDS) && lost) Answer(500) else Answer(200, """{"items":[{"content_id":"low","type":"movie","title":"Low Tide at Dawn","year":2019},{"content_id":"turn","type":"movie","title":"The Tide Turns","year":2021}]}""")
                 else -> Answer(404)
             }
         }
@@ -316,6 +319,30 @@ class MusicScreensTest {
         val r = music.order("play Slow Weather in the hall")!!; assertEquals("hall", r.where)
         var got: String? = null; music.fetch(r) { t, room -> got = "${t.title} $room" }; until("found") { got != null }; assertEquals("Slow Weather hall", got)
         assertNull(music.order("slow weather"))
+    }
+
+    @Test fun `their own music is there before Silo has answered, and still is if it doesn't`() {
+        shut = java.util.concurrent.CountDownLatch(1); lost = true
+        try {
+            home(); key(KeyEvent.KEYCODE_SEARCH); "low".forEach { key(KeyEvent.KEYCODE_A + (it - 'a')) }; wait(300)
+            val b = the<Browse>()
+            until("theirs") { b.cards.any { it.kind == CardKind.MUSIC } }
+            assertEquals("Searching\u2026", of<String>(b, "note")); assertTrue(b.cards.none { it.kind == CardKind.TITLE }); shot("music-search-early")
+            // On one of them already as Silo gives up: it stays where they are.
+            repeat(8) { key(right) }; assertFalse(b.typing); val on = b.picked!!; assertEquals(CardKind.MUSIC, on.kind)
+            shut.countDown(); until("Silo has given up") { of<String>(b, "note").endsWith("Silo isn't answering") }
+            assertTrue(of<String>(b, "note"), "result" in of<String>(b, "note")); assertEquals(on.id, b.picked!!.id); shot("music-search-alone")
+        } finally { shut.countDown() }
+    }
+
+    @Test fun `the menu and search buttons work from a song's page`() {
+        home(); key(ok); begun(); key(ok); val page = the<NowPage>(); val menu = the<Chooser>(); assertTrue(page.open)
+        key(KeyEvent.KEYCODE_MENU); assertTrue(menu.open); assertEquals("settings", menu.kind); shot("music-now-settings")
+        key(back); assertFalse(menu.open); assertTrue("it's still there after", page.open)
+        // With the speakers up they're what's being asked about.
+        key(down); if (!the<Speakers>().open) key(down); assertTrue(the<Speakers>().open); key(KeyEvent.KEYCODE_MENU); assertFalse(menu.open); key(KeyEvent.KEYCODE_SEARCH); assertTrue(page.open); key(back)
+        key(KeyEvent.KEYCODE_SEARCH); assertFalse(page.open); assertTrue(the<Browse>().open); assertTrue("and it plays on", music.here()!!.on)
+        key(back); assertFalse(the<Browse>().open); assertTrue(the<MusicCard>().up)
     }
 
     @Test fun `left alone, the pictures have the song by them`() {
