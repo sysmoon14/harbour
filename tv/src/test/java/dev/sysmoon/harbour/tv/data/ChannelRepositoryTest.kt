@@ -6,19 +6,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChannelRepositoryTest {
-    @Test fun aPlaylistUnderHalfItsSizeIsTurnedDownOnce() {
-        assertTrue(ChannelRepository.tooShort(count = 300, previous = 5_000, refused = 0))
-        assertFalse("the same again: it's the new line-up", ChannelRepository.tooShort(305, 5_000, refused = 300))
-        assertTrue("short again, but not the same", ChannelRepository.tooShort(900, 5_000, refused = 300))
-        assertTrue(ChannelRepository.tooShort(1, 5_000, refused = 300))
+    private val hour = 3_600_000L
+
+    @Test fun aPlaylistUnderHalfItsSizeIsTurnedDownForADay() {
+        assertTrue(ChannelRepository.tooShort(count = 300, previous = 5_000, refused = 0, waited = 0))
+        assertTrue("half an hour later", ChannelRepository.tooShort(305, 5_000, refused = 300, waited = hour / 2))
+        assertTrue("all night", ChannelRepository.tooShort(305, 5_000, refused = 300, waited = 23 * hour))
+        assertFalse("the same a day later: it's the new line-up", ChannelRepository.tooShort(305, 5_000, refused = 300, waited = 24 * hour))
+        assertTrue("short again, but not the same", ChannelRepository.tooShort(900, 5_000, refused = 300, waited = 24 * hour))
+        assertTrue(ChannelRepository.tooShort(1, 5_000, refused = 300, waited = 24 * hour))
     }
 
     @Test fun ordinaryChangesAreAccepted() {
-        assertFalse("half is enough", ChannelRepository.tooShort(2_500, 5_000, 0))
-        assertFalse("small lists change a lot", ChannelRepository.tooShort(10, 199, 0))
-        assertTrue(ChannelRepository.tooShort(99, 200, 0))
-        assertFalse("first import", ChannelRepository.tooShort(3, 0, 0))
-        assertFalse("another address, another list", ChannelRepository.tooShort(300, 5_000, SourceEntity.ANY_SIZE))
+        assertFalse("half is enough", ChannelRepository.tooShort(2_500, 5_000, 0, 0))
+        assertFalse("small lists change a lot", ChannelRepository.tooShort(10, 199, 0, 0))
+        assertTrue(ChannelRepository.tooShort(99, 200, 0, 0))
+        assertFalse("first import", ChannelRepository.tooShort(3, 0, 0, 0))
+        assertFalse("another address, another list", ChannelRepository.tooShort(300, 5_000, SourceEntity.ANY_SIZE, 0))
     }
 
     @Test fun onlyTheServerOfALinkIsNamed() {

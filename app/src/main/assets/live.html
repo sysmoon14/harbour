@@ -217,7 +217,7 @@ function choose(k) {
   const kept = editing && editing.type === k;
   $('s-url').placeholder = kept && editing.kept ? 'Saved. Leave empty to keep it.' : k === 'XTREAM' ? 'http://example.com:8080' : 'http://example.com/list.m3u';
   $('s-url').required = k !== 'BBC' && !(kept && editing.kept); $('s-user').required = k === 'XTREAM';
-  $('s-pass').placeholder = kept && editing.password ? 'Saved. Leave empty to keep it.' : ''; $('s-epg').placeholder = kept && editing.epgKept ? 'Saved. Leave empty to keep it.' : '';
+  $('s-pass').placeholder = kept && editing.password ? 'Saved. Leave empty to keep it.' : ''; $('s-epg').placeholder = kept && editing.epgKept ? 'Saved. Leave empty to keep it.' : k === 'M3U' ? 'Leave empty to use the playlist\u2019s own' : '';
 }
 function edit(x) {
   editing = x;

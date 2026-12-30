@@ -96,7 +96,7 @@ abstract class TvDatabase : RoomDatabase() {
                 ChannelChoices.fromV6(rows, groups).forEach {
                     db.execSQL(
                         "INSERT OR REPLACE INTO channel_prefs (sourceId, streamKey, channelId, favourite, hidden, sortOrder) VALUES (?, ?, ?, ?, ?, ?)",
-                        arrayOf(it.sourceId, it.streamKey, it.channelId, if (it.favourite) 1 else 0, it.hidden?.let { h -> if (h) 1 else 0 }, it.sortOrder),
+                        arrayOf<Any?>(it.sourceId, it.streamKey, it.channelId, if (it.favourite) 1 else 0, it.hidden?.let { h -> if (h) 1 else 0 }, it.sortOrder),
                     )
                 }
             }

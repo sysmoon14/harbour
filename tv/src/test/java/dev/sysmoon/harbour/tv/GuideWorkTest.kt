@@ -137,8 +137,19 @@ class GuideWorkTest {
                     source(5, SourceType.XTREAM, "http://example.com", 99, user = "someone", retry = now - 1),
                     source(6, SourceType.M3U, "http://example.com/a.m3u", 1, retry = now - 1),
                     source(7, SourceType.M3U, "http://example.com/b.m3u", 1, retry = now + 1),
-                ), now,
+                ), now, filled = now,
             ),
         )
+    }
+
+    /** What Sky and the others fill them with lasts two or three days, and a playlist's next download can be a week away. */
+    @Test
+    fun theGapsAreFilledEveryDayWhateverThePlaylistsWaitFor() {
+        val now = 1_000 * 3_600_000L
+        val weekly = SourceEntity(id = 1, name = "s1", type = SourceType.M3U, url = "http://example.com/list.m3u", refreshHours = 168, lastRefreshed = now - 30 * 3_600_000L)
+        assertEquals(GuideJobs(), GuideWork.due(listOf(weekly), now, filled = now - 23 * 3_600_000L))
+        assertEquals(GuideJobs(gaps = true), GuideWork.due(listOf(weekly), now, filled = now - 25 * 3_600_000L))
+        assertEquals("the clock was wrong then", GuideJobs(gaps = true), GuideWork.due(listOf(weekly), now, filled = now + 1))
+        assertEquals("there's nothing here to have any", GuideJobs(), GuideWork.due(emptyList(), now, filled = 0))
     }
 }

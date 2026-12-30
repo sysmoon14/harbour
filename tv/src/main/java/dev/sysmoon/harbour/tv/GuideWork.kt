@@ -126,13 +126,17 @@ class GuideWork(
     }
 
     companion object {
+        /** What other guides fill the gaps with is for the next two days. */
+        private const val GAPS_EVERY_MS = 24 * 3_600_000L
+
         /**
          * The sources whose time has come, and the guides that failed and are worth another try. One that can't
-         * load without its login isn't tried until it has it.
+         * load without its login isn't tried until it has it. The gaps, last filled at [filled], can't always wait for
+         * the next download, which may be a week away.
          */
-        fun due(sources: List<SourceEntity>, now: Long): GuideJobs {
+        fun due(sources: List<SourceEntity>, now: Long, filled: Long): GuideJobs {
             val (due, rest) = sources.filter { !it.needsLogin }.partition { now - it.lastRefreshed > it.refreshHours * 3_600_000L }
-            return GuideJobs(due.map { it.id }.toSet(), guides = rest.filter { it.guideRetryAt in 1..now }.map { it.id }.toSet())
+            return GuideJobs(due.map { it.id }.toSet(), gaps = sources.isNotEmpty() && now - filled !in 0..GAPS_EVERY_MS, guides = rest.filter { it.guideRetryAt in 1..now }.map { it.id }.toSet())
         }
 
         /** Everything again, because someone asked for it. */

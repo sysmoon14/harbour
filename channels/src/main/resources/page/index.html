@@ -147,7 +147,7 @@ function show(s) {
   $('sports').checked = o.sports; $('merge').checked = o.merge;
   if (!busy($('feeds-t')) && drawn.feeds !== o.feeds.join('\n')) $('feeds-t').value = drawn.feeds = o.feeds.join('\n');
   $('gaps').disabled = g.busy;
-  $('gaps-note').textContent = g.busy ? 'Filling the gaps' : g.at ? 'Last done ' + when(g.at) + ': ' + n(g.sky + g.feeds + g.sports) + ' channels filled, and ' + n(Math.max(0, g.missing - g.sky - g.feeds)) + ' still have nothing.' + (g.errors.length ? ' ' + g.errors.join('. ') + '.' : '') : '';
+  $('gaps-note').textContent = g.busy ? 'Filling the gaps' : g.at ? 'Last done ' + when(g.at) + ': ' + n(g.sky + g.feeds + g.sports) + ' channels filled, and ' + n(g.missing) + ' still have nothing.' + (g.errors.length ? ' ' + g.errors.join('. ') + '.' : '') : '';
   tag('t-guide', g.at && !g.missing, 'Complete', '');
   $('undone').hidden = !s.undo;
   if (s.undo) $('undo-note').textContent = 'What was here until ' + at(s.undo.at) + ' has been kept.';
@@ -173,7 +173,7 @@ function choose(k) {
   const kept = editing && editing.type === k;
   $('s-url').placeholder = kept && editing.kept ? 'Saved. Leave empty to keep it.' : k === 'XTREAM' ? 'http://example.com:8080' : 'http://example.com/list.m3u';
   $('s-url').required = k !== 'BBC' && !(kept && editing.kept); $('s-user').required = k === 'XTREAM';
-  $('s-pass').placeholder = kept && editing.password ? 'Saved. Leave empty to keep it.' : ''; $('s-epg').placeholder = kept && editing.epgKept ? 'Saved. Leave empty to keep it.' : '';
+  $('s-pass').placeholder = kept && editing.password ? 'Saved. Leave empty to keep it.' : ''; $('s-epg').placeholder = kept && editing.epgKept ? 'Saved. Leave empty to keep it.' : k === 'M3U' ? 'Leave empty to use the playlist\u2019s own' : '';
 }
 function edit(x) {
   editing = x;

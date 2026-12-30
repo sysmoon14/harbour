@@ -90,7 +90,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
             if (jobs.sources.isNotEmpty() || jobs.guides.isNotEmpty()) repository.refreshAll(jobs.sources, jobs.guides)
             // A provider may have renamed what a child has, and the next change could be to its stream.
             if (jobs.sources.isNotEmpty()) runCatching { mend() }.onFailure { Logs.w("Tv", "What the children have", it) }
-            if (jobs.sources.isEmpty()) {
+            if (jobs.sources.isEmpty() && jobs.guides.isEmpty()) {
                 if (jobs.sky) repository.applySky()
                 if (jobs.gaps) repository.fillGuideGaps()
             }
@@ -104,7 +104,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
     fun start() = scope.launch {
         delay(20_000) // thousands of channels shouldn't compete with starting up
         while (isActive) {
-            runCatching { guide.later(GuideWork.due(db.sources().all(), System.currentTimeMillis())) }.onFailure { Logs.w("Tv", "Couldn't see what's due", it) }
+            runCatching { guide.later(GuideWork.due(db.sources().all(), System.currentTimeMillis(), settings.gapsFilled())) }.onFailure { Logs.w("Tv", "Couldn't see what's due", it) }
             delay(30 * 60_000L)
         }
     }
