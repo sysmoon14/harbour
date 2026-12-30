@@ -273,7 +273,7 @@ class SecondVersionTest {
         assertNull(Hub.prefs.getString("ha.url", null))
         Socket("127.0.0.1", Courier.PORT).use { s ->
             val line = Sealed(s.getInputStream(), s.getOutputStream(), key, caller = true)
-            line.send("""{"settings":{"ha.url":"http://ha","ha.token":"T","immich.url":"http://im","immich.key":"K","immich.picks":"favourites","faces.url":"http://im:3003","music.url":"http://127.0.0.1:9","music.voices":"{\\"p3\\":{\\"token\\":\\"t\\",\\"user\\":\\"u\\",\\"name\\":\\"Nell\\"}}","music.key":"its own","ha.room":"Kitchen","silo.refresh":"stolen"},"silo":"${web.url}","profile":"p3"}""")
+            line.send("""{"settings":{"ha.url":"http://ha","ha.token":"T","immich.url":"http://im","immich.key":"K","immich.picks":"favourites","faces.url":"http://im:3003","music.url":"http://127.0.0.1:9","music.voices":"{\"p3\":{\"token\":\"t\",\"user\":\"u\",\"name\":\"Nell\"}}","music.key":"its own","ha.room":"Kitchen","silo.refresh":"stolen"},"silo":"${web.url}","profile":"p3"}""")
             assertEquals("WXYZ-9876", JSONObject(line.receive()).getString("code"))
             approved = true
             line.send("""{"approved":true}""")
