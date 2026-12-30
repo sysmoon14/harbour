@@ -55,14 +55,14 @@ class Silo(private val tv: Tv, private val kept: Kept, private val football: Foo
         return tv.channel(name.row)?.takeIf { !it.hidden } ?: channels().firstOrNull { it.id == id }?.channel
     }
 
-    /** [base] is where Silo found this, so the channels are there too. */
-    fun list(channels: List<Told>, base: String): String = buildString {
+    /** [base] is where Silo found this, so the channels are there too. [badge] is where it should go for a picture. */
+    fun list(channels: List<Told>, base: String, badge: (String) -> String = { it }): String = buildString {
         append("#EXTM3U\n")
         for (c in channels) {
             append("#EXTINF:-1 channel-id=\"").append(c.id).append("\" tvg-id=\"").append(c.id).append("\" tvg-name=\"").append(plain(c.name)).append('"')
             c.number?.let { append(" tvg-chno=\"").append(it).append('"') }
             c.section?.let { append(" group-title=\"").append(plain(it)).append('"') }
-            c.channel.logo?.takeIf { it.startsWith("http") && '"' !in it && it.none(Char::isWhitespace) }?.let { append(" tvg-logo=\"").append(it).append('"') }
+            c.channel.logo?.takeIf { it.startsWith("http") && '"' !in it && it.none(Char::isWhitespace) }?.let { append(" tvg-logo=\"").append(badge(it)).append('"') }
             append(',').append(plain(c.name)).append('\n').append(base).append("/play/").append(c.id).append('\n')
         }
     }

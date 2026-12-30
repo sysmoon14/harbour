@@ -200,10 +200,10 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         val left = minOf(t.show.stop, System.currentTimeMillis()) - t.show.start - at
         if (t.show == seen && left > END_MS) {
             // With no connection what's on now wouldn't play either, so their place is kept for as long as that would be waited for.
-            val waiting = why == Snag.UNREACHED && now - wentAt < Keeping.WORTH_MS
+            val waiting = (why == Snag.UNREACHED || why in WAY) && now - wentAt < Keeping.WORTH_MS
             if (!waiting && stumbles++ >= 2) return back("The recording kept stopping. This is live.")
             val mine = ++turn
-            Hub.main.postDelayed({ if (mine == turn) replay(c, t.show, at, t.carried, if (waiting) Keeping.LOST else "") }, if (waiting) WAIT_MS else STUMBLE_MS)
+            Hub.main.postDelayed({ if (mine == turn) replay(c, t.show, at, t.carried, if (waiting) Keeping.lost(why) else "") }, if (waiting) WAIT_MS else STUMBLE_MS)
             return
         }
         val gone = t.carried && played < WORKING_MS
@@ -425,7 +425,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
      * that has gone looks much the same from here, and so does one that's only just coming back.
      */
     private fun blame(c: Card, s: Stream, why: Snag) = when {
-        why == Snag.FULL || why == Snag.DROPPED || keeping.lately && (why == Snag.UNREACHED || why == Snag.LATE) -> Unit
+        why == Snag.FULL || why == Snag.DROPPED || why in WAY || keeping.lately && (why == Snag.UNREACHED || why == Snag.LATE) -> Unit
         why == Snag.UNREACHED || keeping.lately -> { doubts += s }
         else -> Hub.live.failed(c, s)
     }
@@ -447,6 +447,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         /** Between asking again for one that can't be reached. */
         private const val WAIT_MS = 2_000L
         private const val LET_GO_MS = 300L
+        /** It's the way there that has gone. */
+        private val WAY = setOf(Snag.SHUT, Snag.AWAY)
         private const val SWITCHED = "Switched to a backup stream"
         private val rules = LiveRules { SystemClock.elapsedRealtime() }
 

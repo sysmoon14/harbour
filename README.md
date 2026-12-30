@@ -348,6 +348,17 @@ Set one to follow the other, under **Another TV** on the live TV page. That asks
 
 To watch the same channels in Silo, on phones, in a browser or on other TVs, there's a small container that keeps them on your server: see [Harbour channels](channels/README.md).
 
+### Through a VPN
+
+A VPN app on the TV takes everything on it, and then Silo, your PC and Home Assistant can't be reached. Harbour can send just live TV through one instead. The VPN is in the [Harbour channels](channels/README.md#the-vpn) container on your server, and works with PIA.
+
+1. On the container's page, under **VPN**, enter your PIA login and turn it on.
+2. On each TV's live TV page, under **VPN**, enter the container's address and PIN.
+
+* What goes through it is everything between the TV and your provider: channels, catch-up, playlists, the guide and channel badges. BBC iPlayer goes straight there, as the BBC turns VPNs away, and so does a playlist on your own network.
+* If the VPN or the server is down, live TV stops, says which it is, and goes on trying for a while. It never goes without the VPN until you choose **Stop using it**.
+* The TV keeps its own channels, guide and favourites. A TV that follows this one has to be given the VPN on its own page.
+
 ### In Home Assistant
 
 Turn on **Show live TV in Home Assistant** on the live TV page, with the address of your MQTT broker. The TV then appears there by itself, with what's on, what's next, your channels as a list, the sleep timer, the next match and reminder, how good the picture is, and buttons for changing channel, pausing and stopping.

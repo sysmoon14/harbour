@@ -1,7 +1,7 @@
 package dev.sysmoon.harbour.core
 
-/** One stream that will do for a channel, and the name to give when asking for it. */
-data class Stream(val id: String, val url: String, val agent: String)
+/** One stream that will do for a channel, and the name to give when asking for it. [straight]: it's never to be gone to by way of a VPN. */
+data class Stream(val id: String, val url: String, val agent: String, val straight: Boolean = false)
 
 /** One of a channel's languages, or its subtitles. */
 data class Track(val id: String, val name: String, val on: Boolean)
@@ -45,6 +45,10 @@ enum class Snag(val said: String) {
     HDR("it would have switched the TV to HDR"),
     BROKEN("this TV couldn't play it"),
     DROPPED("it stopped part way"),
+    /** Live TV goes through a VPN, and that isn't there. It's nothing to do with the channel, or with any of its streams. */
+    SHUT("the VPN isn't connected"),
+    /** Nor is the server that has the VPN, or it won't let this TV through. */
+    AWAY("Harbour channels isn't letting this TV through"),
 }
 
 /**
@@ -99,6 +103,7 @@ class Keeping(private val clock: () -> Long) {
     private var refused = 0
     private var unreached = 0
     private var silent = 0
+    private var shut = 0
     /** How often it has stopped, and when it last did, or nothing was first to be reached. */
     private var stops = 0
     private var stopped: Long? = null
@@ -116,7 +121,7 @@ class Keeping(private val clock: () -> Long) {
     val weary get() = rounds > 2
 
     /** It has played for long enough that whatever goes wrong next is something new. */
-    fun steady() { full = 0; dropped = 0; rounds = 0; refused = 0; unreached = 0; silent = 0; stops = 0; stopped = null; alone = null; cut = false }
+    fun steady() { full = 0; dropped = 0; rounds = 0; refused = 0; unreached = 0; silent = 0; shut = 0; stops = 0; stopped = null; alone = null; cut = false }
 
     /** Null when there's nothing left to try. [often] is that it keeps happening, even if it has been steady in between. */
     fun after(snag: Snag, often: Boolean = false): Next? {
@@ -136,6 +141,8 @@ class Keeping(private val clock: () -> Long) {
             Snag.NONE -> { val next = Next(pause(), if (cut && stopped != null) LOST else if (cut) "No answer. Trying again\u2026" else "Trying again\u2026", afresh = true); if (rounds++ < 2 || worthwhile) next else null }
             // It's still starting, and has no stream to give anybody yet.
             Snag.SILENT -> if (silent++ < 60) Next(1_000, "One moment\u2026") else null
+            // No other stream would get any further, and it usually comes back within seconds.
+            Snag.SHUT, Snag.AWAY -> if (shut++ < 15) Next(2_000, lost(snag)) else null
             else -> Next(0, "Trying another stream\u2026", other = true)
         }
     }
@@ -155,11 +162,13 @@ class Keeping(private val clock: () -> Long) {
     }.let { if (it.isEmpty()) "" else "Switched to a backup stream because $it" }
 
     /** What to say when it's given up on. */
-    fun sorry(channel: String, snag: Snag): String = if (snag == Snag.FULL) "Your TV account is in use elsewhere" else if (cut) "Can\u2019t reach your TV provider just now" else "$channel isn't playing just now"
+    fun sorry(channel: String, snag: Snag): String = if (snag == Snag.SHUT) "Live TV has stopped, as the VPN isn\u2019t connected" else if (snag == Snag.AWAY) "Live TV can\u2019t get through to Harbour channels" else if (snag == Snag.FULL) "Your TV account is in use elsewhere" else if (cut) "Can\u2019t reach your TV provider just now" else "$channel isn't playing just now"
 
     companion object {
         private val PAUSES = longArrayOf(400, 1_200)
         const val LOST = "Lost the connection. Trying again\u2026"
+        /** What to say of one that's waited for. */
+        fun lost(snag: Snag) = when (snag) { Snag.SHUT -> "The VPN isn\u2019t connected. Trying again\u2026"; Snag.AWAY -> "Can\u2019t get through to Harbour channels. Trying again\u2026"; else -> LOST }
         /** How long one that has stopped is worth waiting for. */
         const val WORTH_MS = 60_000L
         /** A TV that has just been woken can take this long to find its network. */

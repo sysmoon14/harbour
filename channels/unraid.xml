@@ -6,10 +6,10 @@
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <Project>https://github.com/sysmoon14/harbour</Project>
-  <Overview>Your live TV channels in one place, for Silo: Sky numbers, one row for each channel, backup streams and the TV guide. Its page is where you change them. No video goes through it.</Overview>
+  <Overview>Your live TV channels in one place, for Silo: Sky numbers, one row for each channel, backup streams and the TV guide. Its page is where you change them. It can also send all of live TV through a VPN (PIA), for Silo and for TVs with Harbour, and nothing else on your network.</Overview>
   <Category>MediaServer:Other MediaApp:Video</Category>
   <WebUI>http://[IP]:[PORT:8771]/</WebUI>
-  <Config Name="Port" Target="8771" Default="8771" Mode="tcp" Description="For its page, and for Silo" Type="Port" Display="always" Required="true" Mask="false">8771</Config>
-  <Config Name="Folder" Target="/config" Default="/mnt/user/appdata/harbour-channels" Mode="rw" Description="Where the channels, the guide and your provider login are kept" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/harbour-channels</Config>
+  <Config Name="Port" Target="8771" Default="8771" Mode="tcp" Description="For its page, for Silo, and for TVs that use its VPN" Type="Port" Display="always" Required="true" Mask="false">8771</Config>
+  <Config Name="Folder" Target="/config" Default="/mnt/user/appdata/harbour-channels" Mode="rw" Description="Where the channels, the guide and your logins are kept" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/harbour-channels</Config>
   <Config Name="PIN" Target="PIN" Default="" Description="For its page. Leave it empty to have one made up, which is then in the log." Type="Variable" Display="always" Required="false" Mask="true"></Config>
 </Container>

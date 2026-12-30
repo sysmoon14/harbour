@@ -9,6 +9,7 @@ import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.security.MessageDigest
 import java.security.SecureRandom
 
 /** What the container has to remember that the TVs have no use for. */
@@ -25,10 +26,17 @@ data class Memory(
     /** Whether Silo is told of the channels that are only there for the football, and those that have been found. */
     val football: Boolean = false,
     val matches: List<Football.Seen> = emptyList(),
+    val vpn: Vpn.Choice = Vpn.Choice(),
+    /** The TVs that go through the VPN by way of here. */
+    val tvs: List<Guest> = emptyList(),
 )
 
+/** A TV that has been let in. [id] is made from what it was given to say who it is, which isn't kept. */
+@Serializable
+data class Guest(val id: String, val name: String)
+
 private val random = SecureRandom()
-private fun secret(length: Int) = String(CharArray(length) { LETTERS[random.nextInt(LETTERS.length)] })
+internal fun secret(length: Int) = String(CharArray(length) { LETTERS[random.nextInt(LETTERS.length)] })
 private const val LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"
 
 /** [Memory], in a file. A power cut leaves the old one or the new one, never half of either, and the one before is kept beside it in case the disk had other ideas. */
@@ -39,6 +47,12 @@ class Kept(private val file: File) {
         private set
 
     @Synchronized fun change(how: (Memory) -> Memory) { val new = how(now); if (new != now) { write(new); now = new } }
+
+    /** Lets a TV in, and gives what it has to say from now on. */
+    fun welcome(name: String): String = secret(32).also { pass -> change { it.copy(tvs = it.tvs + Guest(hash(pass), name.trim().take(60).ifEmpty { "A TV" })) } }
+    /** Which TV says that, if it's one that has been let in. */
+    fun guest(pass: String): Guest? = if (pass.isEmpty()) null else hash(pass).let { h -> now.tvs.firstOrNull { it.id == h } }
+    private fun hash(pass: String) = MessageDigest.getInstance("SHA-256").digest(pass.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
 
     /**
      * What was kept, or what was kept before that. Null if there's neither. One that makes no sense is put to one side, as it may still be of use to

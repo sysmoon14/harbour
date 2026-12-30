@@ -6,9 +6,18 @@ COPY app/src/main/assets/page.css app/src/main/assets/page.js app/src/main/asset
 COPY channels channels
 RUN cd channels && gradle --console=plain --no-daemon installDist
 
+# The way out through a VPN. It needs nothing but itself.
+FROM golang:1.25 AS tunnel
+WORKDIR /src
+COPY channels/tunnel/go.mod channels/tunnel/go.sum ./
+RUN go mod download
+COPY channels/tunnel/*.go ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tunnel .
+
 FROM eclipse-temurin:17-jre
 LABEL org.opencontainers.image.source=https://github.com/sysmoon14/harbour org.opencontainers.image.description="Your live TV channels in one place, for Silo"
 COPY --from=build /src/channels/build/install/channels /opt/channels
+COPY --from=tunnel /tunnel /opt/channels/tunnel
 COPY channels/start.sh /start.sh
 # What's kept is owned by nobody:users, as everything else on Unraid is.
 ENV CONFIG=/config PORT=8771 PUID=99 PGID=100

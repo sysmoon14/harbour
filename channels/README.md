@@ -2,7 +2,9 @@
 
 A small container that keeps your live TV channels in one place, for [Silo](https://github.com/Silo-Server). It does what Harbour does on a TV: Sky's numbers and sections, one row for each channel with the others as backup streams, and a TV guide with its gaps filled. Silo then has the channels on every phone, browser and TV that uses it.
 
-No video goes through it. Silo asks it for a channel, and it sends Silo straight on to your provider's best stream. If that one won't play, Silo asks again and is sent to the next.
+Silo asks it for a channel, and it sends Silo straight on to your provider's best stream. If that one won't play, Silo asks again and is sent to the next. No video goes through it, unless you turn on its VPN.
+
+With [the VPN](#the-vpn) on, everything to do with your provider goes through PIA: for Silo, and for any TV with Harbour that you point at it. The rest of your network is left alone.
 
 It uses the same code as Harbour on the TV, and changes nothing on your TVs.
 
@@ -52,6 +54,21 @@ Children's profiles see no live TV until you give them a channel collection in S
 
 Silo reads the list every 6 hours and the guide every 12, unless you change that on the source. To see a change sooner, choose **Refresh now** on the source. A channel keeps its place in Silo, with its favourites, when your provider renames it.
 
+## The VPN
+
+It has a VPN of its own inside it, for [PIA](https://www.privateinternetaccess.com). It needs no other container, no special permissions and no other port, and nothing else on your server goes through it.
+
+1. On the container's page, under **VPN**, enter your PIA username and password, choose where to connect to, tick **Use the VPN** and save. It says when it's connected.
+2. That's all for Silo. If it's playing something already, it changes over with the next channel.
+3. For each TV with Harbour: open **Set up from your phone** in its Settings, and on that page, under **Live TV** and **VPN**, enter the container's address and PIN. The TV keeps its own channels, guide and favourites, and only its live TV goes through the container. The container's page lists the TVs, and can remove one.
+
+What goes through it: your provider's channel list, guide, channels and catch-up, and the channels' pictures. What doesn't: BBC iPlayer, which turns VPNs away, Sky's guide, football scores, and any playlist on your own network.
+
+* **If the VPN drops, live TV stops** until it's back, and says why. Nothing goes to your provider without it. It connects again by itself, and tries another of PIA's servers in the same place if one doesn't answer. Not even the name of your provider's server is looked up outside it.
+* The video now passes through your server, so it's your server that downloads each channel, and passes it on over your network. When it was tested, the tunnel itself took about 3% of one processor core for an HD channel at 8 Mbit/s.
+* It counts as one device with PIA, however many TVs use it.
+* Your PIA password is kept in the container's folder and is never shown again. It isn't in backups.
+
 ## Football
 
 A match is often on a channel that isn't in your list: another country's, a club's own, or one your provider sets up just for that match. The container looks for them the way Harbour's Football page does, for every match of the week ahead in the competitions you follow.
@@ -77,4 +94,6 @@ Before it sends Silo to a stream, the container asks your provider how many are 
 
 ## Working on it
 
-It's a build of its own: `cd channels`, then `gradle test` or `gradle run`. It takes the TV's code from `tv/src/main/java` as it is, with small stand-ins for the parts of Android that uses, and runs the TV's own tests as well as its own. `gradle run` needs `CONFIG` to be a folder it can write to.
+It's a build of its own: `cd channels`, then `gradle test` or `gradle run`. It takes the TV's code from `tv/src/main/java` as it is, with small stand-ins for the parts of Android that uses, and runs the TV's own tests as well as its own. It needs Go for the VPN's tunnel, which is a program of its own in `tunnel`: `go test ./...` there tests it by itself. The tests use a pretend PIA with a real WireGuard server, and never go out to the real one. `gradle run` needs `CONFIG` to be a folder it can write to.
+
+The tunnel is [wireguard-go](https://git.zx2c4.com/wireguard-go/about/) with [gVisor](https://gvisor.dev)'s network stack. How to sign in to PIA, and the certificate its servers are known by, come from [PIA's own scripts](https://github.com/pia-foss/manual-connections).

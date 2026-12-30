@@ -24,12 +24,20 @@ class Provider(port: Int = 0) {
     /** Where to go for the scores. */
     val scores get() = "$url/scores"
     val inUse = AtomicInteger(0)
+    /** Everywhere anybody has come from, and what for. */
+    val visitors = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
+    /** What there is to watch, by the end of its address. */
+    val videos = java.util.concurrent.ConcurrentHashMap<String, (com.sun.net.httpserver.HttpExchange) -> Unit>()
     @Volatile var guideTitle = "News at Six"
     private val server = HttpServer.create(InetSocketAddress(port), 0)
-    val url get() = "http://127.0.0.1:${server.address.port}"
+    val port get() = server.address.port
+    val url get() = "http://127.0.0.1:$port"
 
     fun start() = apply {
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool { Thread(it, "provider").apply { isDaemon = true } }
         server.createContext("/") { x ->
+            visitors += x.remoteAddress.address.hostAddress to x.requestURI.path
+            videos.entries.firstOrNull { x.requestURI.path.endsWith(it.key) }?.let { it.value(x); return@createContext }
             val q = x.requestURI.query.orEmpty().split('&').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
             val ok = q["username"] == USER && q["password"] == PASS
             val body = when {

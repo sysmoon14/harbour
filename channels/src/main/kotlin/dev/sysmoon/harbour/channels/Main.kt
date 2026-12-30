@@ -12,18 +12,20 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /** All of it, and how to stop it. */
-class Channels(folder: File, port: Int, pin: String? = null) {
+class Channels(folder: File, port: Int, pin: String? = null, vpn: (Kept) -> Vpn = ::Vpn) {
     val kept = Kept(folder.apply { mkdirs() }.resolve("channels.json")).apply { if (pin != null) change { it.copy(pin = pin) } }
     /** Nobody is watching this one, so nothing ever has to wait. */
-    val tv = Tv(Context(folder), busy = flowOf(false))
+    val vpn = vpn(kept)
+    val tv = Tv(Context(folder), busy = flowOf(false), round = this.vpn::round)
     private val visits = Visits()
     val football = Football(tv, kept)
+    private val relay = Relay({ kept.now.key }, this.vpn::round)
     val silo = Silo(tv, kept, football)
-    val web = Web(port, kept, silo, Streams(tv) { kept.now.ask }, Actions(tv, silo, football, kept, visits), visits)
+    val web = Web(port, kept, silo, Streams(tv, round = { this.vpn.on }) { kept.now.ask }, Actions(tv, silo, football, kept, visits, this.vpn), visits, this.vpn, relay)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    fun start() { tv.start(); web.start(); scope.launch { football.keepLooking() } }
-    fun stop() { web.stop(); scope.cancel(); tv.close() }
+    fun start() { vpn.start(); tv.start(); web.start(); scope.launch { football.keepLooking() } }
+    fun stop() { web.stop(); scope.cancel(); tv.close(); vpn.stop() }
 }
 
 fun main() {

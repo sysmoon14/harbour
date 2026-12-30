@@ -213,14 +213,15 @@ class Art(context: Context) : Pictures {
     fun here(url: String) = File(if ("/cover/" in url) covers else dir, name(url)).exists()
     fun file(url: String): File = save(url)
 
-    private fun save(key: String, url: String, where: File, most: Int): File {
+    /** [channel]: it's where a TV provider said, so it's fetched the way live TV is. */
+    private fun save(key: String, url: String, where: File, most: Int, channel: Boolean = false): File {
         val file = File(where, name(key))
         synchronized(doors[key.hashCode().mod(doors.size)]) {
             if (file.exists()) wanted(file)
             else {
                 where.mkdirs()
                 if (url.startsWith(Steam.PICTURE)) File.createTempFile("part", null, where).let { part -> try { part.writeBytes(Hub.games.picture(url)); check(part.renameTo(file)) } finally { part.delete() } }
-                else if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
+                else if (!(if (channel && Way.on) Way.download(url, file, 8L * 1024 * 1024) else Net.download(url, file, 8L * 1024 * 1024) { true })) error("picture unavailable")
                 prune(where, most)
             }
         }
@@ -275,7 +276,7 @@ class Art(context: Context) : Pictures {
 
     /** A channel's badge on a plate it can be seen against. */
     private fun badge(url: String): Bitmap {
-        val art = software(save(url), BADGE_W * 2)
+        val art = software(save(url.substringBefore('?'), url, dir, 500, channel = true), BADGE_W * 2)
         val marks = checkNotNull(marks(art)) { "an empty badge" }
         val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)

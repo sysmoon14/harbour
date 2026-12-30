@@ -26,6 +26,7 @@ import dev.sysmoon.harbour.tv.data.TvDatabase
 import dev.sysmoon.harbour.tv.data.XtreamClient
 import dev.sysmoon.harbour.tv.data.epgKey
 import dev.sysmoon.harbour.tv.data.streamKey
+import dev.sysmoon.harbour.tv.net.Ways
 import dev.sysmoon.harbour.tv.play.NowPlaying
 import dev.sysmoon.harbour.tv.play.Spare
 import dev.sysmoon.harbour.tv.play.StreamChoice
@@ -63,16 +64,17 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Live TV on this TV: the providers' channels, the guide, reminders, and which stream to play. Made once, off the main thread, and
  * nothing here ever touches the main thread. [busy] is while someone is watching something or pressing buttons: the guide waits.
- * [there] is while they could be told about a goal without it being over the match itself.
+ * [there] is while they could be told about a goal without it being over the match itself. [round] is the way to the providers when they
+ * aren't to be gone straight to, asked for each time. Nothing else goes that way: iPlayer, Sky's guide and the scores are nobody's secret.
  */
-class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean> = flowOf(false)) {
+class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean> = flowOf(false), round: () -> OkHttpClient? = { null }) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Logs.e("Tv", "Something in the background failed", e) })
     val settings = Settings(context)
     val db = TvDatabase.create(context) { settings.hiddenGroups() }
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).followRedirects(true).build()
     private val bbc = BbcIplayer(http)
     private val sky = SkyLineup(http, context.filesDir)
-    val repository = ChannelRepository(db, http, settings, bbc, sky, context.cacheDir)
+    val repository = ChannelRepository(db, Ways(http, round), settings, bbc, sky, context.cacheDir)
     /** What has been put on. The player says, and may from any thread. */
     val screen = MutableStateFlow<OnScreen?>(null)
     /** The same, with everything there is to say about it. */
@@ -240,8 +242,8 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
 
     // ---- Which stream
 
-    /** [url] is ready to play. */
-    class Playable(val id: String, val url: String)
+    /** [url] is ready to play. [straight]: it's never to be gone round to, as iPlayer turns away anybody who comes by a VPN. */
+    class Playable(val id: String, val url: String, val straight: Boolean = false)
     /** [stream], or none, and then [full] when that's only because the TV account has none to spare. */
     class Choice(val stream: Playable?, val full: Boolean)
 
@@ -273,7 +275,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         for (s in suitable(all, tried, max)) {
             if (BbcIplayer.isBbc(s.streamUrl)) {
                 val found = withContext(Dispatchers.IO) { bbc.resolve(s.streamUrl) }
-                if (found is BbcIplayer.Resolved.Ok) return Choice(Playable(s.id, found.url), false)
+                if (found is BbcIplayer.Resolved.Ok) return Choice(Playable(s.id, found.url, straight = true), false)
             } else if (!polite || spare.on(s.sourceId, s.streamUrl)) return Choice(Playable(s.id, s.streamUrl), false)
             else full = true
         }

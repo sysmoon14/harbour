@@ -88,6 +88,11 @@
 <label class="pick first"><input type="checkbox" id="behind"><span>Play channels as you browse</span></label>
 <label>Ask if anyone&#8217;s still watching after<select id="idle"></select></label></div></details>
 
+<details id="d-vpn"><summary><h2>VPN</h2><span class="tag" id="t-vpn"></span></summary><div>
+<p>Send live TV through the VPN in your Harbour channels container. The rest of this TV carries on as it is, and so does BBC iPlayer. If the VPN drops, live TV stops until it&#8217;s back.</p>
+<div id="way" hidden><p id="way-note" role="status"></p><button id="way-stop" class="plain" type="button">Stop using it</button></div>
+<form id="way-in"><p>Turn on the VPN on the container&#8217;s own page first.</p><label>Its address<input id="way-url" placeholder="192.168.1.10:8771" inputmode="url" autocapitalize="none" autocomplete="off" required></label><label>Its PIN<input id="way-pin" autocomplete="off" required></label><button>Use it</button><p class="err" role="alert"></p></form></div></details>
+
 <details id="d-home"><summary><h2>Home Assistant</h2><span class="tag" id="t-home"></span></summary><div>
 <p id="home-note"></p>
 <form id="home"><label class="pick first"><input type="checkbox" id="h-on"><span>Show live TV in Home Assistant</span></label>
@@ -121,6 +126,8 @@
 <script src="/page.js"></script>
 <script>
 let kind = 'M3U', editing = null, groups = null, sky = false, clubs = null, found = {total: 0, channels: []}, order = null, asked = 0;
+/** How the VPN was doing, when last asked. */
+let way = null;
 const n = x => x.toLocaleString('en-GB');
 const small = (text, bad) => text ? el('small', {textContent: text, className: bad ? 'err' : ''}) : null;
 const item = (name, notes, ...buttons) => el('div', {className: 'item'}, el('span', {}, name, ...notes), ...buttons);
@@ -192,6 +199,12 @@ function show(s) {
     $('h-on').checked = h.on; $('h-host').value = h.host; $('h-port').value = h.port; $('h-user').value = h.username; $('h-tls').checked = h.tls; $('h-prefix').value = h.prefix; $('h-base').value = h.base;
     $('h-pass').value = ''; $('h-pass').placeholder = h.password ? 'Saved. Leave empty to keep it.' : '';
   }
+
+  if (s.way) way = s.way; if (!s.vpn) way = null;
+  tag('t-vpn', !!s.vpn && !(way && way.trouble), way && way.up ? way.place : 'On', s.vpn ? 'Needs a look' : 'Off');
+  $('way').hidden = !s.vpn; $('way-in').hidden = !!s.vpn;
+  $('way-note').textContent = 'Live TV goes through ' + s.vpn.replace('http://', '') + '. ' + (!way ? '' : way.up ? 'Its VPN is connected to ' + way.place + '.' : way.trouble + '.');
+  $('way-note').className = way && way.trouble ? 'err' : '';
 
   const w = s.follow;
   tag('t-follow', !!led || w.followers.length > 0, led ? 'Follows ' + led : 'Followed by ' + w.followers.map(x => x.name).join(', '), '');
@@ -366,6 +379,11 @@ on('raw-list', 'change', async e => { $('raw-q').value = ''; if (e.target.value)
 
 // Another TV, and backups.
 
+// The VPN. How it's going is only asked for while somebody is looking.
+form('way-in', async () => { show(await call('/api/tv/vpn', {url: $('way-url').value, pin: $('way-pin').value})); $('way-pin').value = ''; toast('Live TV goes through the VPN') });
+on('way-stop', 'click', async () => { if (!confirm('Live TV goes straight to your provider again, without the VPN. Carry on?')) return; try { show(await call('/api/tv/vpn', {stop: true})); toast('Live TV doesn\u2019t use the VPN') } catch (f) { toast(why(f), true) } });
+setInterval(() => { if ($('d-vpn').open && state?.vpn) call('/api/tv/vpn', {}).then(show).catch(() => {}) }, 5000);
+
 form('follow', async () => { show(await call('/api/tv/follow', {url: $('follow-url').value, pin: $('follow-pin').value})); $('follow-pin').value = ''; toast('This TV follows ' + state.follow.name) });
 on('follow-now', 'click', async () => { try { show(await call('/api/tv/follow', {now: true})) } catch (f) { toast(why(f), true) } });
 on('follow-stop', 'click', async () => { try { show(await call('/api/tv/follow', {stop: true})); toast('Everything stays as it is now') } catch (f) { toast(why(f), true) } });
@@ -390,7 +408,7 @@ on('undo', 'click', async () => { if (!confirm('Put live TV back as it was befor
 
 // Only what's opened is asked for.
 
-const once = {channels: async () => { await loadGroups(); await find() }, groups: loadGroups, child: () => child(), football: loadTeams, raw: async () => options($('raw-list'), [['', 'Choose a list'], ...(await call('/api/tv/lists')).lists.map(l => [l.id, l.name + ' (' + n(l.count) + ')'])], '')};
+const once = {channels: async () => { await loadGroups(); await find() }, groups: loadGroups, child: () => child(), football: loadTeams, vpn: async () => { if (state.vpn) show(await call('/api/tv/vpn', {})) }, raw: async () => options($('raw-list'), [['', 'Choose a list'], ...(await call('/api/tv/lists')).lists.map(l => [l.id, l.name + ' (' + n(l.count) + ')'])], '')};
 for (const [id, load] of Object.entries(once)) on('d-' + id, 'toggle', e => { if (e.target.open) load().catch(f => toast(why(f), true)) });
 
 edit(null);

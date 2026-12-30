@@ -193,7 +193,7 @@ class OwnTv(private val context: Context) : Telly {
     fun start() {
         if (asleep || starting != null) return
         starting = scope.launch {
-            val t = Tv(context, busy, there)
+            val t = Tv(context, busy, there, Way::round)
             made.complete(t)
             t.start()
             launch { t.goals.said.collect { w -> val m = match(w.fixture); Hub.main.post { goal(m, w.goal) } } }
@@ -291,7 +291,7 @@ class OwnTv(private val context: Context) : Telly {
     override fun stream(id: String, tried: List<String>, chosen: Boolean, most: Int?): Pair<Stream?, Snag?> {
         val c = ask { choose(id, tried.toSet(), if (chosen) most else 1080, polite = !chosen) }
         val s = c.stream ?: return null to if (c.full) Snag.FULL else Snag.NONE
-        return Stream(s.id, s.url, ChannelRepository.USER_AGENT) to null
+        return Stream(s.id, s.url, ChannelRepository.USER_AGENT, s.straight) to null
     }
     override fun failed(id: String, stream: String) = ask { failed(id, stream) }
     override fun find(text: String) = ask { find(text) }.map(::found)

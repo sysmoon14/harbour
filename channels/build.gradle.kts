@@ -46,7 +46,26 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    // Certificates to pretend with.
+    testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
 }
+
+// The way out through a VPN is a program of its own, in Go, and so is the VPN server that the tests pretend with. The container's own is
+// built with it: see the Dockerfile.
+val tunnel = layout.buildDirectory.dir("tunnel")
+val buildTunnel by tasks.registering(Exec::class) {
+    inputs.dir("tunnel")
+    outputs.dir(tunnel)
+    workingDir("tunnel")
+    environment("CGO_ENABLED", "0")
+    doFirst { tunnel.get().asFile.mkdirs() }
+    commandLine("sh", "-c", "go build -trimpath -o ${tunnel.get().asFile}/tunnel . && go build -trimpath -o ${tunnel.get().asFile}/pretend ./pretend/run")
+}
+tasks.test {
+    dependsOn(buildTunnel)
+    systemProperty("tunnel", tunnel.get().asFile.path)
+}
+tasks.named<JavaExec>("run") { dependsOn(buildTunnel); environment("TUNNEL", tunnel.get().file("tunnel").asFile.path) }
 
 application {
     applicationName = "channels"

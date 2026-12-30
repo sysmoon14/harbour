@@ -25,6 +25,20 @@
 <label class="pick"><input type="checkbox" id="ask"><span>Leave TVs that don&#8217;t go through Silo alone</span></label>
 <p>Before a channel starts, your provider is asked how many streams are in use. If they all are, Silo says so rather than cutting somebody off. Turn it off once every TV goes through Silo. It only works for playlists with a login.</p></div></details>
 
+<details id="d-vpn"><summary><h2>VPN</h2><span class="tag" id="t-vpn"></span></summary><div>
+<p>Everything to do with your provider goes through PIA from here, and nothing else on your server or your network does. If the VPN drops, channels stop until it&#8217;s back. They never go without it.</p>
+<p id="vpn-note" role="status"></p>
+<form id="vpn">
+<label class="pick first"><input type="checkbox" id="vpn-on"><span>Use the VPN</span></label>
+<label>PIA username<input id="vpn-user" placeholder="p1234567" autocapitalize="none" autocomplete="off"></label>
+<label>PIA password<input id="vpn-pass" type="password" autocomplete="new-password"></label>
+<label>Connect to<select id="vpn-region"></select></label>
+<button>Save</button><p class="err" role="alert"></p></form>
+<p>BBC iPlayer goes straight there all the same, as the BBC turns VPNs away.</p>
+<h3>TVs that come through here</h3>
+<p>A TV with Harbour can send its own live TV through this VPN. On the page you set that TV up from, open Live TV, then VPN, and enter this server&#8217;s address and PIN.</p>
+<div id="vpn-tvs"></div></div></details>
+
 <details id="d-lists"><summary><h2>Playlists</h2><span class="tag" id="t-lists"></span></summary><div>
 <div id="lists"></div>
 <button id="again" class="plain" type="button" hidden>Download everything again</button>
@@ -111,6 +125,14 @@ function show(s) {
   $('silo-note').textContent = none ? '' : [w.waiting ? w.waiting + ', so Silo is asked to wait.' : n(w.count) + ' channels are in the list.', w.list ? 'Silo last read it ' + when(w.list) + (w.guide ? ', and the guide ' + when(w.guide) : '') + '.' : 'Silo hasn\u2019t read it since the server started.', w.play ? 'It last opened a channel ' + when(w.play) + '.' : ''].filter(Boolean).join(' ');
   $('ask').checked = w.ask;
 
+  const v = s.vpn, up = v.stage === 'UP';
+  tag('t-vpn', up, v.place, {OFF: 'Off', CONNECTING: 'Connecting', DOWN: 'Not connected'}[v.stage]);
+  $('vpn-note').textContent = up ? 'Connected to ' + v.place + ' since ' + at(v.since) + '.' : v.stage === 'OFF' ? '' : (v.trouble ? v.trouble + '. ' : '') + (v.stuck ? '' : v.stage === 'DOWN' ? 'It tries again by itself.' : 'Connecting.');
+  $('vpn-note').className = v.trouble ? 'err' : '';
+  if (drawn.vpn !== (drawn.vpn = [v.on, v.username, v.region].join())) { $('vpn-on').checked = v.on; $('vpn-user').value = v.username; drawVpn() }
+  $('vpn-pass').placeholder = v.password ? 'Saved. Leave empty to keep it.' : '';
+  fill('vpn-tvs', v.tvs, () => v.tvs.map(t => item(t.name, [small(t.at ? 'last here ' + when(t.at) : 'not since the server started')], button('Remove', 'Remove ' + t.name, async () => { if (confirm('Remove ' + t.name + '? Its live TV stops until it\u2019s let in again, or no longer uses the VPN.')) show(await call('/api/tv/remove', {id: t.id})) }))));
+
   const total = s.sources.reduce((a, x) => a + x.count, 0), wrong = s.sources.some(x => x.error || x.needs);
   tag('t-lists', !none && !wrong, many(s.sources.length, 'playlist'), none ? 'None yet' : 'Needs a look');
   $('again').hidden = none;
@@ -157,6 +179,23 @@ document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
   try { if (navigator.clipboard) await navigator.clipboard.writeText(i.value); else if (!document.execCommand('copy')) throw 0; toast('Copied') } catch { toast('Hold the address to copy it', true) }
 });
 saves('ask', '/api/options', e => ({ask: e.checked}));
+
+// The VPN.
+
+let places = [];
+function drawVpn() {
+  const now = state.vpn.region, by = {};
+  for (const p of places) (by[p.country] ||= []).push(p);
+  const names = new Intl.DisplayNames('en-GB', {type: 'region', fallback: 'code'}), called = c => { try { return names.of(c) } catch { return c || 'Elsewhere' } };
+  // This country's first, as that's where most want to seem to be.
+  $('vpn-region').replaceChildren(new Option(places.length ? 'Choose one' : 'Getting the list', ''), ...Object.keys(by).sort((a, b) => (b === 'GB') - (a === 'GB') || called(a).localeCompare(called(b))).map(c => el('optgroup', {label: called(c)}, ...by[c].map(p => new Option(p.label, p.id)))));
+  if (now && !places.some(p => p.id === now)) $('vpn-region').append(new Option(now, now));
+  $('vpn-region').value = now;
+}
+async function loadPlaces() { if (!places.length) { places = (await call('/api/vpn/places')).places; const was = $('vpn-region').value; drawVpn(); if (was) $('vpn-region').value = was } }
+form('vpn', async () => { drawn.vpn = null; show(await call('/api/vpn', {on: $('vpn-on').checked, username: $('vpn-user').value.trim(), password: $('vpn-pass').value, region: $('vpn-region').value})); $('vpn-pass').value = ''; toast('Saved'); settled() });
+/** Whether it worked is known in a moment. */
+async function settled() { for (let i = 0; i < 20 && state.vpn.stage === 'CONNECTING'; i++) { await new Promise(r => setTimeout(r, 700)); try { show(await call('/api')) } catch { return } } }
 
 // Playlists.
 
@@ -285,10 +324,10 @@ on('undo', 'click', async () => { if (!confirm('Put everything back as it was be
 
 // Only what's opened is asked for.
 
-const once = {channels: async () => { await loadGroups(); await find() }, groups: loadGroups};
+const once = {channels: async () => { await loadGroups(); await find() }, groups: loadGroups, vpn: loadPlaces};
 for (const [id, load] of Object.entries(once)) on('d-' + id, 'toggle', e => { if (e.target.open) load().catch(f => toast(why(f), true)) });
 
 edit(null);
-start('/api', async () => follow('/api', () => state?.busy ? 2000 : 8000));
+start('/api', async () => follow('/api', () => state?.busy || state?.vpn.stage === 'CONNECTING' ? 2000 : 8000));
 </script>
 </html>

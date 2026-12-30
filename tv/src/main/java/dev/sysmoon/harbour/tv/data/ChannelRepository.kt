@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
+import okhttp3.Call
 import okhttp3.Request
 import java.io.BufferedInputStream
 import java.io.InputStream
@@ -21,7 +21,7 @@ import java.util.zip.GZIPInputStream
 
 class ChannelRepository(
     private val db: TvDatabase,
-    private val http: OkHttpClient,
+    private val http: Call.Factory,
     private val settings: Settings,
     private val bbc: BbcIplayer,
     private val sky: SkyLineup,
