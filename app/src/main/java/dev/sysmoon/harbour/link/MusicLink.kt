@@ -551,7 +551,7 @@ class MusicLink(private val context: Context) {
         stereo.hush()
         if (others.isEmpty()) { guess = Guess(s.lead, null, false, s.song.id, SystemClock.uptimeMillis() + 4_000); ask("players/cmd/pause", "player_id" to s.lead) } else ask("players/cmd/ungroup", "player_id" to here)
         aside = if (quietly) null else Aside(making, others, s.copy(rooms = listOf(here), where = music[here]?.name ?: called()))
-        if (!quietly) Hub.murmur("${if (s.who == null || s.who.id == person) "Your" else owned(s.who.name)} music is paused here." + if (others.isEmpty()) "" else " ${going(others)}")
+        if (!quietly) Hub.murmur("${if (s.who == null || s.who.id == person) "Your" else owned(s.who.name)} music is paused here" + if (others.isEmpty()) "" else ". ${going(others)}")
         said()
     }
 

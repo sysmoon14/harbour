@@ -108,7 +108,7 @@ class RealMusicLinkTest {
         focus.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT); wait(200); assertFalse(Loudspeaker.levels.last() > 0); assertTrue("a doorbell doesn't pause it", music.here()!!.on)
         focus.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN); wait(200); assertTrue(Loudspeaker.sounding)
         focus.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS); wait(3_000)
-        assertFalse(Loudspeaker.sounding); assertEquals("Paused for BBC One", music.here()!!.line); assertEquals("Your music is paused here.", said.last())
+        assertFalse(Loudspeaker.sounding); assertEquals("Paused for BBC One", music.here()!!.line); assertEquals("Your music is paused here", said.last())
         music.toggle(); until("back") { Loudspeaker.sounding }; assertTrue(music.here()!!.on)
         assertNull(music.here()!!.why)
     }

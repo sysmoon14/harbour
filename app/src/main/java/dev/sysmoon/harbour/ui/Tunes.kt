@@ -174,6 +174,9 @@ class NowPage(context: Context) : Layer(context) {
         private set
     /** Whether anything of the home screen can still be seen past it. */
     var covering: (Boolean) -> Unit = {}
+    /** The speakers are open over the end of it, and have buttons of their own to tell of. */
+    var beside = false
+        set(v) { field = v; invalidate() }
     var clock = ""
         set(v) { if (field != v) { field = v; invalidate() } }
 
@@ -321,7 +324,7 @@ class NowPage(context: Context) : Layer(context) {
         c.drawText(if (s.starting) "0:00" else time(s.place()), 96f, 1002f, word)
         if (s.song.seconds > 0) time(s.song.seconds.toDouble()).let { c.drawText(it, 1824f - word.measureText(it), 1002f, word) }
         val what = if (s.starting) s.line else if (!s.on) "${s.line}   [OK] Carry on" else Prompt.line("[OK] Pause", "[Left][Right] Change song", if (s.outside) "" else "[Up] What's next", "[Down] Speakers")
-        Prompts.draw(c, what, 960f, 1001f, hint)
+        if (!beside) Prompts.draw(c, what, 960f, 1001f, hint)
     }
 
     private fun through(c: Canvas, s: MusicLink.Showing, x: Float, y: Float, w: Float) {
@@ -385,6 +388,7 @@ class Speakers(context: Context) : Layer(context) {
     private var lead = ""
     private var rows = emptyList<Music.Choice>()
     private var id = ""
+    var opened: () -> Unit = {}
     /** Runs when it has finished closing. */
     var closed: () -> Unit = {}
     private val slide = Glide(this, 0f, 190)
@@ -411,6 +415,7 @@ class Speakers(context: Context) : Layer(context) {
     fun show(lead: String) {
         this.lead = lead
         open = true
+        opened()
         id = ""
         rows = Hub.music.choices(lead)
         id = (rows.firstOrNull { it.on } ?: rows.firstOrNull())?.speaker?.id.orEmpty()

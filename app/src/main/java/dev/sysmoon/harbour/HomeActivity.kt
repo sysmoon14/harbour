@@ -205,7 +205,7 @@ class HomeActivity : Activity() {
         tune = MusicCard(this)
         song = NowPage(this)
         song.covering = { cover(singing = it) }
-        speakers = Speakers(this)
+        speakers = Speakers(this).apply { opened = { song.beside = true }; closed = { song.beside = false } }
         question = Question(this)
         murmur = Murmur(this)
         rest = Rest(this).apply { alpha = 0f; visibility = View.INVISIBLE }
