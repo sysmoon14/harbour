@@ -38,6 +38,7 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import dev.sysmoon.harbour.core.Beat
 import dev.sysmoon.harbour.core.LiveTv
 import dev.sysmoon.harbour.core.Signal
 import dev.sysmoon.harbour.core.Snag
@@ -80,6 +81,11 @@ abstract class Clip(protected val holder: SurfaceHolder) : SurfaceHolder.Callbac
     @Volatile var held = false
         private set
     fun hold(on: Boolean) { if (held != on) { held = on; worker.post { if (!over) holding() } } }
+    /** The screen is dark for a moment, so it waits for that, whatever they've had it [hold]. */
+    @Volatile private var blinking = false
+    fun blink(on: Boolean) { if (blinking != on) { blinking = on; worker.post { if (!over) holding() } } }
+    /** It's to go on for as long as there's something to show. */
+    protected val going get() = !held && !blinking
     protected open fun holding() = Unit
     /** How far into it this has got, and how much of it is in hand to jump to, in milliseconds. */
     open val at: Long get() = 0
@@ -151,10 +157,10 @@ class LivePlayer(
     private val onEnd: (Snag) -> Unit,
 ) : Clip(holder), Player.Listener {
     private var player: ExoPlayer? = null
-    private val late = Runnable { if (!held) finish(if (showing) Snag.DROPPED else if (meter.reached) Snag.LATE else Snag.UNREACHED) }
+    private val late = Runnable { if (going) finish(if (showing) Snag.DROPPED else if (meter.reached) Snag.LATE else Snag.UNREACHED) }
     private val dried = Runnable { parched(false) }
     private val drier = Runnable { parched(true) }
-    private fun parched(still: Boolean) { if (loud && !held) main.post { if (!over && showing) dry(still) } }
+    private fun parched(still: Boolean) { if (loud && going) main.post { if (!over && showing) dry(still) } }
     private fun flowing() { worker.removeCallbacks(late); worker.removeCallbacks(dried); worker.removeCallbacks(drier) }
 
     @Volatile override var at = 0L
@@ -180,14 +186,15 @@ class LivePlayer(
         coming = p.isLoading
         val v = p.videoFormat
         val a = p.audioFormat
-        signal = Signal(p.videoSize.width, p.videoSize.height, v?.frameRate?.takeIf { it > 0 } ?: 0f, meter.rate(), ColorInfo.isTransferHdr(v?.colorInfo),
+        signal = Signal(p.videoSize.width, p.videoSize.height, v?.frameRate?.takeIf { it > 0 } ?: beat.rate, meter.rate(), ColorInfo.isTransferHdr(v?.colorInfo),
             v?.sampleMimeType?.let(::codec).orEmpty(), a?.sampleMimeType?.let(::codec).orEmpty(), a?.channelCount?.takeIf { it > 0 } ?: 0, p.videoDecoderCounters?.droppedBufferCount ?: 0, p.totalBufferedDuration)
     }
     private val meter = Meter()
+    private val beat = Beat()
 
     override fun holding() {
         flowing()
-        player?.playWhenReady = !held
+        player?.playWhenReady = going
         look()
     }
 
@@ -232,6 +239,7 @@ class LivePlayer(
             louder()
             p.addListener(this)
             p.setVideoSurface(holder.surface)
+            p.setVideoFrameMetadataListener { at, _, _, _ -> beat.next(at) }
             p.setMediaItem(MediaItem.fromUri(stream.url))
             p.playWhenReady = true
             p.prepare()
@@ -257,7 +265,7 @@ class LivePlayer(
         if (on) look.run()
     }
 
-    override fun carryOn() { player?.playWhenReady = !held }
+    override fun carryOn() { player?.playWhenReady = going }
 
     override fun end() {
         flowing()
@@ -330,7 +338,7 @@ class LivePlayer(
     override fun onPlaybackStateChanged(state: Int) {
         if (!showing) { if (state == Player.STATE_ENDED) finish(Snag.LATE); return }
         flowing()
-        if (state == Player.STATE_BUFFERING && !held) {
+        if (state == Player.STATE_BUFFERING && going) {
             ran = SystemClock.elapsedRealtime()
             worker.postDelayed(late, if (loud) STUCK_MS else LATE_MS.toLong())
             worker.postDelayed(dried, DRY_MS)

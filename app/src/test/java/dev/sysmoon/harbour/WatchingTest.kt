@@ -80,7 +80,10 @@ class WatchingTest {
         override var picks: TrackSelectionParameters? = null
         override fun keep(picks: TrackSelectionParameters) { this.picks = picks }
         override val sounds = listOf(Track("0/0", "English \u00b7 stereo", true), Track("1/0", "English \u00b7 describes the picture", false))
-        override val signal get() = Signal(lines * 16 / 9, lines, 50f, 8_200, picture = "H.264", sound = "Dolby Digital", speakers = 6)
+        var frames = 50f
+        /** It's going on, whoever wanted it to wait. */
+        val plays get() = going
+        override val signal get() = Signal(lines * 16 / 9, lines, frames, 8_200, picture = "H.264", sound = "Dolby Digital", speakers = 6)
         override fun carryOn() { nudged++ }
         fun trouble(why: Snag) { showing = false; end(why) }
     }
@@ -941,6 +944,81 @@ class WatchingTest {
         assertEquals("c4-1", played[1].stream.id)
         assertTrue(played[1].loud && playing.size == 1 && asked.none { it.startsWith("itv1") })
         played[1].picture(); key(above); key(KeyEvent.KEYCODE_CHANNEL_DOWN); assertEquals("from the one that's on", "live:itv1", banner.about)
+    }
+
+    private val hdmi = org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder().setType(android.media.AudioDeviceInfo.TYPE_HDMI).build()
+    private val outputs get() = shadowOf(org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java))
+    private fun <V> from(type: Class<V>, value: Any) = org.robolectric.util.ReflectionHelpers.ClassParameter.from(type, value)
+    /** Has the TV be one with [rates], going at the one called [now]: they're numbered from 1. */
+    private fun screen(now: Int, vararg rates: Float = floatArrayOf(60f, 50f, 23.976f)) {
+        val modes = rates.mapIndexed { i, hz -> org.robolectric.util.ReflectionHelpers.callConstructor(android.view.Display.Mode::class.java, from(Int::class.java, i + 1), from(Int::class.java, 1920), from(Int::class.java, 1080), from(Float::class.java, hz)) }
+        val change = org.robolectric.util.Consumer<org.robolectric.android.internal.DisplayConfig> { it.supportedModes = modes.toTypedArray(); it.modeId = now }
+        org.robolectric.util.ReflectionHelpers.callStaticMethod<Any?>(org.robolectric.shadows.ShadowDisplayManager::class.java, "changeDisplay", from(Int::class.java, 0), from(org.robolectric.util.Consumer::class.java, change))
+        looper.idle()
+    }
+    /** What the TV has been asked to go at. 0 is as it likes. */
+    private val mode get() = a.window.attributes.preferredDisplayModeId
+    /** OK on Match the screen, for what's on. */
+    private fun matching() { hold(ok); pass(200); repeat(12) { if (panel.picked?.id != "match") key(down) }; assertEquals("match", panel.picked?.id); key(ok); pass(50); assertFalse(panel.open) }
+
+    @Test fun `the screen goes at a channel's own rate if they've asked for that, once they've stayed on it`() {
+        screen(1); watching(); pass(20_000); assertEquals("not unless it's wanted", 0, mode)
+        hold(ok); pass(300); assertEquals("Off", panel.javaClass.getDeclaredField("choices").apply { isAccessible = true }.get(panel).let { all -> (all as List<*>).filterIsInstance<dev.sysmoon.harbour.ui.Choice>().single { it.id == "match" }.note }); shot("panel-match"); key(back)
+        matching(); assertEquals("asked for, it's done at once", 2, mode); assertEquals("Matching the screen to this channel", banner.note)
+        assertFalse("it waits for the screen", played[0].plays); assertFalse("they haven't stopped it", played[0].held)
+        screen(2); assertTrue("which is back, and a TV's own speakers never went", played[0].plays)
+        // The next one can do as it is, as it goes at the same rate, and so can the last.
+        key(KeyEvent.KEYCODE_CHANNEL_UP); until("the next", 50) { played.size == 2 }; played[1].picture(); pass(10_000); assertEquals(2, mode); assertTrue(played[1].plays)
+        // One that can't has the screen back as it was, though not for anybody going past.
+        key(KeyEvent.KEYCODE_CHANNEL_UP); until("one from America", 50) { played.size == 3 }; played[2].frames = 59.94f; played[2].picture(); pass(3_500); assertEquals(2, mode); assertTrue(played[2].plays)
+        pass(1_500); assertEquals(0, mode); assertFalse(played[2].plays); screen(1); assertTrue(played[2].plays)
+        // It's remembered for the one it was asked of, and only that.
+        key(KeyEvent.KEYCODE_CHANNEL_DOWN); until("the one before", 50) { played.size == 4 }; played[3].picture(); pass(10_000); assertEquals(0, mode)
+        key(KeyEvent.KEYCODE_CHANNEL_DOWN); until("and the first", 50) { played.size == 5 }; played[4].picture(); pass(3_000); assertEquals(0, mode); pass(1_500); assertEquals(2, mode); screen(2)
+        // In a corner it stays as it is. Over, it goes back.
+        goHome(); pass(10_000); assertEquals(2, mode); key(back); pass(500); goHome(); goHome(); pass(500)
+        if (!Hub.watching) assertEquals(0, mode) else { key(KeyEvent.KEYCODE_MEDIA_STOP); pass(500); assertEquals(0, mode) }
+        assertFalse(Hub.watching)
+    }
+
+    @Test fun `no longer wanted, the screen goes back at once`() {
+        screen(1); watching(); matching(); screen(2)
+        matching(); assertEquals(0, mode); assertEquals("The screen is going back to normal", banner.note); assertFalse(played[0].plays); screen(1); assertTrue(played[0].plays)
+        pass(10_000); assertEquals(0, mode)
+    }
+
+    @Test fun `on a box it waits for HDMI's sound as well, which goes and comes back after the picture`() {
+        outputs.addOutputDevice(hdmi, true); screen(1); watching()
+        matching(); screen(2); pass(1_500); assertFalse("it's about to go", played[0].plays)
+        outputs.removeOutputDevice(hdmi, true); pass(3_500); assertFalse("this one is slow about it", played[0].plays)
+        outputs.addOutputDevice(hdmi, true); looper.idle(); assertTrue(played[0].plays)
+        outputs.removeOutputDevice(hdmi, true); pass(100); assertTrue("only for the change", played[0].plays); outputs.addOutputDevice(hdmi, true); looper.idle()
+        // Some never lose it, some never get it back, and a screen may not change at all.
+        matching(); screen(1); pass(1_900); assertFalse(played[0].plays); pass(200); assertTrue(played[0].plays)
+        matching(); screen(2); outputs.removeOutputDevice(hdmi, true); pass(3_900); assertFalse(played[0].plays); pass(200); assertTrue(played[0].plays); outputs.addOutputDevice(hdmi, true)
+        matching(); pass(2_200); assertFalse("it may yet change", played[0].plays); pass(400); assertTrue("it isn't going to", played[0].plays); screen(1)
+        // It has been and gone before anybody hears about the picture.
+        matching(); outputs.removeOutputDevice(hdmi, true); outputs.addOutputDevice(hdmi, true); looper.idle(); assertFalse(played[0].plays); screen(2); assertTrue(played[0].plays)
+        // Paused meanwhile, it stays paused.
+        matching(); key(KeyEvent.KEYCODE_MEDIA_PAUSE); screen(1); pass(5_000); assertFalse(played[0].plays); key(KeyEvent.KEYCODE_MEDIA_PLAY); assertTrue(played[0].plays)
+    }
+
+    @Test fun `it isn't changed in the middle of anything, or for nothing`() {
+        Hub.prefs.edit().putStringSet("live.match", setOf("bbc1")).commit()
+        screen(1); watching(); key(above); pass(6_000); assertEquals("they're choosing another", 0, mode); key(back); pass(1_100); assertEquals(2, mode); screen(2)
+        key(KeyEvent.KEYCODE_MEDIA_STOP); pass(1_000); assertEquals(0, mode); screen(1); assertEquals(View.VISIBLE, menus.visibility)
+        // It never says how fast it goes.
+        val had = played.size; key(ok); until("on again", 50) { played.size > had }; played.last().frames = 0f; played.last().picture(); pass(60_000); assertEquals(0, mode)
+        matching(); assertEquals("The screen won\u2019t change for this channel", banner.note)
+        matching(); assertEquals("The screen will match this channel in a moment", banner.note)
+        played.last().frames = 50f; pass(5_500); assertEquals(2, mode); screen(2); matching(); screen(1)
+        played.last().frames = 60f; matching(); assertEquals("The screen already matches this channel", banner.note); assertEquals(0, mode); matching()
+        played.last().frames = 25f; screen(1, 60f, 59.94f); matching(); assertEquals("Your TV can\u2019t match this channel", banner.note); assertEquals(0, mode); matching()
+        // Somebody has told the TV never to.
+        screen(1); android.provider.Settings.Secure.putInt(a.contentResolver, "match_content_frame_rate", 0)
+        matching(); assertEquals("Your TV\u2019s display settings say never to match", banner.note); pass(10_000); assertEquals(0, mode)
+        // And with only one way to go, it isn't there to be asked for.
+        screen(1, 60f); hold(ok); pass(200); repeat(12) { key(down); assertFalse(panel.picked?.id == "match") }
     }
 
     /** How much of the last channel's picture there is to be seen: all of it, or none if the menus' own has covered it. */

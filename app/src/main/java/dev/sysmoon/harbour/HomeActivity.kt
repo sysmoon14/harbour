@@ -67,6 +67,7 @@ import dev.sysmoon.harbour.link.Inputs
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.link.Stage
 import dev.sysmoon.harbour.live.LiveSettings
+import dev.sysmoon.harbour.live.Tempo
 import dev.sysmoon.harbour.live.Viewer
 import dev.sysmoon.harbour.play.Lines
 import dev.sysmoon.harbour.play.Panel
@@ -1476,6 +1477,7 @@ class HomeActivity : Activity() {
         override fun redraw() { takeData(now = true); dozeLater() }
         override fun lively(on: Boolean) { headline.silent = on }
         override fun awake(on: Boolean) { if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        override val tempo by lazy { Tempo(window) }
         override fun say(what: String) = toast.say(what)
         override fun highlighted() = this@HomeActivity.highlighted()?.takeIf { it.kind == CardKind.CHANNEL }
         override fun choose(kind: String, title: String, hint: String, choices: List<Choice>, start: Int) {

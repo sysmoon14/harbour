@@ -213,10 +213,30 @@ class PlaybackTest {
         assertEquals(0, Captions.of("not subtitles").size)
     }
 
+    @Test fun `how many pictures a second a channel has is worked out from when they're due`() {
+        /** [rate] of them a second for four seconds, each when [due] says, without those that go [missing]. */
+        fun of(rate: Double, from: Double = 0.0, missing: Int = 0, due: (Double) -> Long = { Math.round(it) }) = Beat().also { b -> for (i in 0..(rate * 4).toInt()) if (missing == 0 || i % missing != 1) b.next(due(from + i * 1e6 / rate)) }.rate
+        val made = listOf(24000 / 1001.0, 24.0, 25.0, 30000 / 1001.0, 30.0, 50.0, 60000 / 1001.0, 60.0)
+        for (r in made) {
+            assertEquals(r.toFloat(), of(r)); assertEquals("from the middle", r.toFloat(), of(r, 9_876_543_210.0))
+            assertEquals("in ticks", r.toFloat(), of(r) { Math.round(it * .09) * 100 / 9 })
+            assertEquals("to the nearest millisecond", r.toFloat(), of(r) { Math.round(it / 1_000) * 1_000 })
+            assertEquals("with some gone missing", r.toFloat(), of(r, missing = 9))
+        }
+        assertEquals("nothing a TV would know", 0f, of(15.0)); assertEquals(0f, of(47.0))
+        // Film as American television has it: each picture is up for two and then three.
+        var at = 0.0; val film = Beat(); repeat(120) { i -> film.next(Math.round(at)); at += (if (i % 2 == 0) 2 else 3) * 1001e6 / 60_000 }
+        assertEquals((24000 / 1001.0).toFloat(), film.rate)
+        val b = Beat(); for (i in 0 until 100) b.next(i * 20_000L); assertEquals("not yet", 0f, b.rate)
+        for (i in 0..200) b.next(50_000_000L + i * 40_000L); assertEquals("it has jumped to something else", 25f, b.rate)
+        for (i in 0..20) b.next(70_000_000L + i * 71_000L * (1 + i % 3)); assertEquals("what's known stays", 25f, b.rate)
+    }
+
     @Test fun `the screen changes to a film's rate only when it needs to`() {
         val shield = listOf(23.976f, 24f, 25f, 29.97f, 30f, 50f, 59.94f, 60f)
         assertEquals(23.976f, Rates.best(24000 / 1001.0, 60f, shield)); assertEquals(24f, Rates.best(24.0, 60f, shield)); assertEquals(50f, Rates.best(25.0, 60f, shield)); assertEquals(59.94f, Rates.best(30000 / 1001.0, 60f, shield))
         assertNull("already right", Rates.best(30.0, 60f, shield)); assertNull("nothing suits", Rates.best(25.0, 60f, listOf(60f))); assertNull(Rates.best(0.0, 60f, shield))
+        assertTrue(Rates.fits(25.0, 50f) && Rates.fits(50.0, 50f) && Rates.fits(24.0, 120f)); assertFalse(Rates.fits(50.0, 60f) || Rates.fits(60000 / 1001.0, 60f) || Rates.fits(0.0, 60f) || Rates.fits(50.0, 25f))
     }
 
 

@@ -178,6 +178,21 @@ class LivePlayerTest {
         assertEquals(picks.overrides, next.picks!!.overrides)
     }
 
+    @Test fun `it finds out how many pictures a second there are, and waits when it's told to`() {
+        // The older one's pretend speaker has played everything the moment it's handed over, so every picture is too late to be shown.
+        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT > 30)
+        decoders()
+        val p = player({}) { Answer(200, stream = { out -> out.write(channel); out.flush(); Thread.sleep(60_000) }) }
+        p.loud(true); p.open()
+        until(p, "how fast it goes") { p.signal.frames > 0f }
+        assertEquals(25f, p.signal.frames); assertTrue("${p.signal.said()}", p.signal.said().first().second.endsWith(", 25 a second"))
+        val inside = LivePlayer::class.java.getDeclaredField("player").apply { isAccessible = true }.get(p) as Player
+        /** It only answers on its own thread. */
+        fun plays(): Boolean { val said = java.util.concurrent.CompletableFuture<Boolean>(); android.os.Handler(inside.applicationLooper).post { said.complete(inside.playWhenReady) }; until(p, "an answer") { said.isDone }; return said.get() }
+        assertTrue(plays()); p.blink(true); assertFalse("the screen has gone dark", plays()); p.blink(false); assertTrue(plays())
+        p.blink(true); p.hold(true); p.blink(false); assertFalse("they've paused it as well", plays()); p.nudge(); assertFalse(plays()); p.hold(false); assertTrue(plays())
+    }
+
     @Test fun `running dry is said once it's more than a blip, and again when it goes on`() {
         val holder = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SurfaceHolder::class.java)) { _, _, _ -> null } as SurfaceHolder
         val p = LivePlayer(RuntimeEnvironment.getApplication(), holder, Stream("1", "http://127.0.0.1:9/1.ts", "Harbour"), {}, {}, {}).also { player = it }
