@@ -18,7 +18,6 @@ import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Layer
 import dev.sysmoon.harbour.ui.fade
-import dev.sysmoon.harbour.ui.lit
 import dev.sysmoon.harbour.ui.slab
 import dev.sysmoon.harbour.ui.tone
 import kotlin.math.abs
@@ -30,8 +29,8 @@ class Still(private val top: Float = .5f) {
     private val fit = Matrix()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    /** Draws [b] over [w] by [h] from the corner, [seen] of the way there. [lift] is how much of the highlight is on it. */
-    fun draw(c: Canvas, b: Bitmap, w: Float, h: Float, r: Float, seen: Float = 1f, lift: Float = 0f) {
+    /** Draws [b] over [w] by [h] from the corner, [seen] of the way there. */
+    fun draw(c: Canvas, b: Bitmap, w: Float, h: Float, r: Float, seen: Float = 1f) {
         if (b !== from || w != wide) {
             from = b
             wide = w
@@ -40,7 +39,8 @@ class Still(private val top: Float = .5f) {
             fit.postTranslate((w - b.width * s) / 2f, (h - b.height * s) * top)
             paint.shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(fit) }
         }
-        Kit.skin.lit(paint, seen, lift) { c.slab(0f, 0f, w, h, r, r, it) }
+        paint.alpha = (255 * seen).toInt()
+        c.slab(0f, 0f, w, h, r, r, paint)
     }
 }
 
@@ -89,7 +89,7 @@ class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(co
     override fun dress() {
         gone.tone = Kit.gold
         ring.tone = Kit.gold
-        ring.strokeWidth = Kit.thick(if (Kit.young) 9f else 6f)
+        ring.strokeWidth = if (Kit.young) 9f else 6f
         round = if (Kit.young) 34f else R
         tiles = parts.map(::tile)
         invalidate()
@@ -157,7 +157,7 @@ class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(co
         if (lift > 0f) (1f + .03f * lift).let { c.scale(it, it, W / 2f, H / 2f) }
         val seen = if (b == null) 0f else ((SystemClock.uptimeMillis() - t.since) / 140f).coerceIn(0f, 1f)
         if (seen < 1f) c.slab(0f, 0f, W, H, round, round, blank)
-        if (b != null) { t.still.draw(c, b, W, H, round, seen, lift); if (seen < 1f) postInvalidateOnAnimation() }
+        if (b != null) { t.still.draw(c, b, W, H, round, seen); if (seen < 1f) postInvalidateOnAnimation() }
         c.slab(0f, 0f, W, H, round, round, under)
         val edge = if (Kit.young) 30f else 24f
         val low = H - if (Kit.young) 34f else 30f

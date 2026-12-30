@@ -229,4 +229,24 @@ class GuideTest {
         assertEquals(GuideWords.Does.REPLAY, w.does(s(24, 9), kept, now))
         assertEquals("before what it keeps", GuideWords.Does.NOTHING, w.does(s(20, 9), kept, now))
     }
+
+    @Test fun `with the lists down the side, up and down go along them and right goes to the channels`() {
+        val g = guide().apply { side = true; choose(true) }
+        assertFalse(g.move(Dir.UP)); assertFalse(g.move(Dir.LEFT))
+        assertTrue(g.move(Dir.DOWN)); assertEquals("Kids", g.group!!.name)
+        assertTrue(g.move(Dir.RIGHT)); assertFalse(g.choosing); assertEquals("Kids", g.group!!.name)
+        assertTrue(g.move(Dir.UP)); assertTrue("up from the first channel is still a way to them", g.choosing)
+    }
+
+    @Test fun `however many channels fit, the highlight is always among them`() {
+        val g = guide()
+        for (n in listOf(4, 7, 6, 1)) {
+            g.fits = n
+            assertTrue(g.row in g.top until g.top + n)
+            repeat(25) { g.move(Dir.DOWN); assertTrue(g.row in g.top until g.top + n) }
+            assertEquals("no empty rows at the end", 20 - n, g.top)
+            g.page(-1); assertEquals(19 - n, g.row)
+            repeat(9) { g.move(Dir.UP); assertTrue(g.row in g.top until g.top + n) }
+        }
+    }
 }

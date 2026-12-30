@@ -202,4 +202,16 @@ class WeatherTest {
         val now = at("2026-12-23T00:10:00Z")
         assertEquals(listOf("00:05", "Tue 18:38", "Fri 09:00", "2 Dec"), listOf("2026-12-23T00:05:00Z", "2026-12-22T18:38:48Z", "2026-12-18T09:00:00Z", "2026-12-02T12:00:00Z").map { Say.since(at(it), now, zone) })
     }
+
+    @Test fun `what the room says of itself, with a sign for each`() {
+        fun chip(id: String, name: String, state: String, more: String = "") = House.chip(org.json.JSONObject("""{"entity_id":"$id","state":"$state","attributes":{"friendly_name":"Den $name"$more}}"""), "Den")
+        fun said(vararg c: Chip) = House.telling(c.toList()).map { it.second }
+        val lamp = chip("light.a", "Lamp", "on", ""","brightness":102,"supported_color_modes":["brightness"]""")
+        val ceiling = chip("light.b", "Ceiling", "on")
+        assertEquals(listOf("40%"), said(lamp, chip("light.b", "Ceiling", "off")))
+        assertEquals(listOf("2 on"), said(lamp, ceiling))
+        assertEquals(listOf("Off"), said(chip("light.b", "Ceiling", "off")))
+        assertEquals("a door says which it is", listOf("20.8\u00b0", "Garage closed"), said(chip("climate.c", "Heating", "heat", ""","current_temperature":20.8,"temperature":21"""), chip("cover.d", "Garage", "closed")))
+        assertEquals(emptyList<String>(), said(chip("switch.e", "Fan", "on")))
+    }
 }

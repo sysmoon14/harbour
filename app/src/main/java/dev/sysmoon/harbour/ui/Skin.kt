@@ -2,20 +2,29 @@ package dev.sysmoon.harbour.ui
 
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PathEffect
 import android.graphics.RectF
 import android.graphics.Shader
 import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Daylight
 import kotlin.reflect.KProperty
 
+/** How the home screen, the guide, a title's page and the room's controls are laid out. Everything else keeps its places. */
+enum class Plan {
+    /** Words over a picture that fills the screen, with a row of cards under them. */
+    HARBOUR,
+    /** One large picture at a time, with nothing else to look at. */
+    FOCUS,
+    /** Tall posters in rows, and the sections down the side. */
+    GALLERY,
+    /** A board of tiles: what to carry on with, what's on now, and the room. */
+    TODAY,
+}
+
 /**
- * What Harbour is wearing: colours, lettering, how round things are and what the panels are made of. Where everything is stays the same.
+ * What Harbour is wearing: how it's laid out, its colours and lettering, how round things are and what the panels are made of.
  *
  * All the colours written down in the drawing code are the first skin's, and stay as they are there. The others each say what those
  * turn into, so nothing that draws has to know which one is on: a [Paint] from [Kit] has the right colour already and gets the new
@@ -26,31 +35,21 @@ class Skin private constructor(
     val label: String,
     /** For large words, for ordinary ones, and for those that matter. */
     internal val fonts: List<String>,
+    val plan: Plan,
     private val dye: Dye? = null,
     /** How much of its roundness everything keeps. */
     val round: Float = 1f,
-    /** How thick the highlight's edge is, beside the first skin's. */
-    val ring: Float = 1f,
-    /** The highlight's edge is a row of light bulbs. */
-    val bulbs: Boolean = false,
-    /** Large words are set close together, which only suits some lettering. */
-    val tight: Float = 1f,
     /** How solid the panels are, out of 255, with an edge of [rim]. Nought is frosted glass, which is the first skin's own. */
     val solid: Int = 0,
     val rim: Int = 0,
     val rimWidth: Float = 1.5f,
-    /** Pictures are seen through this, but for the one the highlight is on. */
-    val lamp: ColorFilter? = null,
-    /** Over all of a picture behind the menus, as well as what's behind the words. */
-    val veil: Int = 0,
-    /** Drawn when there's no picture behind the menus. */
-    internal val ground: ((Canvas) -> Unit)? = null,
-    /** A title's name is in the skin's own lettering, never the title's: that's a picture, and mostly a white one. */
-    val letters: Boolean = false,
     /** Dark words on pale, rather than the other way about. */
     val light: Boolean = false,
-    /** The picture behind the menus is made of coloured blocks. */
-    val blocks: Boolean = false,
+    /** What the menus stand on, and what a tile of them is made of. */
+    val page: Int = 0xFF060B14.toInt(),
+    val tile: Int = 0xFF14253B.toInt(),
+    /** Something set into a tile. */
+    val well: Int = 0xFF1B2F4A.toInt(),
 ) {
     /**
      * What the first skin's colours turn into. Its darks go from [floor], which is what fades in behind words, to [raised], for something
@@ -103,56 +102,46 @@ class Skin private constructor(
             return 0xFF000000.toInt() or one(16) or one(8) or one(0)
         }
 
-        val HARBOUR = Skin("harbour", "Harbour", listOf("outfit600", "inter500", "inter600"))
+        val HARBOUR = Skin("harbour", "Harbour", listOf("outfit600", "inter500", "inter600"), Plan.HARBOUR)
 
-        /** An old cinema: dark red velvet, and light bulbs round whatever is picked. */
-        val PICTURE_HOUSE = Skin("picture-house", "Picture house", listOf("limelight400", "jost500", "jost600"),
-            Dye(floor = 0x12040A, raised = 0x6E1F2E, ink = 0x1E0710, text = 0xFBF0DC, soft = 0xEBD6BC, muted = 0xD0AE95, gold = 0xFFBE45, live = 0xFF7D62,
-                lit = 0xFCE5B0, litText = 0x2C0B12, litSub = 0x70331F, line = 0xFFDFB0),
-            round = .45f, ring = 1.7f, bulbs = true, tight = 0f, solid = 0xF0, rim = 0xB3D9A24A.toInt(), rimWidth = 2f, ground = Grounds::curtain)
+        /** Black, lit by whatever picture is up. */
+        val FOCUS = Skin("focus", "Focus", listOf("manrope700", "manrope500", "manrope600"), Plan.FOCUS,
+            Dye(floor = 0x000000, raised = 0x3A3A3E, ink = 0x000000, text = 0xFFFFFF, soft = 0xE2E2E4, muted = 0xABABB0, gold = 0xFFFFFF, live = 0xFF5A52,
+                lit = 0xFFDA85, litText = 0x2B1D00, litSub = 0x604A14, line = 0xFFFFFF),
+            round = 1.35f, solid = 0xF5, rim = 0x24FFFFFF, page = 0xFF000000.toInt(), tile = 0xFF1C1C1F.toInt(), well = 0xFF2A2A2E.toInt())
 
-        /** A sea chart, and the only one that's light: ink on paper, with magenta for what matters, as on the real ones. */
-        val CHART = Skin("chart", "Sea chart", listOf("oldstandard700", "cabin500", "cabin600"),
-            Dye(floor = 0xFAF5E6, raised = 0xC4DEE6, ink = 0xFFFAEC, text = 0x13242E, soft = 0x2B3E48, muted = 0x4A5D66, gold = 0xB01068, live = 0xC22B1C,
-                lit = 0xF2DC9B, litText = 0x13242E, litSub = 0x57461A, line = 0x163744, plate = { pastel(it) }),
-            round = .4f, tight = .4f, solid = 0xF2, rim = 0x8C163744.toInt(), veil = 0x73FAF5E6, ground = Grounds::chart, letters = true, light = true)
+        /** The green of a gallery wall, and otherwise only the pictures. */
+        val GALLERY = Skin("gallery", "Gallery", listOf("hanken600", "hanken500", "hanken600"), Plan.GALLERY,
+            Dye(floor = 0x0F1714, raised = 0x3C4B43, ink = 0x0F1714, text = 0xEEF2EE, soft = 0xD3DCD6, muted = 0xA3B0A8, gold = 0xC5E8CF, live = 0xFF6F66,
+                lit = 0xEEF2EE, litText = 0x0F1714, litSub = 0x3F4F46, line = 0xE3F0E8),
+            solid = 0xFF, rim = 0x14E3F0E8, page = 0xFF0F1714.toInt(), tile = 0xFF1B2621.toInt(), well = 0xFF26332D.toInt())
 
-        /** For a dark room, as on a ship's bridge at night: black and dim red, with every picture turned down but the one that's picked. */
-        val NIGHT_WATCH = Skin("night-watch", "Night watch", listOf("b612mono700", "b612400", "b612700"),
-            Dye(floor = 0x000000, raised = 0x3A0E0A, ink = 0x0A0000, text = 0xF08470, soft = 0xD8705C, muted = 0xC06252, gold = 0xFF4A30, live = 0xFF8A3D,
-                lit = 0x5E150D, litText = 0xFFC2B4, litSub = 0xE08E7C, line = 0xFF5A44, plate = { night(it) }),
-            round = .6f, tight = 0f, solid = 0xF2, rim = 0x73FF4A30, veil = 0x80000000.toInt(), ground = Grounds::radar,
-            lamp = ColorMatrixColorFilter(floatArrayOf(
-                .26f, .36f, .08f, 0f, 0f,
-                .06f, .14f, .03f, 0f, 0f,
-                .04f, .09f, .03f, 0f, 0f,
-                0f, 0f, 0f, 1f, 0f)))
+        /** Tiles on something plain: pale by day, and dark once the sun has gone. */
+        val TODAY = Skin("today", "Today", listOf("onest600", "onest500", "onest600"), Plan.TODAY,
+            Dye(floor = 0xF4F7F9, raised = 0xCBD5DC, ink = 0xFFFFFF, text = 0x12171B, soft = 0x2E383F, muted = 0x56616A, gold = 0x12171B, live = 0xC8322B,
+                lit = 0xFFD76A, litText = 0x3B2A00, litSub = 0x63480A, line = 0x12171B, plate = { pale(it) }),
+            round = 1.3f, solid = 0xFF, rim = 0x1412171B, light = true, page = 0xFFE3E8EC.toInt(), tile = 0xFFFFFFFF.toInt(), well = 0xFFEDF1F4.toInt())
+        internal val TONIGHT = Skin("today", "Today", TODAY.fonts, Plan.TODAY,
+            Dye(floor = 0x0C1013, raised = 0x3B464E, ink = 0x0C1013, text = 0xF1F4F6, soft = 0xD5DCE1, muted = 0xA2ADB5, gold = 0xF1F4F6, live = 0xFF6F66,
+                lit = 0xFFD76A, litText = 0x3B2A00, litSub = 0x63480A, line = 0xF1F4F6),
+            round = 1.3f, solid = 0xFF, rim = 0x14F1F4F6, page = 0xFF0C1013.toInt(), tile = 0xFF181E23.toInt(), well = 0xFF232B31.toInt())
 
-        /** The telly's own pages, as they were: seven bright colours on black, and nothing round. */
-        val TELETEXT = Skin("teletext", "Teletext", listOf("vt323tall", "vt323", "vt323"),
-            Dye(floor = 0x000000, raised = 0x0000C8, ink = 0x000000, text = 0xFFFFFF, soft = 0x00FF00, muted = 0x00FFFF, gold = 0xFFFF00, live = 0xFF3B3B,
-                lit = 0x00FFFF, litText = 0x000000, litSub = 0x0000A0, line = 0xFFFFFF, wash = 0xFF0000A8.toInt(), plate = { 0xFF0000C8.toInt() }),
-            round = 0f, ring = 1.4f, tight = 0f, solid = 0xFF, rim = 0xFF00FFFF.toInt(), rimWidth = 3f, veil = 0x59000000, ground = Grounds::mosaic, letters = true, blocks = true)
+        /** Those there are to choose from. */
+        val ALL = listOf(HARBOUR, FOCUS, GALLERY, TODAY)
 
-        val ALL = listOf(HARBOUR, PICTURE_HOUSE, CHART, NIGHT_WATCH, TELETEXT)
+        /** The same colour, with the light on. */
+        private fun pale(c: Int): Int = FloatArray(3).let { hsv -> Color.colorToHSV(c, hsv); hsv[1] *= .28f; hsv[2] = .88f; Color.HSVToColor(hsv) }
 
-        /** The same colour, as it would be on a map. */
-        private fun pastel(c: Int): Int = FloatArray(3).let { hsv -> Color.colorToHSV(c, hsv); hsv[1] *= .3f; hsv[2] = .86f; Color.HSVToColor(hsv) }
-
-        /** What a red light would leave of a colour. */
-        private fun night(c: Int): Int {
-            val light = ((c ushr 16 and 255) * .3f + (c ushr 8 and 255) * .59f + (c and 255) * .11f) / 255f
-            return mix(0x140403, 0x7A2418, light)
-        }
+        /** Whether it's dark out, as far as a clock can tell: the days are longest in June. Tests say so themselves. */
+        @Volatile internal var dark: () -> Boolean = { Daylight.over(java.time.ZonedDateTime.now()) }
 
         /** The one that has been chosen on this TV. A child's screen has its own look, and never wears it. */
         var chosen: Skin
             get() = Hub.prefs.getString(KEY, null).let { id -> ALL.firstOrNull { it.id == id } } ?: HARBOUR
             set(v) = Hub.prefs.edit().putString(KEY, v.id).apply()
         const val KEY = "skin"
-
-        /** The highlight's edge when it's light bulbs: dots, so far apart. */
-        internal val BULBS: PathEffect = DashPathEffect(floatArrayOf(.01f, 17.5f), 0f)
+        /** What that is to be drawn in just now. */
+        internal val worn: Skin get() = chosen.let { if (it === TODAY && dark()) TONIGHT else it }
     }
 }
 

@@ -171,7 +171,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         ring.tone = Kit.gold
         gold.tone = Kit.gold
         tick.tone = Kit.ink
-        ring.strokeWidth = Kit.thick(if (Kit.young) 9f else 6f)
+        ring.strokeWidth = if (Kit.young) 9f else 6f
         round = if (Kit.young) 34f else R
         invalidate()
     }
@@ -406,7 +406,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
         if (i < l.count) { if (b == null) l.since[i] = 0L else if (l.since[i] == 0L) l.since[i] = SystemClock.uptimeMillis() }
         val seen = if (b == null) 0f else ((SystemClock.uptimeMillis() - l.since[i]) / 140f).coerceIn(0f, 1f)
         if (seen * bright < 1f) c.slab(0f, 0f, l.w, l.h, round, round, blank)
-        if (b != null) { l.stills[i].draw(c, b, l.w, l.h, round, seen * bright, lift); if (seen < 1f) postInvalidateOnAnimation() }
+        if (b != null) { l.stills[i].draw(c, b, l.w, l.h, round, seen * bright); if (seen < 1f) postInvalidateOnAnimation() }
         return b != null
     }
 

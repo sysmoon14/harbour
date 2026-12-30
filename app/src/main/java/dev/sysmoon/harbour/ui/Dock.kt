@@ -56,6 +56,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
     private class Tile(val chip: Chip, val x: Float, val y: Float, val wide: Float, val label: String, val value: String)
     private var tiles = emptyList<Tile>()
     private var rows = 0
+    private var lines = emptyList<List<Chip>>()
 
     /** One camera's place in the row. The shader is made once per picture, not once per frame. */
     private class View(val name: String, val live: Boolean) { var from: Bitmap? = null; var taken = ""; val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
@@ -66,6 +67,12 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
     private val open = Glide(this, 0f, OPEN_MS)
     private val lid = Glide(this, 0f, 180)
     private val scroll = Glide(this, 0f, 150)
+    /** Another skin has a look of its own for all this. Over other apps it's the same card in any of them. */
+    private var fitting: Fitting? = null
+    /** How many controls there are side by side, and how many of what one of them can do. */
+    private val columns get() = fitting?.columns ?: PanelNav.COLUMNS
+    private val choices get() = fitting?.choices ?: PanelNav.COLUMNS
+
     private val stills = Stills(480, 270) { _, _ -> invalidate() }
     private val warm = Runnable { cameras.getOrNull(nav.camera)?.takeIf { up && it.live && it.there }?.let { Hub.house.warm(it.entity) } }
 
@@ -90,6 +97,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
     init { Glass.watch(this) }
 
     override fun dress() {
+        fitting = if (lone) null else Fitting.of(Kit.skin.plan, this)
         ring.tone = Kit.gold
         level.tone = Kit.gold
         arrow.strokeWidth = if (Kit.young) 3.4f else 2f
@@ -183,9 +191,10 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
     /** The tiles to draw: the room's controls, or one control's menu. */
     private fun lay() {
         val from = chosen
-        val lines = if (from == null) all.chunked(PanelNav.COLUMNS) else House.lines(House.options(from), PanelNav.COLUMNS)
+        val lines = if (from == null) all.chunked(columns) else House.lines(House.options(from), choices)
         nav.size((if (buttons > 0) listOf(buttons) else emptyList()) + lines.map { it.size }, if (from == null) cameras.size else 0)
         rows = lines.size
+        this.lines = lines
         tiles = lines.flatMapIndexed { row, line ->
             line.mapIndexed { i, c ->
                 // Heating has more to say, so at the end of a short row it takes the space left over.
@@ -213,7 +222,9 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
 
     override fun onDetachedFromWindow() { stills.stop(); removeCallbacks(warm); super.onDetachedFromWindow() }
 
-    /** False when the press was for leaving: up, from the top row. */
+    /** Which way is out. */
+    private val way get() = if (fitting?.beside == true && nav.camera <= 0) Dir.LEFT else Dir.UP
+    /** False when the press was for leaving: up, from the top row, or left where they're all one above another. */
     fun move(dir: Dir): Boolean {
         if (turning != null) {
             (chosen ?: chip())?.let { c -> Hub.house.turn(c, if (dir == Dir.RIGHT || dir == Dir.UP) 1 else -1, { turning = null; say("${c.label} only goes on and off") }, ::noAnswer) }
@@ -221,8 +232,8 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
         }
         val moved = nav.move(dir)
         if (moved) { message = ""; aim(); invalidate() }
-        else if (dir == Dir.UP && choosing != null) return back()
-        return moved || dir != Dir.UP
+        else if (dir == way && choosing != null) return back()
+        return moved || dir != way
     }
 
     fun press(long: Boolean) {
@@ -298,7 +309,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
      * screen is still, and everybody does when they've just pressed down. False when there's no need.
      */
     fun rehearse(): Boolean {
-        if (rehearsed || up || lone || !there) return false
+        if (rehearsed || up || lone || !there || fitting != null) return false
         rehearsed = true
         rehearsing = true
         invalidate()
@@ -313,6 +324,11 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
         c.translate(0f, height / k - 1080f)
         val p = open.step()
         val high = lid.step()
+        fitting?.let { look ->
+            if (p <= 0f) return
+            val m = tune.takeIf { buttons > 0 || choosing == null }
+            return look.draw(c, Room(chosen?.label ?: name.ifEmpty { "Home" }, help(), message.isNotEmpty() || turning != null, choosing != null, lines, if (on >= 0) -1 else nav.control - buttons, on, nav.camera, turning, m, cameras, note), p)
+        }
         if (p <= 0f) {
             if (lone) return
             glass(c)

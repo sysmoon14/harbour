@@ -33,11 +33,11 @@ abstract class TvDatabase : RoomDatabase() {
                 .build()
 
         /** Schema version. Bump it together with a new entry in [migrations]. */
-        const val VERSION = 7
+        const val VERSION = 8
 
         /** Every upgrade step, oldest first: one per version from 1 to [VERSION]. */
         fun migrations(hiddenGroups: () -> Set<String> = { emptySet() }): Array<Migration> =
-            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, migration6to7(hiddenGroups))
+            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, migration6to7(hiddenGroups), MIGRATION_7_8)
 
         /** v2: catch-up support. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -99,6 +99,13 @@ abstract class TvDatabase : RoomDatabase() {
                         arrayOf<Any?>(it.sourceId, it.streamKey, it.channelId, if (it.favourite) 1 else 0, it.hidden?.let { h -> if (h) 1 else 0 }, it.sortOrder),
                     )
                 }
+            }
+        }
+
+        /** v8: programmes have pictures. They come with the next refresh of the guide. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE programmes ADD COLUMN picture TEXT")
             }
         }
 

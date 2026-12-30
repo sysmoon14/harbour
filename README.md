@@ -47,17 +47,20 @@ A TV can be the one that tries new versions: turn on **Get new versions early on
 
 ### Skins
 
-**Skin** in the same list changes how all of Harbour looks: colours, lettering, corners, panels, the highlight, and what's behind the menus when there's no picture. Left and right go through them, and each is on at once. Everything stays where it was.
+**Skin** in the same list gives Harbour another layout. Left and right go through them, and each is on at once. Whatever you can do in one, you can do in the others.
 
 | | |
 |---|---|
-| **Harbour** | The one it comes with: navy, gold and frosted glass |
-| **Picture house** | An old cinema. Red velvet, brass, and light bulbs round whatever you're on |
-| **Sea chart** | Ink on paper, and the only light one, for a bright room. Pictures behind the menus are paler, as if printed |
-| **Night watch** | Black and dim red, for a dark room. Every picture is turned down but the one you're on |
-| **Teletext** | Seven colours on black, and nothing round. Pictures behind the menus are made of blocks |
+| **Harbour** | The one it comes with: words over a picture that fills the screen, and a row of cards |
+| **Focus** | One large picture at a time on black, lit by its own colours |
+| **Gallery** | Tall posters in rows. The one you're on opens out, and the tabs are down the left |
+| **Today** | A board of tiles: something to carry on with, what's on now, and the room. It's pale by day and dark after sunset |
 
-Each TV has its own. A child's profile has its own look and keeps it. Films, channels and your own photos are never changed, though Night watch does turn your photos down.
+The home screen, the TV guide, a title's page and the room's controls are laid out afresh in each. Other pages stay where they were, and change their colours and lettering. In the three newer ones, a channel you stop on plays inside its own picture.
+
+Today works out sunset from the date and the TV's time zone, as if you lived about as far north as London. Films are always played in the dark one.
+
+Each TV has its own skin. A child's profile has its own look and keeps it.
 
 ## Who's watching
 
@@ -338,6 +341,7 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 * The guide shows one group at a time, with what you're watching in its corner. Hold OK on a programme to be reminded, of that one or of every episode. A note comes up two minutes before, whatever is on, and holding Home tunes in. If a programme moves by up to three hours, its reminder goes with it.
 * Channels that are there more than once share a row, which plays the best stream that works. Hold OK on the channel to choose one yourself. **As your provider lists them** has your provider's own lists, with nothing joined or renamed.
 * With **Sky numbers** the guide has Sky's channels, numbers and sections for your region.
+* In every skin but the first, the guide and the channels' cards have a picture from each programme. Your own guide's are used if it has any. If it hasn't, and **Sky numbers** is on, Sky's are, for today and tomorrow. Sky doesn't offer them as a service, so they could stop.
 * **Football** has matches by competition, with scores and who's showing them. Choose **My teams** and Harbour can remind you of all their matches five minutes before kick-off, and say when there's a goal.
 * The guide is downloaded and sorted by two low-priority threads, and only while nothing is playing on the TV and nobody is pressing buttons.
 
@@ -634,7 +638,7 @@ Backgrounds use at most 700 MB, or a tenth of the free space if that is less.
 
 The aerials are fine on your own TVs. Check their terms before giving this app to anyone else.
 
-Fonts: Outfit and Inter, and Fredoka and Nunito on a child's screen. The other skins have Jost and Limelight, Cabin and Old Standard, B612 and B612 Mono, and VT323. All are under the SIL Open Font License (`app/src/main/assets/FONTS-OFL.txt`), which also says what was changed in them.
+Fonts: Outfit and Inter, and Fredoka and Nunito on a child's screen. The other skins have Manrope, Hanken Grotesk and Onest. All are under the SIL Open Font License (`app/src/main/assets/FONTS-OFL.txt`), which also says what was changed in them.
 
 ## Build
 

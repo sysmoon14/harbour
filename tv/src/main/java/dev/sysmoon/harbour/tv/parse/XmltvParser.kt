@@ -9,6 +9,7 @@ data class XmltvProgramme(
     val stop: Long,
     val title: String,
     val description: String?,
+    val picture: String? = null,
 )
 
 /**
@@ -69,11 +70,13 @@ object XmltvParser {
     private fun programme(tags: Tags, channel: String, start: Long, stop: Long): XmltvProgramme? {
         var title: String? = null
         var desc: String? = null
+        var picture: String? = null
         within(tags) {
             if (tags.name == "title" && title == null) title = tags.text()
             else if (tags.name == "desc" && desc == null) desc = tags.text()
+            else if (tags.name == "icon" && picture == null) picture = tags["src"]?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
         }
-        return title?.takeIf { it.isNotEmpty() }?.let { XmltvProgramme(channel, start, stop, it, desc) }
+        return title?.takeIf { it.isNotEmpty() }?.let { XmltvProgramme(channel, start, stop, it, desc, picture) }
     }
 
     /** Calls [each] for whatever begins in the channel or the programme that [tags] is at, up to its end. Another one beginning is the end of it too. */

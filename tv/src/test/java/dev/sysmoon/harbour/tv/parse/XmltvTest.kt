@@ -195,4 +195,12 @@ class XmltvTest {
         })
         return channels to programmes
     }
+
+    @Test fun aProgrammesPictureIsReadIfItHasOne() {
+        fun one(icons: String) = """<programme start="20261030180000 +0000" stop="20261030183000 +0000" channel="a"><title>T</title>$icons</programme>"""
+        val said = "<tv><channel id=\"a\"><display-name>a</display-name><icon src=\"http://x/badge.png\"/></channel>" + one("""<icon src=" https://x/one.jpg "/><icon src="https://x/two.jpg"/>""") + one("") + one("""<icon src="file:///etc/passwd"/>""") + "</tv>"
+        val got = mutableListOf<String?>()
+        runBlocking { XmltvParser.parse(ByteArrayInputStream(said.toByteArray())) { got += it.picture } }
+        assertEquals("the first of them, and only one that's on the web", listOf("https://x/one.jpg", null, null), got)
+    }
 }

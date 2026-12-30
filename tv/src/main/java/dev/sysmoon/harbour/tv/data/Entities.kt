@@ -128,4 +128,6 @@ data class ProgrammeEntity(
     val sourceId: Long,
     /** Unused since v7: dropping the column would mean rebuilding a table of up to a million rows. */
     @androidx.room.ColumnInfo(defaultValue = "0") val generation: Long = 0,
+    /** Address of a picture from it, if its guide or Sky's gives one. */
+    val picture: String? = null,
 )

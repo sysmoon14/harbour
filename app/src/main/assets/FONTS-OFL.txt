@@ -385,27 +385,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 The fonts below are for Harbour's other skins. Each is licensed under the
 same SIL Open Font License, Version 1.1, which is copied above.
 
-All of them have been changed: only Latin letters are kept, hinting is left
-out, and some are drawn a little larger or smaller.
+All of them have been changed: only Latin letters are kept, and hinting is
+left out.
 
-Limelight
-Copyright (c) 2011 by Sorkin Type Co (www.sorkintype.com),
-with Reserved Font Name "Limelight".
-What's here is a modified version, and is called Harbour Marquee.
+Manrope
+Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope)
 
-Jost
-Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type)
+Hanken Grotesk
+Copyright 2021 The Hanken Grotesk Project Authors (https://github.com/marcologous/hanken-grotesk)
 
-Old Standard TT
-Copyright 2011 The Old Standard Project Authors (amkryukov@gmail.com)
-
-Cabin
-Copyright 2018 The Cabin Project Authors (https://github.com/impallari/Cabin.git)
-
-B612 and B612 Mono
-Copyright 2012 The B612 Project Authors (https://github.com/polarsys/b612)
-The stops in B612 Mono have been made narrower.
-
-VT323
-Copyright 2011, The VT323 Project Authors (peter.hull@oikoi.com)
-There are two: one a little narrower, and one a good deal taller.
+Onest
+Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest)

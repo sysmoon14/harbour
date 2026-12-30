@@ -30,6 +30,9 @@ import dev.sysmoon.harbour.core.Wing
 import dev.sysmoon.harbour.play.Frames
 import org.json.JSONArray
 import org.json.JSONObject
+import dev.sysmoon.harbour.ui.Cut
+import dev.sysmoon.harbour.ui.Plan
+import dev.sysmoon.harbour.ui.Skin
 import java.io.File
 import java.time.LocalDate
 import java.util.Locale
@@ -614,7 +617,9 @@ class SiloLink(context: Context) {
         /** Rows on a tab, and cards on a row. */
         private const val ROWS = 20
         private const val MOST = 24
-        private val SIZES = "backdrop_width=${Art.W}&poster_width=${Art.W}&logo_width=${Art.LOGO_W}"
+        /** Another skin's pictures are most of the screen, and it has posters at home. */
+        private val SIZES get() = if (Skin.chosen.plan == Plan.HARBOUR) "backdrop_width=${Art.W}&poster_width=${Art.W}&logo_width=${Art.LOGO_W}"
+            else "backdrop_width=${Art.WIDE}&poster_width=${Cut.TALL.w}&logo_width=${Art.LOGO_W}"
     }
 }
 

@@ -118,7 +118,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         internal val parts get() = episodes.orEmpty() + coming
         internal val picks get() = copies.size > 1
         /** The details fit on the screen under the row before them, so they needn't be gone down to. */
-        internal val shared get() = bands.size > 1 && bands.last().kind == Kind.DETAILS && bands[bands.size - 2].kind != Kind.EPISODES && copies.size <= 2
+        internal val shared get() = bands.size > 1 && bands.last().kind == Kind.DETAILS && bands[bands.size - 2].let { it.kind != Kind.EPISODES && !it.upright } && copies.size <= 2
         internal fun band(k: Kind) = all.getValue(k)
         internal fun drop() = all.values.forEach { it.drop() }
         internal fun stops() = bands.filter { it.kind != Kind.DETAILS || picks || !shared }
@@ -127,6 +127,12 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
 
     /** A row of things that go by sideways. */
     internal inner class Band(val kind: Kind) {
+        /** What's in it is shown as posters, so it's a different shape. */
+        var upright = false
+        val w get() = if (upright) 268f else kind.w
+        val h get() = if (upright) 402f else kind.h
+        val shown get() = if (upright) 6 else kind.shown
+        val tall get() = kind.tall - kind.h + h
         /** Where its name stands on the page. */
         var top = 0f
         var at = 0
@@ -144,20 +150,21 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         private val stills = ArrayList<Still>()
         private val since = ArrayList<Long>()
 
-        fun fill(n: Int, apart: Int = 0) {
-            if (n == count && apart == split) return
+        fun fill(n: Int, apart: Int = 0, posters: Boolean = false) {
+            if (n == count && apart == split && posters == upright) return
+            if (posters != upright) { upright = posters; drop() }
             count = n
             split = apart
             while (stills.size < n) { stills += Still(if (kind == Kind.PEOPLE) .12f else .5f); since += 0L }
             go(at, jump = true)
         }
 
-        private fun rest(i: Int) = i * (kind.w + kind.gap) + if (split in 1..i) APART else 0f
+        private fun rest(i: Int) = i * (w + kind.gap) + if (split in 1..i) APART else 0f
 
         /** [first] is the one to have at the left. */
         fun go(to: Int, jump: Boolean = false, first: Int = -1) {
             at = to.coerceIn(0, maxOf(0, count - 1))
-            start = (if (first >= 0) first else railStart(start, at, kind.shown)).coerceIn(0, maxOf(0, count - kind.shown))
+            start = (if (first >= 0) first else railStart(start, at, shown)).coerceIn(0, maxOf(0, count - shown))
             if (jump) { spot.snap(at.toFloat()); scroll.snap(rest(start)) } else { spot.to(at.toFloat()); scroll.to(rest(start)) }
         }
 
@@ -174,18 +181,18 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         fun row(c: Canvas, y: Float, draw: (Int, Float) -> Unit) {
             val x0 = 96f - scroll.step()
             val s = spot.step()
-            val h = heat.step()
-            if (split > 0) (x0 + rest(split) - kind.gap - 2f).let { c.drawRect(it, y, it + 2f, y + kind.h, divide) }
-            for (i in (if (count == 0) BLANKS else count) - 1 downTo 0) if (i != at) one(c, x0 + rest(i), y, i, h * lift(i, s), draw)
-            one(c, x0 + rest(at), y, at, h * lift(at, s), draw)
+            val hot = heat.step()
+            if (split > 0) (x0 + rest(split) - kind.gap - 2f).let { c.drawRect(it, y, it + 2f, y + h, divide) }
+            for (i in (if (count == 0) BLANKS else count) - 1 downTo 0) if (i != at) one(c, x0 + rest(i), y, i, hot * lift(i, s), draw)
+            one(c, x0 + rest(at), y, at, hot * lift(at, s), draw)
         }
         private fun lift(i: Int, s: Float) = if (count == 0) 0f else (1f - abs(i - s)).coerceIn(0f, 1f)
 
         private fun one(c: Canvas, x: Float, y: Float, i: Int, lift: Float, draw: (Int, Float) -> Unit) {
-            if (x > 1920f || x + kind.w < 0f) return
+            if (x > 1920f || x + w < 0f) return
             c.save()
             c.translate(x, y)
-            if (lift > 0f) (1f + .03f * lift).let { c.scale(it, it, kind.w / 2f, kind.h / 2f) }
+            if (lift > 0f) (1f + .03f * lift).let { c.scale(it, it, w / 2f, h / 2f) }
             draw(i, lift)
             c.restore()
         }
@@ -195,15 +202,15 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
             val b = if (i < count && url.isNotEmpty()) picture(url) else null
             if (i < count) { if (b == null) since[i] = 0L else if (since[i] == 0L) since[i] = SystemClock.uptimeMillis() }
             val a = if (b == null) 0f else ((SystemClock.uptimeMillis() - since[i]) / 140f).coerceIn(0f, 1f)
-            if (a < 1f) c.slab(0f, 0f, kind.w, kind.h, r, r, blank)
-            if (b != null) { stills[i].draw(c, b, kind.w, kind.h, r, a, lift); if (a < 1f) postInvalidateOnAnimation() }
+            if (a < 1f) c.slab(0f, 0f, w, h, r, r, blank)
+            if (b != null) { stills[i].draw(c, b, w, h, r, a); if (a < 1f) postInvalidateOnAnimation() }
             return b != null
         }
 
         fun ring(c: Canvas, r: Float, lift: Float) {
             if (lift <= 0f) return
             ring.alpha = (255 * lift).toInt()
-            c.slab(-3f, -3f, kind.w + 3f, kind.h + 3f, r + 3f, r + 3f, ring)
+            c.slab(-3f, -3f, w + 3f, h + 3f, r + 3f, r + 3f, ring)
         }
     }
 
@@ -265,7 +272,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     private val away = Kit.fill(0xA60B1422.toInt())
     private val grey = Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) }) }
     private val whenOn = Pill()
-    private val triangle = Path().apply { moveTo(-7.5f, -11.5f); lineTo(12f, 0f); lineTo(-7.5f, 11.5f); close() }
+    internal val triangle = Path().apply { moveTo(-7.5f, -11.5f); lineTo(12f, 0f); lineTo(-7.5f, 11.5f); close() }
 
     private val ground = Kit.fill(0xFF070D17.toInt())
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -276,9 +283,22 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     private val place = RectF()
     private val from = Rect()
 
+    /** Another skin has a look of its own for the top of it. */
+    private var look: TitleLook? = null
+    internal val before get() = under
+    internal fun coming() = clear.value
+    internal fun lettering(s: Sheet) = pictures.lettering(s.wears)
+    /** Its lettering is nearly here, so writing its name out first would only flash. */
+    internal fun waits(s: Sheet): Boolean {
+        val wait = 350 - (SystemClock.uptimeMillis() - openedAt)
+        return (pictures.coming(s.wears) && wait > 0).also { if (it) postInvalidateDelayed(wait) }
+    }
+
     init { visibility = INVISIBLE }
 
     override fun dress() {
+        look = TitleLook.of(Kit.skin.plan, this, pictures)
+        sheets.forEach(::lay)
         for (p in listOf(gold, star, ring)) p.tone = Kit.gold
         tick.tone = Kit.ink
         invalidate()
@@ -339,10 +359,11 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         s.words = Kit.wrap(a?.overview.orEmpty(), words, 1010f, 4)
 
         s.band(Kind.EPISODES).fill(s.parts.size)
-        s.band(Kind.BOX).fill(s.box.size)
+        fun posters(all: List<Card>) = look?.posters == true && all.isNotEmpty() && all.all { it.tall.isNotEmpty() }
+        s.band(Kind.BOX).fill(s.box.size, posters = posters(s.box))
         s.band(Kind.PEOPLE).fill(s.people.size, a?.cast?.size?.takeIf { it < s.people.size } ?: 0)
         s.band(Kind.EXTRAS).fill(a?.extras?.size ?: 0)
-        s.band(Kind.ALIKE).fill(s.alike.size)
+        s.band(Kind.ALIKE).fill(s.alike.size, posters = posters(s.alike))
         s.band(Kind.DETAILS).fill(if (s.picks) s.copies.size.coerceAtMost(Kind.DETAILS.shown) else 0)
         s.bands = s.all.values.filter { b ->
             when (b.kind) {
@@ -354,8 +375,8 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
                 else -> b.count > 0
             }
         }
-        var y = FIRST
-        for (b in s.bands) { b.top = y; y += b.kind.tall }
+        var y = look?.first ?: FIRST
+        for (b in s.bands) { b.top = y; y += b.tall }
         val kept = s.stops().any { it.kind == s.focus }
         if (!kept) s.focus = null
         if (s.focus != Kind.EPISODES || s.seasons.size < 2) s.over = false
@@ -417,6 +438,11 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         val i = stops.indexOfFirst { it.kind == f }
         val sideways = dir == Dir.LEFT || dir == Dir.RIGHT
         val moved = when {
+            f == null && look?.upright == true -> when (dir) {
+                Dir.LEFT -> false
+                Dir.RIGHT -> stops.isNotEmpty().also { if (it) s.focus = stops[0].kind }
+                else -> (s.at + if (dir == Dir.DOWN) 1 else -1).let { to -> if (to in s.buttons.indices) { s.at = to; true } else (dir == Dir.DOWN && stops.isNotEmpty()).also { if (it) s.focus = stops[0].kind } }
+            }
             f == null && sideways -> (s.at + if (dir == Dir.RIGHT) 1 else -1).let { to -> (to in s.buttons.indices).also { if (it) s.at = to } }
             f == null -> if (dir == Dir.DOWN && stops.isNotEmpty()) { s.focus = stops[0].kind; true } else false
             s.over -> when (dir) { Dir.DOWN -> { s.over = false; true }; Dir.UP -> { s.over = false; s.focus = null; true }; else -> false }
@@ -457,13 +483,13 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         val all = if (a < 1f) c.saveLayerAlpha(whole, (255 * a).toInt()) else c.save()
         val d = deep.step()
         val y = slide.step()
-        behind(c, s, d)
+        look?.let { if (clear.step() >= 1f) under = null; it.ground(c, s, d) } ?: behind(c, s, d)
         val t = turn.step()
         val sheet = if (t < 1f) c.saveLayerAlpha(whole, (255 * t).toInt()) else c.save()
         if (d < 1f) {
             val top = if (d > 0f) c.saveLayerAlpha(whole, (255 * (1f - d)).toInt()) else c.save()
             c.translate(0f, -y)
-            top(c, s)
+            look?.top(c, s) ?: top(c, s)
             c.restoreToCount(top)
         }
         for (b in s.bands) band(c, s, b, b.top - y)
@@ -528,19 +554,17 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         val h = (1080f / s).toInt()
         from.set((b.width - w) / 2, (b.height - h) / 2, (b.width + w) / 2, (b.height + h) / 2)
         smooth.alpha = alpha
-        smooth.colorFilter = Kit.skin.lamp
         c.drawBitmap(b, from, whole, smooth)
-        smooth.colorFilter = null
     }
 
     private fun top(c: Canvas, s: Sheet) {
-        val logo = if (Kit.skin.letters) null else pictures.lettering(s.wears)
+        val logo = if (Kit.skin.light) null else pictures.lettering(s.wears)
         val wait = 350 - (SystemClock.uptimeMillis() - openedAt)
         if (logo != null) {
             place.set(96f, NAME - logo.height, 96f + logo.width, NAME)
             smooth.alpha = 255
             c.drawBitmap(logo, null, place, smooth)
-        } else if (!Kit.skin.letters && pictures.coming(s.wears) && wait > 0) postInvalidateDelayed(wait)
+        } else if (!Kit.skin.light && pictures.coming(s.wears) && wait > 0) postInvalidateDelayed(wait)
         else {
             title.textSize = s.size
             s.name.asReversed().forEachIndexed { up, it -> c.drawText(it, 92f, NAME - up * s.size * 1.02f, title) }
@@ -613,7 +637,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     /** What it is, small and out of the way, for as long as they're further down. */
     private fun corner(c: Canvas, s: Sheet, d: Float) {
         val all = if (d < 1f) c.saveLayerAlpha(0f, 40f, 1920f, 140f, (255 * d).toInt()) else c.save()
-        val logo = if (Kit.skin.letters) null else pictures.lettering(s.wears)
+        val logo = if (Kit.skin.light) null else pictures.lettering(s.wears)
         var x = 96f
         if (logo != null) {
             val k = minOf(320f / logo.width, 60f / logo.height)
@@ -630,8 +654,9 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
 
     private fun band(c: Canvas, s: Sheet, b: Band, y: Float) {
         val v = b.seen.step()
-        if (v <= 0f || y > 1120f || y + b.kind.tall < 0f) return
-        val all = if (v < 1f) c.saveLayerAlpha(0f, y - 60f, 1920f, minOf(1080f, y + b.kind.tall), (255 * v).toInt()) else c.save()
+        if (v <= 0f || y > 1120f || y + b.tall < 0f) return
+        val all = if (v < 1f) c.saveLayerAlpha(0f, y - 60f, 1920f, minOf(1080f, y + b.tall), (255 * v).toInt()) else c.save()
+        look?.let { it.under(c, y, b.tall); if (it.edge < 1920f) c.clipRect(1920f - it.edge, 0f, it.edge, 1080f) }
         c.drawText(if (b.kind == Kind.BOX && s.boxed.isNotEmpty()) Kit.cut(s.boxed, head, 1700f) else b.kind.title, 96f, y, head)
         val under = y + 30f
         when (b.kind) {
@@ -663,12 +688,12 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         Icons.draw(c, "down", 1798f, y - 13f, 26f, pen)
     }
 
-    private fun names(c: Canvas, k: Kind, name: String, under: String) {
-        c.drawText(Kit.cut(name, called, k.w + 12f), 0f, k.h + 41f, called)
-        c.drawText(Kit.cut(under, line, k.w + 12f), 0f, k.h + 71f, line)
+    private fun names(c: Canvas, b: Band, name: String, under: String) {
+        c.drawText(Kit.cut(name, called, b.w + 12f), 0f, b.h + 41f, called)
+        c.drawText(Kit.cut(under, line, b.w + 12f), 0f, b.h + 71f, line)
     }
 
-    private fun ticked(c: Canvas, k: Kind) { c.drawCircle(k.w - 38f, 38f, 22f, gold); Icons.draw(c, "tick", k.w - 52f, 24f, 28f, tick) }
+    private fun ticked(c: Canvas, b: Band) { c.drawCircle(b.w - 38f, 38f, 22f, gold); Icons.draw(c, "tick", b.w - 52f, 24f, 28f, tick) }
 
     private fun episode(c: Canvas, b: Band, s: Sheet, e: Episode?, i: Int, lift: Float) {
         val k = b.kind
@@ -682,14 +707,14 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
             c.slab(0f, 0f, k.w, k.h, R, R, away)
             whenOn.draw(c, e.airs, 0f, k.h - 52f, from = 14f)
             b.ring(c, R, lift)
-            return names(c, k, e.name, "")
+            return names(c, b, e.name, "")
         }
         if (e.progress >= 0f) {
             c.slab(18f, k.h - 23f, k.w - 18f, k.h - 16f, 3.5f, 3.5f, track)
             c.slab(18f, k.h - 23f, 18f + maxOf(7f, (k.w - 36f) * e.progress), k.h - 16f, 3.5f, 3.5f, gold)
-        } else if (e.seen) ticked(c, k)
+        } else if (e.seen) ticked(c, b)
         b.ring(c, R, lift)
-        names(c, k, e.name, e.line)
+        names(c, b, e.name, e.line)
     }
 
     private var reading = ""
@@ -702,7 +727,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         if (p == null) return
         if (!there && (p.picture.isEmpty() || missing(p.picture))) c.drawText(p.initials, b.kind.w / 2f, b.kind.h / 2f + 22f, initials)
         b.ring(c, FACE, lift)
-        names(c, b.kind, p.name, p.part)
+        names(c, b, p.name, p.part)
     }
 
     private fun extra(c: Canvas, b: Band, s: Sheet, x: Extra?, i: Int, lift: Float) {
@@ -713,15 +738,15 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         solid.tone = Kit.TEXT
         arrow(c, 44f, b.kind.h - 44f)
         b.ring(c, R, lift)
-        names(c, b.kind, x.title, x.line)
+        names(c, b, x.title, x.line)
     }
 
     private fun alike(c: Canvas, b: Band, o: Card?, i: Int, lift: Float) {
-        b.still(c, i, o?.art.orEmpty(), R, lift)
+        b.still(c, i, (if (b.upright) o?.tall else o?.art).orEmpty(), R, lift)
         if (o == null) return
-        if (o.silo?.seen == true) ticked(c, b.kind)
+        if (o.silo?.seen == true) ticked(c, b)
         b.ring(c, R, lift)
-        names(c, b.kind, o.title, o.meta.split(" \u00b7 ").take(2).joinToString(" \u00b7 "))
+        names(c, b, o.title, o.meta.split(" \u00b7 ").take(2).joinToString(" \u00b7 "))
     }
 
     private fun details(c: Canvas, s: Sheet, b: Band, y: Float) {

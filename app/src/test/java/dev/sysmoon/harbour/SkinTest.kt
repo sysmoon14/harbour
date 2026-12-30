@@ -98,25 +98,6 @@ class SkinTest {
             """{"entity_id":"cover.garage","state":"closed","attributes":{"friendly_name":"Garage"}}""").map { House.chip(JSONObject(it), "Den") }, emptySet())
     }
 
-    @Test fun `each of them, on the real screens`() {
-        val scene = System.getenv("HARBOUR_SCENE")?.let(BitmapFactory::decodeFile)
-        for (skin in Skin.ALL) {
-            Hub.prefs.edit().putString(Skin.KEY, skin.id).commit()
-            val c = Robolectric.buildActivity(HomeActivity::class.java).setup(); val a = c.get(); val root = a.window.decorView
-            assertSame(skin, Kit.skin)
-            fill()
-            shot(root, "skin-${skin.id}-home")
-            scene?.let { find(root, Backdrop::class.java).show(it, Art.frosted(it, Shade.DARK)); shot(root, "skin-${skin.id}-picture") }
-            a.key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN)
-            shot(root, "skin-${skin.id}-room")
-            a.key(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT)
-            shot(root, "skin-${skin.id}-live")
-            a.key(KeyEvent.KEYCODE_MENU)
-            shot(root, "skin-${skin.id}-settings")
-            c.pause().stop().destroy()
-        }
-    }
-
     @Test fun `left and right in the settings go through them, and it's in force at once`() {
         val c = Robolectric.buildActivity(HomeActivity::class.java).setup(); val a = c.get(); val root = a.window.decorView
         fill()
@@ -130,7 +111,7 @@ class SkinTest {
             assertEquals(skin.label, list.picked!!.note); assertSame(skin, Kit.skin); assertSame(skin, Skin.chosen)
             assertTrue("and the list stays open", list.open)
         }
-        a.key(KeyEvent.KEYCODE_DPAD_LEFT); assertEquals("Night watch", list.picked!!.note)
+        a.key(KeyEvent.KEYCODE_DPAD_LEFT); assertEquals("Gallery", list.picked!!.note)
         a.key(KeyEvent.KEYCODE_BACK)
         assertFalse("it looks different", first.sameAs(drawn(root)))
         a.key(KeyEvent.KEYCODE_MENU)
@@ -143,10 +124,10 @@ class SkinTest {
 
     @Test fun `a child's screen has its own look, whichever is chosen`() {
         Kit.load(Robolectric.buildActivity(HomeActivity::class.java).get())
-        Skin.chosen = Skin.TELETEXT
-        Kit.dress(false); assertSame(Skin.TELETEXT, Kit.skin)
+        Skin.chosen = Skin.GALLERY
+        Kit.dress(false); assertSame(Skin.GALLERY, Kit.skin)
         Kit.dress(true); assertSame(Skin.HARBOUR, Kit.skin); assertTrue(Kit.young)
-        Kit.dress(false); assertSame(Skin.TELETEXT, Kit.skin)
+        Kit.dress(false); assertSame(Skin.GALLERY, Kit.skin)
         Hub.prefs.edit().putString(Skin.KEY, "one from a later version").commit()
         assertSame("one it doesn't know is the first", Skin.HARBOUR, Skin.chosen)
     }
@@ -165,27 +146,6 @@ class SkinTest {
         }
         Skin.chosen = Skin.HARBOUR; Kit.dress(false)
         assertEquals(before, all())
-    }
-
-    @Test fun `Teletext makes blocks of a landscape, and leaves your own photos alone`() {
-        val a = Robolectric.buildActivity(HomeActivity::class.java).get().also(Kit::load)
-        val behind = Backdrop(a)
-        fun wear(skin: Skin) { Skin.chosen = skin; Kit.dress(false); behind.dress() }
-        val told = ArrayList<Boolean>(); behind.onFilled = { it, _ -> told += it }
-        val hill = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).apply { Canvas(this).drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 1920f, 1080f, 0xFF20304A.toInt(), 0xFFE0A060.toInt(), android.graphics.Shader.TileMode.CLAMP) }) }
-        behind.show(hill, Art.frosted(hill, Shade.DARK), ms = 0)
-        assertSame(hill, behind.picture)
-        wear(Skin.TELETEXT)
-        val made = behind.picture!!
-        val seen = IntArray(made.width * made.height).also { made.getPixels(it, 0, made.width, 0, 0, made.width, made.height) }.toSet()
-        assertTrue("only full colours: ${seen.size}", seen.size in 3..8 && seen.all { p -> listOf(16, 8, 0).all { (p ushr it and 255).let { v -> v == 0 || v == 255 } } })
-        behind.show(hill, Art.frosted(hill, Shade.DARK), ms = 0); assertSame("the same one again isn't a change", made, behind.picture)
-        wear(Skin.CHART); assertSame(hill, behind.picture)
-        wear(Skin.TELETEXT); assertSame(made, behind.picture)
-        behind.show(hill, null, ms = 0); looper.idleFor(Duration.ofSeconds(2))
-        assertSame("your own, which has no glass", hill, Backdrop(a).also { it.show(hill, null, ms = 0) }.picture)
-        behind.clear()
-        assertEquals("a picture, and then only the skin's own", listOf(true, false), told)
     }
 
     @Test fun `there's nothing too faint to read`() {

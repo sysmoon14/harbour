@@ -190,7 +190,6 @@ class Chooser(context: Context) : Layer(context) {
         if (a >= 1f && open && !covered) { covered = true; post { if (covered) covering(true) } }
         val all = if (a < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * a).toInt()) else c.save()
         Glass.screen(c)
-        scene(c)
         when (shape) {
             Shape.FACES -> faces(c)
             Shape.TILES -> tiles(c)
@@ -199,22 +198,6 @@ class Chooser(context: Context) : Layer(context) {
         }
         c.restoreToCount(all)
     }
-
-    /** What the skin has behind the menus is there too: beside a list, where it can be seen as they're gone through, and faintly behind the rest. */
-    private fun scene(c: Canvas) {
-        val b = Grounds.of(Kit.skin, width, height, look) ?: return
-        c.drawBitmap(b, null, whole, soft)
-        if (shape != Shape.LIST) return c.drawColor(Kit.tone(0xCC04080F.toInt()))
-        // Clear of the rows, which are longer when each has a time.
-        c.save()
-        if (timed) c.translate(300f, 0f)
-        c.drawRect(-300f, 0f, 1920f, 1080f, aside)
-        c.restore()
-    }
-    private val look: () -> Unit = { invalidate() }
-    private val whole = RectF(0f, 0f, 1920f, 1080f)
-    private val soft = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val aside by Fitted { Paint(Paint.DITHER_FLAG).apply { shader = LinearGradient(890f, 0f, 1500f, 0f, Kit.tone(0xFF04080F.toInt()), Kit.tone(0x4D04080F), Shader.TileMode.CLAMP) } }
 
     private fun faces(c: Canvas) {
         head.textAlign = Paint.Align.CENTER

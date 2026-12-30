@@ -113,16 +113,9 @@ class Scrim(context: Context) : Layer(context) {
         wash.to(if (shade == Shade.SOFT) 1f else 0f, ms)
         if (!still) setLayerType(LAYER_TYPE_NONE, null)
     }
-    /** Whether there's a picture to turn down, or only what the skin has behind the menus, which was made to be written on. */
-    fun over(picture: Boolean, ms: Int) {
-        if (Kit.skin.veil == 0) return full.snap(if (picture) 1f else 0f)
-        full.to(if (picture) 1f else 0f, ms)
-        if (!still) setLayerType(LAYER_TYPE_NONE, null)
-    }
-    private val full = Glide(this, 0f, 900, fades = true)
     private val black = Glide(this, 1f, 900, fades = true)
     private val wash = Glide(this, 0f, 900, fades = true)
-    private val still get() = black.value == black.target && wash.value == wash.target && full.value == full.target
+    private val still get() = black.value == black.target && wash.value == wash.target
     /** A channel is carrying on here, and isn't to be shaded. */
     var gap: Nook? = null
         set(v) { if (field !== v) { field = v; invalidate() } }
@@ -139,8 +132,6 @@ class Scrim(context: Context) : Layer(context) {
         val b = black.step()
         val w = wash.step()
         gap?.let { c.clipOutPath(it.path) }
-        val f = full.step() * b
-        if (f > 0f) Kit.skin.veil.let { if (it != 0) c.drawColor(it and 0xFFFFFF or (((it ushr 24) * f).toInt() shl 24)) }
         if (b > 0f) DARK.forEach { it.draw(c, b) }
         if (w > 0f) navy.forEach { it.draw(c, w) }
         if (still && layerType == LAYER_TYPE_NONE) { removeCallbacks(keep); post(keep) }
@@ -219,7 +210,7 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
         clock.textSize = if (young) 57f else 52f
         line.strokeWidth = if (young) 2.8f else 1.8f
         ring.tone = Kit.gold
-        ring.strokeWidth = Kit.thick(if (young) 8f else 5f)
+        ring.strokeWidth = if (young) 8f else 5f
         dot.tone = Kit.gold
         invalidate()
     }
@@ -322,7 +313,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
     override val reach get() = 200f..700f
 
     override fun dress() {
-        title.letterSpacing = if (Kit.young) 0f else -2.5f / 92f * Kit.skin.tight
+        title.letterSpacing = if (Kit.young) 0f else -2.5f / 92f
         source.textSize = if (Kit.young) 28f else 26f
         meta.typeface = if (Kit.young) Kit.strong else Kit.body
         meta.textSize = if (Kit.young) 32f else 30f
@@ -427,10 +418,10 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             y -= if (young) 60f else 56f
         }
         if (!going) {
-            val logo = if (Kit.skin.letters) null else pictures.lettering(it)
+            val logo = if (Kit.skin.light) null else pictures.lettering(it)
             // Lettering already on this TV is here within a few frames, so don't flash the words first.
             val wait = 350 - (SystemClock.uptimeMillis() - s.since)
-            val hold = logo == null && !Kit.skin.letters && (it.kind == CardKind.TITLE || it.kind == CardKind.GAME) && pictures.coming(it) && wait > 0
+            val hold = logo == null && !Kit.skin.light && (it.kind == CardKind.TITLE || it.kind == CardKind.GAME) && pictures.coming(it) && wait > 0
             if (hold) postInvalidateDelayed(wait)
             // What comes later than the rest has a fade of its own.
             if (s.drawn && (logo != null && s.logo == null || logo == null && !hold && !s.named)) { s.name.snap(0f); s.name.to(1f) }
@@ -577,6 +568,37 @@ interface Pictures {
     fun crest(address: String): Bitmap? = null
     /** A title's poster, or null and a word when it has [landed]. */
     fun poster(address: String, landed: () -> Unit): Bitmap? = null
+    /** Its picture for a skin that draws them large. Null until it's here, or if there's none: listeners hear when it lands. */
+    fun shot(card: Card, cut: Cut): Shot? = null
+}
+
+/** How a picture is cut for a skin that draws them large: the shape of a TV, a poster or a record's cover, or small beside some words. */
+enum class Cut(val w: Int, val h: Int) { WIDE(1296, 729), TALL(424, 636), SQUARE(480, 480), SMALL(384, 216) }
+
+/** One of those, with its [glow]: a small one of its colours, softened, to light what's behind it. [named] when what it's called is in the picture. */
+class Shot(val bitmap: Bitmap, val glow: Bitmap, val named: Boolean, internal val from: String = "", internal val sharp: Boolean = true) {
+    private val picture by lazy { Pane(bitmap) }
+    /** Fills [box], cut to its shape. [slip] moves the picture along inside it, and [near] is how much larger it is than it need be. */
+    fun draw(c: Canvas, box: RectF, r: Float, seen: Float = 1f, slip: Float = 0f, near: Float = 1f, high: Float = .5f) = picture.draw(c, box, r, seen, slip, near, high)
+    fun shine(c: Canvas, box: RectF, seen: Float) { if (seen > 0f) c.drawBitmap(glow, null, box, LIGHT.apply { alpha = (255 * seen).toInt() }) }
+
+    private companion object { val LIGHT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG) }
+}
+
+/** A picture that fills a box with round corners, whatever shape either is. */
+class Pane(private val b: Bitmap) {
+    private val fit = Matrix()
+    private val shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).also { it.shader = shader }
+    fun draw(c: Canvas, box: RectF, r: Float, seen: Float = 1f, slip: Float = 0f, near: Float = 1f, high: Float = .5f) {
+        if (seen <= 0f || box.isEmpty) return
+        val s = maxOf(box.width() / b.width, box.height() / b.height) * near
+        fit.setScale(s, s)
+        fit.postTranslate(box.left + (box.width() - b.width * s) / 2f + slip, box.top + (box.height() - b.height * s) * high)
+        shader.setLocalMatrix(fit)
+        paint.alpha = (255 * seen).toInt()
+        if (r <= 0f) c.drawRect(box, paint) else c.drawRoundRect(box, r, r, paint)
+    }
 }
 
 /** A person's picture, or their emoji, or their initials. */
@@ -647,17 +669,6 @@ class CardShape(val w: Float, val h: Float) {
             return { if (games || it.kind == CardKind.GAME) WIDE else if (it.kind == CardKind.MUSIC) SQUARE else CARD }
         }
     }
-}
-
-/** Draws a picture as the skin has pictures: turned down, in some, until the highlight is on it. */
-internal inline fun Skin.lit(p: Paint, seen: Float, lift: Float, draw: (Paint) -> Unit) {
-    p.colorFilter = lamp
-    p.alpha = (255 * seen).toInt()
-    draw(p)
-    if (lamp == null || lift <= 0f) return
-    p.colorFilter = null
-    p.alpha = (255 * seen * lift).toInt()
-    draw(p)
 }
 
 /** Draws cards, the same way wherever they are. */
@@ -741,7 +752,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
             c.slab(look.shape.box, R, R, plate)
         }
         if (seen > 0f) {
-            Kit.skin.lit(look.paint, seen, lift) { c.slab(look.shape.box, R, R, it) }
+            look.paint.alpha = (255 * seen).toInt(); c.slab(look.shape.box, R, R, look.paint)
         }
         val wish = card.kind == CardKind.WISH
         val game = card.kind == CardKind.GAME

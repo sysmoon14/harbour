@@ -69,7 +69,7 @@ class Posters(private val view: View, private val pictures: Pictures) {
             dark.setShadowLayer(26f, 0f, 14f, ((0xB0 * lift).toInt() shl 24) or 0x04080F)
             c.slab(box, R, R, dark)
         }
-        if (card == null) c.slab(box, R, R, blank) else titled(c, card, lift)
+        if (card == null) c.slab(box, R, R, blank) else titled(c, card)
         if (lift > 0f) {
             ring.alpha = (255 * lift).toInt()
             c.slab(-2f, -2f, W + 2f, H + 2f, R + 2f, R + 2f, ring)
@@ -84,7 +84,7 @@ class Posters(private val view: View, private val pictures: Pictures) {
         c.restore()
     }
 
-    private fun titled(c: Canvas, card: Card, lift: Float) {
+    private fun titled(c: Canvas, card: Card) {
         val face = faces.getOrPut(card.id) { Face() }
         if (face.bitmap == null && card.tall.isNotEmpty()) {
             val b = pictures.poster(card.tall) { view.invalidate() }
@@ -104,7 +104,7 @@ class Posters(private val view: View, private val pictures: Pictures) {
             c.slab(box, R, R, plate)
             (face.name ?: Kit.wrap(card.title, name, W - 36f, 6).also { face.name = it }).forEachIndexed { i, s -> c.drawText(s, 18f, 48f + i * 34f, name) }
         }
-        if (seen > 0f) { Kit.skin.lit(face.paint, seen, lift) { c.slab(box, R, R, it) } }
+        if (seen > 0f) { face.paint.alpha = (255 * seen).toInt(); c.slab(box, R, R, face.paint) }
         if (card.progress >= 0f) {
             c.slab(box, R, R, foot)
             c.slab(14f, H - 20f, W - 14f, H - 13f, 3.5f, 3.5f, track)

@@ -56,7 +56,7 @@ object Kit {
     /** For words on [gold]. */
     val ink get() = if (young) NAVY else INK
     /** How a paint was asked for, so that it can be made over for another skin. */
-    private class Made(val colour: Int, val spacing: Float = 0f, val ring: Float = 0f)
+    private class Made(val colour: Int, val spacing: Float = 0f)
     private val made = WeakHashMap<Paint, Made>()
     private fun <T : Paint> T.keep(how: Made) = apply { synchronized(made) { made[this] = how } }
 
@@ -71,8 +71,8 @@ object Kit {
     }
 
     /** Main thread. Changes the colours and lettering of everything there is; what has been measured needs measuring again. */
-    fun dress(child: Boolean) {
-        val next = if (child) Skin.HARBOUR else Skin.chosen
+    fun dress(child: Boolean, film: Boolean = false) {
+        val next = if (child) Skin.HARBOUR else if (film && Skin.worn.light) Skin.TONIGHT else Skin.worn
         if (child == young && next === skin) return
         if (child && !::small.isInitialized) small = fonts(CHILD)
         val from = faces
@@ -90,8 +90,7 @@ object Kit {
                 val own = had.tone(how.colour) ushr 24
                 p.color = next.tone(how.colour)
                 if (seen != own) p.alpha = seen
-                if (how.spacing != 0f) p.letterSpacing = how.spacing * next.tight
-                if (how.ring > 0f) edge(p, how.ring)
+                if (how.spacing != 0f) p.letterSpacing = how.spacing
             }
         }
     }
@@ -101,7 +100,7 @@ object Kit {
         typeface = face
         textSize = size
         color = skin.tone(colour)
-        letterSpacing = tracking / size * skin.tight
+        letterSpacing = tracking / size
     }.keep(Made(colour, tracking / size))
 
     /** For words drawn into a picture that is kept: always the same, whoever is watching. Any thread. */
@@ -146,16 +145,7 @@ object Kit {
     }.keep(Made(colour))
 
     /** What goes round whatever is highlighted. */
-    fun ring(width: Float, colour: Int = GOLD) = stroke(colour, width).keep(Made(colour, ring = width)).also { edge(it, width) }
-
-    /** How thick a [ring] is to be. */
-    fun thick(width: Float) = width * skin.ring
-
-    private fun edge(p: Paint, width: Float) {
-        p.strokeWidth = thick(width)
-        p.pathEffect = if (skin.bulbs) Skin.BULBS else null
-        if (skin.bulbs) p.setShadowLayer(9f, 0f, 0f, skin.tone(GOLD)) else p.clearShadowLayer()
-    }
+    fun ring(width: Float, colour: Int = GOLD) = stroke(colour, width)
 
     /** The same in every skin: a code to scan has to stay black on white. */
     fun plain(colour: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour }
@@ -334,6 +324,9 @@ object Icons {
         "sort" to "M4 7h16 M7 12h10 M10 17h4",
         "cross" to "M6 6l12 12 M18 6l-12 12",
         "plug" to "M4 7.500h16v5.500l-3 3.500H7l-3 -3.500z M8.500 12h7",
+        "me" to "M12 4a4 4 0 1 0 0.010 0z M4.500 20c0 -4 3.300 -6.500 7.500 -6.500c4.200 0 7.500 2.500 7.500 6.500",
+        "tv" to "M5 5.500h14a2 2 0 0 1 2 2v8.500a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-8.500a2 2 0 0 1 2 -2z M8.500 21h7",
+        "apps" to "M5.500 4h3a1.500 1.500 0 0 1 1.500 1.500v3a1.500 1.500 0 0 1 -1.500 1.500h-3a1.500 1.500 0 0 1 -1.500 -1.500v-3a1.500 1.500 0 0 1 1.500 -1.500z M15.500 4h3a1.500 1.500 0 0 1 1.500 1.500v3a1.500 1.500 0 0 1 -1.500 1.500h-3a1.500 1.500 0 0 1 -1.500 -1.500v-3a1.500 1.500 0 0 1 1.500 -1.500z M5.500 14h3a1.500 1.500 0 0 1 1.500 1.500v3a1.500 1.500 0 0 1 -1.500 1.500h-3a1.500 1.500 0 0 1 -1.500 -1.500v-3a1.500 1.500 0 0 1 1.500 -1.500z M15.500 14h3a1.500 1.500 0 0 1 1.500 1.500v3a1.500 1.500 0 0 1 -1.500 1.500h-3a1.500 1.500 0 0 1 -1.500 -1.500v-3a1.500 1.500 0 0 1 1.500 -1.500z",
     )
     private val cache = HashMap<String, Path>()
 

@@ -286,13 +286,13 @@ class Controls(context: Context) : Layer(context) {
     /** What's on: its own lettering, or its name if it has none. */
     private fun named(c: Canvas) {
         val foot = if (line.isEmpty()) 890f else 840f
-        val l = logo.takeUnless { Kit.skin.letters }
+        val l = logo.takeUnless { Kit.skin.light }
         if (l != null) {
             val s = minOf(1f, 600f / l.width, 150f / l.height)
             val under = foot
             box.set(96f, under - l.height * s, 96f + l.width * s, under)
             c.drawBitmap(l, null, box, smooth)
-        } else if (!hold || Kit.skin.letters) c.drawText(Kit.cut(title, head, 1500f), 94f, foot, head)
+        } else if (!hold || Kit.skin.light) c.drawText(Kit.cut(title, head, 1500f), 94f, foot, head)
         if (line.isEmpty()) return badges.draw(c, quality, 96f, 890f)
         val said = Kit.cut(line, quiet, 1500f - badges.width(quality))
         c.drawText(said, 96f, 890f, quiet)

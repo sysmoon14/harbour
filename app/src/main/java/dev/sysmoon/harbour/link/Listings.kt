@@ -196,7 +196,7 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     private fun want() {
         val part = Math.floorDiv(nav.from, PART_MS)
         val rows = nav.rows
-        fun near(by: Int) = rows.subList((nav.top - by).coerceIn(0, rows.size), (nav.top + GuideNav.PAGE + by).coerceIn(0, rows.size))
+        fun near(by: Int) = rows.subList((nav.top - by).coerceIn(0, rows.size), (nav.top + nav.fits + by).coerceIn(0, rows.size))
         if (near(NEAR).all { known[it.key] == part }) return
         val keys = near(FAR).mapTo(LinkedHashSet()) { it.key }.filter { known[it] != part }
         val mine = ++asks
@@ -219,7 +219,7 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
         val card = LiveCards.channel(maxOf(i, 0), s.id, s.name, s.logo, s.number)
         val on = all.getOrNull(at) ?: return card
         val next = all.getOrNull(at + 1)?.takeIf { it.start <= on.stop + 300_000 }
-        return LiveCards.on(listOf(card), mapOf(card.id to LiveCards.Showing(on.title, on.start, on.stop, next?.title.orEmpty(), next?.stop ?: 0)), now, nav.words::clock).single()
+        return LiveCards.on(listOf(card), mapOf(card.id to LiveCards.Showing(on.title, on.start, on.stop, next?.title.orEmpty(), next?.stop ?: 0, on.picture, next?.picture.orEmpty())), now, nav.words::clock).single()
     }
 
     /** [ask] on a worker, and then what it gives back here, unless somebody else is watching by then. Nothing is asked if by then it's not [still] wanted. */

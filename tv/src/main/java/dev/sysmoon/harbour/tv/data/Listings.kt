@@ -1,7 +1,10 @@
 package dev.sysmoon.harbour.tv.data
 
 /** A stored listing, for comparing with what a guide says now. */
-data class StoredListing(val channelKey: String, val start: Long, val stop: Long, val title: String, val description: String?, val sourceId: Long)
+data class StoredListing(val channelKey: String, val start: Long, val stop: Long, val title: String, val description: String?, val sourceId: Long, val pictured: Boolean = false)
+
+/** A programme that could do with a picture. */
+data class Unpictured(val channelKey: String, val start: Long, val title: String)
 
 /** The parts of [ProgrammeDao] a [ListingWriter] needs. */
 interface ListingStore {
@@ -88,7 +91,7 @@ class ListingWriter(private val store: ListingStore, private val sourceId: Long)
             starts = LongArray(rows.size) { sorted[it].start }
             stops = LongArray(rows.size) { sorted[it].stop }
             texts = LongArray(rows.size) { text(sorted[it].title, sorted[it].description) }
-            marks = ByteArray(rows.size) { i -> sorted[i].sourceId.let { if (it == sourceId) MINE else if (it >= 0) PROVIDER else 0 }.toByte() }
+            marks = ByteArray(rows.size) { i -> sorted[i].let { (if (it.sourceId == sourceId) MINE else if (it.sourceId >= 0) PROVIDER else 0) or if (it.pictured) PICTURED else 0 }.toByte() }
         }
 
         /** Notes that the guide has [p]; true if it needs writing. */
@@ -104,7 +107,8 @@ class ListingWriter(private val store: ListingStore, private val sourceId: Long)
             val mark = marks[i].toInt()
             if (mark and SEEN != 0) return false
             marks[i] = (mark or SEEN).toByte()
-            val same = stops[i] == p.stop && texts[i] == text(p.title, p.description)
+            // One picture is as good as another: some guides give each a new address every day. Having one at all is worth writing.
+            val same = stops[i] == p.stop && texts[i] == text(p.title, p.description) && (p.picture == null || mark and PICTURED != 0)
             return when {
                 mark and MINE != 0 -> !same
                 // Another playlist's guide. Gap-filling never overwrites one, and two playlists
@@ -142,5 +146,6 @@ class ListingWriter(private val store: ListingStore, private val sourceId: Long)
         const val MINE = 1
         const val PROVIDER = 2
         const val SEEN = 4
+        const val PICTURED = 8
     }
 }

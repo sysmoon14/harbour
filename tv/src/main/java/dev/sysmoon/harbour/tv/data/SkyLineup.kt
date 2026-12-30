@@ -71,7 +71,7 @@ class SkyLineup(private val http: OkHttpClient, private val cacheDir: File) {
     }
 
     /** A Sky schedule entry: start (epoch ms) and title. */
-    data class SkyEvent(val start: Long, val title: String, val durationMs: Long = 0, val synopsis: String? = null)
+    data class SkyEvent(val start: Long, val title: String, val durationMs: Long = 0, val synopsis: String? = null, val picture: String? = null)
 
     /** Today's schedule for each Sky service id (Sky's own guide), batched as Sky's site does it. */
     fun schedules(sids: List<String>, date: java.time.LocalDate): Map<String, List<SkyEvent>> {
@@ -93,7 +93,7 @@ class SkyLineup(private val http: OkHttpClient, private val cacheDir: File) {
                         val st = ev.str("st")?.toLongOrNull() ?: continue
                         val t = ev.str("t") ?: continue
                         val d = (ev.str("d")?.toLongOrNull() ?: 0) * 1000
-                        out.getOrPut(sid) { mutableListOf() } += SkyEvent(st * 1000, t, d, ev.str("sy"))
+                        out.getOrPut(sid) { mutableListOf() } += SkyEvent(st * 1000, t, d, ev.str("sy"), ev.str("programmeuuid")?.takeIf { it.isNotBlank() }?.let { picture(it) })
                     }
                 }
             }
@@ -106,6 +106,10 @@ class SkyLineup(private val http: OkHttpClient, private val cacheDir: File) {
 
     companion object {
         private const val API = "https://awk.epgsky.com/hawk/linear"
+        private const val PICTURES = "https://images.metadata.sky.com/pd-image/"
+
+        /** Where Sky keeps a picture from a programme. The number is how wide, and any will do. */
+        fun picture(programme: String) = "$PICTURES$programme/16-9/640"
         private const val ATLANTIS = "https://atlantis.epgsky.com/as"
         const val DEFAULT_REGION = 45
 
@@ -328,6 +332,24 @@ object SkyMatcher {
         }
     }
 
+    /**
+     * Sky's pictures for a channel's own listings: the same programme, starting within ten minutes of when Sky has it.
+     * Guides seldom agree to the minute, or on what comes after the colon.
+     */
+    fun pictures(listed: List<Unpictured>, events: List<SkyLineup.SkyEvent>): Map<Long, String> {
+        fun words(t: String) = t.lowercase().split(NOT_WORD).filter { it.length >= 3 && it !in BARE }.toSet()
+        val known = events.filter { it.picture != null }
+        val out = HashMap<Long, String>()
+        for (p in listed) {
+            val mine = words(p.title)
+            known.filter { kotlin.math.abs(it.start - p.start) <= 600_000 }
+                .filter { e -> words(e.title).let { w -> if (w.isEmpty() || mine.isEmpty()) e.title.equals(p.title, ignoreCase = true) else (w intersect mine).size * 2 >= minOf(w.size, mine.size) } }
+                .minByOrNull { kotlin.math.abs(it.start - p.start) }?.let { out[p.start] = it.picture!! }
+        }
+        return out
+    }
+    private val BARE = setOf("live", "new", "the", "and", "with", "from")
+
     /** A programme in the playlist's guide, for schedule comparison. */
     data class GuideEntry(val channelId: String, val start: Long, val title: String)
 
@@ -344,8 +366,7 @@ object SkyMatcher {
         from: Long,
         until: Long,
     ): List<Match> {
-        val stop = setOf("live", "new", "the", "and", "with", "from")
-        fun words(t: String) = t.lowercase().split(NOT_WORD).filter { it.length >= 3 && it !in stop }.toSet()
+        fun words(t: String) = t.lowercase().split(NOT_WORD).filter { it.length >= 3 && it !in BARE }.toSet()
         fun similar(a: String, b: String): Boolean {
             val wa = words(a); val wb = words(b)
             if (wa.isEmpty() || wb.isEmpty()) return false

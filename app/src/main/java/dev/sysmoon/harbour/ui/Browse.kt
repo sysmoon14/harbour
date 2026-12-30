@@ -236,7 +236,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     private fun tune(c: Canvas, i: Int, x: Float, y: Float, lit: Float) {
         val card = cards[i]
         val r = if (Hub.music.tune(card)?.kind == "artist") TUNE / 2f else 16f
-        covers.getOrPut(card.id) { Cover(this) }.draw(c, card.art, x, y, TUNE, r, lift = lit)
+        covers.getOrPut(card.id) { Cover(this) }.draw(c, card.art, x, y, TUNE, r)
         if (lit > 0f) { ring.tone = Kit.gold; ring.alpha = (255 * lit).toInt(); c.slab(x - 3f, y - 3f, x + TUNE + 3f, y + TUNE + 3f, r + 3f, r + 3f, ring) }
         c.drawText(Kit.cut(card.title, name, TUNE + 14f), x, y + TUNE + 40f, name)
         c.drawText(Kit.cut(card.meta.substringBefore(" \u00b7 "), what, TUNE + 14f), x, y + TUNE + 70f, what)

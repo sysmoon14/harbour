@@ -23,6 +23,8 @@ abstract class Spread(context: Context) : Layer(context) {
         set(v) { if (field != v) { field = v; lay() } }
     var through = -1f
         set(v) { if (field != v) { field = v; invalidate() } }
+    /** Where that corner is. */
+    open val nook get() = Nook.GUIDE
     /** Its picture is up, so there's a hole to be left for it. */
     var picture = false
         set(v) { if (field != v) { field = v; invalidate() } }

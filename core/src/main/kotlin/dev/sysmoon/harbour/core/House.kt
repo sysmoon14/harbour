@@ -230,6 +230,19 @@ object House {
         return said.take(4)
     }
 
+    /** The same, for a line that has a sign for each: which one, and what it says. */
+    fun telling(chips: List<Chip>): List<Pair<String, String>> = buildList {
+        val lights = chips.filter { it.entity.startsWith("light.") }
+        val on = lights.filter { it.lit }
+        if (lights.isNotEmpty()) add(on.ifEmpty { lights }.first().icon to if (on.isEmpty()) "Off" else if (on.size > 1) "${on.size} on" else on[0].value.substringAfter(", "))
+        for (c in chips) when (c.entity.substringBefore('.')) {
+            "climate" -> add(c.icon to c.value.substringBefore(" now").substringBefore(" \u00b7 "))
+            "cover" -> add(c.icon to "${c.label} ${c.value.lowercase()}")
+            "binary_sensor" -> if (c.lit) add(c.icon to c.label)
+            "sensor" -> add(c.icon to c.value)
+        }
+    }.filter { it.second.isNotEmpty() }
+
     const val AREAS_TEMPLATE = "{% for a in areas() %}{{ [a, area_name(a)] | tojson }}\n{% endfor %}"
 
     /** Everything that could be a control, a line each. Two parts, because Home Assistant limits how long an answer can be. */

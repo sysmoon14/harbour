@@ -33,7 +33,7 @@ class Cover(private val view: View, private val small: Boolean = false) {
     private val note = Kit.stroke(Kit.MUTED, 1.6f)
     private val fit = Matrix()
 
-    fun draw(c: Canvas, address: String, x: Float, y: Float, size: Float, r: Float, seen: Float = 1f, lift: Float = 0f) {
+    fun draw(c: Canvas, address: String, x: Float, y: Float, size: Float, r: Float, seen: Float = 1f) {
         if (address != art) {
             if (address != wanted) { wanted = address; since = SystemClock.uptimeMillis() }
             val b = if (address.isEmpty()) null else Hub.art.cover(address, small) { view.invalidate() }
@@ -57,7 +57,8 @@ class Cover(private val view: View, private val small: Boolean = false) {
         fit.setScale(s, s)
         fit.postTranslate(x + (size - b.width * s) / 2f, y + (size - b.height * s) / 2f)
         paint.shader.setLocalMatrix(fit)
-        Kit.skin.lit(paint, seen, lift) { c.slab(x, y, x + size, y + size, r, r, it) }
+        paint.alpha = (255 * seen).toInt()
+        c.slab(x, y, x + size, y + size, r, r, paint)
     }
 
     private companion object { const val NONE = "\u0000" }

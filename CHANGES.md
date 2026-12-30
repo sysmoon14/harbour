@@ -1,15 +1,24 @@
 # Changes
 
-## 0.26.0: Skins
+## 0.26.0: Three new layouts, and pictures in the guide
 
-**Skin**, in the settings, changes how all of Harbour looks. Left and right go through them, and each is on at once.
+**Skins**
+
+**Skin**, in the settings, now gives Harbour another layout altogether. Left and right go through them, and each is on at once. Everything you can do in one, you can do in the others.
 
 - **Harbour** is the one you know, and nothing about it has changed.
-- **Picture house** is an old cinema: red velvet, brass, and light bulbs round whatever you're on.
-- **Sea chart** is ink on paper. It's the only light one, for a bright room.
-- **Night watch** is black and dim red, for a dark one. Every picture is turned down but the one you're on.
-- **Teletext** is seven colours on black, with nothing round. Pictures behind the menus are made of blocks.
-- Each TV has its own, and it goes along when you set up another TV from this one. A child's profile keeps its own look.
+- **Focus** shows one large picture at a time. Everything else is black, lit by the picture's own colours.
+- **Gallery** is tall posters in rows, and the one you're on opens out. Your tabs, search and settings are down the left.
+- **Today** is a board of tiles: something to carry on with, what's on now, and the room. It's pale by day, and dark once the sun has set.
+- The home screen, the TV guide, a title's page and the room's controls each have a new layout in all three. Other pages keep theirs, with the skin's colours and lettering.
+- In the new ones, a channel you stop on plays inside its own picture. OK makes it full screen.
+- Each TV has its own skin, and it goes along when you set up another TV from this one. A child's profile keeps its own look.
+
+**Pictures in the guide**
+
+- The new skins show a picture from each programme, in the guide and on the channels' cards.
+- They come from your own guide if it has them. If it doesn't, and you use **Sky numbers**, they come from Sky, for today and tomorrow.
+- They arrive the next time the guide is fetched. Until then, and for a programme that hasn't got one, you see the channel's logo.
 
 ## 0.25.1: Small fixes to music, from trying it on a TV
 

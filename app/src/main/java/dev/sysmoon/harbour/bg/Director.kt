@@ -16,7 +16,6 @@ import dev.sysmoon.harbour.core.Show
 import dev.sysmoon.harbour.core.Toys
 import dev.sysmoon.harbour.core.Trail
 import dev.sysmoon.harbour.link.Art
-import dev.sysmoon.harbour.ui.Grounds
 import dev.sysmoon.harbour.ui.Shade
 import java.io.File
 import java.time.LocalTime
@@ -215,7 +214,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         if (key == up) return
         val ask = asks
         Hub.scene.execute {
-            val found = if (ask == asks) scenery.open(key, NOTHING)?.also { if (it !== NOTHING) Grounds.ahead(it.picture) } else null
+            val found = if (ask == asks) scenery.open(key, NOTHING) else null
             Hub.main.post {
                 if (!running || !follow || resting || aside) return@post
                 // Not known yet, or no longer wanted: what is up stays up. This is asked again when it is known.
@@ -437,7 +436,6 @@ class Director(private val view: Backdrop, private val store: Store, private val
             val (picture, framed) = try { if (own) Art.own(file, w, h).let { it.behind to it.framed } else Art.decode(file, w, h) to null } catch (e: Exception) { store.drop(scene); return@execute }
             // Your own photos only ever show with the menus away, so there is no glass to see them through.
             val frosted = if (own) null else runCatching { Art.frosted(file, Shade.DARK) }.getOrNull()
-            if (!own) Grounds.ahead(picture)
             Hub.main.post {
                 // Woken while it was being decoded: your photos stay off the menus.
                 if (own && !resting || young && !own) return@post
