@@ -610,7 +610,7 @@ class MusicScreensTest {
         // He's busy in the kitchen, so hers comes first.
         key(ok); val q = the<Question>(); assertTrue(q.open); shot("two-ask"); assertEquals("Ben's Spotify is playing in the kitchen", of<String>(q, "title"))
         key(ok); playing("Paper Lanterns"); assertEquals("alex", ma.starters.last()); assertEquals("playing", ma.kitchen.state); assertEquals("and this page is hers now", "u-alex", page.tune!!.whose)
-        key(back); shot("two-record-hers"); key(down); assertFalse(q.open); key(ok); val list = the<Chooser>(); assertEquals("whose", list.kind); assertEquals("Alex's Spotify", list.picked!!.label); shot("two-whose")
+        key(back); shot("two-record-hers"); key(down); assertFalse(q.open); key(ok); val list = the<Chooser>(); assertEquals("whose", list.kind); assertEquals("Alex's Spotify", list.picked!!.label); assertEquals("Playing here", list.picked!!.note); shot("two-whose")
         key(up); assertEquals("Playing in the kitchen", list.picked!!.note); key(ok); assertFalse(list.open); assertEquals("u-ben", page.tune!!.whose)
         // From the list that holding OK brings up, too.
         key(back); key(ok, holdMs = 700); until("hers") { if (list.picked?.label != "Play from Alex's Spotify") key(down); list.picked?.label == "Play from Alex's Spotify" }; shot("two-hold"); ma.starters.clear(); key(ok); until("again") { ma.starters.toList() == listOf("alex") }
@@ -633,6 +633,10 @@ class MusicScreensTest {
             // It's this TV that's playing it, as far as Spotify knows, or nothing is.
             house.put("media_player.spotifyplus_ben", "playing", """{"friendly_name":"SpotifyPlus Ben","source":"Music Assistant Playback","sp_user_display_name":"Ben"}"""); until("told") { Hub.house.accounts[0].elsewhere == null }
             key(play); assertFalse(q.open); begun()
+            // Home Assistant only knows of his. Hers could be on her phone, so nothing is said of it.
+            at(3); repeat(2) { if (of<HomeNav>(a, "nav").shelf < 3) key(down) }; key(ok); assertEquals("Slow Weather", page.tune!!.title); until("songs") { rows().size == 9 }; val list = the<Chooser>(); key(down); key(ok); assertEquals("whose", list.kind); assertEquals("Ben's Spotify", list.picked!!.label); assertEquals("Playing here", list.picked!!.note)
+            key(down); assertEquals("Alex's Spotify", list.picked!!.label); assertEquals("", list.picked!!.note); shot("two-unsaid"); key(back)
+            music.stop(); until("quiet again") { music.here() == null }; key(ok); assertEquals("Ben's Spotify", list.picked!!.label); assertEquals("Not in use", list.picked!!.note)
         } finally { Hub.prefs.edit().remove("ha.url").remove("ha.chips").commit(); Hub.house.restart(); ha.close() }
     }
 

@@ -455,8 +455,8 @@ class MusicLink(private val context: Context) {
         val lead: String,
         /** This TV could play along with it. */
         val both: Boolean)
-    /** One of the accounts something can be played from. */
-    class Pick(val user: String, val name: String, val busy: Busy?)
+    /** One of the accounts something can be played from. [doing] is what it's up to, or nothing when there's no knowing. */
+    class Pick(val user: String, val name: String, val busy: Busy?, val doing: String)
     /** Why nothing should start here just now. [other] is an account that isn't busy, if there is one to play it from instead. */
     class Clash(val wish: Wish, val whose: String, val busy: Busy, val other: Pick?)
 
@@ -468,9 +468,19 @@ class MusicLink(private val context: Context) {
     private fun single(t: Tune) = t.from in Music.SINGLE || t.from in Tune.UNSAID && t.kind != "radio" && player(t)?.let { shelves[it.user]?.has } == true
 
     /** The accounts [t] could be played from, when there's a choice: a profile with two people on it has two. What isn't on Spotify is the same whoever plays it. */
-    fun picks(t: Tune): List<Pick> = if (!single(t)) emptyList() else ours.filter { shelves[it.user]?.has != false }.let { l -> if (l.size < 2) emptyList() else l.map { Pick(it.user, "${owned(short(it))} Spotify", busy(it)) } }
+    fun picks(t: Tune): List<Pick> = if (!single(t)) emptyList() else ours.filter { shelves[it.user]?.has != false }.let { l -> if (l.size < 2) emptyList() else l.map { v -> busy(v).let { Pick(v.user, "${owned(short(v))} Spotify", it, doing(v, it)) } } }
     /** The one it would be played from as things are. */
     fun pick(t: Tune): Pick? = picks(t).let { l -> l.firstOrNull { it.user == player(t)?.user } ?: l.firstOrNull() }
+
+    /** Only Home Assistant would know what their phone is up to, if it has their account. */
+    private fun account(v: Voice) = Hub.house.accounts.firstOrNull { it.of(listOf(v.name) + shelves[v.user]?.names.orEmpty()) }
+
+    private fun doing(v: Voice, b: Busy?) = when {
+        b != null -> "Playing ${b.where}"
+        music.anywhere().any { it.on && it.song.who == v.user && it.song.from in Music.SINGLE && me in it.rooms } -> "Playing here"
+        account(v) != null -> "Not in use"
+        else -> ""
+    }
 
     /** One account plays one thing at a time. */
     private fun busy(v: Voice): Busy? {
@@ -479,8 +489,7 @@ class MusicLink(private val context: Context) {
             val one = p.rooms.size == 1
             Busy(if (one) Rooms.at(s.name) else "on ${p.where}", if (one) Rooms.it(s.name) else p.where, !one, p.lead, me.orEmpty().let { it in s.near || p.lead in music[it]?.near.orEmpty() })
         }
-        // Only Home Assistant would know what their phone is up to.
-        val a = Hub.house.accounts.firstOrNull { it.of(listOf(v.name) + shelves[v.user]?.names.orEmpty()) } ?: return null
+        val a = account(v) ?: return null
         val on = a.elsewhere ?: return null
         val s = music.all.firstOrNull { a.sent && it.name == on } ?: return Busy("on $on", on, false, "", false)
         val lead = s.leader.ifEmpty { s.id }

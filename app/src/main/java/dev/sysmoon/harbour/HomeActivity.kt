@@ -1690,7 +1690,7 @@ class HomeActivity : Activity() {
     /** Whose account to play from, and what each is doing. */
     private fun whose(t: Tune) {
         val all = Hub.music.picks(t)
-        chooser.show("whose", "Play from", t.title, Chooser.Shape.LIST, all.map { Choice(it.user, it.name, it.busy?.let { b -> "Playing ${b.where}" } ?: "Not in use") }, all.indexOfFirst { it.user == Hub.music.pick(t)?.user }.coerceAtLeast(0))
+        chooser.show("whose", "Play from", t.title, Chooser.Shape.LIST, all.map { Choice(it.user, it.name, it.doing) }, all.indexOfFirst { it.user == Hub.music.pick(t)?.user }.coerceAtLeast(0))
     }
 
     /** Holding OK on some. */
