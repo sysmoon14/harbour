@@ -12,7 +12,7 @@ class ListingWriterTest {
         var writes = 0
 
         override suspend fun stored(keys: List<String>) = rows.values.filter { it.channelKey in keys }
-            .map { StoredListing(it.channelKey, it.start, it.stop, it.title, it.description, it.sourceId) }
+            .map { StoredListing(it.channelKey, it.start, it.stop, it.title, it.description, it.sourceId, it.picture != null) }
         override suspend fun insert(programmes: List<ProgrammeEntity>) = programmes.forEach { rows[it.channelKey to it.start] = it; writes++ }
         override suspend fun delete(key: String, starts: List<Long>) = starts.forEach { if (rows.remove(key to it) != null) writes++ }
         override suspend fun upcomingKeys(sourceId: Long, keys: List<String>, now: Long) =
@@ -162,5 +162,19 @@ class ListingWriterTest {
         table.refresh(guide)
         assertEquals(6_000, table.rows.size)
         assertEquals(0, table.refresh(guide.shuffled()).changes)
+    }
+
+    /** Some guides give every picture a new address each day, and that's no reason to write a week of listings again. */
+    @Test fun aPictureIsWorthWritingOnceAndNotAgain() {
+        fun guide(day: String?) = (18..22).map { show("one", it, "Show $it").copy(picture = day?.let { d -> "http://x/$it?$d" }) }
+        val table = Table(guide(null))
+        table.refresh(guide("monday"))
+        assertEquals("they had none", 5, table.writes)
+        table.writes = 0
+        table.refresh(guide("tuesday"))
+        assertEquals("they have one", 0, table.writes)
+        table.refresh(guide(null))
+        assertEquals("and a guide that stops giving them doesn't take them away", 0, table.writes)
+        assertTrue(table.rows.values.all { it.picture!!.endsWith("monday") })
     }
 }

@@ -13,6 +13,8 @@ data class OnNow(
     val stop: Long,
     val next: String? = null,
     val nextStop: Long? = null,
+    val picture: String? = null,
+    val nextPicture: String? = null,
 )
 
 /** One thing plenty of people are probably watching. [match] names it when that's why ("Leeds v Everton"), with its [competition]. */
@@ -29,7 +31,7 @@ internal fun nowOn(channels: List<ChannelEntity>, listings: List<ProgrammeEntity
         val on = onAir(shown, now) ?: return@mapNotNull null
         // Only what follows straight on: a gap in the guide isn't "next".
         val next = shown.filter { it.start in on.stop - 60_000..on.stop + 300_000 && it.stop > on.stop }.minByOrNull { it.start }
-        OnNow(c.id, on.title, on.start, on.stop, next?.title, next?.stop)
+        OnNow(c.id, on.title, on.start, on.stop, next?.title, next?.stop, on.picture, next?.picture)
     }
 }
 

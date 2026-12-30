@@ -59,7 +59,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
     private val does = Kit.text(Kit.strong, 25f, Kit.GOLD)
     private val rule = Kit.fill(0x2EFFFFFF)
     private val track = Kit.stroke(0x33FFFFFF, 5f)
-    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val ring = Kit.ring(5f)
     private val plate = Kit.fill(0)
     private val mark = Kit.stroke(Kit.GOLD, 1.9f)
     private val fit = Matrix()
@@ -125,7 +125,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
             full.set(W / 2f - PW / 2f, TOP, W / 2f + PW / 2f, TOP + PH)
             // Dark behind the words and just above them, and clear over the rest of the picture.
             val from = full.bottom - FOOT - words()
-            shade.shader = LinearGradient(0f, from - 84f, 0f, from + 14f, 0x00080F19, 0xF0080F19.toInt(), Shader.TileMode.CLAMP)
+            shade.shader = LinearGradient(0f, from - 84f, 0f, from + 14f, Kit.tone(0x00080F19), Kit.tone(0xF0080F19.toInt()), Shader.TileMode.CLAMP)
             return
         }
         val most = minOf(room - SIDE, if (hint.isEmpty()) 600f else 460f)
@@ -225,15 +225,15 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
         val edge = if (Kit.young && !lone) 4f else 1.5f
         val r = round - edge
         box.inset(edge, edge)
-        if (picture != null) c.drawRoundRect(box, r, r, image) else {
-            c.drawRoundRect(box, r, r, dark)
+        if (picture != null) c.slab(box, r, r, image) else {
+            c.slab(box, r, r, dark)
             Icons.draw(c, if (n.camera.isEmpty()) "picture" else "cam", W / 2f - 28f, full.top + 60f, 56f, blank)
         }
-        c.drawRoundRect(box, r, r, shade)
+        c.slab(box, r, r, shade)
         box.inset(-edge, -edge)
         val x = full.left + IN
         var y = full.bottom - FOOT - words()
-        if (lead(n) > 0f) { plate.color = n.colour; c.drawCircle(x + 8f, y + 24f, 8f, plate) }
+        if (lead(n) > 0f) { plate.tone = n.colour; c.drawCircle(x + 8f, y + 24f, 8f, plate) }
         y = put(c, head, x + lead(n), y)
         y = put(c, body, x, y + 4f)
         if (hint.isNotEmpty()) hint(c, x, y + 37f)
@@ -273,10 +273,10 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
             c.drawCircle(x, y, r, track)
             c.drawArc(x - r, y - r, x + r, y + r, -90f, 360f * left(n), false, ring)
         } else {
-            plate.color = n.colour and 0xFFFFFF or 0x29000000
+            plate.tone = n.colour and 0xFFFFFF or 0x29000000
             c.drawCircle(x, y, r + 2.5f, plate)
         }
-        mark.color = if (n.bell) Kit.GOLD else n.colour
+        mark.tone = if (n.bell) Kit.GOLD else n.colour
         Icons.draw(c, n.mark, x - icon / 2f, y - icon / 2f, icon, mark)
     }
 

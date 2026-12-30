@@ -11,6 +11,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
@@ -90,11 +91,14 @@ enum class Shade {
     NONE,
 }
 
-/** One gradient on the 1920 by 1080 grid: across the screen if it has a [side], and otherwise from [top] to [foot]. */
-internal class Fall(private val top: Float, private val foot: Float, side: Boolean, colours: List<Long>, at: List<Float>) {
-    private val paint = Paint(Paint.DITHER_FLAG).apply {
-        shader = LinearGradient(0f, if (side) 0f else top, if (side) 1920f else 0f, if (side) 0f else foot, colours.map(Long::toInt).toIntArray(), at.toFloatArray(), Shader.TileMode.CLAMP)
+/** One gradient on the 1920 by 1080 grid: across the screen if it has a [side], and otherwise from [top] to [foot]. In the skin's colours unless it's [kept], as part of a picture. */
+internal class Fall(private val top: Float, private val foot: Float, side: Boolean, colours: List<Long>, at: List<Float>, kept: Boolean = false) {
+    private fun make(side: Boolean, colours: IntArray, at: FloatArray) = Paint(Paint.DITHER_FLAG).apply {
+        shader = LinearGradient(0f, if (side) 0f else top, if (side) 1920f else 0f, if (side) 0f else foot, colours, at, Shader.TileMode.CLAMP)
     }
+    private val plain = if (kept) make(side, colours.map(Long::toInt).toIntArray(), at.toFloatArray()) else null
+    private val worn by Fitted { make(side, colours.map { Kit.tone(it.toInt()) }.toIntArray(), at.toFloatArray()) }
+    private val paint get() = plain ?: worn
     fun draw(c: Canvas, amount: Float = 1f) { paint.alpha = (255 * amount).toInt(); c.drawRect(0f, top, 1920f, foot, paint) }
 }
 
@@ -122,6 +126,8 @@ class Scrim(context: Context) : Layer(context) {
         Fall(580f, 1080f, false, listOf(0x00081454, 0x47081454, 0x80081454), listOf(0f, .44f, 1f)),
         Fall(0f, 162f, false, listOf(0x4D081454, 0x00081454), listOf(0f, 1f)))
 
+    override fun dress() { setLayerType(LAYER_TYPE_NONE, null); super.dress() }
+
     override fun paint(c: Canvas) {
         val b = black.step()
         val w = wash.step()
@@ -132,18 +138,18 @@ class Scrim(context: Context) : Layer(context) {
     }
 
     internal companion object {
-        private val DARK by lazy(::dark)
+        private val DARK by lazy { dark(kept = false) }
         /** A set of its own for each who draws it: a worker making glass and the screen would otherwise change each other's. */
-        fun dark() = listOf(
-            Fall(0f, 1080f, true, listOf(0xE604080F, 0xAA04080F, 0x1F04080F, 0x0004080F), listOf(0f, .34f, .68f, 1f)),
-            Fall(460f, 1080f, false, listOf(0x0004080F, 0xD204080F, 0xF004080F), listOf(0f, .58f, 1f)),
+        fun dark(kept: Boolean = true) = listOf(
+            Fall(0f, 1080f, true, listOf(0xE604080F, 0xAA04080F, 0x1F04080F, 0x0004080F), listOf(0f, .34f, .68f, 1f), kept),
+            Fall(460f, 1080f, false, listOf(0x0004080F, 0xD204080F, 0xF004080F), listOf(0f, .58f, 1f), kept),
             // For the weather and the time, over a bright sky.
-            Fall(0f, 210f, false, listOf(0x9904080F, 0x6604080F, 0x0004080F), listOf(0f, .5f, 1f)))
+            Fall(0f, 210f, false, listOf(0x9904080F, 0x6604080F, 0x0004080F), listOf(0f, .5f, 1f), kept))
         /** For a photograph with a child's words on it, which could be any colour. */
         val DEEP by lazy { listOf(
-            Fall(0f, 1080f, true, listOf(0xB8081454, 0x80081454, 0x00081454), listOf(0f, .24f, .54f)),
-            Fall(605f, 1080f, false, listOf(0x00081454, 0x99081454, 0xDB081454), listOf(0f, .5f, 1f)),
-            Fall(0f, 162f, false, listOf(0x61081454, 0x00081454), listOf(0f, 1f))) }
+            Fall(0f, 1080f, true, listOf(0xB8081454, 0x80081454, 0x00081454), listOf(0f, .24f, .54f), kept = true),
+            Fall(605f, 1080f, false, listOf(0x00081454, 0x99081454, 0xDB081454), listOf(0f, .5f, 1f), kept = true),
+            Fall(0f, 162f, false, listOf(0x61081454, 0x00081454), listOf(0f, 1f), kept = true)) }
     }
 }
 
@@ -176,7 +182,7 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
     private val faces = Faces(20f)
     private val date = Kit.text(Kit.body, 26f, Kit.TEXT).apply { textAlign = Paint.Align.RIGHT }
     private val clock = Kit.text(Kit.display, 52f, Kit.TEXT, -1f).apply { textAlign = Paint.Align.RIGHT; fontFeatureSettings = "tnum" }
-    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val ring = Kit.ring(5f)
     private val line = Kit.stroke(Kit.TEXT, 1.8f)
     private val dot = Kit.fill(Kit.GOLD)
 
@@ -203,9 +209,9 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
         date.typeface = if (young) Kit.strong else Kit.body
         clock.textSize = if (young) 57f else 52f
         line.strokeWidth = if (young) 2.8f else 1.8f
-        ring.color = Kit.gold
+        ring.tone = Kit.gold
         ring.strokeWidth = if (young) 8f else 5f
-        dot.color = Kit.gold
+        dot.tone = Kit.gold
         invalidate()
     }
 
@@ -220,7 +226,7 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
             val left = right - date.measureText(it.words)
             if (more == 0f) Icons.draw(c, it.icon, left - 42f, 67f, 32f, line)
             else {
-                sky.color = if (it.icon in BRIGHT) Kit.SUN else Kit.TEXT
+                sky.tone = if (it.icon in BRIGHT) Kit.SUN else Kit.TEXT
                 Icons.draw(c, it.icon, left - 50f, 60f, 40f, sky)
             }
         }
@@ -258,7 +264,7 @@ class TopBar(context: Context, private val pictures: Pictures) : Layer(context) 
         val b = 112f + more
         Glass.pane(c, l, t, r, b, 32f + more)
         val out = 3f + more / 2f
-        if (on) c.drawRoundRect(l - out, t - out, r + out, b + out, 32f + more + out, 32f + more + out, ring)
+        if (on) c.slab(l - out, t - out, r + out, b + out, 32f + more + out, 32f + more + out, ring)
     }
 
     companion object {
@@ -312,7 +318,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
         meta.typeface = if (Kit.young) Kit.strong else Kit.body
         meta.textSize = if (Kit.young) 32f else 30f
         hint.textSize = if (Kit.young) 30f else 26f
-        hint.color = if (Kit.young) 0xFFFFE36E.toInt() else Kit.GOLD
+        hint.tone = if (Kit.young) 0xFFFFE36E.toInt() else Kit.GOLD
         now?.lay()
         was = null
         invalidate()
@@ -412,10 +418,10 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             y -= if (young) 60f else 56f
         }
         if (!going) {
-            val logo = pictures.lettering(it)
+            val logo = if (Kit.skin.light) null else pictures.lettering(it)
             // Lettering already on this TV is here within a few frames, so don't flash the words first.
             val wait = 350 - (SystemClock.uptimeMillis() - s.since)
-            val hold = logo == null && (it.kind == CardKind.TITLE || it.kind == CardKind.GAME) && pictures.coming(it) && wait > 0
+            val hold = logo == null && !Kit.skin.light && (it.kind == CardKind.TITLE || it.kind == CardKind.GAME) && pictures.coming(it) && wait > 0
             if (hold) postInvalidateDelayed(wait)
             // What comes later than the rest has a fade of its own.
             if (s.drawn && (logo != null && s.logo == null || logo == null && !hold && !s.named)) { s.name.snap(0f); s.name.to(1f) }
@@ -446,7 +452,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             Kit.words(c, SILENT, x + 44f, y, quiet)
         }
         if (it.tag.isEmpty()) return
-        if (young) Icons.draw(c, "star", 92f, y - 28f, 36f, sun) else c.drawCircle(102f, y - 9f, 6f, dot.apply { color = if (silent) Kit.LIVE else Kit.GOLD; alpha = source.alpha })
+        if (young) Icons.draw(c, "star", 92f, y - 28f, 36f, sun) else c.drawCircle(102f, y - 9f, 6f, dot.apply { tone = if (silent) Kit.LIVE else Kit.GOLD; alpha = source.alpha })
         Kit.words(c, it.tag, if (young) 134f else 122f, y, source)
     }
 
@@ -470,8 +476,8 @@ class Badges {
         var left = x
         for (it in all) {
             val right = left + PAD * 2 + words.measureText(it)
-            c.drawRoundRect(left, y - 29f, right, y + 8f, 9f, 9f, under)
-            c.drawRoundRect(left + 1f, y - 28f, right - 1f, y + 7f, 8f, 8f, edge)
+            c.slab(left, y - 29f, right, y + 8f, 9f, 9f, under)
+            c.slab(left + 1f, y - 28f, right - 1f, y + 7f, 8f, 8f, edge)
             c.drawText(it, left + PAD, y - 2f, words)
             left = right + GAP
         }
@@ -506,8 +512,8 @@ class Tabs(context: Context, private val names: List<String>) : Layer(context) {
         label.textSize = if (Kit.young) 31f else 28f
         widths = names.map { label.measureText(it) }
         gap = if (Kit.young) 54f else 40f
-        gold.color = Kit.gold
-        under.color = if (Kit.young) Kit.SUN else Kit.TEXT
+        gold.tone = Kit.gold
+        under.tone = if (Kit.young) Kit.SUN else Kit.TEXT
         invalidate()
     }
 
@@ -528,15 +534,15 @@ class Tabs(context: Context, private val names: List<String>) : Layer(context) {
         val young = Kit.young
         if (hot > 0f) {
             gold.alpha = (255 * hot).toInt()
-            if (young) c.drawRoundRect(l - 24f, 686f, l + w + 24f, 746f, 30f, 30f, gold) else c.drawRoundRect(l - 18f, 700f, l + w + 18f, 750f, 14f, 14f, gold)
+            if (young) c.slab(l - 24f, 686f, l + w + 24f, 746f, 30f, 30f, gold) else c.slab(l - 18f, 700f, l + w + 18f, 750f, 14f, 14f, gold)
         }
         if (hot < 1f) {
             under.alpha = (255 * (1f - hot)).toInt()
-            if (young) c.drawRoundRect(l, 738f, l + w, 746f, 4f, 4f, under) else c.drawRoundRect(l, 745f, l + w, 749f, 2f, 2f, under)
+            if (young) c.slab(l, 738f, l + w, 746f, 4f, 4f, under) else c.slab(l, 745f, l + w, 749f, 2f, 2f, under)
         }
         names.forEachIndexed { n, s ->
             if (n in gone) return@forEachIndexed
-            label.color = when {
+            label.tone = when {
                 n != selected -> if (young) Kit.TEXT else Kit.MUTED
                 hot > .5f -> if (young) Kit.NAVY else Kit.INK
                 else -> Kit.TEXT
@@ -562,6 +568,37 @@ interface Pictures {
     fun crest(address: String): Bitmap? = null
     /** A title's poster, or null and a word when it has [landed]. */
     fun poster(address: String, landed: () -> Unit): Bitmap? = null
+    /** Its picture for a skin that draws them large. Null until it's here, or if there's none: listeners hear when it lands. */
+    fun shot(card: Card, cut: Cut): Shot? = null
+}
+
+/** How a picture is cut for a skin that draws them large: the shape of a TV, a poster or a record's cover, or small beside some words. */
+enum class Cut(val w: Int, val h: Int) { WIDE(1296, 729), TALL(424, 636), SQUARE(480, 480), SMALL(384, 216) }
+
+/** One of those, with its [glow]: a small one of its colours, softened, to light what's behind it. [named] when what it's called is in the picture. */
+class Shot(val bitmap: Bitmap, val glow: Bitmap, val named: Boolean, internal val from: String = "", internal val sharp: Boolean = true) {
+    private val picture by lazy { Pane(bitmap) }
+    /** Fills [box], cut to its shape. [slip] moves the picture along inside it, and [near] is how much larger it is than it need be. */
+    fun draw(c: Canvas, box: RectF, r: Float, seen: Float = 1f, slip: Float = 0f, near: Float = 1f, high: Float = .5f) = picture.draw(c, box, r, seen, slip, near, high)
+    fun shine(c: Canvas, box: RectF, seen: Float) { if (seen > 0f) c.drawBitmap(glow, null, box, LIGHT.apply { alpha = (255 * seen).toInt() }) }
+
+    private companion object { val LIGHT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG) }
+}
+
+/** A picture that fills a box with round corners, whatever shape either is. */
+class Pane(private val b: Bitmap) {
+    private val fit = Matrix()
+    private val shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).also { it.shader = shader }
+    fun draw(c: Canvas, box: RectF, r: Float, seen: Float = 1f, slip: Float = 0f, near: Float = 1f, high: Float = .5f) {
+        if (seen <= 0f || box.isEmpty) return
+        val s = maxOf(box.width() / b.width, box.height() / b.height) * near
+        fit.setScale(s, s)
+        fit.postTranslate(box.left + (box.width() - b.width * s) / 2f + slip, box.top + (box.height() - b.height * s) * high)
+        shader.setLocalMatrix(fit)
+        paint.alpha = (255 * seen).toInt()
+        if (r <= 0f) c.drawRect(box, paint) else c.drawRoundRect(box, r, r, paint)
+    }
 }
 
 /** A person's picture, or their emoji, or their initials. */
@@ -601,7 +638,7 @@ class Pill {
 
     /** Up against [right], unless [from] says where it starts. */
     fun draw(c: Canvas, s: String, right: Float, top: Float, from: Float = right - width(s)) {
-        c.drawRoundRect(from, top, from + width(s), top + 46f, 23f, 23f, under)
+        c.slab(from, top, from + width(s), top + 46f, 23f, 23f, under)
         c.drawText(s, from + 16f, top + 31f, words)
     }
 }
@@ -609,8 +646,8 @@ class Pill {
 /** How big a card is, and what is cut to fit it. */
 class CardShape(val w: Float, val h: Float) {
     val box = RectF(0f, 0f, w, h)
-    val clip = Path().apply { addRoundRect(box, CardArt.R, CardArt.R, Path.Direction.CW) }
-    val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, h * .4f, 0f, h, 0x0004080F, 0xEB04080F.toInt(), Shader.TileMode.CLAMP) }
+    val clip by Fitted { Path().apply { addSlab(box, CardArt.R) } }
+    val shade by Fitted { Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = fade(h * .4f, h, 0xEB) } }
 
     // A child's card: a chunky white frame, and the name on a strip of its own.
     val inner = RectF(CardArt.RIM, CardArt.RIM, w - CardArt.RIM, h - CardArt.RIM)
@@ -644,7 +681,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
     private val strip = Kit.fill(0xE608101D.toInt())
     private val track = Kit.fill(0x47FFFFFF)
     private val bar = Kit.fill(Kit.GOLD)
-    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val ring = Kit.ring(5f)
     private val glow = Paint(Paint.FILTER_BITMAP_FLAG)
     private val shadow = softShadow()
     private val fit = Matrix()
@@ -711,18 +748,17 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         picture(card, look)
         val seen = seen(look)
         if (seen < 1f) {
-            plate.color = card.colour
-            c.drawRoundRect(look.shape.box, R, R, plate)
+            plate.color = Kit.skin.plate(card.colour)
+            c.slab(look.shape.box, R, R, plate)
         }
         if (seen > 0f) {
-            look.paint.alpha = (255 * seen).toInt()
-            c.drawRoundRect(look.shape.box, R, R, look.paint)
+            look.paint.alpha = (255 * seen).toInt(); c.slab(look.shape.box, R, R, look.paint)
         }
         val wish = card.kind == CardKind.WISH
         val game = card.kind == CardKind.GAME
         val said = wish && card.now.isNotEmpty()
         val titled = card.kind == CardKind.TITLE || card.kind == CardKind.COLLECTION || wish
-        if (titled && (!look.named || said)) c.drawRoundRect(look.shape.box, R, R, look.shape.shade)
+        if (titled && (!look.named || said)) c.slab(look.shape.box, R, R, look.shape.shade)
         // How long it has left goes where the big name would be. Its name is along the bottom as well.
         if (look.bitmap == null && card.kind == CardKind.MUSIC) Icons.draw(c, "note", w / 2f - 30f, (h - 46f) / 2f - 30f, 60f, faint)
         else if (look.bitmap == null && !wish && card.leaves == null && card.kind != CardKind.COLLECTION) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
@@ -739,7 +775,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
             if (card.now.isNotEmpty() && !wish && !game) c.drawRect(0f, h - STRIP, w, h, strip)
             if (card.progress >= 0f) {
                 c.drawRect(0f, h - 7f, w, h, track)
-                bar.color = if (card.kind == CardKind.CHANNEL) Kit.LIVE else Kit.GOLD
+                bar.tone = if (card.kind == CardKind.CHANNEL) Kit.LIVE else Kit.GOLD
                 c.drawRect(0f, h - 7f, w * card.progress, h, bar)
             }
             c.restore()
@@ -750,25 +786,25 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         else if (card.kind == CardKind.MUSIC) c.drawText(look.label, 14f, h - 15f, small)
         else if (look.label.isNotEmpty() && !look.named && card.kind != CardKind.APP) c.drawText(look.label, 20f, if (card.progress >= 0f) h - 28f else h - 22f, label)
         if (card.mark != Sign.NONE) {
-            if (wish && lift < 1f) { hush.alpha = (76 * (1f - lift)).toInt(); c.drawRoundRect(look.shape.box, R, R, hush) }
+            if (wish && lift < 1f) { hush.alpha = (76 * (1f - lift)).toInt(); c.slab(look.shape.box, R, R, hush) }
             val quiet = card.mark == Sign.WANT
-            disc.color = if (quiet) 0xD1060B14.toInt() else Kit.GOLD
-            sign.color = if (quiet) Kit.TEXT else Kit.INK
+            disc.tone = if (quiet) 0xD1060B14.toInt() else Kit.GOLD
+            sign.tone = if (quiet) Kit.TEXT else Kit.INK
             c.drawCircle(w - 35f, 35f, 23f, disc)
             Icons.draw(c, when (card.mark) { Sign.WANT -> "plus"; Sign.ASKED -> "tick"; else -> "bell" }, w - 48f, 22f, 26f, sign)
         }
         // When it goes, or that somebody has kept it.
         card.leaves?.let {
             if (it.kept) {
-                disc.color = Kit.GOLD
-                sign.color = Kit.INK
+                disc.tone = Kit.GOLD
+                sign.tone = Kit.INK
                 c.drawCircle(w - 35f, 35f, 23f, disc)
                 Icons.draw(c, "tick", w - 48f, 22f, 26f, sign)
             } else days.draw(c, it.pill, w - 12f, 12f)
         }
         if (lift > 0f) {
             ring.alpha = (255 * lift).toInt()
-            c.drawRoundRect(-2f, -2f, w + 2f, h + 2f, R + 2f, R + 2f, ring)
+            c.slab(-2f, -2f, w + 2f, h + 2f, R + 2f, R + 2f, ring)
         }
         c.restore()
     }
@@ -787,17 +823,17 @@ class CardArt(private val view: View, private val pictures: Pictures) {
             spread.set(-60f, -36f, w + 60f, h + 84f)
             c.drawBitmap(shadow, null, spread, glow)
         }
-        c.drawRoundRect(look.shape.box, ROUND, ROUND, frame)
+        c.slab(look.shape.box, ROUND, ROUND, frame)
         picture(card, look)
         val seen = seen(look)
         val r = ROUND - RIM
         if (seen < 1f) {
-            plate.color = card.colour
-            c.drawRoundRect(look.shape.inner, r, r, plate)
+            plate.color = Kit.skin.plate(card.colour)
+            c.slab(look.shape.inner, r, r, plate)
         }
         if (seen > 0f) {
             look.paint.alpha = (255 * seen).toInt()
-            c.drawRoundRect(look.shape.inner, r, r, look.paint)
+            c.slab(look.shape.inner, r, r, look.paint)
         }
         if (look.bitmap == null && card.kind != CardKind.COLLECTION) look.big.forEachIndexed { n, s -> c.drawText(s, 28f, 58f + n * 38f, big) }
         if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", w - 72f, h - RIM - FOOT - 50f, 42f, faint)
@@ -812,14 +848,14 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         if (going) {
             val t = h - RIM - 18f
             // Straight on a picture, the bar needs something dark behind it.
-            if (!said) c.drawRoundRect(20f, t - 4f, w - 20f, t + 12f, 8f, 8f, dim)
-            c.drawRoundRect(24f, t, w - 24f, t + 8f, 4f, 4f, track)
-            bar.color = if (card.kind == CardKind.CHANNEL) Kit.LIVE else Kit.SUN
-            c.drawRoundRect(24f, t, 24f + maxOf(8f, (w - 48f) * card.progress), t + 8f, 4f, 4f, bar)
+            if (!said) c.slab(20f, t - 4f, w - 20f, t + 12f, 8f, 8f, dim)
+            c.slab(24f, t, w - 24f, t + 8f, 4f, 4f, track)
+            bar.tone = if (card.kind == CardKind.CHANNEL) Kit.LIVE else Kit.SUN
+            c.slab(24f, t, 24f + maxOf(8f, (w - 48f) * card.progress), t + 8f, 4f, 4f, bar)
         }
         if (lift > 0f) {
             halo.alpha = (255 * lift).toInt()
-            c.drawRoundRect(-4.5f, -4.5f, w + 4.5f, h + 4.5f, ROUND + 4.5f, ROUND + 4.5f, halo)
+            c.slab(-4.5f, -4.5f, w + 4.5f, h + 4.5f, ROUND + 4.5f, ROUND + 4.5f, halo)
         }
         c.restore()
     }
@@ -855,7 +891,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
     private fun softShadow(): Bitmap {
         val b = Bitmap.createBitmap(((W + 120f) / 4).toInt(), ((H + 120f) / 4).toInt(), Bitmap.Config.ARGB_8888)
         val p = Kit.fill(0xFF000000.toInt()).apply { maskFilter = BlurMaskFilter(11f, BlurMaskFilter.Blur.NORMAL) }
-        Canvas(b).drawRoundRect(15f, 15f, b.width - 15f, b.height - 15f, 6f, 6f, p)
+        Canvas(b).slab(15f, 15f, b.width - 15f, b.height - 15f, 6f, 6f, p)
         return b
     }
 
@@ -1017,13 +1053,24 @@ class Rest(context: Context) : Layer(context) {
     var tune: MusicLink.Showing? = null
         set(v) { val had = field; field = v; if ((had == null) != (v == null) || had?.song != v?.song) invalidate() }
     private val cover by lazy { Cover(this) }
-    private val hour by lazy { Kit.text(Kit.display, 116f, Kit.TEXT, -2f).apply { fontFeatureSettings = "tnum"; textAlign = Paint.Align.RIGHT; setShadowLayer(18f, 0f, 2f, 0xB304080F.toInt()) } }
-    private val today by lazy { Kit.text(Kit.body, 30f, 0xFFE3E8EF.toInt()).apply { textAlign = Paint.Align.RIGHT; setShadowLayer(14f, 0f, 2f, 0xB304080F.toInt()) } }
-    private val song by lazy { Kit.text(Kit.strong, 32f, Kit.TEXT).apply { setShadowLayer(14f, 0f, 2f, 0xB304080F.toInt()) } }
-    private val by by lazy { Kit.text(Kit.body, 27f, 0xFFD5DDE6.toInt()).apply { setShadowLayer(14f, 0f, 2f, 0xB304080F.toInt()) } }
+
+    /** Whether there's a picture behind it, or only what the skin has. */
+    var pictured = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** Words over a photograph are pale, even in a skin where they're dark everywhere else: there's nothing in front of it to write on. */
+    private val pale get() = Kit.skin.light && pictured
+    private fun inks() {
+        for ((p, key) in listOf(clock to Kit.TEXT, date to Kit.TEXT, where to Kit.TEXT, who to Kit.MUTED, hour to Kit.TEXT, today to 0xFFE3E8EF.toInt(), song to Kit.TEXT, by to 0xFFD5DDE6.toInt())) p.color = if (pale) key else Kit.tone(key)
+    }
+    private val glow get() = if (Kit.skin.light) 0 else Kit.tone(0xB304080F.toInt())
+    private val hour by Fitted { Kit.text(Kit.display, 116f, Kit.TEXT, -2f).apply { fontFeatureSettings = "tnum"; textAlign = Paint.Align.RIGHT; setShadowLayer(18f, 0f, 2f, glow) } }
+    private val today by Fitted { Kit.text(Kit.body, 30f, 0xFFE3E8EF.toInt()).apply { textAlign = Paint.Align.RIGHT; setShadowLayer(14f, 0f, 2f, glow) } }
+    private val song by Fitted { Kit.text(Kit.strong, 32f, Kit.TEXT).apply { setShadowLayer(14f, 0f, 2f, glow) } }
+    private val by by Fitted { Kit.text(Kit.body, 27f, 0xFFD5DDE6.toInt()).apply { setShadowLayer(14f, 0f, 2f, glow) } }
 
     /** With music on: the record in one corner and the time in the other, and the picture has the rest. */
     private fun playing(c: Canvas, t: MusicLink.Showing) {
+        val foot = if (pale) dusk else foot
         foot.alpha = 255
         c.drawRect(0f, 620f, 1920f, 1080f, foot)
         val x = 96f + drift * 14f
@@ -1067,7 +1114,7 @@ class Rest(context: Context) : Layer(context) {
     private fun arrived(t: Float) = ((t - COME) / (1f - COME)).coerceIn(0f, 1f)
 
     private fun place(ms: Int) {
-        val across = maxOf(clock.measureText(time) - LEAN, date.measureText(day))
+        val across = maxOf(clock.measureText(time) - lean, date.measureText(day))
         go(x, if (right) 1920f - EDGE - drift * 14f - across else EDGE + drift * 14f, ms)
         go(y, -drift * 9f, ms)
     }
@@ -1075,19 +1122,26 @@ class Rest(context: Context) : Layer(context) {
     override fun dress() { place(0); super.dress() }
 
     private val clock = Kit.text(Kit.display, 200f, Kit.TEXT, -6f).apply { fontFeatureSettings = "tnum" }
+    /** Large figures have room on their left, so they start sooner to look level with the date. How much depends on the lettering. */
+    private val lean by Fitted {
+        if (Kit.skin === Skin.HARBOUR) LEAN else Rect().let { box -> listOf("0", "1", "2").minOf { clock.getTextBounds(it, 0, 1, box); box.left }.toFloat() }
+    }
     private val date = Kit.text(Kit.body, 40f, Kit.TEXT)
     private val where = Kit.text(Kit.strong, 26f, Kit.TEXT)
     private val who = Kit.text(Kit.body, 24f, Kit.MUTED)
     private val whoAlpha = who.alpha
-    private val foot = Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, 0x0004080F, 0xB804080F.toInt(), Shader.TileMode.CLAMP) }
+    private val dusk by lazy { Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, 0x0004080F, 0xB804080F.toInt(), Shader.TileMode.CLAMP) } }
+    private val foot by Fitted { Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, Kit.tone(0x0004080F), Kit.tone(0xB804080F.toInt()), Shader.TileMode.CLAMP) } }
 
     override fun paint(c: Canvas) {
+        if (Kit.skin.light) inks()
+        val foot = if (pale) dusk else foot
         tune?.takeIf { words.frame == null }?.let { return playing(c, it) }
         foot.alpha = (255 * dark.step()).toInt()
         c.drawRect(0f, 620f, 1920f, 1080f, foot)
         val x = x.step()
         val y = y.step()
-        c.drawText(time, x - LEAN, 910f + y, clock)
+        c.drawText(time, x - lean, 910f + y, clock)
         c.drawText(day, x, 980f + y, date)
         val t = turn.step()
         if (t < GO) old?.let { write(c, it, oldSeen * (1f - t / GO)) }
@@ -1138,7 +1192,6 @@ class Rest(context: Context) : Layer(context) {
         fun ignores(key: Int) = key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN || key == KeyEvent.KEYCODE_VOLUME_MUTE
 
         private const val EDGE = 96f
-        /** Large figures have room on their left, so they start sooner to look level with the date. */
         private const val LEAN = 8f
         /** When the old words have gone, and when the new begin to come. */
         private const val GO = .2f

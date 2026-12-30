@@ -56,6 +56,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
     private class Tile(val chip: Chip, val x: Float, val y: Float, val wide: Float, val label: String, val value: String)
     private var tiles = emptyList<Tile>()
     private var rows = 0
+    private var lines = emptyList<List<Chip>>()
 
     /** One camera's place in the row. The shader is made once per picture, not once per frame. */
     private class View(val name: String, val live: Boolean) { var from: Bitmap? = null; var taken = ""; val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
@@ -66,6 +67,12 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
     private val open = Glide(this, 0f, OPEN_MS)
     private val lid = Glide(this, 0f, 180)
     private val scroll = Glide(this, 0f, 150)
+    /** Another skin has a look of its own for all this. Over other apps it's the same card in any of them. */
+    private var fitting: Fitting? = null
+    /** How many controls there are side by side, and how many of what one of them can do. */
+    private val columns get() = fitting?.columns ?: PanelNav.COLUMNS
+    private val choices get() = fitting?.choices ?: PanelNav.COLUMNS
+
     private val stills = Stills(480, 270) { _, _ -> invalidate() }
     private val warm = Runnable { cameras.getOrNull(nav.camera)?.takeIf { up && it.live && it.there }?.let { Hub.house.warm(it.entity) } }
 
@@ -79,21 +86,22 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
     private val large = Kit.text(Kit.display, 46f, Kit.TEXT, -1f).apply { textAlign = Paint.Align.RIGHT }
     private val plate = Kit.fill(TILE)
     private val brim = Kit.stroke(0x24FFFFFF, 1.5f)
-    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val ring = Kit.ring(5f)
     private val line = Kit.stroke(Kit.TEXT, 1.7f)
     private val arrow = Kit.stroke(Kit.TEXT, 2f)
     private val track = Kit.fill(0x33FFFFFF)
     private val level = Kit.fill(Kit.GOLD)
-    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, VIEW * .5f, 0f, VIEW, 0x0004080F, 0xD904080F.toInt(), Shader.TileMode.CLAMP) }
+    private val shade by Fitted { Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = fade(VIEW * .5f, VIEW, 0xD9) } }
     private val fit = Matrix()
 
     init { Glass.watch(this) }
 
     override fun dress() {
-        ring.color = Kit.gold
-        level.color = Kit.gold
+        fitting = if (lone) null else Fitting.of(Kit.skin.plan, this)
+        ring.tone = Kit.gold
+        level.tone = Kit.gold
         arrow.strokeWidth = if (Kit.young) 3.4f else 2f
-        below.color = if (Kit.young) Kit.TEXT else Kit.MUTED
+        below.tone = if (Kit.young) Kit.TEXT else Kit.MUTED
         cameras = emptyList()
         rehearsed = false
         // Names are cut to fit as they arrive, so take everything again.
@@ -183,9 +191,10 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
     /** The tiles to draw: the room's controls, or one control's menu. */
     private fun lay() {
         val from = chosen
-        val lines = if (from == null) all.chunked(PanelNav.COLUMNS) else House.lines(House.options(from), PanelNav.COLUMNS)
+        val lines = if (from == null) all.chunked(columns) else House.lines(House.options(from), choices)
         nav.size((if (buttons > 0) listOf(buttons) else emptyList()) + lines.map { it.size }, if (from == null) cameras.size else 0)
         rows = lines.size
+        this.lines = lines
         tiles = lines.flatMapIndexed { row, line ->
             line.mapIndexed { i, c ->
                 // Heating has more to say, so at the end of a short row it takes the space left over.
@@ -213,7 +222,9 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
 
     override fun onDetachedFromWindow() { stills.stop(); removeCallbacks(warm); super.onDetachedFromWindow() }
 
-    /** False when the press was for leaving: up, from the top row. */
+    /** Which way is out. */
+    private val way get() = if (fitting?.beside == true && nav.camera <= 0) Dir.LEFT else Dir.UP
+    /** False when the press was for leaving: up, from the top row, or left where they're all one above another. */
     fun move(dir: Dir): Boolean {
         if (turning != null) {
             (chosen ?: chip())?.let { c -> Hub.house.turn(c, if (dir == Dir.RIGHT || dir == Dir.UP) 1 else -1, { turning = null; say("${c.label} only goes on and off") }, ::noAnswer) }
@@ -221,8 +232,8 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
         }
         val moved = nav.move(dir)
         if (moved) { message = ""; aim(); invalidate() }
-        else if (dir == Dir.UP && choosing != null) return back()
-        return moved || dir != Dir.UP
+        else if (dir == way && choosing != null) return back()
+        return moved || dir != way
     }
 
     fun press(long: Boolean) {
@@ -298,7 +309,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
      * screen is still, and everybody does when they've just pressed down. False when there's no need.
      */
     fun rehearse(): Boolean {
-        if (rehearsed || up || lone || !there) return false
+        if (rehearsed || up || lone || !there || fitting != null) return false
         rehearsed = true
         rehearsing = true
         invalidate()
@@ -313,6 +324,11 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
         c.translate(0f, height / k - 1080f)
         val p = open.step()
         val high = lid.step()
+        fitting?.let { look ->
+            if (p <= 0f) return
+            val m = tune.takeIf { buttons > 0 || choosing == null }
+            return look.draw(c, Room(chosen?.label ?: name.ifEmpty { "Home" }, help(), message.isNotEmpty() || turning != null, choosing != null, lines, if (on >= 0) -1 else nav.control - buttons, on, nav.camera, turning, m, cameras, note), p)
+        }
         if (p <= 0f) {
             if (lone) return
             glass(c)
@@ -392,7 +408,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
             Kit.words(c, Kit.cut(next, below, 760f), 1782f, PILL_T + 43f, below)
             arrow.color = below.color
             Icons.draw(c, "down", 1794f, PILL_T + 20f, 30f, arrow)
-            arrow.color = Kit.TEXT
+            arrow.tone = Kit.TEXT
         }
         for (p in arrayOf(small, words, below, arrow)) p.alpha = 255
     }
@@ -401,8 +417,8 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
     private fun inside(c: Canvas) {
         val heading = chosen?.label ?: name.ifEmpty { "Home" }
         c.drawText(heading, PAD, 60f, title)
-        if (!there) { value.color = Kit.MUTED; c.drawText(note, PAD, 130f, value); return }
-        hint.color = if (message.isNotEmpty() || turning != null) Kit.gold else Kit.MUTED
+        if (!there) { value.tone = Kit.MUTED; c.drawText(note, PAD, 130f, value); return }
+        hint.tone = if (message.isNotEmpty() || turning != null) Kit.gold else Kit.MUTED
         Prompts.draw(c, Prompts.cut(help(), hint, RIGHT - LEFT - 2 * PAD - title.measureText(heading) - 40f), RIGHT - LEFT - PAD, 58f, hint)
         if (buttons > 0) tune?.let { music(c, it) }
         tiles.forEachIndexed { i, tile -> tile(c, i, tile) }
@@ -416,10 +432,10 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
         for (i in says.indices.reversed()) {
             val w = label.measureText(says[i]) + 60f
             val l = right - w
-            c.drawRoundRect(l, HEAD + 17f, right, HEAD + 101f, 20f, 20f, button)
-            label.color = Kit.TEXT
+            c.slab(l, HEAD + 17f, right, HEAD + 101f, 20f, 20f, button)
+            label.tone = Kit.TEXT
             c.drawText(says[i], l + 30f, HEAD + 68f, label)
-            if (i == on) c.drawRoundRect(l - 3f, HEAD + 14f, right + 3f, HEAD + 104f, 23f, 23f, ring)
+            if (i == on) c.slab(l - 3f, HEAD + 14f, right + 3f, HEAD + 104f, 23f, 23f, ring)
             right = l - 24f
         }
         val room = right - PAD - 142f
@@ -432,13 +448,13 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
         val x = tile.x
         val y = tile.y
         val w = tile.wide
-        plate.color = if (chip.lit) Kit.LIT else TILE
-        c.drawRoundRect(x, y, x + w, y + H, 24f, 24f, plate)
-        if (!chip.lit) c.drawRoundRect(x + 1f, y + 1f, x + w - 1f, y + H - 1f, 23f, 23f, brim)
-        line.color = if (chip.lit) Kit.LIT_TEXT else Kit.TEXT
+        plate.tone = if (chip.lit) Kit.LIT else TILE
+        c.slab(x, y, x + w, y + H, 24f, 24f, plate)
+        if (!chip.lit) c.slab(x + 1f, y + 1f, x + w - 1f, y + H - 1f, 23f, 23f, brim)
+        line.tone = if (chip.lit) Kit.LIT_TEXT else Kit.TEXT
         Icons.draw(c, chip.icon, x + 26f, y + H / 2f - 19f, 38f, line)
         label.color = line.color
-        value.color = if (chip.lit) Kit.LIT_SUB else Kit.MUTED
+        value.tone = if (chip.lit) Kit.LIT_SUB else Kit.MUTED
         val dial = chip.dial?.takeIf { turning == chip.entity }
         val rise = if (dial == null) 0f else 8f
         if (tile.value.isEmpty()) c.drawText(tile.label, x + 86f, y + H / 2f + 9f, label) else {
@@ -446,17 +462,17 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
             c.drawText(tile.value, x + 86f, y + 84f - rise, value)
         }
         if (chip.big.isNotEmpty()) {
-            large.color = if (chip.lit) Kit.LIT_TEXT else if (dial != null) Kit.gold else Kit.TEXT
+            large.tone = if (chip.lit) Kit.LIT_TEXT else if (dial != null) Kit.gold else Kit.TEXT
             c.drawText(chip.big, x + w - 28f, y + H / 2f + 16f - rise, large)
         }
         if (dial != null) {
             val at = ((dial.now - dial.min) / (dial.max - dial.min)).toFloat().coerceIn(0f, 1f)
-            track.color = if (chip.lit) 0x331B1606 else 0x33FFFFFF
-            level.color = if (chip.lit) Kit.LIT_TEXT else Kit.gold
-            c.drawRoundRect(x + 86f, y + H - 20f, x + w - 28f, y + H - 13f, 3.5f, 3.5f, track)
-            c.drawRoundRect(x + 86f, y + H - 20f, x + 86f + (w - 114f) * at, y + H - 13f, 3.5f, 3.5f, level)
+            track.tone = if (chip.lit) 0x331B1606 else 0x33FFFFFF
+            level.tone = if (chip.lit) Kit.LIT_TEXT else Kit.gold
+            c.slab(x + 86f, y + H - 20f, x + w - 28f, y + H - 13f, 3.5f, 3.5f, track)
+            c.slab(x + 86f, y + H - 20f, x + 86f + (w - 114f) * at, y + H - 13f, 3.5f, 3.5f, level)
         }
-        if (i == nav.control - buttons) c.drawRoundRect(x - 3f, y - 3f, x + w + 3f, y + H + 3f, 27f, 27f, ring)
+        if (i == nav.control - buttons) c.slab(x - 3f, y - 3f, x + w + 3f, y + H + 3f, 27f, 27f, ring)
     }
 
     private fun cameras(c: Canvas) {
@@ -473,9 +489,9 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
             c.translate(x, y)
             val picture = Hub.house.pictures[camera.entity]
             if (picture == null) {
-                plate.color = TILE
-                c.drawRoundRect(0f, 0f, W, VIEW, 24f, 24f, plate)
-                line.color = Kit.MUTED
+                plate.tone = TILE
+                c.slab(0f, 0f, W, VIEW, 24f, 24f, plate)
+                line.tone = Kit.MUTED
                 Icons.draw(c, "cam", W / 2f - 24f, VIEW / 2f - 40f, 48f, line)
             } else {
                 if (picture !== view.from) {
@@ -488,21 +504,21 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
                         setLocalMatrix(fit)
                     }
                 }
-                c.drawRoundRect(0f, 0f, W, VIEW, 24f, 24f, view.paint)
-                c.drawRoundRect(0f, 0f, W, VIEW, 24f, 24f, shade)
+                c.slab(0f, 0f, W, VIEW, 24f, 24f, view.paint)
+                c.slab(0f, 0f, W, VIEW, 24f, 24f, shade)
             }
-            label.color = Kit.TEXT
+            label.tone = Kit.TEXT
             c.drawText(view.name, 24f, VIEW - 24f, label)
             if (camera.there && !view.live) {
                 // It only looks when asked, so the picture says how old it is.
                 below.textSize = 24f
-                below.color = 0xFFD5DDE6.toInt()
+                below.tone = 0xFFD5DDE6.toInt()
                 Prompts.draw(c, if (picture == null) "[OK] Picture" else view.taken, W - 24f, VIEW - 24f, below)
                 below.textSize = 26f
-                below.color = Kit.MUTED
+                below.tone = Kit.MUTED
             }
-            if (!camera.there) { value.color = Kit.MUTED; c.drawText("Not responding", 24f, 46f, value) }
-            if (i == nav.camera) c.drawRoundRect(-3f, -3f, W + 3f, VIEW + 3f, 27f, 27f, ring)
+            if (!camera.there) { value.tone = Kit.MUTED; c.drawText("Not responding", 24f, 46f, value) }
+            if (i == nav.camera) c.slab(-3f, -3f, W + 3f, VIEW + 3f, 27f, 27f, ring)
             c.restore()
         }
         c.restoreToCount(clip)

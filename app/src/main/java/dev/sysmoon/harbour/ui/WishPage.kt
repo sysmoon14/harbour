@@ -55,12 +55,12 @@ class WishPage(context: Context) : Layer(context) {
     private val line = Kit.stroke(Kit.TEXT, 3f)
     private val ground = Kit.fill(0xFF070D17.toInt())
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val across = Paint().apply { shader = LinearGradient(0f, 0f, 1920f, 0f, intArrayOf(0xF004080F.toInt(), 0xCC04080F.toInt(), 0x2604080F, 0x2604080F), floatArrayOf(0f, .4f, .78f, 1f), Shader.TileMode.CLAMP) }
-    private val up = Paint().apply { shader = LinearGradient(0f, 1080f, 0f, 540f, 0xD904080F.toInt(), 0x0004080F, Shader.TileMode.CLAMP) }
+    private val across by Fitted { Paint().apply { shader = LinearGradient(0f, 0f, 1920f, 0f, intArrayOf(Kit.tone(0xF004080F.toInt()), Kit.tone(0xCC04080F.toInt()), Kit.tone(0x2604080F), Kit.tone(0x2604080F)), floatArrayOf(0f, .4f, .78f, 1f), Shader.TileMode.CLAMP) } }
+    private val up by Fitted { Paint().apply { shader = LinearGradient(0f, 1080f, 0f, 540f, Kit.tone(0xD904080F.toInt()), Kit.tone(0x0004080F), Shader.TileMode.CLAMP) } }
     private val whole = RectF(0f, 0f, 1920f, 1080f)
     /** A poster is shown whole, at the side, when it is all there is. */
     private val beside = RectF(1250f, 120f, 1810f, 960f)
-    private val corners = Path().apply { addRoundRect(beside, 28f, 28f, Path.Direction.CW) }
+    private val corners by Fitted { Path().apply { addSlab(beside, 28f) } }
 
     private var name = emptyList<String>()
     private var about = emptyList<String>()
@@ -247,20 +247,20 @@ class WishPage(context: Context) : Layer(context) {
     }
 
     private fun chip(c: Canvas, s: String, x: Float, y: Float, on: Boolean, hot: Boolean) {
-        c.drawRoundRect(x, y, x + 250f, y + 72f, 36f, 36f, if (hot) gold else plate)
-        if (!hot) c.drawRoundRect(x + 1f, y + 1f, x + 249f, y + 71f, 35f, 35f, brim)
-        chipped.color = if (hot) Kit.INK else Kit.TEXT
+        c.slab(x, y, x + 250f, y + 72f, 36f, 36f, if (hot) gold else plate)
+        if (!hot) c.slab(x + 1f, y + 1f, x + 249f, y + 71f, 35f, 35f, brim)
+        chipped.tone = if (hot) Kit.INK else Kit.TEXT
         c.drawText(s, x + if (on) 145f else 125f, y + 45f, chipped)
         if (!on) return
-        line.color = if (hot) Kit.INK else Kit.GOLD
+        line.tone = if (hot) Kit.INK else Kit.GOLD
         Icons.draw(c, "tick", x + 125f - chipped.measureText(s) / 2f - 20f, y + 22f, 28f, line)
     }
 
     private fun button(c: Canvas, s: String, icon: String, x: Float, y: Float, hot: Boolean): Float {
         val w = 80f + button.measureText(s) + if (icon.isEmpty()) 0f else 42f
-        c.drawRoundRect(x, y, x + w, y + 80f, 40f, 40f, if (hot) gold else plate)
-        if (!hot) c.drawRoundRect(x + 1f, y + 1f, x + w - 1f, y + 79f, 39f, 39f, brim)
-        button.color = if (hot) Kit.INK else Kit.TEXT
+        c.slab(x, y, x + w, y + 80f, 40f, 40f, if (hot) gold else plate)
+        if (!hot) c.slab(x + 1f, y + 1f, x + w - 1f, y + 79f, 39f, 39f, brim)
+        button.tone = if (hot) Kit.INK else Kit.TEXT
         line.color = button.color
         if (icon.isNotEmpty()) Icons.draw(c, icon, x + 36f, y + 25f, 30f, line)
         c.drawText(s, x + if (icon.isEmpty()) 40f else 80f, y + 51f, button)

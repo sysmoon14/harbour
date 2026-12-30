@@ -68,4 +68,14 @@ class LiveTest {
         // Nothing known, a match, and anything that isn't a channel all stay as they were.
         for (same in listOf(card.copy(now = "", meta = ""), card.copy(title = "Leeds v Hull", source = "Championship", now = "Leeds v Hull"), LiveCards.links[0])) assertEquals(same, LiveCards.onAir(same))
     }
+
+    @Test fun `a channel's card has a picture of what's on it, and moves on to the next with it`() {
+        val card = LiveCards.channel(0, "1", "BBC One", null)
+        val s = mapOf(card.id to LiveCards.Showing("News", 0, 100, "Drama", 200, "news.jpg", "drama.jpg"))
+        fun at(now: Long) = LiveCards.on(listOf(card), s, now) { "$it" }.single().let { it.scene to it.then }
+        assertEquals("news.jpg" to "drama.jpg", at(50))
+        assertEquals("drama.jpg" to "", at(150))
+        assertEquals("nothing's known of what's on", "" to "", at(250))
+        assertEquals("a picture of something that's over is no use tomorrow", "", Card.of(LiveCards.on(listOf(card), s, 50) { "" }.single().toJson()).scene)
+    }
 }

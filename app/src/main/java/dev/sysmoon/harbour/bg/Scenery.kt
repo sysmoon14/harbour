@@ -58,6 +58,9 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         } catch (e: Exception) { file.delete(); null }
     }
 
+    /** It couldn't be fetched, and won't be tried again for now. */
+    fun lost(key: String) = key in failed
+
     /** Where its picture is, if there is one. */
     fun kept(key: String) = file(key, young)
 
@@ -141,7 +144,8 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
             val real = BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeFile(raw.path, this) }
             val screen = Hub.app.resources.displayMetrics
             // A cover is square and too small to fill a screen, so it's only its colours that go behind, softly.
-            val picture = if (real.outWidth >= ROOMY && real.outWidth * 2 >= real.outHeight * 3) Art.decode(raw, screen.widthPixels, screen.heightPixels, hardware = false)
+            // It's kept at the size of the screen, so there's no need of the one that came.
+            val picture = if (real.outWidth >= ROOMY && real.outWidth * 2 >= real.outHeight * 3) Art.decode(raw, screen.widthPixels, screen.heightPixels, hardware = false).also { raw.delete() }
                 else Bitmap.createScaledBitmap(Art.frosted(Art.decode(raw, 16, 9, hardware = false), Shade.NONE), screen.widthPixels, screen.heightPixels, true).also { Canvas(it).drawColor(0x5C060A14) }
             keep(picture, file, child)
             prune()
@@ -180,7 +184,13 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         return true
     }
 
-    private fun prune() { dir.listFiles { f -> f.extension == "jpg" }?.let { l -> if (l.size > MOST) l.sortedBy { it.lastModified() }.take(MOST / 4).forEach { it.delete(); glass(it).delete() } } }
+    /** An evening of music gets through a great many, so they don't take the place of the films', which are slower to come by. */
+    private fun prune() {
+        for ((sung, all) in dir.listFiles { f -> f.extension == "jpg" }.orEmpty().groupBy { it.name.startsWith(CHOSEN + SUNG) }) {
+            val most = if (sung) MOST_SUNG else MOST
+            if (all.size > most) all.sortedBy { it.lastModified() }.take(most / 4).forEach { it.delete(); glass(it).delete() }
+        }
+    }
 
     /** The picture itself at the size of the screen, or null if it is smaller than it was said to be. */
     private fun fetch(url: String, stop: () -> Boolean): Bitmap? {
@@ -214,7 +224,7 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
     }
 
     private fun name(key: String) = MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
-    private fun file(key: String, child: Boolean) = File(dir, CHOSEN + (if (child) "" else "g-") + name(key) + ".jpg")
+    private fun file(key: String, child: Boolean) = File(dir, CHOSEN + (if (key.startsWith(SONG)) SUNG else "") + (if (child) "" else "g-") + name(key) + ".jpg")
     private fun glass(file: File) = File(file.path.removeSuffix("jpg") + "glass2")
     /** There are no other pictures of it for anyone. */
     private fun missing(key: String) = File(dir, CHOSEN + name(key) + ".none")
@@ -233,6 +243,9 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
         const val TRIES = 4
         /** About a third of a megabyte each. */
         const val MOST = 200
+        /** The same for music, which has a few for each artist. */
+        const val SUNG = "s-"
+        const val MOST_SUNG = 80
         /** New pictures turn up, so a title without one is looked at again in a month. */
         const val AGAIN_MS = 30L * 24 * 60 * 60_000
     }

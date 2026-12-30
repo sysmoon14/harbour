@@ -171,6 +171,7 @@ class BbcIplayer(private val http: OkHttpClient) {
                 title = if (subtitle != null) "$title: $subtitle" else title,
                 description = synopses?.str("medium") ?: synopses?.str("small"),
                 sourceId = sourceId,
+                picture = ((episode?.get("images") as? JsonObject)?.str("standard"))?.takeIf { it.startsWith("https://") }?.replace("{recipe}", "640x360"),
             )
         }
     }

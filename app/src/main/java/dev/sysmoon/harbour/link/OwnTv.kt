@@ -275,7 +275,7 @@ class OwnTv(private val context: Context) : Telly {
     private val tv get() = runBlocking { withTimeout(LONGEST_MS) { made.await() } }
 
     internal fun card(i: Int, c: ChannelEntity) = LiveCards.channel(i, c.id, c.displayName, c.logo, c.skyNumber ?: c.number ?: 0)
-    internal fun List<OnNow>.byCard() = associate { "live:" + it.id to LiveCards.Showing(it.title, it.start, it.stop, it.next.orEmpty(), it.nextStop ?: 0) }
+    internal fun List<OnNow>.byCard() = associate { "live:" + it.id to LiveCards.Showing(it.title, it.start, it.stop, it.next.orEmpty(), it.nextStop ?: 0, it.picture.orEmpty(), it.nextPicture.orEmpty()) }
 
     override fun favourites() = ask { favourites() }.mapIndexed(::card)
     override fun showing() = ask { nowOn(favourites()) }.byCard()
@@ -314,11 +314,11 @@ class OwnTv(private val context: Context) : Telly {
     private fun exactly(c: ChannelEntity, number: Int) = station(c).copy(id = Tv.EXACTLY + c.id, number = number, name = c.name, archive = c.catchupDays)
     override fun station(id: String) = ask { channel(id) }?.let { if (id.startsWith(Tv.EXACTLY)) exactly(it, 0) else station(it) }
     internal fun station(c: ChannelEntity) = Station(c.id, c.shownNumber, c.displayName, c.logo.orEmpty(), c.epgKey, c.favourite, c.archiveDays, c.tvgId)
-    override fun listings(keys: List<String>, from: Long, until: Long) = ask { listings(keys, from, until) }.mapValues { (_, all) -> all.map { Show(it.title, it.start, it.stop, it.description.orEmpty()) } }
+    override fun listings(keys: List<String>, from: Long, until: Long) = ask { listings(keys, from, until) }.mapValues { (_, all) -> all.map { Show(it.title, it.start, it.stop, it.description.orEmpty(), it.picture.orEmpty()) } }
     override fun until() = ask { lastListing() }
     override fun numbered(number: Int) = ask { numbered(number) }?.let(::station)
     override fun replay(id: String, show: Show, from: Long) = ask { replay(id, show.start, show.stop, show.start + from) }?.let { Stream(it.id, it.url, ChannelRepository.USER_AGENT) }
-    override fun follows(id: String, stop: Long) = ask { follows(id, stop) }?.let { Show(it.title, it.start, it.stop, it.description.orEmpty()) }
+    override fun follows(id: String, stop: Long) = ask { follows(id, stop) }?.let { Show(it.title, it.start, it.stop, it.description.orEmpty(), it.picture.orEmpty()) }
     override fun every(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on, every = true) }) { "That programme has left the guide" }
     override fun star(id: String, on: Boolean) = ask { star(id, on) }
     override fun hide(id: String, on: Boolean) = ask { hide(id, on) }

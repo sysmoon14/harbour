@@ -65,6 +65,11 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     class Views(val banner: Banner, val others: Others, val panel: Panel, val lines: Lines, val typed: Typed, val guide: GuidePage, val football: FootballPage, val corner: Corner)
 
+    /** After [Kit.dress] has changed the skin. */
+    fun dress() {
+        for (layer in listOf(views.banner, views.panel, views.typed, views.guide, views.football, views.corner)) layer.dress()
+        views.others.dress()
+    }
     private val banner get() = views.banner
     private val others get() = views.others
     private val panel get() = views.panel
@@ -225,7 +230,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         home.awake(false)
         banner.away(if (quietly) 0 else 100)
         if (corner || page.open || match || asked) director.quit(asked) else director.unwatch()
-        if (page.open) { backdrop.tuck(Nook.GUIDE.at, 0); return peek() }
+        if (page.open) { backdrop.tuck(page.nook.at, 0); return peek() }
         lively()
         if (corner) return home.redraw()
         if (!match) return home.back(was, quietly)
@@ -288,7 +293,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         page = views.football
         fixtures.show()
         page.show()
-        backdrop.tuck(Nook.GUIDE.at)
+        backdrop.tuck(page.nook.at)
         lively()
         peek()
     }
@@ -821,7 +826,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         views.corner.away()
         views.lines.clear()
         // What somebody put on goes to the corner. Anything else only does for the guide, which has a use for it.
-        if (on != null || !ball) backdrop.tuck(Nook.GUIDE.at)
+        if (on != null || !ball) backdrop.tuck(page.nook.at)
         peek()
     }
 
@@ -880,7 +885,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         if (nav.choosing) {
             if (long) return
             if (nav.group == Listings.SOURCES) return sources()
-            move(Dir.DOWN)
+            move(if (nav.side) Dir.RIGHT else Dir.DOWN)
             return
         }
         val s = nav.dial ?: return

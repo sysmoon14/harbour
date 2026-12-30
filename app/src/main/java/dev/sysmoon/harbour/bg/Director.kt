@@ -161,9 +161,11 @@ class Director(private val view: Backdrop, private val store: Store, private val
     /** Called on every press, so it only takes note. */
     fun about(card: Card, row: List<Card>) {
         if (full || !follow && !Live.on) return
+        val was = near
         near = row
         if (card.id != spent) spent = null
-        if (card == stopped) return
+        // What's next after a song isn't known until it's playing, and its picture can be on its way by then.
+        if (card == stopped) { if (card.kind == CardKind.MUSIC && row != was) settle(); return }
         if (card.id != stopped?.id && !live.watched) { hush(); live.since = SystemClock.uptimeMillis() }
         stopped = card
         settle()
@@ -219,18 +221,32 @@ class Director(private val view: Backdrop, private val store: Store, private val
                 if (!running || !follow || resting || aside) return@post
                 // Not known yet, or no longer wanted: what is up stays up. This is asked again when it is known.
                 if (ask != asks || found == null) { if (fresh) landscape(); return@post }
-                if (found === NOTHING) return@post landscape()
+                if (found === NOTHING) {
+                    // There may be another of theirs.
+                    if (card.kind == CardKind.MUSIC) missed()
+                    return@post if (stopped == card) landscape() else Unit
+                }
                 shows++
                 up = key
                 still = null
                 toy = false
                 // A child's has its shading in it already.
-                view.show(found.picture, found.frosted, if (young) Shade.NONE else Shade.DARK, if (fresh) Backdrop.SLOW else QUICK)
+                val sung = card.kind == CardKind.MUSIC
+                view.show(found.picture, found.frosted, if (young) Shade.NONE else Shade.DARK, if (fresh || sung && gate.quietFor() > COVER_MS) Backdrop.SLOW else QUICK, drift = if (sung) sway() else null)
                 if (view.busy && !small) { view.stopAerial(); Hub.main.postDelayed(cover, COVER_MS); schedule(STILL_MS) }
                 tell(null)
             }
         }
     }
+
+    /** A song's picture is there to be looked at, so it may move. */
+    var gazing = false
+        set(v) { if (field == v) return; field = v; view.drifting(v || resting) }
+    /** A picture for some music couldn't be had, so another would do. */
+    var missed: () -> Unit = {}
+    fun lost(card: Card) = scenery.key(card)?.let(scenery::lost) == true
+    private fun sway() = if (ValueAnimator.areAnimatorsEnabled()) Drift.sway(SystemClock.uptimeMillis(), SWAY_MS, .08f, random, not = swayed?.x ?: -1f).also { swayed = it } else null
+    private var swayed: Drift? = null
 
     /** A picture from the film or show the highlight has stopped on goes behind the cards. */
     var follow = false
@@ -311,7 +327,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         if (on) hush()
         resting = on
         aside = false
-        view.drifting(on)
+        view.drifting(on || gazing)
         if (!running) return
         if (on && ownTurn() || !on && still?.kind == SceneKind.OWN) {
             view.stopAerial()
@@ -529,6 +545,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         const val ASIDE_STILL_MS = 30_000L
         const val STILL_MS = 120_000L
         const val OWN_MS = 20_000L
+        const val SWAY_MS = 40_000L
         const val OWN_PER_CLIP = 7
     }
 }

@@ -166,4 +166,24 @@ class BackgroundTest {
             assertTrue(d.x in 0f..1f && d.y in .25f..<.5f)
         }
     }
+
+    @Test fun `one that may be up for any length of time goes in and out again, and never jumps`() {
+        val d = Drift.sway(1_000, 40_000, .08f, Random(3))
+        assertEquals(1f, d.size(1_000), 0f); assertEquals("not begun", 1f, d.size(0), 0f); assertEquals(1.04f, d.size(21_000), .0001f); assertEquals(1.08f, d.size(41_000), .0001f); assertEquals(1f, d.size(81_000), .0001f)
+        assertTrue(d.moving(10_000_000)); assertEquals("on from where it stood", d.size(31_000), d.held(7_000).size(38_000), .0001f)
+        for (t in 0L..400_000L step 100) { assertTrue(d.size(t) in 1f..1.0801f); assertTrue(kotlin.math.abs(d.size(t + 100) - d.size(t)) < .0004f) }
+        repeat(20) { assertNotEquals("towards somewhere else", d.x, Drift.sway(0, 40_000, .08f, Random(it.toLong()), not = d.x).x) }
+    }
+
+    @Test fun `pictures of somebody take turns, and two songs in a row by them don't look alike`() {
+        val g = Gallery(listOf("a", "b", "c"))
+        assertEquals("a", g.at("one")); assertEquals("a", g.at("one")); assertTrue(g.turn()); assertEquals("b", g.at("one"))
+        assertEquals("c", g.next()); assertEquals("as was said", "c", g.at("two")); assertEquals("c", g.at("two")); g.turn(); assertEquals("a", g.at("two"))
+        // One that can't be had.
+        val lost = { it: String -> it == "b" }
+        assertEquals("c", g.next(lost)); g.turn(lost); assertEquals("c", g.at("two", lost)); g.turn(lost); assertEquals("a", g.at("two", lost)); g.turn(); assertEquals("b", g.at("two")); assertEquals("it went while it was up", "c", g.at("two", lost))
+        assertNull(g.at("two") { true }); assertFalse(g.turn { true }); assertEquals("and they're back", "a", g.at("two"))
+        val one = Gallery(listOf("a")); assertEquals("a", one.at("one")); assertFalse(one.turn()); assertEquals("a", one.next()); assertEquals("a", one.at("two"))
+        assertEquals(g.of("x"), g.of("x")); assertEquals(3, (0..40).map { g.of("$it") }.toSet().size); assertNull(g.of("x") { true })
+    }
 }

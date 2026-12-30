@@ -40,7 +40,7 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
     private val on = Kit.fill(0xF0263E5E.toInt())
     private val gone = Kit.fill(0x8014253B.toInt())
     private val lit = Kit.fill(Kit.GOLD)
-    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val ring = Kit.ring(5f)
     private val now = Kit.fill(Kit.LIVE)
     private val bell = Kit.stroke(Kit.GOLD, 2.4f)
     private val star = Kit.fill(Kit.GOLD)
@@ -61,7 +61,7 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
     private var empty = emptyList<String>()
 
     override fun dress() {
-        ring.color = Kit.gold; lit.color = Kit.gold; bell.color = Kit.gold; star.color = Kit.gold
+        ring.tone = Kit.gold; lit.tone = Kit.gold; bell.tone = Kit.gold; star.tone = Kit.gold
         pills.dress()
         super.dress()
     }
@@ -159,49 +159,49 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
     }
 
     private fun line(c: Canvas, d: Drawn, y: Float, hot: Boolean) {
-        val ink = if (hot) Kit.LIT_TEXT else Kit.TEXT
-        val soft = if (hot) Kit.LIT_SUB else Kit.MUTED
+        val ink = if (hot) Kit.on(Kit.LIT_TEXT) else Kit.TEXT
+        val soft = if (hot) Kit.on(Kit.LIT_SUB) else Kit.MUTED
         when (d) {
             is Drawn.Head -> { val h = d.line as Line.Head; if (h.live) c.drawCircle(103f, y + 31f, 7f, now); c.drawText(h.said, if (h.live) 124f else 96f, y + 40f, part) }
             is Drawn.Game -> game(c, d, y, hot, ink, soft)
             is Drawn.Channel -> {
-                if (!hot) { box.set(LEFT, y, RIGHT, y + GAME); c.drawRoundRect(box, 12f, 12f, plate) }
-                left.color = ink; small.color = soft; end.color = if (hot) Kit.LIT_TEXT else if (d.lead.sure >= Lead.CERTAIN) Kit.gold else Kit.MUTED
+                if (!hot) { box.set(LEFT, y, RIGHT, y + GAME); c.slab(box, 12f, 12f, plate) }
+                left.tone = ink; small.tone = soft; end.tone = if (hot) Kit.on(Kit.LIT_TEXT) else if (d.lead.sure >= Lead.CERTAIN) Kit.gold else Kit.MUTED
                 c.drawText(d.name, 120f, y + 46f, left)
                 c.drawText(d.why, 710f, y + 45f, small)
                 c.drawText(d.lead.strength, 1800f, y + 45f, end)
-                end.color = soft
+                end.tone = soft
                 c.drawText(d.more, 1620f, y + 45f, end)
             }
-            is Drawn.Clubs -> d.clubs.forEachIndexed { i, club -> if (!hot) { box.set(LEFT + i * CELL, y, LEFT + (i + 1) * CELL - 12f, y + CLUB); c.drawRoundRect(box, 14f, 14f, plate); club(c, club, d.names[i], LEFT + i * CELL, y, hot = false) } }
+            is Drawn.Clubs -> d.clubs.forEachIndexed { i, club -> if (!hot) { box.set(LEFT + i * CELL, y, LEFT + (i + 1) * CELL - 12f, y + CLUB); c.slab(box, 14f, 14f, plate); club(c, club, d.names[i], LEFT + i * CELL, y, hot = false) } }
         }
     }
 
     private fun game(c: Canvas, d: Drawn.Game, y: Float, hot: Boolean, ink: Int, soft: Int) {
         val m = d.match
         val live = m.state == Match.State.ON
-        if (!hot) { box.set(LEFT, y, RIGHT, y + GAME); c.drawRoundRect(box, 12f, 12f, if (live) on else if (m.state == Match.State.COMING) plate else gone) }
-        time.color = if (live) (if (hot) RED else Kit.LIVE) else soft
+        if (!hot) { box.set(LEFT, y, RIGHT, y + GAME); c.slab(box, 12f, 12f, if (live) on else if (m.state == Match.State.COMING) plate else gone) }
+        time.tone = if (live) (if (hot) RED else Kit.LIVE) else soft
         c.drawText(d.time, 120f, y + 45f, time)
         val faint = !hot && m.state == Match.State.OFF
-        right.color = if (faint) Kit.MUTED else ink; left.color = right.color
-        score.color = if (d.score == "v") soft else ink
+        right.tone = if (faint) Kit.MUTED else ink; left.color = right.color
+        score.tone = if (d.score == "v") soft else ink
         c.drawText(d.home, 960f - 148f, y + 46f, right)
         crest(c, m.home, 960f - 104f, y + GAME / 2f, 46f, hot)
         c.drawText(d.score, 960f, y + 48f, score)
         crest(c, m.away, 960f + 104f, y + GAME / 2f, 46f, hot)
         c.drawText(d.away, 960f + 148f, y + 46f, left)
-        end.color = soft
+        end.tone = soft
         c.drawText(d.cup, 1800f, y + 45f, end)
-        if (d.bell) { bell.color = if (hot) Kit.LIT_TEXT else Kit.gold; Icons.draw(c, "bell", 1660f, y + 21f, 30f, bell) }
+        if (d.bell) { bell.tone = if (hot) Kit.on(Kit.LIT_TEXT) else Kit.gold; Icons.draw(c, "bell", 1660f, y + 21f, 30f, bell) }
     }
 
     private fun club(c: Canvas, club: Club, name: String, x: Float, y: Float, hot: Boolean) {
         val mid = x + (CELL - 12f) / 2f
         crest(c, club, mid, y + 70f, 92f, hot)
-        under.color = if (hot) Kit.LIT_TEXT else Kit.TEXT
+        under.tone = if (hot) Kit.on(Kit.LIT_TEXT) else Kit.TEXT
         c.drawText(name, mid, y + 158f, under)
-        if (club.id in nav.mine) { star.color = if (hot) Kit.LIT_TEXT else Kit.gold; Icons.draw(c, "star", x + CELL - 52f, y + 12f, 28f, star) }
+        if (club.id in nav.mine) { star.tone = if (hot) Kit.on(Kit.LIT_TEXT) else Kit.gold; Icons.draw(c, "star", x + CELL - 52f, y + 12f, 28f, star) }
     }
 
     /** A club's badge, or its initials until that comes. */
@@ -210,13 +210,13 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
         if (b != null) {
             val s = size / maxOf(b.width, b.height)
             // Plenty of badges are white, or nearly, and the highlight is too pale to see them on.
-            if (hot) { disc.color = Kit.LIT_TEXT; c.drawCircle(x, y, size * .62f, disc) }
+            if (hot) { disc.tone = Kit.on(Kit.LIT_TEXT); c.drawCircle(x, y, size * .62f, disc) }
             place.set(x - b.width * s / 2, y - b.height * s / 2, x + b.width * s / 2, y + b.height * s / 2)
             return c.drawBitmap(b, null, place, art)
         }
-        disc.color = if (hot) 0x261B1606 else 0x26FFFFFF
+        disc.tone = if (hot) 0x261B1606 else 0x26FFFFFF
         c.drawCircle(x, y, size / 2f, disc)
-        initials.color = if (hot) Kit.LIT_TEXT else Kit.TEXT
+        initials.tone = if (hot) Kit.on(Kit.LIT_TEXT) else Kit.TEXT
         initials.textSize = size * .4f
         c.drawText(club.initials, x, y + size * .14f, initials)
     }
@@ -228,11 +228,11 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
         val h = tall.step() - if (tall.target > 100f) 12f else 8f
         val d = lines.getOrNull(nav.at) ?: return
         if (d is Drawn.Clubs) box.set(LEFT + x, y, LEFT + x + CELL - 12f, y + h) else box.set(LEFT, y, RIGHT, y + h)
-        c.drawRoundRect(box, 13f, 13f, lit)
+        c.slab(box, 13f, 13f, lit)
         if (d is Drawn.Clubs) d.clubs.getOrNull(nav.across)?.let { club(c, it, d.names[nav.across], LEFT + x, y, hot = true) } else line(c, d, y, hot = true)
         if (d is Drawn.Clubs) box.set(LEFT + x, y, LEFT + x + CELL - 12f, y + h) else box.set(LEFT, y, RIGHT, y + h)
         box.inset(-2.5f, -2.5f)
-        c.drawRoundRect(box, 15f, 15f, ring)
+        c.slab(box, 15f, 15f, ring)
     }
 
     private companion object {

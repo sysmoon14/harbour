@@ -143,7 +143,7 @@ class GameActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         Kit.load(this)
-        Kit.dress(intent.getBooleanExtra(CHILD, false))
+        Kit.dress(intent.getBooleanExtra(CHILD, false), film = true)
         den = Den(applicationContext)
         keys = KeyboardTranslator()
         video = SurfaceView(this)
@@ -185,7 +185,7 @@ class GameActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        Kit.dress(intent.getBooleanExtra(CHILD, false))
+        Kit.dress(intent.getBooleanExtra(CHILD, false), film = true)
         asked(intent)
     }
 

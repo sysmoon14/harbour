@@ -49,7 +49,7 @@ class Cover(private val view: View, private val small: Boolean = false) {
         val a = (255 * seen).toInt()
         if (b == null) {
             plate.alpha = a; note.alpha = a
-            c.drawRoundRect(x, y, x + size, y + size, r, r, plate)
+            c.slab(x, y, x + size, y + size, r, r, plate)
             Icons.draw(c, "note", x + size * .32f, y + size * .32f, size * .36f, note)
             return
         }
@@ -57,8 +57,8 @@ class Cover(private val view: View, private val small: Boolean = false) {
         fit.setScale(s, s)
         fit.postTranslate(x + (size - b.width * s) / 2f, y + (size - b.height * s) / 2f)
         paint.shader.setLocalMatrix(fit)
-        paint.alpha = a
-        c.drawRoundRect(x, y, x + size, y + size, r, r, paint)
+        paint.alpha = (255 * seen).toInt()
+        c.slab(x, y, x + size, y + size, r, r, paint)
     }
 
     private companion object { const val NONE = "\u0000" }
@@ -88,14 +88,14 @@ class MusicCard(context: Context) : Layer(context) {
     private val gold = Kit.stroke(Kit.GOLD, 2.6f)
     private val soft = Kit.text(Kit.strong, 24f, Kit.gold)
     private val plate = Kit.fill(0xD908101D.toInt())
-    private val ring = Kit.stroke(Kit.GOLD, 5f)
+    private val ring = Kit.ring(5f)
     private val box = RectF()
     private val clip = Path()
 
     init { visibility = View.INVISIBLE; alpha = 0f }
 
     override val reach get() = 130f..370f
-    override fun dress() { for (p in arrayOf(bar, gold, soft, ring)) p.color = Kit.gold; invalidate() }
+    override fun dress() { for (p in arrayOf(bar, gold, soft, ring)) p.tone = Kit.gold; invalidate() }
 
     fun show(s: MusicLink.Showing?, waiting: Tune?) {
         val there = s != null || waiting != null
@@ -115,7 +115,7 @@ class MusicCard(context: Context) : Layer(context) {
         val s = now
         val l = if (wait != null) R - 622f else L
         box.set(l, T, R, B)
-        c.drawRoundRect(box, ROUND, ROUND, body)
+        c.slab(box, ROUND, ROUND, body)
         if (wait != null) {
             Icons.draw(c, "away", l + 28f, T + 46f, 60f, gold)
             c.drawText(MusicLink.NOBODY, l + 116f, T + 50f, title)
@@ -133,7 +133,7 @@ class MusicCard(context: Context) : Layer(context) {
             if (!s.on) Icons.draw(c, "play", R - 54f, B - 58f, 32f, gold)
             if (s.song.seconds > 0) {
                 c.save()
-                clip.rewind(); clip.addRoundRect(box, ROUND, ROUND, Path.Direction.CW)
+                clip.rewind(); clip.addSlab(box, ROUND)
                 c.clipPath(clip)
                 c.drawRect(l, B - 7f, R, B, track)
                 c.drawRect(l, B - 7f, l + (R - l) * s.through(), B, bar)
@@ -141,15 +141,15 @@ class MusicCard(context: Context) : Layer(context) {
                 if (up && s.on && !s.starting) postInvalidateDelayed(1_000)
             }
         }
-        c.drawRoundRect(box, ROUND, ROUND, edge)
+        c.slab(box, ROUND, ROUND, edge)
         if (h <= 0f) return
         ring.alpha = (255 * h).toInt()
-        c.drawRoundRect(l - 4f, T - 4f, R + 4f, B + 4f, ROUND + 4f, ROUND + 4f, ring)
+        c.slab(l - 4f, T - 4f, R + 4f, B + 4f, ROUND + 4f, ROUND + 4f, ring)
         if (wait != null) return
         val tip = if (s?.on == false) "[OK] Open   [Back] Stop" else "[OK] Now playing   [Back] Stop"
         plate.alpha = (0xD9 * h).toInt()
         soft.alpha = (255 * h).toInt()
-        c.drawRoundRect(R - Prompts.width(tip, soft) - 32f, B + 12f, R, B + 56f, 22f, 22f, plate)
+        c.slab(R - Prompts.width(tip, soft) - 32f, B + 12f, R, B + 56f, 22f, 22f, plate)
         Prompts.draw(c, tip, R - Prompts.width(tip, soft) - 16f, B + 43f, soft)
     }
 
@@ -177,7 +177,28 @@ class NowPage(context: Context) : Layer(context) {
     var covering: (Boolean) -> Unit = {}
     /** The speakers are open over the end of it, and have buttons of their own to tell of. */
     var beside = false
-        set(v) { field = v; invalidate() }
+        set(v) { field = v; invalidate(); tell() }
+    /** A song is playing with nothing over its picture but its name, so the picture is there to be looked at. */
+    var bare = false
+        private set
+    var bared: () -> Unit = {}
+    private fun tell() { val b = open && !listing && !beside && now?.on == true; if (b != bare) { bare = b; bared() } }
+
+    /** Nobody has pressed anything for a while, and the music is still on. What the buttons do goes, and the rest moves about a little, so that nothing is on the same spot for hours. */
+    var alone = false
+        set(v) {
+            if (field == v) return
+            field = v
+            if (v && listing) list(false)
+            quiet.to(if (v) 1f else 0f, if (v) 900 else 150)
+            if (!v) { spot = 0; go(150) }
+        }
+    fun nudge() { if (alone) { spot = (spot + 1) % SPOTS.size; go(2_000) } }
+    private var spot = 0
+    private fun go(ms: Int) { across.to(SPOTS[spot].first, ms, gentle = true); down.to(SPOTS[spot].second, ms, gentle = true) }
+    private val quiet = Glide(this, 0f, 900, fades = true)
+    private val across = Glide(this, 0f, 2_000)
+    private val down = Glide(this, 0f, 2_000)
     var clock = ""
         set(v) { if (field != v) { field = v; invalidate() } }
 
@@ -208,7 +229,7 @@ class NowPage(context: Context) : Layer(context) {
 
     init { visibility = View.INVISIBLE; alpha = 0f; Glass.watch(this) }
 
-    override fun dress() { kicker.color = Kit.gold; bar.color = Kit.gold; invalidate() }
+    override fun dress() { kicker.tone = Kit.gold; bar.tone = Kit.gold; invalidate() }
 
     fun show(s: MusicLink.Showing) {
         now = s
@@ -224,12 +245,15 @@ class NowPage(context: Context) : Layer(context) {
         animate().alpha(1f).setDuration(160)
         covering(true)
         invalidate()
+        tell()
     }
 
     fun close() {
         if (!open) return
         open = false
+        alone = false
         covering(false)
+        tell()
         animate().cancel()
         animate().alpha(0f).setDuration(140).withEndAction { if (!open) visibility = View.INVISIBLE }
     }
@@ -240,6 +264,7 @@ class NowPage(context: Context) : Layer(context) {
         now = s
         look()
         invalidate()
+        tell()
     }
 
     /** What's coming, as it is now. The highlight stays with its song, wherever that has got to. */
@@ -335,21 +360,27 @@ class NowPage(context: Context) : Layer(context) {
         return true
     }
 
-    private fun list(on: Boolean) { listing = on; at = 0; button = 0; sure = false; moving = null; scroll.snap(0f); if (on) look(); turn.to(if (on) 1f else 0f); invalidate() }
+    private fun list(on: Boolean) { listing = on; at = 0; button = 0; sure = false; moving = null; scroll.snap(0f); if (on) look(); turn.to(if (on) 1f else 0f); invalidate(); tell() }
 
     private fun top(i: Int) = (i - 5).coerceIn(0, maxOf(0, songs.size - ROWS)) * STEP
 
     override fun paint(c: Canvas) {
         val s = now ?: return
         val t = turn.step()
-        if (t < 1f) { shade.draw(c); lid.draw(c); if (t <= 0f) one(c, s) }
+        if (t < 1f) { shade.draw(c); lid.draw(c) }
+        // Most of these pictures are of a dark stage, so a dark clock needs more behind it than a pale one does.
+        if (t < 1f && Kit.skin.light) lid.draw(c)
         if (t > 0f) {
             val all = if (t < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * t).toInt()) else -1
             Glass.screen(c)
             many(c, s)
             if (all >= 0) c.restoreToCount(all)
         }
+        c.save()
+        c.translate(across.step(), down.step())
+        if (t <= 0f) one(c, s)
         Kit.words(c, clock, 1824f, 94f, hour)
+        c.restore()
         if (open && s.on && !s.starting) postInvalidateDelayed(500)
     }
 
@@ -369,13 +400,17 @@ class NowPage(context: Context) : Layer(context) {
         c.drawText(if (s.starting) "0:00" else time(s.place()), 96f, 1002f, word)
         if (s.song.seconds > 0) time(s.song.seconds.toDouble()).let { c.drawText(it, 1824f - word.measureText(it), 1002f, word) }
         val what = if (s.starting) s.line else if (!s.on) "${s.line}   [OK] Carry on" else Prompt.line("[OK] Pause", "[Left][Right] Change song", if (s.outside) "" else "[Up] What's next", "[Down] Speakers")
-        if (!beside) Prompts.draw(c, what, 960f, 1001f, hint)
+        val seen = if (s.on) 1f - quiet.step() else 1f
+        if (beside || seen <= 0f) return
+        val all = if (seen < 1f) c.saveLayerAlpha(0f, 940f, 1920f, 1080f, (255 * seen).toInt()) else -1
+        Prompts.draw(c, what, 960f, 1001f, hint)
+        if (all >= 0) c.restoreToCount(all)
     }
 
     private fun through(c: Canvas, s: MusicLink.Showing, x: Float, y: Float, w: Float) {
-        c.drawRoundRect(x, y, x + w, y + 8f, 4f, 4f, track)
+        c.slab(x, y, x + w, y + 8f, 4f, 4f, track)
         val f = w * s.through()
-        if (f > 1f) c.drawRoundRect(x, y, x + maxOf(8f, f), y + 8f, 4f, 4f, bar)
+        if (f > 1f) c.slab(x, y, x + maxOf(8f, f), y + 8f, 4f, 4f, bar)
     }
 
     private fun many(c: Canvas, s: MusicLink.Showing) {
@@ -403,9 +438,9 @@ class NowPage(context: Context) : Layer(context) {
             val y = y0 + i * STEP
             if (y > 1080f || y + 104f < FROM) continue
             val on = i == at
-            if (on) c.drawRoundRect(if (moving != null) 896f else 912f, y, if (moving != null) 1840f else 1824f, y + 104f, 18f, 18f, lit)
-            name.color = if (on) Kit.LIT_TEXT else Kit.TEXT
-            sub.color = if (on) Kit.LIT_SUB else 0xFFB9CBD8.toInt()
+            if (on) c.slab(if (moving != null) 896f else 912f, y, if (moving != null) 1840f else 1824f, y + 104f, 18f, 18f, lit)
+            name.tone = if (on) Kit.LIT_TEXT else Kit.TEXT
+            sub.tone = if (on) Kit.LIT_SUB else 0xFFB9CBD8.toInt()
             end.color = name.color
             val right = if (i == 0) if (s.held) "Starting" else if (s.on) "Playing" else "Paused" else if (song.seconds > 0) time(song.seconds.toDouble()) else ""
             val room = 912f - 84f - end.measureText(right)
@@ -414,7 +449,7 @@ class NowPage(context: Context) : Layer(context) {
             c.drawText(right, 1796f, y + 61f, end)
         }
         c.restore()
-        if (songs.isEmpty()) { sub.color = Kit.MUTED; c.drawText("One moment", 940f, FROM + 50f, sub) }
+        if (songs.isEmpty()) { sub.tone = Kit.MUTED; c.drawText("One moment", 940f, FROM + 50f, sub) }
         val what = when {
             moving != null -> "[Up][Down] Move it   [OK] Put it here   [Back] Leave it"
             at < 0 -> if (button == 2 && sure) "[OK] Clear them" else Prompt.line(when (button) { 0 -> if (s.shuffled) "[OK] Back in order" else "[OK] Shuffle"; 1 -> "[OK] Repeat"; else -> "[OK] Clear what's next" }, "[Down] Songs")
@@ -435,12 +470,12 @@ class NowPage(context: Context) : Layer(context) {
             val w = word.measureText(said) + 82f
             x -= w
             val hot = at < 0 && button == i
-            if (hot) c.drawRoundRect(x, 140f, x + w, 200f, 30f, 30f, lit) else c.drawRoundRect(x, 140f, x + w, 200f, 30f, 30f, pill)
+            c.slab(x, 140f, x + w, 200f, 30f, 30f, if (hot) lit else pill)
             val ink = if (hot) Kit.LIT_TEXT else if (on) Kit.gold else if (i == 2 && left == 0) Kit.MUTED else Kit.TEXT
-            word.color = ink; icon.color = ink
+            word.tone = ink; icon.tone = ink
             Icons.draw(c, sign, x + 22f, 157f, 26f, icon)
             c.drawText(said, x + 58f, 179f, word)
-            word.color = Kit.TEXT; icon.color = Kit.TEXT
+            word.tone = Kit.TEXT; icon.tone = Kit.TEXT
             x -= 12f
         }
     }
@@ -450,6 +485,8 @@ class NowPage(context: Context) : Layer(context) {
         const val FROM = 214f
         const val STEP = 114f
         const val ROWS = 6
+        /** Where everything stands while nobody is pressing anything, one after another. */
+        val SPOTS = listOf(0f to 0f, 16f to -10f, 32f to -20f, 16f to -30f, -16f to -20f, -32f to -10f)
     }
 }
 
@@ -483,7 +520,7 @@ class Speakers(context: Context) : Layer(context) {
 
     init { visibility = View.INVISIBLE }
 
-    override fun dress() { part.color = Kit.gold; invalidate() }
+    override fun dress() { part.tone = Kit.gold; invalidate() }
 
     fun show(lead: String) {
         this.lead = lead
@@ -559,22 +596,22 @@ class Speakers(context: Context) : Layer(context) {
     private fun row(c: Canvas, r: Music.Choice, y: Float) {
         val s = r.speaker
         val on = s.id == id
-        if (on) c.drawRoundRect(1152f, y, 1888f, y + H, 18f, 18f, lit)
-        name.color = if (on) Kit.LIT_TEXT else Kit.TEXT
-        sub.color = if (on) Kit.LIT_SUB else Kit.MUTED
+        if (on) c.slab(1152f, y, 1888f, y + H, 18f, 18f, lit)
+        name.tone = if (on) Kit.LIT_TEXT else Kit.TEXT
+        sub.tone = if (on) Kit.LIT_SUB else Kit.MUTED
         val alone = r.fit == Music.Fit.ALONE && !r.on
-        if (alone) { arrow.color = if (on) Kit.LIT_TEXT else Kit.MUTED; Icons.draw(c, "right", 1184f, y + 31f, 30f, arrow) }
+        if (alone) { arrow.tone = if (on) Kit.LIT_TEXT else Kit.MUTED; Icons.draw(c, "right", 1184f, y + 31f, 30f, arrow) }
         else if (r.on) { c.drawCircle(1197f, y + 46f, 25f, disc); Icons.draw(c, "tick", 1183f, y + 32f, 28f, tick) }
-        else { rim.color = if (on) Kit.LIT_SUB else 0xFF8D9BB0.toInt(); c.drawCircle(1197f, y + 46f, 23.5f, rim) }
+        else { rim.tone = if (on) Kit.LIT_SUB else 0xFF8D9BB0.toInt(); c.drawCircle(1197f, y + 46f, 23.5f, rim) }
         val room = if (r.on) 380f else 600f
         c.drawText(Kit.cut(s.name, name, room), 1244f, y + 40f, name)
         c.drawText(Kit.cut(if (alone) "Move the music there instead" else if (r.fit == Music.Fit.HERE) "This TV" else s.maker, sub, room), 1244f, y + 72f, sub)
         val v = s.volume
         if (!r.on || v == null) return
-        track.color = if (on) 0x331B1606 else 0x38FFFFFF
-        bar.color = if (on) 0xFF8A6A12.toInt() else Kit.gold
-        c.drawRoundRect(1674f, y + 42f, 1864f, y + 52f, 5f, 5f, track)
-        if (v > 0) c.drawRoundRect(1674f, y + 42f, 1674f + maxOf(10f, 1.9f * v), y + 52f, 5f, 5f, bar)
+        track.tone = if (on) 0x331B1606 else 0x38FFFFFF
+        bar.tone = if (on) 0xFF8A6A12.toInt() else Kit.gold
+        c.slab(1674f, y + 42f, 1864f, y + 52f, 5f, 5f, track)
+        if (v > 0) c.slab(1674f, y + 42f, 1674f + maxOf(10f, 1.9f * v), y + 52f, 5f, 5f, bar)
     }
 
     private companion object {
@@ -622,19 +659,19 @@ class Question(context: Context) : Layer(context) {
     fun press() { val a = answers.getOrNull(at); close(); a?.does?.invoke() }
 
     override fun paint(c: Canvas) {
-        c.drawColor(0x9904080F.toInt())
+        c.drawColor(Kit.tone(0x9904080F.toInt()))
         val h = 218f + answers.size * 116f
         val t = 262f + (566f - h) / 2f
-        c.drawRoundRect(500f, t, 1420f, t + h, 32f, 32f, body)
-        c.drawRoundRect(501f, t + 1f, 1419f, t + h - 1f, 31f, 31f, edge)
+        c.slab(500f, t, 1420f, t + h, 32f, 32f, body)
+        c.slab(501f, t + 1f, 1419f, t + h - 1f, 31f, 31f, edge)
         head.textSize = if (head.apply { textSize = 46f }.measureText(title) > 816f) 38f else 46f
         c.drawText(Kit.cut(title, head, 816f), 552f, t + 87f, head)
         c.drawText(Kit.cut(why, line, 816f), 552f, t + 138f, line)
         for ((i, a) in answers.withIndex()) {
             val y = t + 174f + i * 116f
-            if (i == at) c.drawRoundRect(540f, y, 1380f, y + 108f, 20f, 20f, lit)
-            name.color = if (i == at) Kit.LIT_TEXT else Kit.TEXT
-            sub.color = if (i == at) Kit.LIT_SUB else Kit.MUTED
+            if (i == at) c.slab(540f, y, 1380f, y + 108f, 20f, 20f, lit)
+            name.tone = if (i == at) Kit.LIT_TEXT else Kit.TEXT
+            sub.tone = if (i == at) Kit.LIT_SUB else Kit.MUTED
             c.drawText(Kit.cut(a.what, name, 776f), 572f, y + 46f, name)
             c.drawText(Kit.cut(a.then, sub, 776f), 572f, y + 84f, sub)
         }

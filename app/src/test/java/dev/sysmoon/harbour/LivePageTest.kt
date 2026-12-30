@@ -281,6 +281,11 @@ class LivePageTest {
             tv("/source", of("name" to "Mine", "type" to "M3U", "url" to list.replace("127.0.0.1", "tv.example"), "hours" to 24))
             until("the channels") { Hub.live.here && tv().list("sources").single().getInt("count") == names.size }
             assertEquals(setOf("tv.example"), door.asked.map { it.substringBefore(':') }.toSet())
+            // So may what its guide says a programme looks like.
+            fun seen(scene: String) = Hub.main.post { Hub.art.shot(dev.sysmoon.harbour.core.Card("live:scene", dev.sysmoon.harbour.core.CardKind.CHANNEL, "ITV1", "", scene = scene), dev.sysmoon.harbour.ui.Cut.SMALL) }
+            seen(list.substringBeforeLast('/').replace("127.0.0.1", "pictures.example") + "/on.jpg")
+            until("its picture is asked for") { door.asked.any { it.startsWith("pictures.example:") } }
+            assertEquals("The BBC's and Sky's own go straight there", listOf(true, true, false, false), listOf("https://ichef.bbci.co.uk/images/ic/640x360/p0.jpg", "https://images.metadata.sky.com/pd-image/1/16-9/640", "http://sky.com.example/1.jpg", "http://notsky.com/1.jpg").map { dev.sysmoon.harbour.link.Art.theirs(it) })
 
             on = false
             door.says = "503 No VPN"
