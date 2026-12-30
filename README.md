@@ -16,7 +16,7 @@ adb shell am start -n dev.sysmoon.harbour/.HomeActivity
 
 The first install can also be the `harbour.apk` from this page's releases. After that Harbour updates itself.
 
-Press OK on "Connect Silo". If the TV isn't on your network yet, it says so and OK opens the TV's network settings. Then it shows a code: point your phone's camera at it and you're in, ready to connect Home Assistant, Silo, live TV and Immich. There is an address and a PIN to type instead if you'd rather.
+Press OK on "Connect Silo". If the TV isn't on your network yet, it says so and OK opens the TV's network settings. Then it shows a code: point your phone's camera at it and you're in, ready to connect Home Assistant, Silo, live TV and Immich. There is an address and a PIN to type instead if you'd rather. The PIN only works while it's on the TV.
 
 The page opens on whatever isn't connected yet, Silo first. It saves each change as you make it, except where there's a button to press. It closes when the TV leaves the set-up screen, unless you turn on **Keep the page on**, there or on the phone. Then you can go back to the home screen and watch your changes appear. It stays on, even through a restart, until you turn it off, and anyone who has scanned the code can use it until then.
 
@@ -39,7 +39,7 @@ Your old launcher stays installed. To go back to it, choose **Use a different ho
 
 ## Settings and updates
 
-The gear at the top, or the remote's menu button (a Shield keeps that one for itself): the TV's own settings, set-up from your phone, backgrounds and the screensaver, the home screen, and updates. Arrows either side of a setting mean left and right change it. OK goes on to the next choice.
+The gear at the top, or the remote's menu button, which works from a title's page too (a Shield keeps that one for itself): the TV's own settings, set-up from your phone, backgrounds and the screensaver, the home screen, and updates. Arrows either side of a setting mean left and right change it. OK goes on to the next choice.
 
 Harbour looks for a new version when it opens, a few times a day at most. A gold dot on the gear means there is one, and **Update** is then first in the list. OK fetches it and Android asks before putting it on. The first time, it opens the switch in Android's settings that lets Harbour install apps: turn it on, press Back, and the update carries on. Nothing is fetched until you choose it, and Android refuses any build that isn't signed with the same key.
 
@@ -74,7 +74,7 @@ If Silo can't be reached, nobody's PIN can be checked. The settings open without
 * **Carry on** is what each person is part way through.
 * **Films & shows** has the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. If Silo doesn't put your collections there, Harbour adds a row of them, second.
 * **See all**, at the end of a row, has the rest of it, where Silo has more than it shows there.
-* OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row.
+* OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row. For a show it waits until Silo says which episode is next, and never guesses.
 * Hold OK on one for the quick things: resume, from the start, shuffle, mark as watched, your watchlist, your favourites and Carry on. **Not interested** has Silo suggest less like it.
 
 ### Shuffling and marking a show
@@ -82,7 +82,7 @@ If Silo can't be reached, nobody's PIN can be checked. The settings open without
 * **Shuffle**, on a show's page, plays any episode from its start, and another when that ends. Silo picks them, and doesn't repeat one until they've all been on. The menu while one plays turns it on or off.
 * Hold OK on an episode to mark it as watched or not, or to mark or shuffle its series.
 * The list of series, at the right above the episodes, says how far you've got with each. Hold OK on one to shuffle or mark it.
-* The three dots mark the next episode, the series or the whole show.
+* The three dots mark the next episode, the series or the whole show. The whole show asks first, as that can't be undone.
 * **Shuffle** above the posters in **Browse everything** plays any of your films or shows, and inside a collection any of what's in it. If there's more than one library of films or shows, it asks which. It isn't there while anything is filtered out.
 * Hold OK on a collection to shuffle it.
 * A child can shuffle a show or a collection, but not mark.
@@ -131,11 +131,11 @@ If [Scryer](https://github.com/scryer-media/scryer) clears old films and shows o
 
 ## Search
 
-The magnifying glass at the top, or the remote's search button. Results come as you type or speak: Silo's films and shows for whoever is watching, channels, and apps on the TV.
+The magnifying glass at the top, or the remote's search button. Results come as you type or speak: channels and apps on the TV at once, and Silo's films and shows for whoever is watching as soon as it answers.
 
 To speak, press the microphone under the letters and wait for **Listening**. The words appear as you say them. Android asks the first time whether Harbour may use the microphone. Harbour only listens while the microphone is lit, keeps nothing, and leaves turning speech into words to the TV's own voice service, which is usually Google's.
 
-Under those, **On TV** is what the guide has by that name, on now, coming up, or already shown on a channel that keeps recordings. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. A child gets it only once you've chosen their lists of channels, and then only from those.
+Under those, **On TV** is what the guide has by that name, on now, coming up, or already shown on a channel with catch-up. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. A child gets it only once you've chosen their lists of channels, and then only from those.
 
 ## Playing films and shows
 
@@ -148,7 +148,7 @@ They play in Harbour's own player, always on the profile you chose. Silo decides
 * Up again shows who's in it, with their faces. OK on someone shows what else you have with them in it, starting with what you've seen, which has a tick. OK on one of those plays it instead, or puts it on your watchlist. For a series it's the main cast, as Silo doesn't say who is in each episode.
 * With a free key from TMDB, OK on someone shows what they're best known for first, whether or not you have it. [Setting that up](#what-you-know-them-from) takes a minute.
 * With Immich at home, pausing also works out who is in the scene and puts them first. [Setting that up](#whos-in-the-scene) takes a minute.
-* Down, or holding OK, has subtitles, sound, the next episode, a sleep timer, other versions, and going back to the beginning.
+* Down, or holding OK, has subtitles, sound, the next episode, a sleep timer, other versions, and going back to the beginning. A subtitles button on the remote goes straight to the subtitles.
 
 ### Subtitles
 
@@ -265,7 +265,7 @@ Harbour looks at Home Assistant's history to tell a card that turned the TV on f
 
 ## Live TV
 
-Harbour plays your channels itself, from an M3U playlist or an Xtream login, and BBC iPlayer's live channels if you add them. Press OK on **Set up live TV** and point your phone at the code. Everything about it is on that page, and changes show on the TV straight away.
+Harbour plays your channels itself, from an M3U playlist or an Xtream login, and BBC iPlayer's live channels if you add them. Press OK on **Set up live TV** and point your phone at the code. Everything about it is on that page, and changes show on the TV straight away. A playlist that names its own TV guide has that one, unless you give it another.
 
 ### On the home screen
 
@@ -288,7 +288,8 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 
 | Press | |
 | --- | --- |
-| Up and down | The next channel. Going past several opens only the one you stop on |
+| Up and down | What's on the channels either side, while yours carries on. OK goes to one |
+| Channel buttons | The next channel. Going past several opens only the one you stop on |
 | Left | The last channel you were on |
 | Right | What's on the other channels, along the bottom |
 | OK | What's on. Hold it for subtitles, sound, picture shape, sleep timer, streams, and starting from the beginning |
@@ -296,15 +297,16 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 | Home | The menus, with the channel still going in a corner. Home again fills the screen with it |
 | Back | Clears whatever is in front of the channel. With nothing there, the same as Home, and Back again straight away stops it |
 
-* On a channel that keeps recordings you can pause, wind back, and start what's on from the beginning. While you're behind, left and right skip half a minute and down returns to what's on now.
+* If your provider has catch-up for a channel, which means it keeps the last few days of it, you can pause, wind back, and start what's on from the beginning. Harbour records nothing itself. While you're behind, left and right skip half a minute and down returns to what's on now.
 * The corner picture can be reached from the top of the menus. OK opens it and Back stops it. Opening a film or another app stops it too.
 * A phone's remote, a voice or Home Assistant can pause it, stop it and change it, and see what it's showing, as with any other player on the TV.
-* A channel that stops is started again, then its other streams are tried. If your TV account's streams are all in use it goes on trying for ten seconds.
+* A channel that stops is started again, then its other streams are tried. If it's the connection that has gone, the last picture stays there while Harbour keeps asking, for about a minute. If your TV account's streams are all in use it goes on trying for ten seconds.
+* **Match the screen**, in the list you get by holding OK, sets the TV's refresh rate to the channel's own, so football and anything else that moves a lot is smoother. You turn it on for one channel at a time. The screen goes dark for a moment as it changes, so Harbour waits until you've been there for a few seconds, and going from channel to channel is as quick as ever.
 * After four hours without a press it asks whether you're still watching. **Ask if you're still watching** changes that.
 
 ### Guide, reminders and football
 
-* The guide shows one group at a time, with what you're watching in its corner. Hold OK on a programme to be reminded, of that one or of every episode. A note comes up two minutes before, whatever is on, and holding Home tunes in.
+* The guide shows one group at a time, with what you're watching in its corner. Hold OK on a programme to be reminded, of that one or of every episode. A note comes up two minutes before, whatever is on, and holding Home tunes in. If a programme moves by up to three hours, its reminder goes with it.
 * Channels that are there more than once share a row, which plays the best stream that works. Hold OK on the channel to choose one yourself. **As your provider lists them** has your provider's own lists, with nothing joined or renamed.
 * With **Sky numbers** the guide has Sky's channels, numbers and sections for your region.
 * **Football** has matches by competition, with scores and who's showing them. Choose **My teams** and Harbour can remind you of all their matches five minutes before kick-off, and say when there's a goal.
@@ -327,7 +329,7 @@ It's all in a backup, and a TV that follows this one gets it too, except for wha
 
 ### Two TVs
 
-Set one to follow the other, under **Another TV** on the live TV page. It then takes the other's playlists, channels, order and groups, and any change to them, every quarter of an hour. **Backup** saves all of it to a file.
+Set one to follow the other, under **Another TV** on the live TV page. That asks for the other's PIN, so have **Set up from your phone** open there. It then takes the other's playlists, channels, order and groups, and any change to them, every quarter of an hour. **Backup** saves all of it to a file.
 
 To watch the same channels in Silo, on phones, in a browser or on other TVs, there's a small container that keeps them on your server: see [Harbour channels](channels/README.md).
 
@@ -384,7 +386,7 @@ A game also has to be in the list of Rubylight or Sunshine to be played from her
 
 Only a TV that's paired with the PC is told any of this.
 
-If the PC is asleep, OK wakes it. That needs the PC to allow waking over the network, and works best if its address never changes: reserve one for it on your router.
+If the PC is asleep, OK wakes it. That needs the PC to allow waking over the network, and works best if its address never changes: reserve one for it on your router. If you move the PC to a cable, have it on once while you're in Harbour, so that Harbour knows to wake it that way.
 
 It's best to have the PC and the TV on the same network. If your router keeps them on separate ones (VLANs), Harbour can't find the PC by itself, so type its address on the phone page. Waking may then only work for a few minutes after the PC goes to sleep, until the router forgets where it is.
 
@@ -408,6 +410,8 @@ Tap the Home button on any controller for Steam's own menu. Hold it, or press Ba
 * **Close the game** closes it on the PC. Anything not saved is lost.
 
 The Home button on the remote goes home and leaves the game running too. Cards for a reader don't play over a game.
+
+If the connection drops, the game comes back by itself. A PC that has been put to sleep in the middle of one is left asleep, unless you choose **Try again**.
 
 ### Picture and sound
 
