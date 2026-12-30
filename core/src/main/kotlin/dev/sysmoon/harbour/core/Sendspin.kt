@@ -200,7 +200,7 @@ class Sendspin(private val wire: Wire, private val me: Keys, private val name: S
 
     /** Off the line, saying so. */
     override fun close() {
-        runCatching { if (told) say("client/goodbye", JSONObject().put("reason", "shutdown")) }
+        runCatching { if (told) say("client/goodbye", JSONObject().put("reason", "shutdown")); wire.leave() }
         over = true; wire.close()
     }
 

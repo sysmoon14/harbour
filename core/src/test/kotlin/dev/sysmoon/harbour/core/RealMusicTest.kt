@@ -1,5 +1,6 @@
 package dev.sysmoon.harbour.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -9,63 +10,63 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
-import kotlin.math.sqrt
 
-/** Against Music Assistant itself, when MUSIC says where one is, and MUSIC_USER who may ask it things. It isn't on most machines. */
+/** Against Music Assistant itself, when MUSIC says where one is, MUSIC_TOKEN is a way in, and MUSIC_TUNE is a steady note of 220 Hz it has. It isn't on most machines. */
 class RealMusicTest {
+    private val at = System.getenv("MUSIC").orEmpty()
+
     @Test fun `it takes this TV for a speaker, and sends it sound in time`() {
-        val at = System.getenv("MUSIC").orEmpty(); assumeTrue(at.isNotEmpty())
-        val token = System.getenv("MUSIC_TOKEN").orEmpty()
+        assumeTrue(at.isNotEmpty())
         val me = Keys.make()
         val ready = CountDownLatch(1); val began = CountDownLatch(1); val ended = CountDownLatch(1); val turned = CountDownLatch(1)
-        val pieces = CopyOnWriteArrayList<Pair<Long, Int>>(); var reel: Reel? = null; val said = CopyOnWriteArrayList<String>()
-        lateinit var line: Sendspin
-        val wire = Wire.open("http://$at:8927", "/sendspin", 30_000)
-        line = Sendspin(wire, me, "Test TV", "0.0", Sendspin.State(true, 60), object : Sendspin.Ear {
+        var reel: Reel? = null; val said = CopyOnWriteArrayList<String>()
+        val line = Sendspin(Wire.open("http://$at:8927", "/sendspin", 30_000), me, "Test TV", "0.0", Sendspin.State(true, 60), object : Sendspin.Ear {
             override fun ready() { said += "ready"; ready.countDown() }
             override fun start(rate: Int, channels: Int) { said += "start $rate $channels"; reel = Reel(rate, channels) }
-            override fun sound(at: Long, body: ByteArray, from: Int) { pieces += at to body.size - from; reel!!.add(at, body, from); began.countDown() }
-            override fun clear(since: Long?) { said += "clear $since"; reel!!.clear(since) }
+            override fun sound(at: Long, body: ByteArray, from: Int) { reel!!.add(at, body, from); began.countDown() }
+            override fun clear(since: Long?) { said += "clear"; reel!!.clear(since) }
             override fun end() { said += "end"; ended.countDown() }
             override fun asked(state: Sendspin.State) { said += "asked $state"; turned.countDown() }
         })
         val t = Thread({ runCatching { line.run() }.exceptionOrNull()?.let { said += "over $it" } }, "line").apply { start() }
         assertTrue("$said", ready.await(10, TimeUnit.SECONDS))
-        println("ready: $said")
         Wire.open("http://$at:8095", "/ws").use { w ->
-            fun ask(id: String, what: String, args: JSONObject): JSONObject { w.send(JSONObject().put("message_id", id).put("command", what).put("args", args).toString()); while (true) { val m = JSONObject(w.receive()!!); if (m.optString("message_id") == id) return m } }
-            w.receive(); ask("a", "auth", JSONObject().put("token", token))
-            Thread.sleep(500)
-            val p = ask("p", "players/all", JSONObject()).getJSONArray("result"); println(p.toString(1))
-            assertEquals(1, p.length()); val id = p.getJSONObject(0).getString("player_id")
-            println(ask("v", "players/cmd/volume_set", JSONObject().put("player_id", id).put("volume_level", 40)))
-            assertTrue("$said", turned.await(3, TimeUnit.SECONDS)); assertEquals(40, line.state.volume)
-            val from = System.nanoTime()
-            println(ask("m", "player_queues/play_media", JSONObject().put("queue_id", id).put("media", "library://track/7")).toString().take(300))
-            assertTrue("$said", began.await(15, TimeUnit.SECONDS))
-            println("first sound after ${(System.nanoTime() - from) / 1_000_000} ms")
-            // Plays it to nobody: a loudspeaker that takes exactly as long as it should.
-            val start = System.nanoTime() / 1000; var wrote = 0L; var heardFirst = 0L; val all = java.io.ByteArrayOutputStream(); val outs = ArrayList<Long>()
-            while (System.nanoTime() / 1000 - start < 6_000_000) {
-                val now = System.nanoTime() / 1000; val heard = start + 100_000 + wrote * 1_000_000 / reel!!.rate
-                if (heard - now > 150_000) { Thread.sleep(5); continue }
-                val b = reel!!.next(heard) { line.beat.here(it) }
-                if (b == null) { wrote += reel!!.rate / 100; continue }
-                if (b.any { it != 0.toByte() }) { if (heardFirst == 0L) heardFirst = heard; all.write(b); outs += reel!!.late }
-                wrote += b.size / 4
+            var n = 0
+            fun ask(what: String, vararg args: Pair<String, Any>): Any? {
+                val id = "${++n}"; w.send(JSONObject().put("message_id", id).put("command", what).put("args", JSONObject(args.toMap())).toString())
+                while (true) { val m = JSONObject(w.receive()!!); if (m.optString("message_id") != id) continue; assertTrue("$m", !m.has("error_code")); if (!m.optBoolean("partial")) return m.opt("result") }
             }
-            println("heard ${(heardFirst - from / 1000) / 1000} ms after asking; jumps ${reel!!.jumps}, worst after the first ${outs.drop(2).maxOf { abs(it) }} us; pieces ${pieces.size} of ${pieces.map { it.second }.distinct()}; clock ${line.beat.count}")
-            println("led by ${(pieces.last().first - line.beat.there(System.nanoTime() / 1000)) / 1000} ms")
-            val b = all.toByteArray(); var crossed = 0; var before = 0; var sum = 0.0; val n = b.size / 4
-            for (i in 0 until n) { val v = (b[i * 4].toInt() and 0xFF) or (b[i * 4 + 1].toInt() shl 8); sum += v.toDouble() * v; if (before < 0 && v >= 0) crossed++; before = v }
-            println("${n / reel!!.rate.toDouble()} s of ${crossed * reel!!.rate / n} Hz at ${sqrt(sum / n)}")
-            assertEquals(1, reel!!.jumps); assertTrue(abs(crossed * reel!!.rate.toDouble() / n - 220) < 3)
-            println(ask("q", "player_queues/get", JSONObject().put("queue_id", id)).toString(1).take(6000))
-            line.tell(line.state.copy(free = false)); assertTrue("$said", ended.await(5, TimeUnit.SECONDS)); Thread.sleep(500)
-            println(ask("p2", "players/get", JSONObject().put("player_id", id)).getJSONObject("result").let { "${it.optString("playback_state")} available ${it.optBoolean("available")}" })
-            println("$said")
+            w.receive(); ask("auth", "token" to System.getenv("MUSIC_TOKEN"))
+            val music = Music({ System.nanoTime() / 1_000_000 })
+            fun look() = music.begin(ask("players/all") as JSONArray, ask("player_queues/all") as JSONArray)
+            for (i in 1..40) { look(); if (music.known(me.name) != null) break; Thread.sleep(50) }
+            val tv = music.known(me.name)!!.id
+            ask("players/cmd/volume_set", "player_id" to tv, "volume_level" to 40)
+            assertTrue("$said", turned.await(3, TimeUnit.SECONDS)); assertEquals(40, line.state.volume)
+            ask("player_queues/play_media", "queue_id" to tv, "media" to System.getenv("MUSIC_TUNE"))
+            assertTrue("$said", began.await(15, TimeUnit.SECONDS))
+            // Plays it to nobody: a loudspeaker that takes exactly as long as it should.
+            val start = System.nanoTime() / 1000; var wrote = 0L; val all = java.io.ByteArrayOutputStream(); val outs = ArrayList<Long>(); val r = reel!!
+            while (System.nanoTime() / 1000 - start < 6_000_000) {
+                val heard = start + 100_000 + wrote * 1_000_000 / r.rate
+                if (heard - System.nanoTime() / 1000 > 150_000) { Thread.sleep(5); continue }
+                val b = r.next(heard) { line.beat.here(it) }
+                if (b != null && b.any { it != 0.toByte() }) { all.write(b); outs += r.late }
+                wrote += if (b == null) r.rate / 100L else b.size / 4L
+            }
+            assertEquals("$said", 1, r.jumps)
+            assertTrue("${outs.drop(2).maxOf { abs(it) }}", outs.drop(2).all { abs(it) < 1000 })
+            val b = all.toByteArray(); var crossed = 0; var before = 0; val n2 = b.size / 4
+            for (i in 0 until n2) { val v = (b[i * 4].toInt() and 0xFF) or (b[i * 4 + 1].toInt() shl 8); if (before < 0 && v >= 0) crossed++; before = v }
+            assertEquals(220.0, crossed * r.rate.toDouble() / n2, 3.0)
+            look()
+            val p = music.on(tv)!!
+            assertTrue(p.on); assertEquals(System.getenv("MUSIC_TUNE"), p.song.uri); assertTrue("${p.place(System.nanoTime() / 1_000_000)}", p.place(System.nanoTime() / 1_000_000) in 4.0..9.0)
+            line.tell(line.state.copy(free = false)); assertTrue("$said", ended.await(5, TimeUnit.SECONDS))
+            for (i in 1..60) { look(); if (music.on(tv)?.on != true) break; Thread.sleep(50) }
+            assertTrue(music.on(tv)?.on != true)
         }
         line.close(); t.join(3000)
-        println("$said")
+        assertTrue("$said", !t.isAlive)
     }
 }

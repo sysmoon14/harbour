@@ -68,6 +68,9 @@ class Wire private constructor(private val socket: Socket) : Closeable {
         synchronized(to) { out.writeTo(to); to.flush() }
     }
 
+    /** Says goodbye, as some servers note it down when nobody does. [close] still has to follow. */
+    fun leave() = frame(CLOSE, byteArrayOf(3, -24))
+
     /** Also ends a [receive] that is waiting on another thread. */
     override fun close() = socket.close()
 
