@@ -60,6 +60,11 @@ class SearchTest {
         assertEquals("bl x", t); assertEquals("", Finding.typed(t, Finding.CLEAR))
     }
 
+    @Test fun `what's called that, and what Silo found some other way`() {
+        for ((title, text) in listOf("Paddington" to "padd", "The Third Bell" to "third b", "Am\u00e9lie" to "amelie", "Spider-Man: Homecoming" to "homecoming")) assertTrue(title, Finding.named(title, text))
+        for ((title, text) in listOf("Thanksgiving" to "hanks", "Forrest Gump" to "tom hanks", "The Third Bell" to "bell third")) assertFalse(title, Finding.named(title, text))
+    }
+
     @Test fun `channels and apps match on the start of a word`() {
         val cards = listOf("BBC One", "BBC Two", "ITV1", "Caf\u00e9", "E4", "YouTube").map { Card(it, CardKind.CHANNEL, it, LiveCards.SOURCE) }
         fun find(q: String) = Finding.here(q, cards).map { it.title }

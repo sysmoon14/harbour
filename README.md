@@ -76,6 +76,7 @@ If Silo can't be reached, nobody's PIN can be checked. The settings open without
 * **See all**, at the end of a row, has the rest of it, where Silo has more than it shows there.
 * OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row.
 * Hold OK on one for the quick things: resume, from the start, shuffle, mark as watched, your watchlist, your favourites and Carry on. **Not interested** has Silo suggest less like it.
+* **Remove from Watched**, there and behind the three dots on a title's page, has Silo forget they've watched it, and how far they'd got. For a show that's every episode. It can't be undone, so it asks first. Marking something as not watched leaves it in Watched.
 
 ### Shuffling and marking a show
 
@@ -98,6 +99,7 @@ If Silo can't be reached, nobody's PIN can be checked. The settings open without
 * OK opens a title's page, and holding OK does what it does on the home screen. Back goes to the buttons, and then home.
 * Collections are in the groups Silo has them in, with the person's own first. One opens into posters, in its own order to begin with. With more than five titles it has the same buttons.
 * **Your lists** has your watchlist, your favourites, what you've rated and what you've watched, newest first. **See all**, at the end of one, has the rest of it.
+* Hold OK on something in Watched to take it out.
 * What was chosen is forgotten when you leave.
 * A child's screen doesn't have it. Their collections open as a plain grid.
 
@@ -131,7 +133,9 @@ If [Scryer](https://github.com/scryer-media/scryer) clears old films and shows o
 
 ## Search
 
-The magnifying glass at the top, or the remote's search button. Results come as you type or speak: Silo's films and shows for whoever is watching, music, channels, and apps on the TV.
+The magnifying glass at the top, or the remote's search button. Results come as you type or speak: Silo's films and shows for whoever is watching, the people in them, music, channels, and apps on the TV.
+
+From three letters on, **People** has whoever goes by that name. OK shows their films and shows, newest first, with the same buttons as **Browse everything**, and Back returns to the search. Silo finds a film by who's in it too, so anything really called what you typed comes before the people, and the rest after them, under **Also in your library**. It needs a recent enough Silo, and isn't on a child's screen.
 
 To speak, press the microphone under the letters and wait for **Listening**. The words appear as you say them. Android asks the first time whether Harbour may use the microphone. Harbour only listens while the microphone is lit, keeps nothing, and leaves turning speech into words to the TV's own voice service, which is usually Google's.
 
@@ -155,6 +159,16 @@ They play in Harbour's own player, always on the profile you chose. Silo decides
 * They come on by themselves when the sound isn't in your language. That's the language set for subtitles in Silo, or the TV's if there isn't one. If the file doesn't say what the sound is, they stay off.
 * When it is in your language, only subtitles for the foreign parts come on. Turn those off, and that show remembers.
 * Any you choose carry on to the next episode. For a show in another language they're remembered for next time, and so is having them off. For one in your language they're only for now.
+
+### How each person likes it
+
+Harbour goes by what each person has chosen in Silo's own apps or on its website. There's nothing to set here, and a change there shows the next time they play something or come back to the home screen.
+
+* How far one press of left or right skips, each way. Until they choose, it's 10 seconds.
+* Whether the next episode is offered, whether it plays by itself, and how long before the end. Until they choose, it comes up with the credits. **Shuffle** goes on to another whatever they've chosen.
+* Whether intros, recaps and credits are skipped by themselves.
+* Whether to hide the pictures of episodes they haven't started, and what they're about. The pictures are blurred on a show's page and for what's next, and the rows have the show's own picture instead.
+* Whether to say what age something is suggested for. It goes beside the age rating on a title's page, and the details say whose suggestion it is.
 
 ### From Silo's phone app
 

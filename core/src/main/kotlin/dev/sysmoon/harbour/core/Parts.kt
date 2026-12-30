@@ -61,19 +61,10 @@ data class Mark(val kind: Kind, val start: Double, val end: Double) {
     enum class Kind { RECAP, INTRO, CREDITS, PREVIEW }
 }
 
-/** What someone has told Silo to do about them. */
-class Skips(private val intro: String = "ask", private val recap: Boolean = false, private val credits: Boolean = false) {
+/** What someone has told Silo to do about them: see [Tastes]. */
+data class Skips(val intro: String = "ask", val recap: Boolean = false, val credits: Boolean = false) {
     fun byItself(k: Mark.Kind) = when (k) { Mark.Kind.INTRO -> intro == "always"; Mark.Kind.RECAP -> recap; Mark.Kind.CREDITS -> credits; else -> false }
     fun offers(k: Mark.Kind) = k != Mark.Kind.INTRO || intro != "never"
-
-    companion object {
-        const val ASK = "/settings/values/effective?keys=playback.intro_skip_mode&keys=playback.auto_skip_recap&keys=playback.auto_skip_credits"
-        fun of(o: JSONObject): Skips {
-            val a = o.optJSONArray("items")
-            val said = List(a?.length() ?: 0) { a!!.getJSONObject(it) }.associate { it.optString("key") to it.optString("value") }
-            return Skips(said["playback.intro_skip_mode"] ?: "ask", said["playback.auto_skip_recap"] == "true", said["playback.auto_skip_credits"] == "true")
-        }
-    }
 }
 
 /** Little pictures of the whole film, many to a sheet, for seeing where a skip would land. */

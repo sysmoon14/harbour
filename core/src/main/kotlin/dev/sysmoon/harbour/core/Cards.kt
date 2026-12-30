@@ -116,15 +116,16 @@ object SiloCards {
 
     fun section(o: JSONObject) = Section(o.optString("id"), o.optString("section_type"), o.optString("title"), o.optJSONArray("items") ?: JSONArray(), o.optJSONArray("collections") ?: JSONArray(), o.optInt("total_count", -1))
 
-    fun cards(section: Section, base: String): List<Card> = titles(section.items, base) + collections(section.collections, base)
+    /** With [veils], an episode they haven't begun has the show's picture and not its own. */
+    fun cards(section: Section, base: String, veils: Boolean = false): List<Card> = titles(section.items, base, veils) + collections(section.collections, base)
 
     /** Silo's own row, or null when there is nothing in it this app can show. */
-    fun shelf(section: Section, base: String, most: Int): Row? =
-        cards(section, base).distinctBy { it.id }.take(most).takeIf { it.isNotEmpty() }?.let { Row("silo:" + section.id, section.title.ifEmpty { "More" }, it) }
+    fun shelf(section: Section, base: String, most: Int, veils: Boolean = false): Row? =
+        cards(section, base, veils).distinctBy { it.id }.take(most).takeIf { it.isNotEmpty() }?.let { Row("silo:" + section.id, section.title.ifEmpty { "More" }, it) }
 
-    fun titles(items: JSONArray, base: String): List<Card> = List(items.length()) { items.getJSONObject(it) }
+    fun titles(items: JSONArray, base: String, veils: Boolean = false): List<Card> = List(items.length()) { items.getJSONObject(it) }
         .filter { it.optString("type") in WATCHABLE }
-        .map { card(it, base) }
+        .map { card(it, base, veils) }
 
     fun collections(a: JSONArray, base: String): List<Card> = List(a.length()) { a.getJSONObject(it) }.filter { it.optString("id").isNotEmpty() }.map { o ->
         val count = o.optInt("item_count")
@@ -137,7 +138,10 @@ object SiloCards {
 
     private fun JSONObject.text(key: String) = optString(key).takeIf { it != "null" }.orEmpty()
 
-    private fun card(o: JSONObject, base: String): Card {
+    /** The address there is under [key], unless that would show them an episode they haven't begun. */
+    internal fun picture(o: JSONObject, key: String, veils: Boolean): String = o.text(key).takeUnless { veils && o.optString("type") == "episode" && !key.startsWith("series_") && Veil.unbegun(o) && Veil.own(o, key.removeSuffix("_url")) }.orEmpty()
+
+    private fun card(o: JSONObject, base: String, veils: Boolean): Card {
         val type = o.optString("type")
         val episode = type == "episode"
         val id = o.getString("content_id")
@@ -153,7 +157,7 @@ object SiloCards {
                 o.optJSONArray("genres")?.let { g -> (0 until minOf(2, g.length())).map(g::getString) }?.takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
             }
         }
-        val art = listOf("backdrop_url", "series_backdrop_url", "poster_url").firstNotNullOfOrNull { k -> o.text(k).takeIf { it.isNotEmpty() } }
+        val art = listOf("backdrop_url", "series_backdrop_url", "poster_url").firstNotNullOfOrNull { k -> picture(o, k, veils).takeIf { it.isNotEmpty() } }
         val state = o.optJSONObject("user_state")
         val play = o.text("play_content_id")
         return Card(

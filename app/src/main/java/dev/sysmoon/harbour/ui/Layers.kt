@@ -725,7 +725,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         if (titled && (!look.named || said)) c.drawRoundRect(look.shape.box, R, R, look.shape.shade)
         // How long it has left goes where the big name would be. Its name is along the bottom as well.
         if (look.bitmap == null && card.kind == CardKind.MUSIC) Icons.draw(c, "note", w / 2f - 30f, (h - 46f) / 2f - 30f, 60f, faint)
-        else if (look.bitmap == null && !wish && card.leaves == null) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
+        else if (look.bitmap == null && !wish && card.leaves == null && card.kind != CardKind.COLLECTION) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
         if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", w - 64f, h - STRIP - 50f, 42f, faint)
         else if (card.kind == CardKind.COLLECTION && !look.named) look.big.asReversed().forEachIndexed { n, s -> c.drawText(s, 20f, h - 22f - n * 38f, big) }
         if (card.kind == CardKind.MUSIC) {

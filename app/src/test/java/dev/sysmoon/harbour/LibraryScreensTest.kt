@@ -69,6 +69,11 @@ class LibraryScreensTest {
     }
     private val films = List(62) { work("movie", it) }
     private val shows = List(17) { work("series", it) }
+    /** Everybody there is, and which films they're in: Ada is in one that's named after her as well as others that aren't. */
+    /** How long Silo takes to say who goes by a name. */
+    @Volatile private var late = 0L
+    private val cast = listOf(Triple("7", "Ada Vale", films.filterIndexed { i, _ -> i % 9 == 4 }), Triple("8", "Adam Stone", films.drop(11).take(2)), Triple("9", "Norah North", films.drop(40).take(3)))
+    private var watched = films.take(20)
     private val boxes = mapOf("c1" to films.take(8), "c2" to films.drop(20).take(3), "u1" to films.drop(5).take(14))
 
     private fun paint(n: Int, w: Int, h: Int): ByteArray {
@@ -95,7 +100,8 @@ class LibraryScreensTest {
     private fun some(o: JSONObject): List<JSONObject> {
         val all = when (o.optString("source", "query")) {
             "library_collection", "user_collection" -> boxes.getValue(o.getString("collection_id"))
-            "favorites" -> films.drop(10).take(7); "watchlist" -> films.drop(30).take(3) + shows.take(1); "history" -> films.take(20)
+            "favorites" -> films.drop(10).take(7); "watchlist" -> films.drop(30).take(3) + shows.take(1); "history" -> watched
+            "person" -> { check(o.getString("type") == "video") { "not only what can be watched" }; cast.first { it.first == o.getString("person_id") }.third }
             "section" -> { check(o.getString("scope") == "home" && !o.has("groups") && !o.has("sort") && !o.has("type")) { "a row takes nothing but which it is" }; films }
             else -> if (o.getString("type") == "movie") films else shows
         }
@@ -129,14 +135,19 @@ class LibraryScreensTest {
             path == "/ratings" -> Answer(200, if ("cursor" in q) """{"items":[{"item_id":"movie:9","rating":3,"rated_at":"x"}],"page":{"has_more":false}}""" else """{"items":[{"item_id":"movie:4","rating":9,"rated_at":"x"},{"item_id":"gone","rating":2,"rated_at":"x"},{"item_id":"series:2","rating":10,"rated_at":"x"}],"page":{"has_more":true,"next_cursor":"n"}}""")
             path == "/catalog/items/batch" -> Answer(200, JSONObject().put("items", JSONArray(JSONObject(a.body).getJSONArray("ids").words().mapNotNull { id -> (films + shows).firstOrNull { it.getString("content_id") == id } })).put("missing_ids", JSONArray()).toString())
             path == "/capabilities/ratings" && able || path == "/capabilities/not-interested" && able -> Answer(200, """{"allowed":true,"state":"available","revision":"1"}""")
+            // It says nothing of who may, as it's the same for everybody.
+            path == "/catalog/search/capabilities" && able -> Answer(200, """{"state":"available","revision":"1","people_media_scope":true}""")
+            path == "/catalog/people" -> Answer(200, JSONObject().also { Thread.sleep(late) }.put("items", JSONArray(cast.filter { (_, name) -> q.getValue("q").lowercase().split(' ').all { w -> name.lowercase().split(' ').any { it.startsWith(w) } } }.map { (id, name) -> JSONObject().put("id", id).put("name", name).also { if (id != "8") it.put("photo_url", "/poster/${id}7.png?sig=${asked.size}") } })).toString())
+                .also { if (q.keys != setOf("q", "media_scope", "limit") || q["media_scope"] != "video") wrong += "people: ${a.query}" }
+            path == "/history/remove" && a.method == "POST" -> strict(a, setOf("targets"), emptySet()) { o -> o.getJSONArray("targets").each().forEach { t -> check(t.getString("scope") in setOf("item", "show")) { "no such scope" }; watched = watched.filter { it.getString("content_id") != t.getString("content_id") } }; JSONObject() }.let { if (it.code == 200) Answer(204, "") else it }
             path == "/shuffles/capabilities" && able -> Answer(200, """{"allowed":true,"state":"available","revision":"1","scope_kinds":["library","series","season","library_collection","user_collection"]}""")
             path == "/shuffles" -> Answer(201, """{"id":"mix-1","current":{"content_id":"movie:3","type":"movie","title":"A"},"next":{"content_id":"movie:4","type":"movie","title":"B"}}""")
             path.startsWith("/favorites/") -> Answer(204, "")
             path == "/collections" -> Answer(200, """{"groups":[],"items":[{"id":"u1","name":"Rainy days","item_count":14,"poster_url":"/poster/5.png"}]}""")
             path == "/library/1/collections" -> Answer(200, JSONObject().put("library_id", "1").put("collections", JSONArray(listOf(group("c1", "Heists").put("backdrop_url", "/wide/2.png"), group("c2", "Short ones")))).put("groups", JSONArray(listOf(JSONObject().put("id", "g").put("name", "Seasonal").put("kind", "admin").put("collections", JSONArray(listOf(group("c1", "Heists")))))))
                 .put("ungrouped", JSONObject().put("collections", JSONArray(listOf(group("c2", "Short ones"))))).toString())
-            path == "/catalog/filters" -> Answer(200, JSONObject().put("genres", JSONArray(genres.shuffled())).put("content_ratings", JSONArray(listOf("18", "U", "PG", "15", "12"))).toString()).also { if (q.keys.any { it !in setOf("source", "type", "collection_id", "library_id", "skip_technical") }) wrong += "filters: ${a.query}" }
-            path == "/catalog/query" -> strict(a, setOf("source", "type", "scope", "section_id", "library_id", "collection_id", "match", "groups", "sort", "order", "limit", "seek", "skip_total"), setOf("poster_width", "backdrop_width", "logo_width")) { o ->
+            path == "/catalog/filters" -> Answer(200, JSONObject().put("genres", JSONArray(genres.shuffled())).put("content_ratings", JSONArray(listOf("18", "U", "PG", "15", "12"))).toString()).also { if (q.keys.any { it !in setOf("source", "type", "collection_id", "library_id", "person_id", "skip_technical") }) wrong += "filters: ${a.query}" }
+            path == "/catalog/query" -> strict(a, setOf("source", "type", "scope", "section_id", "library_id", "collection_id", "person_id", "match", "groups", "sort", "order", "limit", "seek", "skip_total"), setOf("poster_width", "backdrop_width", "logo_width")) { o ->
                 val all = some(o)
                 JSONObject().put("items", JSONArray(all.drop(o.optInt("seek")).take(o.getInt("limit")))).put("total", if (o.optBoolean("skip_total")) 0 else all.size).put("total_exact", !o.optBoolean("skip_total"))
             }
@@ -144,6 +155,8 @@ class LibraryScreensTest {
                 val all = some(JSONObject(o.toString()).put("sort", "title")).map { it.getString("sort").take(1) }
                 JSONObject().put("total", all.size).put("letters", JSONArray(all.distinct().map { l -> JSONObject().put("letter", l).put("count", all.count { it == l }).put("position", all.indexOf(l)) }))
             }
+            // Whatever is called that, and then whatever they're in.
+            path == "/catalog" && "q" in q -> q.getValue("q").lowercase().let { t -> Answer(200, JSONObject().put("items", JSONArray((films.filter { t in it.getString("title").lowercase() }.take(4) + cast.filter { it.second.lowercase().startsWith(t) }.flatMap { it.third }).distinct())).toString()) }
             path == "/catalog" -> Answer(200, JSONObject().put("items", JSONArray(boxes.getValue(q.getValue("collection_id")))).toString())
             path.startsWith("/catalog/items/") -> Answer(200, films.first { it.getString("content_id") == URLDecoder.decode(path.substringAfterLast('/'), "UTF-8") }.toString())
             else -> Answer(404)
@@ -300,6 +313,74 @@ class LibraryScreensTest {
             go(back); at(Part.CARD, 8)
             press(down) { aisle.racks.group(aisle.spot.at) == 2 }; press(left) { aisle.racks.column(aisle.spot.at) == 0 }; assertTrue(page.picked!!.meta, page.picked!!.meta.startsWith("4\u00bd stars")); shot("lib-rated")
             press(down) { aisle.racks.group(aisle.spot.at) == 3 }; press(right) { page.picked?.title == "See all" }; go(ok); until("all they've watched") { aisle.total == 20 }; shot("lib-watched")
+        }
+    }
+
+    private val search get() = seek(home.window.decorView, Browse::class.java)!!
+    private fun type(text: String) = text.forEach { c -> key(if (c == ' ') KeyEvent.KEYCODE_SPACE else KeyEvent.KEYCODE_A + (c - 'a')) }
+    /** What it found, by the names of the groups. */
+    private val found get() = (Browse::class.java.getDeclaredField("groups").apply { isAccessible = true }.get(search) as List<*>).map { (it as Pair<*, *>).let { (name, l) -> name as String to (l as List<*>).map { c -> (c as dev.sysmoon.harbour.core.Card).title } } }.filter { it.second.isNotEmpty() }
+
+    @Test fun `looking for somebody, and back to the search from what they're in`() {
+        // It says so after the films, and they still come first for whoever is on the letters.
+        newer(); late = 500; start {
+            key(KeyEvent.KEYCODE_SEARCH); assertEquals("Films and shows on Silo, who\u2019s in them, your channels and your apps", search.start)
+            type("ad"); looper.idleFor(Duration.ofMillis(400)); type("a"); until("the films") { found.size == 1 }; until("both of them") { found.firstOrNull()?.second?.size == 2 && found.size == 2 }
+            assertTrue("not for two letters", asked.none { it.path.endsWith("/catalog/people") && "q=ad&" in it.query })
+            assertEquals("they come before the films they're in", listOf("People" to listOf("Ada Vale", "Adam Stone"), "Also in your library" to cast.take(2).flatMap { it.third }.distinct().map { it.getString("title") }), found)
+            press(right) { search.picked?.title == "Ada Vale" }; shot("search-people")
+            go(ok); assertFalse(search.open); assertTrue(page.open); until("what she's in") { aisle.total == cast[0].third.size }; assertEquals("Ada Vale", aisle.source.title); assertEquals(Order.NEWEST, aisle.sift.order)
+            assertEquals("the newest first", cast[0].third.maxOf { it.getInt("year") }.toString(), page.picked!!.meta.take(4)); assertTrue(Sieve.GENRE in aisle.chips); shot("search-person")
+            // Something about one of them changes, and it's no different in what was found.
+            val film = page.picked!!; go(ok); until("its page") { seek(home.window.decorView, DetailsPage::class.java)!!.open }; go(back); assertTrue(page.open)
+            search.swap(film.copy(silo = film.silo!!.copy(listed = true))); assertTrue(search.cards.first { it.id == film.id }.silo!!.listed)
+            go(back); assertFalse(page.open); assertTrue(search.open); assertEquals("ada", search.text); assertEquals("just where they were", "Ada Vale", search.picked!!.title); looper.idleFor(Duration.ofSeconds(1)); shot("search-people-back")
+            go(right); key(ok, holdMs = 700); looper.idleFor(Duration.ofMillis(300)); assertEquals("held is the same, as there's nothing else to do", "Adam Stone", aisle.source.title)
+            until("his") { aisle.total == 2 }; go(back); assertTrue(search.open); go(back, back); assertFalse(search.open); looper.idleFor(Duration.ofSeconds(1)); assertFalse("and nothing behind it", page.open)
+            // From the home screen, Back is home again and not to a search that's over.
+            go(ok); assertTrue(page.open || seek(home.window.decorView, DetailsPage::class.java)!!.open)
+        }
+    }
+
+    @Test fun `what's really called that comes before anybody of the name`() {
+        newer(); start {
+            key(KeyEvent.KEYCODE_SEARCH); type("north"); until("all of it") { found.size == 2 }
+            val north = films.map { it.getString("title") }.filter { it.startsWith("North") }.take(4); assertTrue(north.isNotEmpty())
+            assertEquals(listOf("" to north, "People" to listOf("Norah North")), found); assertEquals("nobody else was", 1, asked.count { it.path.endsWith("/catalog/people") }); shot("search-called")
+            go(KeyEvent.KEYCODE_DEL); type("x"); until("nothing") { found.isEmpty() }
+        }
+    }
+
+    @Test fun `nobody is looked for on an older Silo`() = start {
+        key(KeyEvent.KEYCODE_SEARCH); assertFalse("who" in search.start); type("ada"); until("films") { found.isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1))
+        assertEquals(listOf(""), found.map { it.first }); assertTrue(asked.none { it.path.endsWith("/catalog/people") })
+    }
+
+    @Test fun `nor is anybody by a child`() {
+        newer(); Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.LIBRARY].size == 2 && Hub.silo.can("people") }
+        start {
+            key(KeyEvent.KEYCODE_SEARCH); assertTrue(search.open); assertFalse("who" in search.start); type("ada"); until("films") { found.isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1))
+            assertEquals(listOf(""), found.map { it.first }); assertTrue(asked.none { it.path.endsWith("/catalog/people") })
+        }
+        Hub.silo.choose("ana")
+    }
+
+    @Test fun `taking something out of what they've watched`() {
+        newer(); start {
+            val chooser = seek(home.window.decorView, dev.sysmoon.harbour.ui.Chooser::class.java)!!
+            fun offered() = (dev.sysmoon.harbour.ui.Chooser::class.java.getDeclaredField("choices").apply { isAccessible = true }.get(chooser) as List<*>).map { (it as dev.sysmoon.harbour.ui.Choice).id }
+            fun hold() { key(ok, holdMs = 700); looper.idleFor(Duration.ofMillis(300)); assertEquals("title", chooser.kind) }
+            fun gone() = asked.filter { it.path == "/api/v2/history/remove" }.map { JSONObject(it.body).getJSONArray("targets").each().single().getString("content_id") }
+            go(left, ok, up, up, right, right, right); until("their lists") { aisle.source.wing == Wing.LISTS && aisle.total > 0 }; go(down)
+            assertFalse(page.picked!!.silo!!.seen); hold(); assertFalse("nothing to forget", "forget" in offered()); go(back)
+            press(down) { page.among == dev.sysmoon.harbour.core.Lists.WATCHED }; press(left) { aisle.racks.column(aisle.spot.at) == 0 }
+            assertEquals("movie:0", page.picked!!.silo!!.id); assertFalse("since marked as not watched, and still on it", page.picked!!.silo!!.seen)
+            hold(); press(down) { chooser.picked!!.id == "forget" }; shot("lib-hold-watched"); go(ok); assertEquals("forget", chooser.kind); assertEquals("no", chooser.picked!!.id); shot("lib-forget")
+            go(ok); assertFalse(chooser.open); assertEquals(emptyList<String>(), gone())
+            hold(); press(down) { chooser.picked!!.id == "forget" }; go(ok, up, ok); until("told Silo") { gone() == listOf("movie:0") }; until("it's off the list") { page.picked?.silo?.id == "movie:1" }; assertEquals(dev.sysmoon.harbour.core.Lists.WATCHED, page.among)
+            // And from the whole of it, where it stays as far down as it was.
+            press(right) { page.picked?.title == "See all" }; go(ok); until("all they've watched") { aisle.total == 19 }; go(down, right, right); assertEquals("movie:11", page.picked!!.silo!!.id)
+            hold(); press(down) { chooser.picked!!.id == "forget" }; go(ok, up, ok); until("one fewer") { aisle.total == 18 && page.picked != null }; at(Part.CARD, 10); assertEquals("movie:12", page.picked!!.silo!!.id); assertEquals(listOf("movie:0", "movie:11"), gone()); shot("lib-forgotten")
         }
     }
 

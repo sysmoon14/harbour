@@ -80,14 +80,16 @@ import dev.sysmoon.harbour.core.Roster
 import dev.sysmoon.harbour.core.Series
 import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Skip
-import dev.sysmoon.harbour.core.Skips
 import dev.sysmoon.harbour.core.Sound
+import dev.sysmoon.harbour.core.Tastes
+import dev.sysmoon.harbour.core.Veil
 import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.core.Wish
 import dev.sysmoon.harbour.core.Words
 import dev.sysmoon.harbour.game.TvMode
 import dev.sysmoon.harbour.link.Art
 import dev.sysmoon.harbour.link.HttpFailure
+import dev.sysmoon.harbour.link.liked
 import dev.sysmoon.harbour.link.Net
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.ui.Choice
@@ -196,7 +198,9 @@ class PlayerActivity : Activity() {
     /** This is what the TV was turned on for, so there's nothing behind it that anyone was watching. */
     private var alone = false
     // Something to skip: which, since where in the film, and what has been skipped by itself or waved away.
-    private var skips = Skips()
+    /** How whoever is watching likes things, and who that was. */
+    private var tastes = Tastes()
+    private var theirs = ""
     private var inside: Mark? = null
     private var since = 0.0
     private val passed = HashSet<Mark>()
@@ -234,6 +238,7 @@ class PlayerActivity : Activity() {
         lookout = Lookout(File(cacheDir, "faces"), video, frames, bill::here)
         controls.round = frames::round
         controls.each = { frames.every }
+        controls.taps = { tastes.back to tastes.on }
         controls.ahead = { teaser?.let(frames::of) }
         panel = Panel(this)
         toast = Toast(this)
@@ -486,11 +491,12 @@ class PlayerActivity : Activity() {
         // Only these need asking for: everything else can be shown over the film as it is. If they're in the picture and nobody wants them, it's asked for without.
         val inside = chosen?.takeIf { it.burnt }?.id.orEmpty()
         if (n.plan.burnt != inside && n.plan.burnt != chosen?.id) other("track_change", n.plan.start + n.plan.offset, anyway = inside.isEmpty()) else show(n.plan, back = pressed > 0)
+        if (theirs != n.person) { theirs = n.person; tastes = Tastes() }
         if (n.film.series.isNotEmpty() || mix != null) after(n)
-        // Few films have anything to skip, and then there's nothing to ask.
-        if (n.film.marks.any { it.kind != Mark.Kind.PREVIEW }) asks.execute {
-            val s = runCatching { Skips.of(counter.ask(Skips.ASK, "GET", null, n.person, n.proof)) }.onFailure { Log.w("Harbour", "What to skip: ${it.message}") }.getOrNull() ?: return@execute
-            main.post { if (now === n) skips = s }
+        // They may have changed their mind on their phone since the last one.
+        asks.execute {
+            val t = runCatching { Tastes.of(liked { counter.ask(it, "GET", null, n.person, n.proof) }) }.onFailure { Log.w("Harbour", "How they like things: ${it.message}") }.getOrNull() ?: return@execute
+            main.post { if (now === n) { tastes = t; tease() } }
         }
         main.removeCallbacks(report)
         main.postDelayed(report, EVERY)
@@ -509,9 +515,12 @@ class PlayerActivity : Activity() {
         val m = mix
         asks.execute {
             val e = runCatching { following(n, m) }.onFailure { Log.w("Harbour", "What comes next: ${it.message}") }.getOrNull()
-            main.post { if (now === n && mix === m) { next = e; teaser = e?.picture?.takeIf { it.isNotEmpty() }?.let { Part("", 0.0, 0.0, it) } } }
+            main.post { if (now === n && mix === m) { next = e; tease() } }
         }
     }
+
+    /** The picture of what comes next, out of focus if that's how they'd like it. Either can be known first. */
+    private fun tease() { teaser = next?.let { e -> e.picture.takeIf { it.isNotEmpty() }?.let { Part("", 0.0, 0.0, if (e.unseen && tastes.veils) Veil.over(it) else it) } } }
 
     private fun following(n: Now, m: Shuffled?): Following.Episode? {
         val f = n.film
@@ -789,21 +798,22 @@ class PlayerActivity : Activity() {
     }
 
     private fun offer(n: Now, at: Double) {
-        val e = next
-        val from = Skip.offer(n.film.credits, n.plan.length)
+        // A shuffle was asked for here, so it goes on whatever they like the rest of the time.
+        val e = next?.takeIf { mix != null || tastes.offers }
+        val from = tastes.offer(n.film.credits, n.plan.length, goesOn)
         if (e == null || declined || n.plan.length <= 0 || at < from || controls.target != null || low) { controls.next = null; return }
         controls.next = e
         controls.nextIn = if (goesOn) ceil(n.plan.length - at).toInt().coerceAtLeast(1) else -1
     }
-    private val goesOn get() = untouched < ENOUGH && bedtime != LAST
+    private val goesOn get() = (mix != null || tastes.offers && tastes.goesOn) && untouched < ENOUGH && bedtime != LAST
 
     /** Offers to skip the intro as it begins, for a few seconds, and again if they skip about inside it. Or just does, if that's what they've told Silo they like. */
     private fun leaps(n: Now, at: Double) {
         val m = if (!seen || controls.waiting || controls.target != null || low || panel.open || controls.next != null) null else n.film.skippable(at, n.plan.length)
-        if (m == null || m in waved || !skips.offers(m.kind)) { inside = null; controls.leap = ""; return }
+        if (m == null || m in waved || !tastes.skips.offers(m.kind)) { inside = null; controls.leap = ""; return }
         if (m !== inside) { inside = m; since = at }
         val what = when (m.kind) { Mark.Kind.RECAP -> "recap"; Mark.Kind.CREDITS -> "credits"; else -> "intro" }
-        if (skips.byItself(m.kind) && passed.add(m)) { go(m.end, CLOSE); toast.say("Skipped the $what"); return }
+        if (tastes.skips.byItself(m.kind) && passed.add(m)) { go(m.end, CLOSE); toast.say("Skipped the $what"); return }
         controls.leapEnds = since + 10
         controls.leap = if (at < since + 10) "Skip $what" else ""
     }
@@ -1150,7 +1160,7 @@ class PlayerActivity : Activity() {
         val n = now ?: return
         strip.close()
         bill.close()
-        controls.target = Skip.to(controls.target ?: place(), forward, repeats, n.plan.length)
+        controls.target = Skip.to(controls.target ?: place(), forward, repeats, n.plan.length, if (forward) tastes.on else tastes.back)
         wake()
         main.removeCallbacks(land)
         main.postDelayed(land, 550)

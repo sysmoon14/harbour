@@ -3,6 +3,8 @@ package dev.sysmoon.harbour.core
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CastTest {
@@ -27,6 +29,18 @@ class CastTest {
         assertEquals("one that was forgotten", 0, looked("movie", "Animation,Family", "Cat (voice)", "Mouse (voice)", "Geese"))
         assertEquals("people and a cartoon together", 3, looked("movie", "Comedy,Animation", "The Lawyer", "The Judge", "Bird (voice)", "The Clerk"))
         assertEquals(2, looked("series", "Comedy", "The Lawyer", "The Judge")); assertEquals(2, looked("movie", "", "The Lawyer", "The Judge"))
+    }
+
+    @Test fun `people a search found, each opening onto what they're in`() {
+        val all = Cast.found(JSONObject("""{"items":[
+            {"id":"7","name":" Ada Vale ","photo_url":"/api/v2/art/ada?sig=1"},{"id":"a&b","name":"Bo Marsh","photo_url":null},
+            {"id":"7","name":"Ada Vale"},{"id":"","name":"Nobody"},{"id":"9","name":" "}]}"""), base)
+        assertEquals(listOf("Ada Vale" to "$base/api/v2/art/ada?sig=1", "Bo Marsh" to ""), all.map { it.title to it.art }); assertEquals("said on a plain card too", "Bo Marsh", all[1].big)
+        assertEquals(emptyList<Card>(), Cast.found(JSONObject("{}"), base))
+        val source = Source.inside(all[1])
+        assertEquals("newest first, as they're in no order of their own", Order.NEWEST, source.first.order); assertFalse(Order.OWN in source.orders); assertTrue(source.sifts)
+        assertTrue(JSONObject("""{"source":"person","person_id":"a&b","type":"video","sort":"release_date","order":"desc","limit":48}""").similar(source.ask(source.first, 0, 48, total = true)))
+        assertEquals("nothing Silo could shuffle", "", source.mix)
     }
 
     @Test fun `what they've seen comes first, and what's on now not at all`() {

@@ -86,6 +86,19 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         covers.clear()
         spot.snap(0, 0); scroll.snap(0f); heat.snap(0f)
         ear = null
+        aside = false
+        open = true
+        visibility = VISIBLE
+        shade.to(1f)
+        invalidate()
+    }
+
+    /** Still as it was, behind something it led to. */
+    private var aside = false
+    fun aside() { close(); aside = true }
+    /** Back from there. */
+    fun again() {
+        aside = false
         open = true
         visibility = VISIBLE
         shade.to(1f)
@@ -94,6 +107,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
 
     fun close() {
         open = false
+        aside = false
         if (covered) { covered = false; covering(false) }
         shade.to(0f)
         invalidate()
@@ -109,7 +123,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     /** [keep] when these are the same results with something changed about them: the highlight stays on the one it was on. Others go [under] them, by name, and music can go [over] them. */
     fun show(next: List<Card>, about: String, keep: Boolean = false, under: List<Pair<String, List<Card>>> = emptyList(), over: List<Card> = emptyList()) {
         val name = if (next.all { it.kind == CardKind.TITLE || it.kind == CardKind.COLLECTION }) "Films and shows" else "Everything else"
-        show((if (over.isEmpty()) listOf("" to next) else listOf("Music" to over, name to next)) + under.filter { it.second.isNotEmpty() }, about, keep)
+        show((if (over.isEmpty()) listOf("" to next) else listOf("Music" to over, name to next).filter { it.second.isNotEmpty() }) + under.filter { it.second.isNotEmpty() }, about, keep)
     }
 
     private fun show(next: List<Pair<String, List<Card>>>, about: String, keep: Boolean) {
@@ -119,20 +133,21 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         looks = art.looks(all, cards, looks)
         cards = all
         note = about
-        val to = if (!keep) 0 else if (all.getOrNull(finder.at)?.id == was) finder.at else all.indexOfFirst { it.id == was }.takeIf { it >= 0 } ?: finder.at
+        // Nobody has gone to them yet while the highlight is on the letters, so what turns up in front of the first is where they'd start.
+        val to = if (!keep || finder.typing && finder.at == 0) 0 else if (all.getOrNull(finder.at)?.id == was) finder.at else all.indexOfFirst { it.id == was }.takeIf { it >= 0 } ?: finder.at
         finder.results(*IntArray(groups.size) { groups[it].second.size }, to = to, across = IntArray(groups.size) { if (round(it)) TUNES else finder.columns })
         aim(jump = !keep)
     }
 
     /** The same title with something changed about it. */
     fun swap(card: Card) {
-        if (!open || groups.isEmpty()) return
+        if (!open && !aside || groups.isEmpty()) return
         show(groups.map { (name, list) -> name to list.map { if (it.id == card.id) card else it } }, note, keep = true)
     }
 
     /** The same titles, with something else to say about some of them. */
     fun mark(how: (List<Card>) -> List<Card>) {
-        if (!open || groups.isEmpty()) return
+        if (!open && !aside || groups.isEmpty()) return
         val next = groups.map { (name, list) -> name to how(list) }
         if (next != groups) show(next, note, keep = true)
     }
@@ -149,10 +164,10 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         invalidate()
     }
 
-    /** Whether a group needs room above it for its name. With nothing above it, there is room already. */
     /** Music, which has rows of its own shape. */
     private fun round(group: Int) = groups[group].second.firstOrNull()?.kind == CardKind.MUSIC
     private fun high(line: Int) = if (groups.indices.any { round(it) && line >= finder.line(it) && line < finder.line(it) + (groups[it].second.size + TUNES - 1) / TUNES }) TALL_ROW else ROW
+    /** Whether a group needs room above it for its name. With nothing above it, there is room already. */
     private fun headed(group: Int) = groups[group].first.isNotEmpty() && finder.line(group) > 0
     private fun top(i: Int): Float {
         var y = TOP + HEAD * (0..finder.group(i)).count(::headed)
@@ -282,8 +297,8 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         private const val TALL = 84f
         private const val START = "Films and shows on Silo"
         /** What a search looks through, for whoever is watching. */
-        fun start(live: Boolean, games: Boolean, apps: Boolean, music: Boolean = false): String {
-            val also = listOfNotNull("music".takeIf { music }, "your channels".takeIf { live }, "your games".takeIf { games }, "your apps".takeIf { apps })
+        fun start(live: Boolean, games: Boolean, apps: Boolean, people: Boolean = false, music: Boolean = false): String {
+            val also = listOfNotNull("who\u2019s in them".takeIf { people }, "music".takeIf { music }, "your channels".takeIf { live }, "your games".takeIf { games }, "your apps".takeIf { apps })
             return START + if (also.isEmpty()) "" else also.dropLast(1).joinToString("") { ", $it" } + " and " + also.last()
         }
     }
