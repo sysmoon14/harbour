@@ -102,8 +102,8 @@ class Banner(context: Context, private val pictures: Pictures, private val clock
         shade.draw(c)
         // The channel's own mark, or its name where that would be.
         box.set(96f, 782f, 332f, 916f)
-        plate.color = it.card.colour
-        c.drawRoundRect(box, 16f, 16f, plate)
+        plate.color = Kit.skin.plate(it.card.colour)
+        c.slab(box, 16f, 16f, plate)
         val logo = pictures.card(it.card)
         if (logo != null) {
             val b = logo.bitmap
@@ -129,8 +129,8 @@ class Banner(context: Context, private val pictures: Pictures, private val clock
         }
         val far = it.through
         if (far >= 0f) {
-            c.drawRoundRect(96f, 946f, 1824f, 954f, 4f, 4f, track)
-            c.drawRoundRect(96f, 946f, 96f + 1728f * far, 954f, 4f, 4f, done)
+            c.slab(96f, 946f, 1824f, 954f, 4f, 4f, track)
+            c.slab(96f, 946f, 96f + 1728f * far, 954f, 4f, 4f, done)
             if (it.mark.isNotEmpty()) c.drawCircle(96f + 1728f * far, 950f, 11f, knob)
             c.drawText(clock(it.start), 96f, 1000f, strong)
             strong.textAlign = Paint.Align.RIGHT

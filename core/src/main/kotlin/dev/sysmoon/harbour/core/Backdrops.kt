@@ -5,6 +5,8 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.Random
+import kotlin.math.PI
+import kotlin.math.cos
 
 /** OWN photos are the household's, and only ever appear on the resting screen. */
 enum class SceneKind(val ending: String) { PHOTO(".img"), AERIAL(".mp4"), OWN(".own") }
@@ -129,6 +131,27 @@ class Rotation(private val random: Random, private val file: File? = null, priva
     }
 }
 
+/**
+ * Pictures of one person, taking turns. What's on keeps the one it has until it's [turn]ed, and whatever is on next has the one after,
+ * so that two songs in a row by the same person don't look alike. Any that are lost are passed over.
+ */
+class Gallery(private val all: List<String>) {
+    private var up: String? = null
+    private var whose = ""
+
+    /** The one for [what]. Null when there are none left. */
+    fun at(what: String, lost: (String) -> Boolean = { false }): String? {
+        if (what != whose || up?.let(lost) != false) { up = next(lost); whose = what }
+        return up
+    }
+    /** The one after that, which is the same one when there's no other. */
+    fun next(lost: (String) -> Boolean = { false }): String? = all.indexOf(up).let { i -> (1..all.size).map { all[(i + it).mod(all.size)] }.firstOrNull { !lost(it) } }
+    /** On to the next. False when there's no other. */
+    fun turn(lost: (String) -> Boolean = { false }): Boolean = next(lost).let { n -> if (n == null || n == up) false else { up = n; true } }
+    /** Always the same one for [what], however often it's asked. */
+    fun of(what: String, lost: (String) -> Boolean = { false }): String? = all.filterNot(lost).let { l -> if (l.isEmpty()) null else l[what.hashCode().mod(l.size)] }
+}
+
 /** What has been shown, so that someone flipping through the photos can go back to one. */
 class Trail<T>(private val most: Int = 60) {
     private val shown = ArrayList<T>()
@@ -185,13 +208,14 @@ object Shelf {
  * A slow move across a photo, too slow to see happen: it grows or shrinks by [by] over [ms], towards or away from a point
  * [x], [y] in it, each from 0 to 1. As the point stays where it is, the photo always reaches every edge of the screen.
  */
-class Drift(private val began: Long, private val ms: Long, private val by: Float, val x: Float, val y: Float, private val inward: Boolean) {
-    fun moving(now: Long) = now - began < ms
+class Drift(private val began: Long, private val ms: Long, private val by: Float, val x: Float, val y: Float, private val inward: Boolean, private val sway: Boolean = false) {
+    fun moving(now: Long) = sway || now - began < ms
     /** How big it is at [now], where 1 just fills the screen. */
-    fun size(now: Long): Float = ((now - began) / ms.toFloat()).coerceIn(0f, 1f).let { 1f + by * if (inward) it else 1f - it }
+    fun size(now: Long): Float = if (sway) 1f + by * (.5f - .5f * cos(PI * ((now - began).coerceAtLeast(0) % (2 * ms)) / ms).toFloat())
+        else ((now - began) / ms.toFloat()).coerceIn(0f, 1f).let { 1f + by * if (inward) it else 1f - it }
 
     /** The same, having stood still for [ms]. */
-    fun held(ms: Long) = Drift(began + ms, this.ms, by, x, y, inward)
+    fun held(ms: Long) = Drift(began + ms, this.ms, by, x, y, inward, sway)
 
     /** Another, going the other way from this one and somewhere else. Heads are near the top, so it never makes for the bottom. */
     fun next(now: Long, ms: Long, by: Float, random: Random) = of(now, ms, by, random, !inward, x)
@@ -201,5 +225,8 @@ class Drift(private val began: Long, private val ms: Long, private val by: Float
             val x = listOf(.2f, .5f, .8f).filter { it != not }.let { it[random.nextInt(it.size)] }
             return Drift(now, ms, by, x, .25f + .25f * random.nextFloat(), inward)
         }
+
+        /** In for [ms] and out again for as long, over and over, for a picture that may be up for any length of time. */
+        fun sway(now: Long, ms: Long, by: Float, random: Random, not: Float = -1f) = of(now, ms, by, random, not = not).let { Drift(now, ms, by, it.x, it.y, true, sway = true) }
     }
 }

@@ -101,6 +101,7 @@ import dev.sysmoon.harbour.ui.Rail
 import dev.sysmoon.harbour.ui.RecordPage
 import dev.sysmoon.harbour.ui.Rest
 import dev.sysmoon.harbour.ui.Scrim
+import dev.sysmoon.harbour.ui.Skin
 import dev.sysmoon.harbour.ui.Speakers
 import dev.sysmoon.harbour.ui.Tabs
 import dev.sysmoon.harbour.ui.Toast
@@ -109,6 +110,13 @@ import dev.sysmoon.harbour.ui.Typed
 import dev.sysmoon.harbour.ui.Veil
 import dev.sysmoon.harbour.ui.WishPage
 import dev.sysmoon.harbour.ui.direction
+import dev.sysmoon.harbour.ui.Plan
+import dev.sysmoon.harbour.ui.TodayBoard
+import dev.sysmoon.harbour.ui.GalleryBoard
+import dev.sysmoon.harbour.ui.FocusBoard
+import dev.sysmoon.harbour.ui.Desk
+import dev.sysmoon.harbour.ui.Board
+import dev.sysmoon.harbour.core.Way
 import java.io.File
 import java.text.SimpleDateFormat
 import java.time.ZoneId
@@ -177,7 +185,7 @@ class HomeActivity : Activity() {
     private val onData: () -> Unit = { takeData() }
     private val lateData = Runnable { takeData() }
     /** Somebody may be sitting back to watch what's in the corner, of the guide as well as of the menus, so that has the screen rather than anything else. */
-    private val doze = Runnable { if (viewer.small) { closeAll(); viewer.shut(); viewer.grow() } else setResting(true) }
+    private val doze = Runnable { if (viewer.small) { closeAll(); viewer.shut(); viewer.grow() } else if (song.open && song.now?.on == true) linger() else setResting(true) }
     private val drift = Runnable { setAside(true) }
     private val tick = object : Runnable {
         override fun run() {
@@ -210,6 +218,8 @@ class HomeActivity : Activity() {
         tune = MusicCard(this)
         song = NowPage(this)
         song.covering = { cover(singing = it) }
+        // It was left alone with the music on, and now it isn't on.
+        song.bared = { gaze(); if (song.alone && !song.bare) sleepLater() }
         record = RecordPage(this, object : RecordPage.Home {
             override fun play(w: MusicLink.Wish) = put(w)
             override fun choose(t: Tune) = whose(t)
@@ -251,7 +261,7 @@ class HomeActivity : Activity() {
         val root = FrameLayout(this)
         curtain = Curtain(this)
         corner = Corner(this)
-        val on = Viewer.Views(Banner(this, Hub.art) { time.format(Date(it)) }, Others(this, Hub.art), Panel(this), Lines(this), Typed(this), GuidePage(this, Hub.live.guide), FootballPage(this, Hub.live.matches, Hub.art), corner)
+        val on = Viewer.Views(Banner(this, Hub.art) { time.format(Date(it)) }, Others(this, Hub.art), Panel(this), Lines(this), Typed(this), GuidePage(this, Hub.live.guide, Hub.art), FootballPage(this, Hub.live.matches, Hub.art), corner)
         listOf(backdrop, on.lines, on.banner, on.others, on.panel, menu, corner, on.football, on.guide, on.typed, stacks, browse, details.page, details.bill, page, record, song, chooser, speakers, question, curtain, rest, murmur, toast).forEach(root::addView)
         val k = resources.displayMetrics.widthPixels / 1920f
         root.addView(doorstep, FrameLayout.LayoutParams((Doorstep.W * k).toInt(), (Doorstep.H * k).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
@@ -265,7 +275,9 @@ class HomeActivity : Activity() {
         root.requestFocus()
         root.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         backdrop.onShade = scrim::to
+        backdrop.onFilled = { on -> rest.pictured = on }
         director = Director(backdrop, Hub.backdrops, Hub.gate, rest::show)
+        director.missed = { if (song.open || record.open) scene() }
         viewer = Viewer(screen, director, backdrop, on)
         viewer.covering = { cover(guiding = it) }
         director.clear = { !browse.open && !stacks.open && !details.open && !page.open && !chooser.open && !moving && !Hub.askWho && !curtain.up && !viewer.football && !musing }
@@ -295,6 +307,7 @@ class HomeActivity : Activity() {
         takeData(now = true)
         returning = false
         tick.run()
+        gaze()
         // After the first frame: the screen comes first, the freshening second.
         window.decorView.post { Hub.refresh() }
     }
@@ -368,6 +381,7 @@ class HomeActivity : Activity() {
         Hub.main.removeCallbacks(drift)
         Hub.main.removeCallbacks(rehearse)
         Hub.main.removeCallbacks(lateData)
+        gaze(false)
         Hub.main.postDelayed(unseen, UNSEEN_MS)
         super.onStop()
     }
@@ -427,7 +441,7 @@ class HomeActivity : Activity() {
         if (Hub.silo.locked) return false
         if (Hub.LIVE in Hub.gone) { toast.say(NO_LIVE); return false }
         if (resting) setResting(false)
-        Hub.askWho = false
+        Hub.askWho = false; lingered = false
         if (moving) settle()
         if (match != null) { football(match.ifEmpty { null }); return true }
         if (listings) { guide(); return true }
@@ -442,7 +456,7 @@ class HomeActivity : Activity() {
             intent.removeExtra(LEAVING)
             if (resting) setResting(false)
             if (Hub.silo.locked) return false
-            Hub.askWho = false
+            Hub.askWho = false; lingered = false
             closeAll()
             goThrough()
             return true
@@ -452,7 +466,7 @@ class HomeActivity : Activity() {
         if (resting) setResting(false)
         // Whoever it is has a PIN, and hasn't entered it. That comes first.
         if (Hub.silo.locked) return false
-        Hub.askWho = false
+        Hub.askWho = false; lingered = false
         // Its page has the screen to itself, so whatever was on goes on in its corner.
         if (viewer.full || viewer.guide && viewer.on != null) viewer.shrink() else viewer.shut()
         closeAll()
@@ -477,7 +491,7 @@ class HomeActivity : Activity() {
     private var underRecord = false
     private fun cover(browsing: Boolean = underBrowse, choosing: Boolean = underChooser, paging: Boolean = underPage, guiding: Boolean = underGuide, telling: Boolean = underDetails, shelving: Boolean = underLibrary, singing: Boolean = underSong, reading: Boolean = underRecord) {
         // What was behind those has nothing to do with what's under them.
-        if (underSong && !singing || underRecord && !reading) Hub.main.post { if (!isDestroyed) draw() }
+        if (underSong && !singing || underRecord && !reading) Hub.main.post { if (!isDestroyed) { draw(); left() } }
         underBrowse = browsing
         underChooser = choosing
         underPage = paging
@@ -655,6 +669,7 @@ class HomeActivity : Activity() {
         browse.open -> browse.picked
         stacks.open -> stacks.picked
         nav.focus.zone == Zone.RAIL -> row()?.cards?.getOrNull(nav.card)
+        nav.focus.zone == Zone.NOW -> channels.getOrNull(nav.focus.index)
         else -> null
     }
     private fun row() = shown[nav.tab].getOrNull(nav.shelf)
@@ -688,17 +703,19 @@ class HomeActivity : Activity() {
                 else -> whosWatching()
             }
             Zone.TABS -> when {
-                shown[nav.tab].isNotEmpty() || nav.tab == Hub.APPS -> if (nav.move(Dir.DOWN)) draw()
+                shown[nav.tab].isNotEmpty() || nav.tab == Hub.APPS -> if (nav.move(when (nav.way) { Way.SIDE -> Dir.RIGHT; Way.BOARD -> Dir.UP; else -> Dir.DOWN })) draw()
                 !Hub.silo.ready -> setUp()
                 Hub.silo.locked -> whosWatching()
             }
             Zone.RAIL -> highlighted()?.let { if (long) more(it) else look(it) }
             Zone.ROOM -> dock.press(long)
+            Zone.NOW -> channels.getOrNull(f.index)?.let { if (long) more(it) else look(it) } ?: guide()
+            Zone.DEN -> if (nav.toRoom()) draw()
         }
     }
 
     /** Back to the cards from the controls. */
-    private fun lower() { if (nav.move(Dir.UP)) draw() }
+    private fun lower() { if (board == null) { if (nav.move(Dir.UP)) draw() } else { nav.leaveRoom(); draw() } }
 
     private fun setUp(page: String = "") { Hub.errand = true; startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.PAGE, page)) }
 
@@ -729,6 +746,7 @@ class HomeActivity : Activity() {
             Choice(LiveSettings.TOP, "Live TV", tuning.line),
             Choice(GameSettings.TOP, "Gaming PC", gaming.line),
             Choice(MusicSettings.TOP, "Music", hearing.line),
+            Choice("skin", "Skin", Skin.chosen.label, turns = true),
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
             if (Hub.silo.ready) Choice("rewind", "Rewind after a pause", Rewind.said(Hub.silo.player.rewind), turns = true) else null,
             if (Hub.silo.ready) Choice("lead", "Wait for the sound system", HeadStart.said(Hub.silo.player.lead), turns = true) else null,
@@ -765,6 +783,8 @@ class HomeActivity : Activity() {
     /** What was picked in settings. */
     private fun set(what: String, by: Int = 1) {
         if (what == "idle") return chooser.show("idle", "Backgrounds and screensaver", "[Left][Right] Change", Chooser.Shape.LIST, idling())
+        // Everything is there to be seen in it straight away, this list among it.
+        if (what == "skin") { Skin.chosen = Skin.ALL.let { it[Math.floorMod(it.indexOf(Skin.chosen) + by, it.size)] }; dress(); return chooser.update(settingsNow()) }
         if (what == LiveSettings.TOP) return tuning.open()
         if (what == MusicSettings.TOP) return hearing.open()
         if (what == GameSettings.TOP) { fromSettings = true; return gaming.open() }
@@ -791,6 +811,7 @@ class HomeActivity : Activity() {
     /** Asked whenever you come home from an app, or the TV wakes. */
     private fun askWho() {
         if (!Hub.askWho) return
+        lingered = false
         // The TV's own screensaver came up over Harbour's. One press ends both.
         if (resting) setResting(false)
         // A PIN is for keeping others out, so it doesn't outlast whoever entered it. Not even if Silo has signed this TV out.
@@ -1584,7 +1605,7 @@ class HomeActivity : Activity() {
     private fun phoned(card: Card, cue: Cue): Boolean {
         if (isFinishing || Hub.silo.locked) return false
         if (resting) setResting(false)
-        Hub.askWho = false
+        Hub.askWho = false; lingered = false
         allowed = null
         closeAll()
         if (moving) settle()
@@ -1619,7 +1640,7 @@ class HomeActivity : Activity() {
         val before = tune.up
         tune.show(if (viewer.small) null else s, if (viewer.small) null else Hub.music.waiting)
         toast.low = tune.up && !song.open
-        if (song.open) if (s == null) { speakers.close(); song.close() } else { song.take(s); scene() }
+        if (song.open) if (s != null) { song.take(s); scene() } else if (song.alone) setResting(true) else { speakers.close(); song.close() }
         speakers.again()
         record.again()
         rest.tune = s?.takeIf { it.on }
@@ -1630,11 +1651,30 @@ class HomeActivity : Activity() {
     /** Behind a song, or a record, is whoever it's by. The next one's is fetched while this one plays. */
     private fun scene() {
         val again = { if (song.open || record.open) scene() }
-        fun of(at: String) = if (at.isEmpty()) SONG else SONG.copy(id = "song $at", behind = at)
+        val lost = ::lost
         val s = song.now?.takeIf { song.open }
         // Whatever is up stays there until this one is known.
-        val at = (if (s != null) Hub.music.behind(s.song, again) else record.tune?.let { Hub.music.behind(it, again) }) ?: return
-        director.about(of(at), listOfNotNull(s?.let { Hub.music.coming(it).getOrNull(1) }?.let { Hub.music.behind(it, again) }?.takeIf { it.isNotEmpty() }?.let(::of)))
+        val at = (if (s != null) Hub.music.behind(s.song, lost, again) else record.tune?.let { Hub.music.behind(it, lost, again) }) ?: return
+        val soon = if (s == null) emptyList() else listOfNotNull(Hub.music.coming(s).getOrNull(1), s.song).mapNotNull { Hub.music.soon(it, lost, again) }
+        director.about(sung(at), soon.filter { it.isNotEmpty() && it != at }.distinct().map(::sung))
+        if (s != null && at != gazed) { gazed = at; gaze() }
+    }
+    private fun sung(at: String) = if (at.isEmpty()) SONG else SONG.copy(id = "song $at", behind = at)
+    private fun lost(at: String) = at.isNotEmpty() && director.lost(sung(at))
+
+    /** The last picture there was behind a song. */
+    private var gazed = ""
+    /** With a song's picture there to be looked at it moves a little, and before long there's another. */
+    private fun gaze(on: Boolean = song.bare) {
+        director.gazing = on
+        Hub.main.removeCallbacks(another)
+        if (on) Hub.main.postDelayed(another, ANOTHER_MS)
+    }
+    private val another = Runnable {
+        // The next song has one of its own, so there's none for the last few seconds.
+        song.nudge()
+        song.now?.takeIf { !chooser.open && (it.song.seconds == 0 || it.song.seconds - it.place() > ENDING) }?.let { if (Hub.music.turn(it.song, ::lost)) scene() }
+        gaze()
     }
 
     /** The song that's on, with the screen to itself. */
@@ -1690,7 +1730,7 @@ class HomeActivity : Activity() {
     /** Whose account to play from, and what each is doing. */
     private fun whose(t: Tune) {
         val all = Hub.music.picks(t)
-        chooser.show("whose", "Play from", t.title, Chooser.Shape.LIST, all.map { Choice(it.user, it.name, it.busy?.let { b -> "Playing ${b.where}" } ?: "Not in use") }, all.indexOfFirst { it.user == Hub.music.pick(t)?.user }.coerceAtLeast(0))
+        chooser.show("whose", "Play from", t.title, Chooser.Shape.LIST, all.map { Choice(it.user, it.name, it.doing) }, all.indexOfFirst { it.user == Hub.music.pick(t)?.user }.coerceAtLeast(0))
     }
 
     /** Holding OK on some. */
@@ -1812,7 +1852,7 @@ class HomeActivity : Activity() {
             redraw()
         }
         override fun redraw() { takeData(now = true); dozeLater() }
-        override fun lively(on: Boolean) { headline.silent = on }
+        override fun lively(on: Boolean) { headline.silent = on; board?.live = on }
         override fun awake(on: Boolean) { watching = on; stayOn() }
         override val tempo by lazy { Tempo(window) }
         override fun say(what: String) = toast.say(what)
@@ -1931,12 +1971,48 @@ class HomeActivity : Activity() {
     private fun dress() {
         val child = Hub.silo.profile?.child == true
         // The lettering is shared, and another copy of this screen may have changed it.
-        if (child == dressed && child == Kit.young) return
-        dressed = child
+        val same = child == dressed && child == Kit.young
         Kit.dress(child)
+        if (same && Kit.skin === wearing) return
+        val skin = Kit.skin !== wearing
+        dressed = child
+        wearing = Kit.skin
+        lay()
         for (layer in listOf(top, headline, tabs, rail, dock, browse, stacks, details.page, details.bill, page, chooser, curtain, rest, toast, corner, tune, song, record, speakers)) layer.dress()
+        if (skin) { for (layer in listOf(scrim, veil, question, murmur)) layer.dress(); doorstep.invalidate(); viewer.dress(); backdrop.dress() }
         director.young = child
     }
+
+    /** The home screen of a skin that lays it out for itself. The first one's is made of the layers there have always been. */
+    private var board: Board? = null
+    private var plan = Plan.HARBOUR
+    private val boards = HashMap<Plan, Board>()
+    /** Those beside everything else, where there's a place for them. */
+    private var channels = emptyList<Card>()
+
+    private fun lay() {
+        val next = Kit.skin.plan
+        if (next == plan) { board?.dress(); return }
+        plan = next
+        nav.fold(Hub.APPS, if (next == Plan.GALLERY) GalleryBoard.APPS else 0)
+        nav.way = when (next) { Plan.HARBOUR -> Way.STACK; Plan.FOCUS -> Way.BAR; Plan.GALLERY -> Way.SIDE; Plan.TODAY -> Way.BOARD }
+        board?.let { it.visibility = View.GONE; it.live = false }
+        board = if (next == Plan.HARBOUR) null else boards.getOrPut(next) {
+            when (next) { Plan.GALLERY -> GalleryBoard(this, Hub.art); Plan.TODAY -> TodayBoard(this, Hub.art); else -> FocusBoard(this, Hub.art) }.also { menu.addView(it, 0) }
+        }
+        board?.apply { dress(); visibility = View.VISIBLE; live = headline.silent }
+        board?.let { it.time = top.time; it.day = top.day }
+        // Gone altogether, so that they aren't even looked at.
+        for (v in listOf(scrim, veil, top, sleeve, cards, headline, tabs)) v.visibility = if (board == null) View.VISIBLE else View.GONE
+        if (!viewer.small && !viewer.full) backdrop.tuck(board?.stage, 0, board?.stageRound ?: 0f)
+        // Its pictures are another size.
+        Hub.silo.freshen()
+    }
+
+    /** What a [board] is told. */
+    private fun desk(rows: List<Row>, card: Card, fitted: Boolean) = Desk(Hub.TABS, Hub.gone, nav.tab, nav.focus, rows, nav.shelf, nav.card, nav.first, nav.hero, card,
+        Hub.silo.profile, Hub.house.weather, Hub.updates.ready != null, top.kept, Hub.house.room.takeIf { fitted }, Hub.chips, Hub.house.note, channels,
+        Hub.music.here().takeIf { !viewer.small }, Hub.music.waiting.takeIf { !viewer.small }, viewer.small, moving)
 
     /** What the settings say about backgrounds and being left alone. They can change from a phone while you watch. */
     private fun habits() {
@@ -1948,6 +2024,8 @@ class HomeActivity : Activity() {
     }
     private var timing = Habits.aside to Habits.away
     private var dressed = false
+    /** What these layers were last drawn in. */
+    private var wearing = Kit.skin
 
     private fun draw() {
         // Nobody can see it. It's all done as the menus come back.
@@ -1960,6 +2038,8 @@ class HomeActivity : Activity() {
         tune.show(if (viewer.small) null else Hub.music.here(), if (viewer.small) null else Hub.music.waiting)
         toast.low = tune.up && !song.open
         nav.setCorner(viewer.small || tune.up)
+        channels = if (plan == Plan.TODAY) Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL }.take(if (viewer.small) 1 else if (tune.up) 2 else 3) else emptyList()
+        nav.setNow(if (channels.isEmpty()) 0 else channels.size + 1)
         val room = if (viewer.small) Nook.HOME else null
         scrim.gap = room
         veil.gap = room
@@ -1983,16 +2063,22 @@ class HomeActivity : Activity() {
         tabs.show(nav.tab, f.zone == Zone.TABS, gone)
         Hub.leaving.on = nav.tab == Hub.LIBRARY && row?.id == Leaving.ROW
         val same = nav.tab == shownTab
-        rail.show(cards, row?.title.orEmpty(), nav.card, f.zone == Zone.RAIL, jump = !same || row?.id != shownRow || returning && nav.card != shownCard, from = if (same) (nav.shelf - shownShelf).sign else 0)
+        if (board == null) rail.show(cards, row?.title.orEmpty(), nav.card, f.zone == Zone.RAIL, jump = !same || row?.id != shownRow || returning && nav.card != shownCard, from = if (same) (nav.shelf - shownShelf).sign else 0)
         // A row with a name needs room for it, so everything above moves up a little.
         val lift = if (row?.title.isNullOrEmpty()) 0f else -52f * resources.displayMetrics.widthPixels / 1920f
         if (lift != raised) { raised = lift; for (v in arrayOf(headline, tabs)) v.animate().translationY(lift).setStartDelay(0).setDuration(170).setInterpolator(EASE) }
         val card = cards.getOrNull(nav.card) ?: empty(nav.tab)
         headline.show(if (moving) card.copy(hint = "[Left][Right] Move   [OK] Done") else if (Live.on && !Kit.young) LiveCards.onAir(card) else card, told = moving || card.id == "none")
+        board?.let {
+            it.show(desk(rows, card, fitted), jump = returning)
+            it.clear(f.zone == Zone.ROOM)
+            // A channel plays where its picture is, and grows from there if it's watched.
+            if (!viewer.small && !viewer.full) backdrop.tuck(it.stage, if (director.onAir) Backdrop.TUCK_MS else 0, it.stageRound)
+        }
         if (song.open || record.open) scene() else director.about(card, cards.drop((nav.card - 1).coerceAtLeast(0)))
         // The neighbours' lettering and the next row's pictures, so they are there before you are.
         for (i in nav.card - 2..nav.card + 3) cards.getOrNull(i)?.let(Hub.art::lettering)
-        for (r in intArrayOf(nav.shelf + 1, nav.shelf + 2)) rows.getOrNull(r)?.cards?.take(Rail.SHOWN)?.forEach(Hub.art::card)
+        if (board == null) for (r in intArrayOf(nav.shelf + 1, nav.shelf + 2)) rows.getOrNull(r)?.cards?.take(Rail.SHOWN)?.forEach(Hub.art::card)
         // Its lettering landed after OK was pressed.
         if (curtain.up && curtain.hold) playing?.let(Hub.art::lettering)?.let { curtain.logo = it; curtain.hold = false }
         if (chooser.open) chooser.invalidate()
@@ -2004,7 +2090,7 @@ class HomeActivity : Activity() {
             dock.raise(!dock.up)
             val ms = if (dock.up) 130L else 200L
             // Closing, they start back once the glass is on its way and most of its words have gone.
-            for (v in arrayOf(headline, tabs, rail)) v.animate().alpha(if (dock.up) 0f else 1f).setStartDelay(if (dock.up) 0L else 70L).setDuration(ms)
+            if (board == null) for (v in arrayOf(headline, tabs, rail)) v.animate().alpha(if (dock.up) 0f else 1f).setStartDelay(if (dock.up) 0L else 70L).setDuration(ms)
             top.animate().alpha(if (dock.up) .55f else 1f).setDuration(ms)
         }
         shownTab = nav.tab
@@ -2039,19 +2125,40 @@ class HomeActivity : Activity() {
         val now = Date(at)
         top.time = time.format(now)
         top.day = day.format(now)
+        board?.let { it.time = top.time; it.day = top.day }
         rest.at(now)
         song.clock = top.time
     }
 
     private fun dozeLater() {
-        Hub.main.removeCallbacks(doze)
+        song.alone = false
         Hub.main.removeCallbacks(drift)
+        sleepLater()
         if (away) return
-        if (Habits.away > 0) Hub.main.postDelayed(doze, Habits.away * 60_000L)
         if (Habits.aside > 0) Hub.main.postDelayed(drift, Habits.aside * 1_000L)
         Hub.main.removeCallbacks(rehearse)
         Hub.main.postDelayed(rehearse, 700)
     }
+    private fun sleepLater() {
+        Hub.main.removeCallbacks(doze)
+        if (!away && Habits.away > 0) Hub.main.postDelayed(doze, Habits.away * 60_000L)
+    }
+
+    /** Left alone with a song's page up and the music on, that's what they want to look at. Anything open over it goes. */
+    private fun linger() {
+        question.close(); chooser.close(); speakers.close()
+        if (dock.up) lower()
+        song.alone = true
+        lingered = true
+    }
+    /** It has been up for as long as the screensaver would have waited, so whoever leaves it may be someone else, as with that. */
+    private var lingered = false
+    private fun left() {
+        if (!lingered || song.open || record.open || resting || isDestroyed) return
+        Hub.askWho = true
+        askWho()
+    }
+
     /**
      * A moment without a press is the time to get the home controls ready to open. That includes the rest making way for them:
      * for two frames it's a shade less than solid, which takes the graphics chip some work the first time and can't be seen.
@@ -2068,8 +2175,10 @@ class HomeActivity : Activity() {
         if (on == aside) return
         if (on && (resting || chooser.open || details.open || browse.open || stacks.open || dock.up || moving || viewer.guide || Hub.askWho || musing)) return
         // Nothing to see yet. There may be in a moment.
-        if (on && !director.scenic) { Hub.main.postDelayed(drift, 5_000); return }
+        if (on && board == null && !director.scenic) { Hub.main.postDelayed(drift, 5_000); return }
         aside = on
+        // There's no picture behind one of these to show more of.
+        board?.let { return it.dusk(on) }
         director.aside(on)
         val ms = if (on) 900L else 190L
         val how = if (on) DRIFT else EASE
@@ -2083,6 +2192,7 @@ class HomeActivity : Activity() {
     /** As it was, with nobody looking. */
     private fun standUp() {
         aside = false
+        board?.dusk(false)
         for ((v, _) in dims) { v.animate().cancel(); v.alpha = 1f }
         veil.animate().cancel()
         veil.alpha = 0f
@@ -2095,6 +2205,7 @@ class HomeActivity : Activity() {
         resting = on
         // Left alone this long, whoever ends it may be someone else, however they do it.
         if (!on) Hub.askWho = true
+        lingered = false
         if (on) { chooser.close(); page.close(); details.close(); browse.close(); stacks.close(); hushed(); if (moving) settle(); if (dock.up) lower() }
         if (!on) standUp()
         director.rest(on)
@@ -2163,6 +2274,9 @@ class HomeActivity : Activity() {
         /** As many as fit without the list touching the top of the screen. */
         const val MOST_LATER = 7
         private val SONG = Card("song", CardKind.MUSIC, "", "")
+        /** How long a picture is behind a song before there's another, and how near the end of it is too near, in seconds. */
+        private const val ANOTHER_MS = 20_000L
+        private const val ENDING = 8
         private const val FROM = "from:"
         /** Whatever was on last. */
         const val LAST = "live:last"

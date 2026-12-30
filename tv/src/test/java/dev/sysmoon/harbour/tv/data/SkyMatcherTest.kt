@@ -158,4 +158,19 @@ class SkyMatcherTest {
         assertEquals(listOf(101, 102, 103, null, null, null), kept.map { it.skyNumber })
         assertEquals("News", kept[0].skySection)
     }
+
+    @Test fun picturesGoToTheSameProgrammeAndNoOther() {
+        val min = 60_000L
+        fun listed(at: Long, title: String) = Unpictured("one", at * min, title)
+        fun event(at: Long, title: String, picture: String? = title) = SkyLineup.SkyEvent(at * min, title, picture = picture)
+        val got = SkyMatcher.pictures(
+            listOf(listed(0, "Match of the Day: The Final"), listed(60, "News"), listed(90, "QI"), listed(120, "Film: Salt"), listed(200, "Bake Off"), listed(300, "Drama")),
+            listOf(event(5, "Match of the Day"), event(60, "BBC News at Six"), event(90, "QI"), event(120, "The Weather"), event(230, "Bake Off"), event(300, "Drama", null)),
+        )
+        assertEquals("a few minutes out, and named a little differently", "Match of the Day", got[0L])
+        assertEquals("BBC News at Six", got[60 * min])
+        assertEquals("too short to have words worth comparing, but the same", "QI", got[90 * min])
+        assertEquals("another programme, too far out, or nothing to give", setOf(0L, 60 * min, 90 * min), got.keys)
+        assertEquals("https://images.metadata.sky.com/pd-image/abc/16-9/640", SkyLineup.picture("abc"))
+    }
 }

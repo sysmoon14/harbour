@@ -39,11 +39,28 @@ Your old launcher stays installed. To go back to it, choose **Use a different ho
 
 ## Settings and updates
 
-The gear at the top, or the remote's menu button, which works from a title's page too (a Shield keeps that one for itself): the TV's own settings, set-up from your phone, backgrounds and the screensaver, the home screen, and updates. Arrows either side of a setting mean left and right change it. OK goes on to the next choice.
+The gear at the top, or the remote's menu button, which works from a title's page too (a Shield keeps that one for itself): the TV's own settings, set-up from your phone, Harbour's skin, backgrounds and the screensaver, the home screen, and updates. Arrows either side of a setting mean left and right change it. OK goes on to the next choice.
 
 Harbour looks for a new version when it opens, a few times a day at most. A gold dot on the gear means there is one, and **Update** is then first in the list. OK fetches it and Android asks before putting it on. The first time, it opens the switch in Android's settings that lets Harbour install apps: turn it on, press Back, and the update carries on. Nothing is fetched until you choose it, and Android refuses any build that isn't signed with the same key.
 
 A TV can be the one that tries new versions: turn on **Get new versions early on this TV** under Updates on the phone page.
+
+### Skins
+
+**Skin** in the same list gives Harbour another layout. Left and right go through them, and each is on at once. Whatever you can do in one, you can do in the others.
+
+| | |
+|---|---|
+| **Harbour** | The one it comes with: words over a picture that fills the screen, and a row of cards |
+| **Focus** | One large picture at a time on black, lit by its own colours |
+| **Gallery** | Tall posters in rows. The one you're on opens out, and the tabs are down the left |
+| **Today** | A board of tiles: something to carry on with, what's on now, and the room. It's pale by day and dark after sunset |
+
+The home screen, the TV guide, a title's page and the room's controls are laid out afresh in each. Other pages stay where they were, and change their colours and lettering. In the three newer ones, a channel you stop on plays inside its own picture.
+
+Today works out sunset from the date and the TV's time zone, as if you lived about as far north as London. Films are always played in the dark one.
+
+Each TV has its own skin. A child's profile has its own look and keeps it.
 
 ## Who's watching
 
@@ -324,6 +341,7 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 * The guide shows one group at a time, with what you're watching in its corner. Hold OK on a programme to be reminded, of that one or of every episode. A note comes up two minutes before, whatever is on, and holding Home tunes in. If a programme moves by up to three hours, its reminder goes with it.
 * Channels that are there more than once share a row, which plays the best stream that works. Hold OK on the channel to choose one yourself. **As your provider lists them** has your provider's own lists, with nothing joined or renamed.
 * With **Sky numbers** the guide has Sky's channels, numbers and sections for your region.
+* In every skin but the first, the guide and the channels' cards have a picture from each programme. Your own guide's are used if it has any. If it hasn't, and **Sky numbers** is on, Sky's are, for today and tomorrow. Sky doesn't offer them as a service, so they could stop.
 * **Football** has matches by competition, with scores and who's showing them. Choose **My teams** and Harbour can remind you of all their matches five minutes before kick-off, and say when there's a goal.
 * The guide is downloaded and sorted by two low-priority threads, and only while nothing is playing on the TV and nobody is pressing buttons.
 
@@ -399,9 +417,10 @@ What you choose plays from the account of whoever's row it's in. To play it from
 * What's playing sits in the top corner while you do other things. Go up to it: OK opens it, and Back stops it. Home opens it too, from the menus.
 * With it open, OK pauses, and left and right change song. Press a few times to go past several: only the one you stop at is played. Hold OK to go to its album or artist.
 * Up shows what's next. OK on a song jumps to it, and holding OK has moving it, playing it next and taking it out. Above the songs are shuffle, repeat and clear.
-* The artist is behind the song, in a picture from Music Assistant. It looks for them the first time an artist in your library is played, so one may take a few minutes to turn up. It gets them from fanart.tv and TheAudioDB, which are on unless you've turned them off there. Without one, the colours of the album's cover are used. Turning off **Matching backgrounds** turns these off too.
+* The artist is behind the song, in a picture from Music Assistant. When there's more than one of them it changes every 20 seconds, and each song starts with a different one, up to eight for each artist. They move slowly while the song plays, and stay still while you're looking at what's next.
+* Music Assistant looks for the pictures the first time an artist in your library is played, so they may take a few minutes to turn up. It gets them from fanart.tv and TheAudioDB, which are on unless you've turned them off there. Without any, the colours of the album's cover are used. Turning off **Matching backgrounds** turns these off too.
 * The buttons for playing and skipping on the remote work anywhere in the menus, and over the screensaver.
-* The screensaver has the song in its corner, and the TV stays on while the music does.
+* Leave it open and it stays up for as long as the music plays. The hints go after a while, and the words move about a little so that nothing marks the screen. Anywhere else, or once the music is paused or over, the screensaver starts as usual. That has the song in its corner, and the TV stays on while the music does.
 * Search finds music too. Say "play" and a name to start it straight away, or "play Slow Weather in the kitchen" to start it there.
 
 Films, live TV, games and other apps have the sound first. The music pauses and doesn't start again by itself: Play carries on from the same place.
@@ -517,7 +536,7 @@ Film and series lettering comes from Silo and channel badges from your playlists
 
 1. While you're choosing, stopping on a film or show puts another picture from it behind the cards.
 2. After 10 seconds everything dims where it is, and the picture behind it brightens. Behind Live TV and Apps, aerials play if they are on. Any button brings it all back and does what it always does, except Back, which only brings it back.
-3. After 3 minutes the screensaver starts. Left and right go through the pictures. Any other button ends it, and Harbour asks who's watching. The moon at the top of the home screen starts it straight away.
+3. After 3 minutes the screensaver starts, unless you're on the page of a song that's playing. Left and right go through the pictures. Any other button ends it, and Harbour asks who's watching. The moon at the top of the home screen starts it straight away.
 
 The gear at the top, then **Backgrounds and screensaver**, changes both times and whether films and shows bring their own pictures: for everyone, only for a child, or for nobody. So does the phone page.
 
@@ -580,7 +599,7 @@ adb -s <new tv> shell content call --uri content://dev.sysmoon.harbour.setup --m
 adb -s <old tv> shell content call --uri content://dev.sysmoon.harbour.setup --method send --arg <new tv address> --extra key:s:$KEY
 ```
 
-The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, Scryer, music, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Live TV isn't sent this way: set the new TV to follow this one, under **Another TV** on its live TV page. Each room keeps its own controls.
+The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, Scryer, music, its skin, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Live TV isn't sent this way: set the new TV to follow this one, under **Another TV** on its live TV page. Each room keeps its own controls.
 
 Everything on the phone page can be done the same way, for example:
 
@@ -620,7 +639,7 @@ Backgrounds use at most 700 MB, or a tenth of the free space if that is less.
 
 The aerials are fine on your own TVs. Check their terms before giving this app to anyone else.
 
-Fonts: Outfit and Inter, and Fredoka and Nunito on a child's screen, under the SIL Open Font License (`app/src/main/assets/FONTS-OFL.txt`).
+Fonts: Outfit and Inter, and Fredoka and Nunito on a child's screen. The other skins have Manrope, Hanken Grotesk and Onest. All are under the SIL Open Font License (`app/src/main/assets/FONTS-OFL.txt`), which also says what was changed in them.
 
 ## Build
 

@@ -400,11 +400,18 @@ interface ProgrammeDao : ListingStore {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     override suspend fun insert(programmes: List<ProgrammeEntity>)
 
-    @Query("SELECT channelKey, start, stop, title, description, sourceId FROM programmes WHERE channelKey IN (:keys)")
+    @Query("SELECT channelKey, start, stop, title, description, sourceId, picture IS NOT NULL AS pictured FROM programmes WHERE channelKey IN (:keys)")
     override suspend fun stored(keys: List<String>): List<StoredListing>
 
     @Query("DELETE FROM programmes WHERE channelKey = :key AND start IN (:starts)")
     override suspend fun delete(key: String, starts: List<Long>)
+
+    /** What's coming on these channels that has no picture. */
+    @Query("SELECT channelKey, start, title FROM programmes WHERE channelKey IN (:keys) AND stop > :now AND start < :until AND picture IS NULL")
+    suspend fun unpictured(keys: List<String>, now: Long, until: Long): List<Unpictured>
+
+    @Query("UPDATE programmes SET picture = :picture WHERE channelKey = :key AND start = :start")
+    suspend fun illustrate(key: String, start: Long, picture: String)
 
     @Query("DELETE FROM programmes WHERE sourceId = :sourceId")
     suspend fun deleteForSource(sourceId: Long)

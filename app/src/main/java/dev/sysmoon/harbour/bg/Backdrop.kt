@@ -61,7 +61,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
     override fun onDraw(canvas: Canvas) { if (floor) canvas.drawColor(ground) }
     /** Black round a channel that has the whole screen, and the menus' own behind them. */
-    private val ground get() = if (loud && nook == null) 0xFF000000.toInt() else Kit.INK
+    private val ground get() = if (loud && nook == null) 0xFF000000.toInt() else Kit.skin.page
 
     /** The picture that is up, or is on its way up. */
     val picture: Bitmap? get() = still.now
@@ -78,9 +78,18 @@ class Backdrop(context: Context) : FrameLayout(context) {
      * this one sets off, with how long anything crossing the screen takes: nought if nothing should.
      */
     fun show(bitmap: Bitmap, frosted: Bitmap?, shade: Shade = Shade.DARK, ms: Int = SLOW, drift: Drift? = null, framed: Framed? = null, began: (Int) -> Unit = {}) {
-        still.show(bitmap, ms, drift, framed, began); Glass.behind(frosted); shaded(shade, ms)
+        still.show(bitmap, ms, drift, framed, began); Glass.behind(frosted); shaded(shade, ms); up = true; filled()
     }
-    fun clear() { still.show(null, SLOW, null, null) {}; Glass.behind(null); shaded(Shade.DARK, SLOW) }
+    fun clear() { still.show(null, SLOW, null, null) {}; Glass.behind(null); shaded(Shade.DARK, SLOW); up = false; filled() }
+
+    /** After [Kit.dress]. */
+    fun dress() { invalidate(); still.invalidate() }
+
+    /** Told whether there's a picture here, or a channel, rather than only what the menus stand on. */
+    var onFilled: (Boolean) -> Unit = {}
+    private var up = false
+    private var full = false
+    private fun filled() { val now = up || live; if (now != full) { full = now; onFilled(now) } }
 
     /** Whether pictures may move. They only do with the menus away: behind those one stays wherever it had got to, and costs nothing. */
     fun drifting(on: Boolean) = still.drifting(on)
@@ -96,10 +105,16 @@ class Backdrop(context: Context) : FrameLayout(context) {
     var nook: RectF? = null
         private set
 
-    fun tuck(into: RectF?, ms: Int = TUCK_MS) {
+    /** How round the corners of that are, on the grid, and how much smaller than the screen it is. */
+    private var round = NOOK_R
+    private var less = .75f
+
+    fun tuck(into: RectF?, ms: Int = TUCK_MS, round: Float = NOOK_R * Kit.skin.round) {
         removeCallbacks(untuck)
         if (into == nook) return
         nook = into
+        // On its way out it keeps the corners it had.
+        if (into != null) { this.round = round; less = 1f - into.width() / 1920f }
         if (floor) { invalidate(); still.invalidate() }
         val k = width / 1920f
         stage.animate().cancel()
@@ -125,7 +140,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
     /** Where what's playing is to be seen just now. Null when that's the whole screen. */
     private fun gap(): Hole? {
         if (stage.scaleX >= 1f) return null
-        val out = (1f - stage.scaleX) / .75f
+        val out = (1f - stage.scaleX) / less
         return room.apply {
             box.set(stage.translationX, stage.translationY, stage.translationX + width * stage.scaleX, stage.translationY + height * stage.scaleY)
             path.rewind()
@@ -133,7 +148,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
             // Starting it again forgets this.
             corners.fillType = Path.FillType.EVEN_ODD
             corners.addRect(box, Path.Direction.CW)
-            (NOOK_R * out * width / 1920f).let { path.addRoundRect(box, it, it, Path.Direction.CW); corners.addRoundRect(box, it, it, Path.Direction.CW) }
+            (round * out * width / 1920f).let { path.addRoundRect(box, it, it, Path.Direction.CW); corners.addRoundRect(box, it, it, Path.Direction.CW) }
             paint.color = ground
         }
     }
@@ -162,7 +177,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         // From one channel to another with nothing over them, the last picture stays up until there's a new one.
         if (loud) { letGo(); removeCallbacks(shut); removeCallbacks(untuck); leftAt = 0 } else stopAerial(LEAVING)
         said(emptyList())
-        player = make(context, layer(), stream, ::fit, { live = true; still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { picks?.let(it::keep); it.loud(loud); it.said = { all -> said(all) }; it.learnt = { learnt() }; it.dry = { still -> dry(still) } }.open()
+        player = make(context, layer(), stream, ::fit, { live = true; filled(); still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { picks?.let(it::keep); it.loud(loud); it.said = { all -> said(all) }; it.learnt = { learnt() }; it.dry = { still -> dry(still) } }.open()
     }
 
     /** Somebody is watching the channel, with nothing in front of it: it has its sound, and is all there. */
@@ -232,6 +247,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
     private fun letGo() {
         live = false
+        filled()
         stopped = null
         player?.release()
         player = null
@@ -322,7 +338,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
             before = now
             driftBefore = this.drift.takeIf { front == null }
             now = bitmap
-            this.drift = drift
+            // Put up while nothing moves, it sets off from the start when things do.
+            this.drift = if (held == 0L) drift else drift?.held(held - SystemClock.uptimeMillis())
             val fade = if (before == null) 0 else ms
             // Someone who has turned animations off on their TV means these too.
             val slide = if (fade == 0 || !ValueAnimator.areAnimatorsEnabled()) 0 else if (ms < SLOW) Sheet.QUICK else Sheet.SLIDE

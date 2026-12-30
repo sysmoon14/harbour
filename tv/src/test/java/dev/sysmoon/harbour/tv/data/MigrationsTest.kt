@@ -100,4 +100,17 @@ class MigrationsTest {
             upgrade(rows, setOf("Kids")).second,
         )
     }
+
+    /** Pictures were added in v8. The table can have a million rows, so all it may do is add the column. */
+    @Test
+    fun v8OnlyAddsPictures() {
+        val statements = mutableListOf<String>()
+        val db = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SupportSQLiteDatabase::class.java)) { _, method, args -> if (method.name == "execSQL") statements += args[0] as String; null } as SupportSQLiteDatabase
+        TvDatabase.migrations().single { it.startVersion == 7 }.migrate(db)
+        val before = entities(7)
+        val after = entities(8)
+        assertEquals(before.keys, after.keys)
+        assertEquals(after.flatMap { (table, entity) -> (columns(entity) - columns(before.getValue(table)).keys).map { (name, type) -> "ALTER TABLE $table ADD COLUMN $name $type" } }, statements)
+        assertTrue("no column may change or go", before.all { (table, old) -> columns(after.getValue(table)).entries.containsAll(columns(old).entries) })
+    }
 }

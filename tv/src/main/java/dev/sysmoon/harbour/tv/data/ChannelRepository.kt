@@ -210,6 +210,7 @@ class ChannelRepository(
         dropGaps(BACKUP_GUIDE_SOURCE, if (backups.isNotEmpty()) missing.map { it.epgKey } else emptyList(), filled)
         dropGaps(SPORTS_GUIDE_SOURCE, sports, filled)
         dropOldFeeds(now)
+        if (skyLayout) runCatching { illustrate(now) }.onFailure { Logs.i(TAG, "Sky's pictures: ${reason(it)}") }
         gapReport = GapReport(missing.count { it.epgKey !in filled }, fromSky, fromBackup, errors, fromSportsGuides = fromSports)
         settings.setGapsFilled(now)
         Logs.i(TAG, "Guide gaps: ${missing.size} empty, Sky filled $fromSky, backup feeds $fromBackup, sports guides $fromSports")
@@ -234,13 +235,31 @@ class ChannelRepository(
             val list = days.flatMap { it[sid].orEmpty() }.sortedBy { it.start }.distinctBy { it.start }
             list.forEachIndexed { i, e ->
                 val stop = if (e.durationMs > 0) e.start + e.durationMs else list.getOrNull(i + 1)?.start ?: (e.start + HOUR / 2)
-                if (stop >= now - HOUR) writer.add(ProgrammeEntity(key, e.start, stop, e.title, e.synopsis, SKY_GUIDE_SOURCE))
+                if (stop >= now - HOUR) writer.add(ProgrammeEntity(key, e.start, stop, e.title, e.synopsis, SKY_GUIDE_SOURCE, picture = e.picture))
             }
         }
         // A day that didn't arrive says nothing about what is on then.
         val incomplete = wanted.filter { (sid, _) -> days.any { it[sid].isNullOrEmpty() } }.mapTo(HashSet()) { it.second }
         db.withTransaction { writer.finish(incomplete) }
         return writer.listed
+    }
+
+    /** Sky has a picture for most of what's on, so the channels it matched whose own guide has none get Sky's, for today and tomorrow. */
+    private suspend fun illustrate(now: Long) {
+        val dao = db.programmes()
+        val rows = db.channels().guideRows().filter { it.skyNumber != null }.distinctBy { it.epgKey }
+        val until = now + 2 * DAY
+        val bare = rows.map { it.epgKey }.chunked(CHUNK).flatMap { dao.unpictured(it, now, until) }.groupBy { it.channelKey }
+        if (bare.isEmpty()) return
+        val sidByNumber = sky.channels(settings.skyRegion()).associate { it.number to it.sid }
+        val wanted = rows.filter { it.epgKey in bare }.mapNotNull { r -> sidByNumber[r.skyNumber]?.takeIf { it.isNotBlank() }?.let { it to r.epgKey } }
+        val today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/London"))
+        val days = (0L..1L).map { sky.schedules(wanted.map { (sid, _) -> sid }, today.plusDays(it)) }
+        var found = 0
+        for (some in wanted.chunked(20)) db.withTransaction {
+            for ((sid, key) in some) SkyMatcher.pictures(bare.getValue(key), days.flatMap { it[sid].orEmpty() }).forEach { (start, picture) -> dao.illustrate(key, start, picture); found++ }
+        }
+        Logs.i(TAG, "Pictures from Sky: $found, for ${wanted.size} channels")
     }
 
     /**
@@ -260,7 +279,7 @@ class ChannelRepository(
                 },
             ) { p ->
                 if (p.stop < times.first || p.start > times.last) return@parse
-                idMap[p.channel]?.forEach { key -> writer.add(ProgrammeEntity(key, p.start, p.stop, p.title, p.description, source)) }
+                idMap[p.channel]?.forEach { key -> writer.add(ProgrammeEntity(key, p.start, p.stop, p.title, p.description, source, picture = p.picture)) }
             }
         }
         db.withTransaction { writer.finish() }
@@ -622,7 +641,7 @@ class ChannelRepository(
                         if (p.stop < (archive[p.channel] ?: (now - HOUR))) return@parse
                         if (p.start > now + 2 * DAY && brief.getOrPut(p.channel) { hidden[p.channel]?.none(::isSports) ?: false }) return@parse
                         here += p.channel
-                        writer.add(ProgrammeEntity(p.channel, p.start, p.stop, p.title, p.description, src.id))
+                        writer.add(ProgrammeEntity(p.channel, p.start, p.stop, p.title, p.description, src.id, picture = p.picture))
                     }
                 }
             } catch (e: CancellationException) {

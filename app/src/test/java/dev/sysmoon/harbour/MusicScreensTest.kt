@@ -29,12 +29,14 @@ import dev.sysmoon.harbour.ui.Browse
 import dev.sysmoon.harbour.ui.Chooser
 import dev.sysmoon.harbour.ui.Dock
 import dev.sysmoon.harbour.ui.Headline
+import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Murmur
 import dev.sysmoon.harbour.ui.MusicCard
 import dev.sysmoon.harbour.ui.NowPage
 import dev.sysmoon.harbour.ui.Question
 import dev.sysmoon.harbour.ui.RecordPage
 import dev.sysmoon.harbour.ui.Rest
+import dev.sysmoon.harbour.ui.Skin
 import dev.sysmoon.harbour.ui.Speakers
 import dev.sysmoon.harbour.ui.Toast
 import org.junit.After
@@ -84,10 +86,11 @@ class MusicScreensTest {
     }
 
     /** Somebody on a stage, near enough, at the size of a TV. */
-    private fun scene(other: Boolean): ByteArray {
+    private fun scene(n: Int): ByteArray {
+        val other = n == 1
         val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
         Canvas(b).apply {
-            drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 1920f, 1080f, if (other) 0xFF6A3B1E.toInt() else 0xFF20405E.toInt(), if (other) 0xFF1D0F12.toInt() else 0xFF3A1838.toInt(), Shader.TileMode.CLAMP) })
+            drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 1920f, 1080f, if (other) 0xFF6A3B1E.toInt() else if (n == 0) 0xFF20405E.toInt() else Color.HSVToColor(floatArrayOf(n * 95f % 360, .7f, .45f)), if (other) 0xFF1D0F12.toInt() else 0xFF3A1838.toInt(), Shader.TileMode.CLAMP) })
             for (i in 0 until 5) drawPath(android.graphics.Path().apply { moveTo(260f + i * 350f, 0f); lineTo(60f + i * 380f, 1080f); lineTo(420f + i * 380f, 1080f); close() }, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.HSVToColor(60, floatArrayOf(190f + i * 28f, .5f, 1f)) })
             for (i in 0 until 4) { val x = 420f + i * 360f; val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF07090F.toInt() }; drawCircle(x, 470f, 62f, p); drawRoundRect(x - 95f, 540f, x + 95f, 1080f, 70f, 70f, p) }
         }
@@ -99,7 +102,7 @@ class MusicScreensTest {
         Later.start(looper)
         dev.sysmoon.harbour.ui.Glass.behind(null)
         val art = (0..12).map { paint(it) }
-        val wide = listOf(false, true).map { b -> lazy { scene(b) } }
+        val wide = (0..4).map { b -> lazy { scene(b) } }
         ma = PretendMusic { if (it >= 20) wide[it - 20].value else art[it] }
         File(Hub.app.cacheDir, "behind").deleteRecursively()
         web = StandIn { x ->
@@ -129,6 +132,7 @@ class MusicScreensTest {
     @After fun close() {
         if (::c.isInitialized) c.pause().stop().destroy()
         Hub.prefs.edit().clear().commit()
+        Kit.dress(false)
         music.restart(); music.sleep(); looper.idleFor(Duration.ofSeconds(2))
         web.close(); ma.close()
         reset()
@@ -571,6 +575,94 @@ class MusicScreensTest {
         key(down, down); key(ok); assertEquals("Slow Weather", the<RecordPage>().tune!!.title); until("them again") { behind()?.endsWith("/imageproxy/20?size=0&fmt=jpg") == true }; wait(600); shot("music-behind-record")
     }
 
+    @Test fun `there's another picture of them before long, as long as there's one to be looked at`() {
+        fun behind() = of<Any>(a, "director").let { d -> d.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(d) as String? }?.substringAfterLast("/imageproxy/")?.substringBefore('?')?.toInt()
+        fun pass(s: Int) { looper.idleFor(Duration.ofSeconds(s.toLong())); wait(400) }
+        fun moved(): Boolean { val still = of<Any>(the<Backdrop>(), "still"); return of<Long>(still, "held") == 0L }
+        ma.scenic = true; ma.scenes = listOf(20, 22, 23, 24); ma.broken = setOf(23)
+        home(); key(play); begun(); assertFalse(moved()); key(ok); until("them") { behind() != null }; assertTrue(moved())
+        val first = behind()!!; assertTrue("$first", first in listOf(20, 22, 24)); pass(8); assertEquals("not yet", first, behind()); shot("music-turn-one")
+        val seen = mutableListOf(first); repeat(5) { val was = behind(); pass(20); until("another") { behind() != was }; seen += behind()!! }; shot("music-turn-another")
+        assertEquals("each in its turn, and never the one that can't be had", setOf(20, 22, 24), seen.take(3).toSet()); assertEquals(seen.take(3), seen.drop(3))
+        // Still while there's something to read over it, or nothing playing.
+        key(up); assertFalse(moved()); var was = behind(); pass(45); assertEquals(was, behind()); key(back)
+        assertTrue(moved()); key(ok); assertFalse(moved()); pass(45); assertEquals(was, behind()); key(ok); until("on") { moved() }; assertEquals(was, behind())
+        // The next song by them starts with another.
+        until("known") { music.coming(music.here()!!).size > 2 }; pass(5); was = behind(); key(right); until("the next song's") { behind() != was }
+        key(back); assertFalse(the<NowPage>().open); assertFalse(moved()); was = behind(); pass(45)
+    }
+
+    @Test fun `with only one picture of them it stays, and still moves`() {
+        fun behind() = of<Any>(a, "director").let { d -> d.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(d) as String? }
+        ma.scenic = true; home(); key(play); begun(); key(ok); until("them") { behind()?.endsWith("/imageproxy/20?size=0&fmt=jpg") == true }; val was = behind()
+        repeat(3) { looper.idleFor(Duration.ofSeconds(20)); wait(200); assertEquals(was, behind()) }
+        val still = of<Any>(the<Backdrop>(), "still"); assertTrue(of<dev.sysmoon.harbour.core.Drift?>(still, "drift")!!.moving(android.os.SystemClock.uptimeMillis())); assertEquals(0L, of<Long>(still, "held"))
+    }
+
+    private fun sing() { a.javaClass.getDeclaredMethod("sing", dev.sysmoon.harbour.link.MusicLink.Showing::class.java).apply { isAccessible = true }.invoke(a, music.here()!!); key(KeyEvent.KEYCODE_VOLUME_UP) }
+    private fun resting() = of<Boolean>(a, "resting")
+    /** As long as it takes the screensaver to come up. */
+    private fun leave() { looper.idleFor(Duration.ofSeconds(181)); wait(1_200) }
+
+    @Test fun `left alone with a song's page up it stays for as long as there's music, and nothing stays on one spot`() {
+        ma.scenic = true; ma.scenes = listOf(20, 22, 23); home(); key(play); begun(); key(ok); val page = the<NowPage>(); wait(600); assertFalse(page.alone)
+        fun spot() = of<dev.sysmoon.harbour.ui.Glide>(page, "across").target
+        leave(); assertFalse(resting()); assertTrue(page.open && page.alone && page.bare); shot("music-alone")
+        val spots = (1..6).map { looper.idleFor(Duration.ofSeconds(20)); spot() }; assertEquals("$spots", 5, spots.toSet().size)
+        leave(); leave(); leave(); assertFalse(resting()); assertTrue(page.open)
+        // A press does what it always does, and it's all as it was.
+        key(up); assertTrue(page.listing); assertFalse(page.alone); assertEquals(0f, spot(), 0f); wait(400); shot("music-alone-pressed")
+        leave(); assertFalse(resting()); assertTrue("what was open over it goes", page.alone && !page.listing)
+        key(down); val rooms = the<Speakers>(); assertTrue(rooms.open); leave(); assertFalse(rooms.open); assertTrue(page.alone)
+        // Paused from somewhere else, there's nothing to stay for.
+        music.toggle(music.here()!!); until("paused") { !music.here()!!.on }; assertFalse(resting()); leave(); assertTrue(resting()); assertFalse(page.open)
+    }
+
+    @Test fun `whoever comes back to a song's page may be somebody else, so they're asked as they leave it`() {
+        home(); key(play); begun(); key(ok); val page = the<NowPage>(); val list = the<Chooser>()
+        key(back); wait(300); assertFalse("not if they were here all along", list.open); sing(); assertTrue(page.open)
+        leave(); assertTrue(page.alone); key(right); assertTrue("still theirs to use", page.open); assertFalse(list.open)
+        key(back); until("asked") { list.open && list.kind == "who" }; assertFalse(page.open)
+    }
+
+    @Test fun `with the music over there's the screensaver, as there is from anywhere else`() {
+        home(); key(play); begun(); assertFalse(the<NowPage>().open); leave(); assertTrue("it's only in the corner", resting()); key(ok); wait(300); assertFalse(resting())
+        if (the<Chooser>().open) key(ok); wait(300)
+        sing(); leave(); assertFalse(resting()); assertTrue(the<NowPage>().alone)
+        music.stop(); until("over") { resting() }; assertFalse(the<NowPage>().open); assertFalse(the<Chooser>().open)
+    }
+
+    /** The first card on the Music tab, wherever its tabs are. */
+    private fun tab(skin: Skin) {
+        c = Robolectric.buildActivity(HomeActivity::class.java).setup(); looper.idleFor(Duration.ofSeconds(1))
+        val nav = of<HomeNav>(a, "nav")
+        // Focus has them along the top, Gallery down the side and Today along the bottom.
+        val (there, next, into) = when (skin) { Skin.GALLERY -> Triple(left, down, right); Skin.TODAY -> Triple(down, right, up); else -> Triple(up, right, down) }
+        repeat(12) { if (nav.focus.zone != Zone.TABS) key(there) }; assertEquals(Zone.TABS, nav.focus.zone)
+        repeat(6) { if (nav.tab != Hub.MUSIC) key(next) }; assertEquals(Hub.MUSIC, nav.tab)
+        key(into); assertEquals(Zone.RAIL, nav.focus.zone)
+    }
+    /** Each layout has a home screen of its own under the song, but it's the same page over it, and it's left the same way. */
+    private fun anywhere(skin: Skin, name: String) {
+        Skin.dark = { name == "tonight" }; Skin.chosen = skin
+        try {
+            fun behind() = of<Any>(a, "director").let { d -> d.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(d) as String? }?.substringAfterLast("/imageproxy/")?.substringBefore('?')
+            fun moved() = of<Long>(of(the<Backdrop>(), "still"), "held") == 0L
+            ma.scenic = true; ma.scenes = listOf(20, 22)
+            tab(skin); key(play); begun(); shot("music-$name-home"); sing(); val page = the<NowPage>(); val list = the<Chooser>()
+            until("them") { behind() in listOf("20", "22") }; assertTrue(page.bare); assertTrue(moved()); wait(600); shot("music-$name")
+            val was = behind(); looper.idleFor(Duration.ofSeconds(20)); until("another") { behind() != was && behind() in listOf("20", "22") }
+            leave(); assertFalse(resting()); assertTrue(page.open && page.alone && page.bare); shot("music-$name-alone")
+            key(up); assertTrue(page.listing); assertFalse(page.alone); assertFalse(moved()); wait(400); shot("music-$name-next"); key(back); assertTrue(moved())
+            leave(); assertTrue(page.alone); key(back); until("asked") { list.open && list.kind == "who" }; assertFalse(page.open); assertFalse(moved())
+            key(ok); until("theirs") { !list.open }; wait(400); shot("music-$name-back"); leave(); assertTrue("it's the screensaver from the home screen", resting())
+        } finally { Skin.dark = { false } }
+    }
+    @Test fun `a song's page stays up in Focus`() = anywhere(Skin.FOCUS, "focus")
+    @Test fun `a song's page stays up in Gallery`() = anywhere(Skin.GALLERY, "gallery")
+    @Test fun `a song's page stays up in Today`() = anywhere(Skin.TODAY, "today")
+    @Test fun `a song's page stays up in the evening`() = anywhere(Skin.TODAY, "tonight")
+
     // Two people on one profile.
 
     @Test fun `somebody's own playlist can be played from the other's account, though only they can see it`() {
@@ -610,7 +702,7 @@ class MusicScreensTest {
         // He's busy in the kitchen, so hers comes first.
         key(ok); val q = the<Question>(); assertTrue(q.open); shot("two-ask"); assertEquals("Ben's Spotify is playing in the kitchen", of<String>(q, "title"))
         key(ok); playing("Paper Lanterns"); assertEquals("alex", ma.starters.last()); assertEquals("playing", ma.kitchen.state); assertEquals("and this page is hers now", "u-alex", page.tune!!.whose)
-        key(back); shot("two-record-hers"); key(down); assertFalse(q.open); key(ok); val list = the<Chooser>(); assertEquals("whose", list.kind); assertEquals("Alex's Spotify", list.picked!!.label); shot("two-whose")
+        key(back); shot("two-record-hers"); key(down); assertFalse(q.open); key(ok); val list = the<Chooser>(); assertEquals("whose", list.kind); assertEquals("Alex's Spotify", list.picked!!.label); assertEquals("Playing here", list.picked!!.note); shot("two-whose")
         key(up); assertEquals("Playing in the kitchen", list.picked!!.note); key(ok); assertFalse(list.open); assertEquals("u-ben", page.tune!!.whose)
         // From the list that holding OK brings up, too.
         key(back); key(ok, holdMs = 700); until("hers") { if (list.picked?.label != "Play from Alex's Spotify") key(down); list.picked?.label == "Play from Alex's Spotify" }; shot("two-hold"); ma.starters.clear(); key(ok); until("again") { ma.starters.toList() == listOf("alex") }
@@ -633,6 +725,10 @@ class MusicScreensTest {
             // It's this TV that's playing it, as far as Spotify knows, or nothing is.
             house.put("media_player.spotifyplus_ben", "playing", """{"friendly_name":"SpotifyPlus Ben","source":"Music Assistant Playback","sp_user_display_name":"Ben"}"""); until("told") { Hub.house.accounts[0].elsewhere == null }
             key(play); assertFalse(q.open); begun()
+            // Home Assistant only knows of his. Hers could be on her phone, so nothing is said of it.
+            at(3); repeat(2) { if (of<HomeNav>(a, "nav").shelf < 3) key(down) }; key(ok); assertEquals("Slow Weather", page.tune!!.title); until("songs") { rows().size == 9 }; val list = the<Chooser>(); key(down); key(ok); assertEquals("whose", list.kind); assertEquals("Ben's Spotify", list.picked!!.label); assertEquals("Playing here", list.picked!!.note)
+            key(down); assertEquals("Alex's Spotify", list.picked!!.label); assertEquals("", list.picked!!.note); shot("two-unsaid"); key(back)
+            music.stop(); until("quiet again") { music.here() == null }; key(ok); assertEquals("Ben's Spotify", list.picked!!.label); assertEquals("Not in use", list.picked!!.note)
         } finally { Hub.prefs.edit().remove("ha.url").remove("ha.chips").commit(); Hub.house.restart(); ha.close() }
     }
 

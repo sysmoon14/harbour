@@ -79,4 +79,11 @@ class WhatsOnTest {
         assertEquals(1, first.await())
         assertEquals(2, kept.get())
     }
+
+    @Test
+    fun whatIsOnBringsItsPictureAndTheNextOnes() {
+        fun show(start: Long, title: String, picture: String?) = ProgrammeEntity("one.uk", start * 60_000, (start + 30) * 60_000, title, null, 1, picture = picture)
+        val on = nowOn(listOf(ChannelEntity("one", 1, "one", "one.uk", null, null, "http://x/one", 0, null, favourite = true)), listOf(show(90, "News", "http://p/news"), show(120, "Drama", "http://p/drama"), show(150, "Quiz", null)), 100 * 60_000L).single()
+        assertEquals("http://p/news" to "http://p/drama", on.picture to on.nextPicture)
+    }
 }

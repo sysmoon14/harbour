@@ -23,6 +23,8 @@ abstract class Spread(context: Context) : Layer(context) {
         set(v) { if (field != v) { field = v; lay() } }
     var through = -1f
         set(v) { if (field != v) { field = v; invalidate() } }
+    /** Where that corner is. */
+    open val nook get() = Nook.GUIDE
     /** Its picture is up, so there's a hole to be left for it. */
     var picture = false
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -47,7 +49,7 @@ abstract class Spread(context: Context) : Layer(context) {
 
     init { alpha = 0f; visibility = INVISIBLE; Glass.watch(this) }
 
-    override fun dress() { does.color = Kit.gold; lay(jump = true) }
+    override fun dress() { does.tone = Kit.gold; lay(jump = true) }
 
     /** [over] is what it takes the place of. If that has covered the screen then so has this, or the menus would show between them. */
     fun show(over: Spread? = null) {
@@ -87,10 +89,10 @@ abstract class Spread(context: Context) : Layer(context) {
             c.save()
             c.clipOutRect(Nook.GUIDE.at)
             Glass.screen(c)
-            c.drawColor(DIM)
+            c.drawColor(Kit.tone(DIM))
             c.restore()
             Glass.screen(c, Nook.GUIDE.corners, DIM)
-        } else { Glass.screen(c); c.drawColor(DIM) }
+        } else { Glass.screen(c); c.drawColor(Kit.tone(DIM)) }
         words(c)
         if (name != null) Nook.GUIDE.draw(c, name, through, picture)
         body(c)
@@ -113,7 +115,7 @@ abstract class Spread(context: Context) : Layer(context) {
         /** Where the highlight is. The chosen one is white while it's somewhere else, so this has to look nothing like that. */
         private val lit = Kit.fill(Kit.GOLD)
         private val white = Kit.fill(0xFFF3F6FA.toInt())
-        private val ring = Kit.stroke(Kit.GOLD, 5f)
+        private val ring = Kit.ring(5f)
         private val along = Glide(this@Spread, 0f, 170)
         private var names = emptyList<String>()
         private var widths = FloatArray(0)
@@ -125,7 +127,7 @@ abstract class Spread(context: Context) : Layer(context) {
             if (jump) along.snap(to) else along.to(to)
         }
 
-        fun dress() { ring.color = Kit.gold; lit.color = Kit.gold; names = emptyList() }
+        fun dress() { ring.tone = Kit.gold; lit.tone = Kit.gold; names = emptyList() }
 
         private fun scrolled(at: Int): Float {
             if (widths.isEmpty()) return 0f
@@ -143,9 +145,9 @@ abstract class Spread(context: Context) : Layer(context) {
                 if (x < 1920f && x + w > 0f) {
                     val on = i == chosen && (hot || mark)
                     box.set(x, 398f, x + w, 452f)
-                    c.drawRoundRect(box, 27f, 27f, if (on && hot) lit else if (on) white else plate)
-                    if (on && hot) { box.inset(-2.5f, -2.5f); c.drawRoundRect(box, 29.5f, 29.5f, ring) }
-                    label.color = if (on) Kit.LIT_TEXT else Kit.TEXT
+                    c.slab(box, 27f, 27f, if (on && (hot || Kit.skin !== Skin.HARBOUR)) lit else if (on) white else plate)
+                    if (on && hot) { box.inset(-2.5f, -2.5f); c.slab(box, 29.5f, 29.5f, ring) }
+                    label.tone = if (on) Kit.on(Kit.LIT_TEXT) else Kit.TEXT
                     c.drawText(names[i], x + 28f, 434f, label)
                 }
                 x += w + GAP

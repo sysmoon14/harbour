@@ -1,0 +1,305 @@
+package dev.sysmoon.harbour
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import dev.sysmoon.harbour.core.About
+import dev.sysmoon.harbour.core.Actor
+import dev.sysmoon.harbour.core.Camera
+import dev.sysmoon.harbour.core.Chip
+import dev.sysmoon.harbour.core.Copy
+import dev.sysmoon.harbour.core.Dir
+import dev.sysmoon.harbour.core.Episode
+import dev.sysmoon.harbour.core.Extra
+import dev.sysmoon.harbour.core.Focus
+import dev.sysmoon.harbour.core.Group
+import dev.sysmoon.harbour.core.GuideWords
+import dev.sysmoon.harbour.core.HomeNav
+import dev.sysmoon.harbour.core.House
+import dev.sysmoon.harbour.core.Series
+import dev.sysmoon.harbour.core.SiloFacts
+import dev.sysmoon.harbour.core.Song
+import dev.sysmoon.harbour.core.Weather
+import dev.sysmoon.harbour.core.Zone
+import dev.sysmoon.harbour.link.Listings
+import dev.sysmoon.harbour.link.MusicLink
+import dev.sysmoon.harbour.ui.Board
+import dev.sysmoon.harbour.ui.Chooser
+import dev.sysmoon.harbour.ui.Desk
+import dev.sysmoon.harbour.ui.DetailsPage
+import dev.sysmoon.harbour.ui.Dock
+import dev.sysmoon.harbour.ui.Fitting
+import dev.sysmoon.harbour.ui.FocusBoard
+import dev.sysmoon.harbour.ui.GalleryBoard
+import dev.sysmoon.harbour.ui.Glass
+import dev.sysmoon.harbour.ui.GuidePage
+import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Room
+import dev.sysmoon.harbour.ui.Skin
+import dev.sysmoon.harbour.ui.TodayBoard
+import dev.sysmoon.harbour.ui.TopBar
+import java.io.File
+import java.time.Duration
+import java.util.concurrent.ThreadPoolExecutor
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** The skins that lay the home screen out for themselves, with something on every tab. Pictures of them go to build/screens. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class LayoutsTest {
+    private val looper = shadowOf(Looper.getMainLooper())
+
+    @Before fun later() {
+        Later.start(looper)
+        Hub.askWho = false
+        Hub.prefs.edit().putString("bg.mode", "PLAIN").commit()
+        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        Hub.house.heard(emptyList<Chip>(), emptySet())
+        Glass.behind(null)
+    }
+
+    /** The next test, in this class or any other, starts in the first one. */
+    @After fun undressed() { Skin.dark = { false }; Hub.prefs.edit().remove(Skin.KEY).commit(); Kit.dress(false) }
+
+    private fun HomeActivity.key(vararg codes: Int) = codes.forEach { code ->
+        val t = android.os.SystemClock.uptimeMillis()
+        dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)); dispatchKeyEvent(KeyEvent(t, t + 40, KeyEvent.ACTION_UP, code, 0))
+        looper.idleFor(Duration.ofMillis(60))
+    }
+
+    private fun quiet() = (Hub.pictures as ThreadPoolExecutor).let { it.activeCount == 0 && it.queue.isEmpty() }
+
+    private fun drawn(view: View): Bitmap {
+        looper.idleFor(Duration.ofSeconds(1))
+        view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, 1920, 1080)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        // Pictures are made by a worker, and asking for one is part of drawing.
+        var still = 0
+        for (i in 0 until 60) { view.draw(Canvas(b)); Thread.sleep(25); looper.idleFor(Duration.ofMillis(300)); if (quiet()) still++ else still = 0; if (still > 3) break }
+        b.eraseColor(0)
+        view.draw(Canvas(b))
+        return b
+    }
+
+    private fun shot(view: View, name: String) = drawn(view).also { b ->
+        File("build/screens").mkdirs()
+        File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun inside(skin: Skin, act: (HomeActivity, View) -> Unit) {
+        Hub.prefs.edit().putString(Skin.KEY, skin.id).commit()
+        val c = Robolectric.buildActivity(HomeActivity::class.java).setup()
+        assertSame(skin, Skin.chosen)
+        Shown.fill()
+        act(c.get(), c.get().window.decorView)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun focus() = inside(Skin.FOCUS) { a, root ->
+        shot(root, "focus-home")
+        a.key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "focus-along")
+        a.key(KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "focus-next")
+        a.key(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP); shot(root, "focus-tabs")
+        a.key(KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "focus-live")
+        a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "focus-room")
+    }
+
+    private val evening = java.time.LocalDate.of(2026, 6, 10).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private val quarter = evening + 20 * 3_600_000L + 14 * 60_000L
+
+    /** The guide as [skin] has it, with nothing in the corner and then with something. */
+    private fun guide(skin: Skin, name: String = skin.id) {
+        Hub.prefs.edit().putString(Skin.KEY, skin.id).commit()
+        Kit.load(Hub.app)
+        Kit.dress(false)
+        val desk = Listings({ error("Nobody asked") }, { quarter })
+        val all = Shown.guide(evening)
+        val lists = listOf(Group("mine", "Your channels", 9), Group("recent", "Recently watched", 4), Group("all", "All channels", 212), Group("film", "Films", 12), Group("sport", "Sport", 20), Group("news", "News", 9), Group("kids", "Children", 14))
+        val page = GuidePage(Hub.app, desk, Hub.art) { quarter }
+        page.belled = { s, p -> if (p.start > quarter && s.id == "s1") GuideWords.Bell.ONCE else GuideWords.Bell.NONE }
+        desk.nav.setLists(lists)
+        desk.nav.setRows(all.map { it.first })
+        desk.nav.setShows(all.associate { it.first.key to it.second }, all = true)
+        page.show()
+        fun go(vararg d: Dir) { d.forEach { assertTrue(desk.nav.move(it)) }; page.lay() }
+        go(Dir.DOWN); shot(page, "$name-guide")
+        page.corner = "BBC Two"; page.through = .4f
+        go(Dir.DOWN, Dir.RIGHT); shot(page, "$name-guide-corner")
+        go(Dir.DOWN, Dir.DOWN, Dir.DOWN, Dir.RIGHT); shot(page, "$name-guide-down")
+        page.corner = null
+        desk.nav.choose(true); page.lay(); shot(page, "$name-guide-lists")
+        // Every list and every channel can be got to, whichever way they go.
+        val (next, into) = if (skin === Skin.GALLERY) Dir.DOWN to Dir.RIGHT else Dir.RIGHT to Dir.DOWN
+        repeat(lists.size - 1) { go(next) }
+        assertFalse(desk.nav.move(next)); assertEquals("kids", desk.nav.group!!.id)
+        go(into); assertFalse(desk.nav.choosing)
+        while (desk.nav.row < all.lastIndex) { go(Dir.DOWN); assertTrue(desk.nav.row in desk.nav.top until desk.nav.top + desk.nav.fits) }
+        shot(page, "$name-guide-end")
+    }
+    @Test fun `the guide in Focus`() = guide(Skin.FOCUS)
+    @Test fun `the guide in Gallery`() = guide(Skin.GALLERY)
+    @Test fun `the guide in Today`() = guide(Skin.TODAY)
+    @Test fun `the guide in the evening`() { Skin.dark = { true }; guide(Skin.TODAY, "tonight") }
+    @Test fun `the guide in the first skin`() = guide(Skin.HARBOUR)
+
+    /** A film's page and a show's as [skin] has them, with all there can be on each. */
+    private fun titles(skin: Skin, name: String = skin.id) {
+        Hub.prefs.edit().putString(Skin.KEY, skin.id).commit()
+        Kit.load(Hub.app)
+        val held = HashMap<String, Bitmap?>()
+        fun picture(url: String) = held.getOrPut(url) { android.graphics.BitmapFactory.decodeFile(url) }
+        val page = DetailsPage(Hub.app, Hub.art, ::picture) { true }
+        Kit.dress(false); page.dress()
+        val (film, show) = Shown.rows(Hub.CARRY_ON)[0].cards
+        val like = Shown.rows(Hub.LIBRARY).flatMap { it.cards }.distinctBy { it.id }
+        val cast = listOf("Ada Vale", "Bo Marsh", "Cleo Hart", "Dan Osei", "Edie Lund", "Finn Adair", "Greta Moss", "Hal Brandt-Williamson").mapIndexed { i, n -> Actor("$i", n, "The Keeper $i", "") }
+        val about = About("1", "movie", film.title, 2024, 9_960.0, 0.0, "12A", listOf("Science fiction", "Adventure"), overview = "He joins those who live in the desert, and has to choose between the one he loves and everything that has been foretold. What he does about it changes a good deal for everyone, not all of it for the better, and there is more of it still to come than anybody there would like.",
+            score = "8.5", quality = listOf("4K", "Dolby Vision", "Atmos"), cast = cast, crew = cast.take(2), extras = listOf(Extra("x", "trailer", "Trailer", 140.0), Extra("y", "behind_the_scenes", "In the sand", 900.0)),
+            copies = listOf(Copy("9", "4K", "41.8 GB", listOf("English, Atmos"), listOf("English", "French")), Copy("10", "1080p", "9.2 GB", listOf("English, 5.1"), listOf("English"))), lines = listOf("Released on 1 March 2024", "Longshore Films"), loved = true, rated = 0)
+        val all = listOf(DetailsPage.Button("play", "Resume", DetailsPage.PLAY), DetailsPage.Button("start", "From the start", "again"), DetailsPage.Button("trailer", "Trailer", "film"), DetailsPage.Button("want", "Watchlist", "plus"), DetailsPage.Button("seen", "Mark as watched", "tick"),
+            DetailsPage.Button("love", "Favourite", "heart", quiet = true, on = true), DetailsPage.Button(DetailsPage.RATE, "Rate it", "star", quiet = true), DetailsPage.Button("more", "", "more"))
+        fun go(vararg d: Dir) = d.forEach { assertTrue("$it", page.move(it)) }
+        val f = page.open(film.copy(silo = SiloFacts("1", "movie")), picture(film.art))
+        f.about = about; f.told = true; f.alike = like; f.going = "Leaves on Friday"
+        page.buttons(f, all); page.lay(f); shot(page, "$name-film")
+        // To each of them in turn, and on to the rows from there.
+        val on = if (skin === Skin.GALLERY) Dir.DOWN else Dir.RIGHT
+        repeat(6) { go(on) }
+        assertEquals(DetailsPage.RATE, (page.pick as DetailsPage.Pick.Do).id)
+        f.stars = 7; page.invalidate(); shot(page, "$name-film-rate"); f.stars = null
+        go(on); assertEquals("more", (page.pick as DetailsPage.Pick.Do).id)
+        go(if (skin === Skin.GALLERY) Dir.RIGHT else Dir.DOWN)
+        assertTrue(page.pick is DetailsPage.Pick.Person); shot(page, "$name-film-cast")
+        go(Dir.DOWN, Dir.DOWN, Dir.RIGHT); assertTrue(page.pick is DetailsPage.Pick.Title); shot(page, "$name-film-alike")
+        go(Dir.DOWN); assertTrue(page.pick is DetailsPage.Pick.Take)
+        go(Dir.UP, Dir.UP, Dir.UP, Dir.UP); assertEquals("more", (page.pick as DetailsPage.Pick.Do).id)
+
+        val s = page.open(show.copy(silo = SiloFacts("2", "series", "2")), picture(show.art))
+        s.about = about.copy(type = "series", title = show.title, series = 2, extras = emptyList(), copies = emptyList()); s.told = true; s.alike = like
+        s.seasons = listOf(Series(1, count = 9, seen = 9), Series(2, count = 10, seen = 3)); s.season = s.seasons[1]
+        s.episodes = (1..8).map { Episode("e$it", 2, it, "Part $it", "The boat comes in with nobody aboard, and part $it is about finding out why. The keeper has seen it before, a long time ago.", "3 May 2024", 2_700.0, like[it % like.size].art, seen = it < 4, at = if (it == 4) 900.0 else 0.0) }
+        page.buttons(s, listOf(all[0].copy(label = "Resume episode 4"), all[1], DetailsPage.Button("mix", "Shuffle", "shuffle")) + all.drop(3).filter { it.id != "seen" })
+        page.lay(s); page.episode(s, 3); shot(page, "$name-show")
+        go(if (skin === Skin.GALLERY) Dir.RIGHT else Dir.DOWN); assertTrue(page.pick is DetailsPage.Pick.Watch); shot(page, "$name-show-episodes")
+        assertTrue(page.back()); assertTrue(page.back()); assertSame(f, page.now); assertFalse(page.back())
+    }
+    @Test fun `a title in Focus`() = titles(Skin.FOCUS)
+    @Test fun `a title in Gallery`() = titles(Skin.GALLERY)
+    @Test fun `a title in Today`() = titles(Skin.TODAY)
+    @Test fun `a title in the evening`() { Skin.dark = { true }; titles(Skin.TODAY, "tonight") }
+    @Test fun `a title in the first skin`() = titles(Skin.HARBOUR)
+
+    /** The tabs that only somebody with music or a gaming PC has, a song playing, and a room with all there can be in it. */
+    private fun rest(skin: Skin, make: () -> Board, name: String = skin.id) {
+        Hub.prefs.edit().putString(Skin.KEY, skin.id).commit()
+        Kit.load(Hub.app); Kit.dress(false)
+        val board = make().also { it.dress(); it.time = "20:54"; it.day = "Wed 10 Jun" }
+        val song = MusicLink.Showing("den", Song("1", "u", "The Long Way Round the Harbour", "The Pilots", Shown.painted("tune9", 500, 500, 0xFF6B2E5B.toInt()), 240), true, false, listOf("den"), "Den", null, false, 0, 80.0, android.os.SystemClock.uptimeMillis())
+        fun show(tab: Int, focus: Focus, shelf: Int = 0, at: Int = 0, corner: Boolean = false, tune: MusicLink.Showing? = song) {
+            val rows = Shown.rows(tab)
+            board.show(Desk(Hub.TABS, emptySet(), tab, focus, rows, shelf, at, 0, focus.zone == Zone.RAIL && shelf == 0 && at == 0, rows[shelf].cards[at], null, Weather("rain", "9\u00b0"), true, false, "Den", emptyList(), "", Shown.rows(Hub.LIVE)[0].cards.take(2), tune, null, corner, false), jump = true)
+        }
+        show(Hub.MUSIC, Focus(Zone.RAIL, 1), at = 1); shot(board, "$name-tab-music")
+        show(Hub.MUSIC, Focus(Zone.CORNER, 0)); shot(board, "$name-tab-song")
+        show(Hub.GAMES, Focus(Zone.RAIL, 0), tune = null); shot(board, "$name-tab-games")
+        show(Hub.APPS, Focus(Zone.RAIL, 1), at = 1, corner = true, tune = null); shot(board, "$name-tab-apps")
+
+        Hub.house.heard(emptyList<Chip>(), emptySet())
+        fun chip(id: String, name: String, state: String, more: String = "") = House.chip(JSONObject("""{"entity_id":"$id","state":"$state","attributes":{"friendly_name":"Den $name"$more}}"""), "Den")
+        val chips = listOf(chip("light.a", "Lamp", "on", ""","brightness":102,"supported_color_modes":["color_temp"]"""), chip("light.b", "Ceiling", "off"), chip("climate.c", "Heating", "heat", ""","current_temperature":20.8,"temperature":21,"hvac_action":"heating""""), chip("cover.d", "Blind", "open"),
+            chip("switch.e", "Fan", "on"), chip("light.f", "Shelves with the long name", "on"), chip("switch.g", "Fire", "off"), chip("light.h", "Desk", "on", ""","brightness":240,"supported_color_modes":["brightness"]"""))
+        val cameras = listOf(Camera("camera.a", "Front door", true, true), Camera("camera.b", "Garden", false, true), Camera("camera.c", "Garage", true, false))
+        for ((what, at) in listOf("" to 0, "-tune" to 1, "-camera" to 2)) {
+            val view = object : dev.sysmoon.harbour.ui.Layer(Hub.app) {
+                val look = Fitting.of(skin.plan, this)!!
+                override fun paint(c: Canvas) { c.drawColor(Kit.skin.page); look.draw(c, Room("Den", "[OK] Turn off   Hold [OK] Dim", false, false, chips.chunked(look.columns), if (at == 0) 5 else -1, if (at == 1) 1 else -1, if (at == 2) 1 else -1, null, song, cameras, ""), 1f) }
+            }
+            shot(view, "$name-den$what")
+        }
+    }
+    @Test fun `the rest of Focus`() = rest(Skin.FOCUS, { FocusBoard(Hub.app, Hub.art) })
+    @Test fun `the rest of Gallery`() = rest(Skin.GALLERY, { GalleryBoard(Hub.app, Hub.art) })
+    @Test fun `the rest of Today`() = rest(Skin.TODAY, { TodayBoard(Hub.app, Hub.art) })
+
+    /** Wherever a skin puts a thing, it's there to be got to with the arrows, and does what it does in the first one. */
+    private fun works(skin: Skin) = inside(skin) { a, root ->
+        val nav = HomeActivity::class.java.getDeclaredField("nav").apply { isAccessible = true }.get(a) as HomeNav
+        val list = seek(root, Chooser::class.java)!!
+        val page = seek(root, DetailsPage::class.java)!!
+        val dock = seek(root, Dock::class.java)!!
+        val chance = java.util.Random(7)
+        val arrows = intArrayOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN)
+        val b = Bitmap.createBitmap(480, 270, Bitmap.Config.ARGB_8888)
+        /** Any old way, for as long as it takes, drawing it now and then as a TV would. */
+        fun to(what: String, there: () -> Boolean) {
+            for (i in 0 until 4_000) { if (there()) return; a.key(arrows[chance.nextInt(4)]); if (i % 40 == 0) root.draw(Canvas(b).apply { scale(.25f, .25f) }) }
+            fail("${skin.label}: never got to $what")
+        }
+        fun on(zone: Zone, index: Int) = nav.focus == Focus(zone, index)
+        val ok = KeyEvent.KEYCODE_DPAD_CENTER
+        fun leave(how: String, gone: () -> Boolean) { repeat(3) { if (!gone()) a.key(KeyEvent.KEYCODE_BACK) }; assertTrue("${skin.label}: still in $how", gone()) }
+        shot(root, "walk-${skin.id}")
+
+        to("the gear") { on(Zone.TOP, TopBar.SETTINGS) }
+        a.key(ok); assertTrue(list.open); assertEquals("skin", list.also { l -> repeat(12) { if (l.picked?.id != "skin") a.key(KeyEvent.KEYCODE_DPAD_DOWN) } }.picked?.id)
+        leave("the settings") { !list.open }
+        for (tab in listOf(Hub.LIVE, Hub.LIBRARY, Hub.APPS, Hub.CARRY_ON)) to(Hub.TABS[tab]) { nav.tab == tab && nav.focus.zone == Zone.RAIL }
+        to("the last thing on a row") { nav.focus.zone == Zone.RAIL && nav.tab == Hub.CARRY_ON && nav.card == Hub.shelves[Hub.CARRY_ON][nav.shelf].cards.lastIndex }
+        to("the first thing there is") { nav.focus.zone == Zone.RAIL && nav.tab == Hub.CARRY_ON && nav.shelf == 0 && nav.card == 0 }
+        a.key(KeyEvent.KEYCODE_MENU); assertTrue(list.open); leave("the settings") { !list.open }
+        // On the board the room is a tile among others, so it's opened and not come across.
+        if (skin === Skin.TODAY) { to("the room's tile") { nav.focus.zone == Zone.DEN }; a.key(ok) } else to("the room") { nav.focus.zone == Zone.ROOM }
+        assertTrue(dock.up); leave("the room") { !dock.up }
+        to("who's watching") { on(Zone.TOP, TopBar.WHO) }
+        to("search") { on(Zone.TOP, TopBar.FIND) }
+        to("the screensaver") { on(Zone.TOP, TopBar.REST) }
+        assertFalse(page.open)
+    }
+    private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
+    @Test fun `everything works in Focus`() = works(Skin.FOCUS)
+    @Test fun `everything works in Gallery`() = works(Skin.GALLERY)
+    @Test fun `everything works in Today`() = works(Skin.TODAY)
+    @Test fun `everything works in the first skin`() = works(Skin.HARBOUR)
+
+    @Test fun gallery() = inside(Skin.GALLERY) { a, root ->
+        shot(root, "gallery-home")
+        a.key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "gallery-along")
+        a.key(KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "gallery-next")
+        a.key(KeyEvent.KEYCODE_DPAD_LEFT); shot(root, "gallery-side")
+        a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "gallery-live")
+        a.key(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "gallery-apps")
+        a.key(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "gallery-room")
+        a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER); shot(root, "gallery-menu")
+    }
+
+    private fun today(name: String) = inside(Skin.TODAY) { a, root ->
+        shot(root, "$name-home")
+        a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "$name-along")
+        a.key(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "$name-now")
+        a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "$name-den")
+        a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "$name-live")
+        a.key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP); shot(root, "$name-library")
+        a.key(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER); shot(root, "$name-room")
+    }
+    @Test fun today() { Skin.dark = { false }; today("today") }
+    @Test fun tonight() { Skin.dark = { true }; today("tonight") }
+}

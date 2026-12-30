@@ -68,7 +68,7 @@ class Chooser(context: Context) : Layer(context) {
     private val digit = Kit.text(Kit.display, 44f, Kit.TEXT).apply { textAlign = Paint.Align.CENTER }
     private val wrong = Kit.text(Kit.strong, 28f, Kit.LIVE).apply { textAlign = Paint.Align.CENTER }
     private val gold = Kit.fill(Kit.GOLD)
-    private val ring = Kit.stroke(Kit.GOLD, 6f)
+    private val ring = Kit.ring(6f)
     private val icon = Kit.stroke(Kit.TEXT, 1.7f)
     private val outline = Kit.stroke(Kit.TEXT, 3f)
     private val bell = Kit.stroke(Kit.GOLD, 2.4f)
@@ -78,7 +78,7 @@ class Chooser(context: Context) : Layer(context) {
     private val box = RectF()
     private val corners = Path()
     private val name = Kit.text(Kit.strong, 23f, Kit.TEXT)
-    private val foot = Paint().apply { shader = LinearGradient(0f, Rail.H * .4f, 0f, Rail.H, 0x0004080F, 0xEB04080F.toInt(), Shader.TileMode.CLAMP) }
+    private val foot by Fitted { Paint().apply { shader = fade(Rail.H * .4f, Rail.H, 0xEB) } }
     private val pill = Pill()
 
     /** How much of the PIN is in, and what was wrong with the last one. */
@@ -100,9 +100,9 @@ class Chooser(context: Context) : Layer(context) {
     init { visibility = View.INVISIBLE; Glass.watch(this) }
 
     override fun dress() {
-        gold.color = Kit.gold
-        ring.color = Kit.gold
-        tick.color = Kit.ink
+        gold.tone = Kit.gold
+        ring.tone = Kit.gold
+        tick.tone = Kit.ink
         invalidate()
     }
 
@@ -215,7 +215,7 @@ class Chooser(context: Context) : Layer(context) {
             val r = 100f + 10f * lift
             it.who?.let { who -> faces.draw(c, who, it.picture(), x, y, r) }
             if (lift > 0f) { ring.alpha = (255 * lift).toInt(); c.drawCircle(x, y, r + 9f, ring) }
-            label.color = if (i == grid.at) Kit.TEXT else Kit.MUTED
+            label.tone = if (i == grid.at) Kit.TEXT else Kit.MUTED
             c.drawText(Kit.cut(it.label, label, 260f), x, y + 162f, label)
             if (it.note.isNotEmpty()) c.drawText(it.note, x, y + 200f, quiet)
         }
@@ -232,9 +232,9 @@ class Chooser(context: Context) : Layer(context) {
             val y = 590f + i / 3 * 112f
             if (it.id.isEmpty()) return@forEachIndexed
             val on = i == grid.at
-            c.drawRoundRect(x - 64f, y - 48f, x + 64f, y + 48f, 28f, 28f, if (on) gold else plate)
-            if (!on) c.drawRoundRect(x - 63f, y - 47f, x + 63f, y + 47f, 27f, 27f, brim)
-            digit.color = if (on) Kit.ink else Kit.TEXT
+            c.slab(x - 64f, y - 48f, x + 64f, y + 48f, 28f, 28f, if (on) gold else plate)
+            if (!on) c.slab(x - 63f, y - 47f, x + 63f, y + 47f, 27f, 27f, brim)
+            digit.tone = if (on) Kit.ink else Kit.TEXT
             if (it.id == "back") { Icons.draw(c, "back", x - 21f, y - 21f, 42f, icon.apply { color = digit.color }) } else c.drawText(it.id, x, y + 16f, digit)
         }
     }
@@ -250,14 +250,14 @@ class Chooser(context: Context) : Layer(context) {
             if (y > 1080f || y + Rail.H < 200f) return@forEachIndexed
             val on = it.on != false
             box.set(x, y, x + Rail.W, y + Rail.H)
-            c.drawRoundRect(box, Rail.R, Rail.R, plate)
+            c.slab(box, Rail.R, Rail.R, plate)
             val b = it.picture()
             // One with something to say about itself has to be made out even without its tick.
             art.alpha = if (on) 255 else if (it.says.isEmpty()) 80 else 140
             if (b != null) {
                 val clip = c.save()
                 corners.rewind()
-                corners.addRoundRect(box, Rail.R, Rail.R, Path.Direction.CW)
+                corners.addSlab(box, Rail.R)
                 c.clipPath(corners)
                 c.drawBitmap(b, null, box, art)
                 if (!it.named()) {
@@ -269,7 +269,7 @@ class Chooser(context: Context) : Layer(context) {
             } else if (it.on == null || it.says.isNotEmpty()) {
                 // Nothing to see yet, or ever: what it's called will do.
                 label.textAlign = Paint.Align.CENTER
-                label.color = Kit.TEXT
+                label.tone = Kit.TEXT
                 c.drawText(Kit.cut(it.label, label, Rail.W - 40f), box.centerX(), box.centerY() + 10f, label)
             }
             if (it.on != null) {
@@ -283,28 +283,32 @@ class Chooser(context: Context) : Layer(context) {
             if (lift > 0f) {
                 ring.alpha = (255 * lift).toInt()
                 box.inset(-5f, -5f)
-                c.drawRoundRect(box, Rail.R + 5f, Rail.R + 5f, ring)
+                c.slab(box, Rail.R + 5f, Rail.R + 5f, ring)
             }
         }
         c.restoreToCount(under)
         head.textAlign = Paint.Align.LEFT
         quiet.textAlign = Paint.Align.LEFT
         label.textAlign = Paint.Align.RIGHT
-        label.color = Kit.TEXT
+        label.tone = Kit.TEXT
         c.drawText(title, 92f, 130f, head)
         Prompts.draw(c, hint, 96f, 184f, quiet)
         picked?.let { c.drawText(if (it.says.isEmpty()) it.label else Kit.cut(it.label, label, 860f - label.measureText(it.says)) + " " + it.says, 1824f, 184f, label) }
     }
 
+    private val timed get() = choices.any { it.lead.isNotEmpty() }
+
     private fun list(c: Canvas) {
+        val timed = timed
         head.textAlign = Paint.Align.LEFT
         label.textAlign = Paint.Align.LEFT
         quiet.textAlign = Paint.Align.LEFT
         val top = 540f - minOf(FIT, maxOf(room, choices.size)) * LINE / 2f
         val down = scroll.step()
-        val timed = choices.any { it.lead.isNotEmpty() }
         val right = if (timed) 1196f else 896f
         val x = if (timed) 256f else 128f
+        // The others may have wider letters.
+        val note = if (Kit.skin === Skin.HARBOUR) NOTE else maxOf(NOTE, quiet.measureText("3 of 10 watched"))
         c.drawText(Kit.cut(title, head, 1600f), 92f, top - if (hint.isEmpty()) 50f else 92f, head)
         if (hint.isNotEmpty()) Prompts.draw(c, Prompts.cut(hint, quiet, 1600f), 96f, top - 40f, quiet)
         val at = spot.step()
@@ -314,21 +318,21 @@ class Chooser(context: Context) : Layer(context) {
         if (choices.size > FIT) c.clipRect(0f, top - 6f, 1920f, foot)
         c.translate(0f, -down)
         val seen = (down / LINE).toInt()..minOf(choices.lastIndex, ((down + foot - top - 1f) / LINE).toInt())
-        for (i in seen) c.drawRoundRect(96f, top + i * 92f, right, top + i * 92f + 78f, 24f, 24f, plate)
-        if (choices.isNotEmpty()) c.drawRoundRect(96f, top + at * 92f, right, top + at * 92f + 78f, 24f, 24f, gold)
+        for (i in seen) c.slab(96f, top + i * 92f, right, top + i * 92f + 78f, 24f, 24f, plate)
+        if (choices.isNotEmpty()) c.slab(96f, top + at * 92f, right, top + at * 92f + 78f, 24f, 24f, gold)
         for (i in seen) {
             val it = choices[i]
             val on = abs(i - at) < .5f
-            label.color = if (on) Kit.ink else Kit.TEXT
-            quiet.color = if (on) Kit.ink else Kit.MUTED
+            label.tone = if (on) Kit.ink else Kit.TEXT
+            quiet.tone = if (on) Kit.ink else Kit.MUTED
             if (timed) {
                 quiet.textAlign = Paint.Align.LEFT
                 c.drawText(it.lead, 128f, top + i * 92f + 50f, quiet)
-                if (it.on == true) { bell.color = if (on) Kit.ink else Kit.gold; Icons.draw(c, "bell", right - 66f, top + i * 92f + 20f, 38f, bell) }
+                if (it.on == true) { bell.tone = if (on) Kit.ink else Kit.gold; Icons.draw(c, "bell", right - 66f, top + i * 92f + 20f, 38f, bell) }
             }
             // A name can be any length, so the note after it has its room first: all of it after a programme, and elsewhere enough to go by.
             val both = if (it.turns) 630f else 700f
-            val end = if (it.note.isEmpty()) if (timed) 90f else 32f else if (timed) 56f + quiet.measureText(it.note) else right - x - both + minOf(quiet.measureText(it.note), NOTE)
+            val end = if (it.note.isEmpty()) if (timed) 90f else 32f else if (timed) 56f + quiet.measureText(it.note) else right - x - both + minOf(quiet.measureText(it.note), note)
             val name = Kit.cut(it.label, label, right - x - end)
             c.drawText(name, x, top + i * 92f + 50f, label)
             if (it.note.isEmpty()) continue
@@ -343,7 +347,7 @@ class Chooser(context: Context) : Layer(context) {
             }
         }
         c.restoreToCount(rows)
-        quiet.color = Kit.MUTED
+        quiet.tone = Kit.MUTED
     }
 
     companion object {

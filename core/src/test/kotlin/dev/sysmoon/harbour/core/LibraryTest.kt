@@ -337,7 +337,7 @@ class LibraryTest {
     @Test fun `silo's answers`() {
         val t = SiloLibrary.titles(JSONObject("""{"items":[{"content_id":"a","type":"movie","title":"A","poster_url":"/a.jpg?s=1","backdrop_url":"/b.jpg"},{"content_id":"b","type":"ebook","title":"B"},{"content_id":"c","type":"series","title":"C"}],"total":3}"""), "http://silo")
         assertEquals(listOf("A", null, "C"), t.cards.map { it?.title }); assertEquals("http://silo/a.jpg?s=1" to "http://silo/b.jpg", t.cards[0]!!.tall to t.cards[0]!!.art); assertEquals(3, t.total)
-        assertEquals("only where it's drawn as one", "", Card.of(t.cards[0]!!.toJson()).tall)
+        assertEquals("kept, as some skins draw it at home", "http://silo/a.jpg?s=1", Card.of(t.cards[0]!!.toJson()).tall)
         assertEquals(listOf(Letter("#", 0), Letter("H", 1)), SiloLibrary.letters(JSONObject("""{"total":5,"letters":[{"letter":"#","count":2,"position":0},{"letter":"H","count":3,"position":1}],"runs":[]}""")))
         val c = SiloLibrary.choices(JSONObject("""{"genres":["War","Action"],"content_ratings":["15","U"]}"""), JSONObject("""{"items":[{"year":1931}]}"""))
         assertEquals(listOf("Action", "War") to listOf("U", "15"), c.genres to c.ages); assertEquals(1931, c.oldest)

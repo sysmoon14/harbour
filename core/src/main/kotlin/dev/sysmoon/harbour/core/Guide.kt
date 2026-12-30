@@ -9,7 +9,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** A programme in the guide. Times are epoch milliseconds. */
-data class Show(val title: String, val start: Long, val stop: Long, val about: String = "")
+data class Show(val title: String, val start: Long, val stop: Long, val about: String = "", val picture: String = "")
 
 /** A channel, as a row of the guide. [key] is what its listings are filed under, and [archive] how many days of them can be watched again. */
 data class Station(val id: String, val number: Int, val name: String, val logo: String = "", val key: String = id, val star: Boolean = false, val archive: Int = 0, val tvg: String? = null)
@@ -76,6 +76,11 @@ class GuideNav(private val zone: ZoneId = ZoneId.systemDefault(), private val cl
         private set
     /** When the listings run out. */
     var until = time + DAY
+    /** How many channels fit on the screen. */
+    var fits = PAGE
+        set(v) { field = v.coerceAtLeast(1); go(row) }
+    /** The lists are down the side of the channels, and not along the top. */
+    var side = false
 
     val dial: Station? get() = rows.getOrNull(row)
     val group: Group? get() = lists.getOrNull(list)
@@ -125,7 +130,7 @@ class GuideNav(private val zone: ZoneId = ZoneId.systemDefault(), private val cl
     fun find(id: String): Boolean {
         val i = rows.indexOfFirst { it.id == id }
         if (i < 0) return false
-        if (i !in top until top + PAGE) top = (i - 2).coerceIn(0, most())
+        if (i !in top until top + fits) top = (i - 2).coerceIn(0, most())
         choosing = false
         go(i)
         return true
@@ -139,19 +144,19 @@ class GuideNav(private val zone: ZoneId = ZoneId.systemDefault(), private val cl
         return true
     }
 
-    private fun most() = maxOf(0, rows.size - PAGE)
+    private fun most() = maxOf(0, rows.size - fits)
     private fun go(to: Int) {
         row = to.coerceIn(0, maxOf(0, rows.lastIndex))
-        top = top.coerceIn(maxOf(0, row - PAGE + 1), row).coerceAtMost(most())
+        top = top.coerceIn(maxOf(0, row - fits + 1), row).coerceAtMost(most())
     }
 
     /** True if something changed. Up from the first channel goes to the lists, and so does left from as far back as there is. */
     fun move(dir: Dir): Boolean {
         if (choosing) return when (dir) {
-            Dir.LEFT -> pick(-1)
-            Dir.RIGHT -> pick(1)
-            Dir.DOWN -> if (rows.isEmpty()) false else { choosing = false; true }
-            Dir.UP -> false
+            if (side) Dir.UP else Dir.LEFT -> pick(-1)
+            if (side) Dir.DOWN else Dir.RIGHT -> pick(1)
+            if (side) Dir.RIGHT else Dir.DOWN -> if (rows.isEmpty()) false else { choosing = false; true }
+            else -> false
         }
         when (dir) {
             Dir.UP -> if (row == 0) choosing = true else go(row - 1)
@@ -186,7 +191,7 @@ class GuideNav(private val zone: ZoneId = ZoneId.systemDefault(), private val cl
     fun page(by: Int): Boolean {
         val was = row
         choosing = false
-        go(row + by * PAGE)
+        go(row + by * fits)
         if (by > 0) top = row.coerceAtMost(most()) else top = minOf(row, most())
         return row != was
     }

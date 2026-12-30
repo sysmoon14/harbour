@@ -49,10 +49,14 @@ data class Card(
     val number: Int = 0,
     /** When it goes, if Scryer is about to delete it. Not kept either: see [Leaving.mark]. */
     val leaves: Leaves? = null,
-    /** Address of its poster, where it's drawn as one: see [Library]. Not kept, because nothing on the home screen is. */
+    /** Address of its poster, where it's drawn as one: in a [Library], and at home in a skin that has them. */
     val tall: String = "",
     /** Address of a picture for the whole screen behind it. Only a game or some music says so: a title's are looked for. */
     val behind: String = "",
+    /** Address of a picture of what a channel is showing. Not kept: by the time it's wanted again something else is on. */
+    val scene: String = "",
+    /** The same for what's on after that. */
+    val then: String = "",
 ) {
     /** The same for as long as the picture is the same. Signed addresses change their query every time they are read. */
     val picture: String get() = if (kind == CardKind.APP) "app:$target" + (if (art.isEmpty()) "" else " $art") else if (kind == CardKind.MATCH) "match:$logo" else art.substringBefore('?') + "|" + logo.substringBefore('?')
@@ -65,12 +69,12 @@ data class Card(
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("k", kind.name).put("t", title).put("s", source).put("m", meta).put("h", hint)
         .put("a", art).put("b", big).put("c", colour).put("p", progress.toDouble()).put("g", target).put("o", position).put("l", logo).put("n", now).put("f", silo?.toJson())
-        .also { if (quality.isNotEmpty()) it.put("q", JSONArray(quality)); if (number > 0) it.put("#", number); if (behind.isNotEmpty()) it.put("v", behind) }
+        .also { if (quality.isNotEmpty()) it.put("q", JSONArray(quality)); if (number > 0) it.put("#", number); if (behind.isNotEmpty()) it.put("v", behind); if (tall.isNotEmpty()) it.put("w", tall) }
 
     companion object {
         fun of(o: JSONObject) = Card(o.getString("id"), CardKind.valueOf(o.getString("k")), o.getString("t"), o.getString("s"), o.getString("m"),
             o.getString("h"), o.getString("a"), o.getString("b"), o.getInt("c"), o.getDouble("p").toFloat(), o.getString("g"), o.getDouble("o"), o.optString("l"), o.optString("n"), o.optJSONObject("f")?.let(SiloFacts::of),
-            o.optJSONArray("q")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), number = o.optInt("#"), behind = o.optString("v"))
+            o.optJSONArray("q")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), number = o.optInt("#"), behind = o.optString("v"), tall = o.optString("w"))
         fun list(json: String): List<Card> = JSONArray(json).let { a -> List(a.length()) { of(a.getJSONObject(it)) } }
         fun json(cards: List<Card>): String = JSONArray().apply { cards.forEach { put(it.toJson()) } }.toString()
     }
@@ -178,6 +182,8 @@ object SiloCards {
                 if (episode || type == "season") o.optInt("season_number", -1) else -1, if (episode) o.optInt("episode_number", -1) else -1,
                 state?.optBoolean("is_favorite") == true, state?.optBoolean("not_interested") == true),
             quality = Quality.of(o.optJSONObject("overlay_summary")),
+            // An episode's own is a frame of it. The show has a poster.
+            tall = address(base, listOf("series_poster_url", "poster_url").firstNotNullOfOrNull { k -> picture(o, k, veils).takeIf { it.isNotEmpty() } }.orEmpty()),
         )
     }
 
@@ -205,7 +211,7 @@ object LiveCards {
         logo = logo.orEmpty().takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty())
 
     /** What a channel is showing, and what follows it. Times are epoch milliseconds. */
-    data class Showing(val title: String, val start: Long, val stop: Long, val next: String, val nextStop: Long)
+    data class Showing(val title: String, val start: Long, val stop: Long, val next: String, val nextStop: Long, val picture: String = "", val nextPicture: String = "")
 
     /** What plenty of people are probably watching: big matches under their own names, then the biggest channels. */
     class Popular(val cards: List<Card>, val showing: Map<String, Showing>)
@@ -219,12 +225,13 @@ object LiveCards {
             now < s.stop -> Triple(s.title, s.start, s.stop)
             s.next.isNotEmpty() && now < s.nextStop -> Triple(s.next, s.stop, s.nextStop)
             else -> null
-        } ?: return@map card.copy(meta = "", progress = -1f, now = "")
+        } ?: return@map card.copy(meta = "", progress = -1f, now = "", scene = "", then = "")
         val left = (stop - now + 59_999) / 60_000
         // A match is the headline, so the line below it says where, and the card under the badge says which.
         val match = card.title != card.big
         card.copy(meta = "${if (match) card.big else title} \u00b7 ${clock(start)}\u2013${clock(stop)} \u00b7 ${if (left == 1L) "1 minute" else "$left minutes"} left",
-            hint = if (s != null && start == s.start && s.next.isNotEmpty()) "$NEXT${clock(s.stop)}: ${s.next}" else card.hint, progress = ((now - start).toFloat() / (stop - start).coerceAtLeast(1)).coerceIn(0f, 1f), now = if (match) card.title else title)
+            hint = if (s != null && start == s.start && s.next.isNotEmpty()) "$NEXT${clock(s.stop)}: ${s.next}" else card.hint, progress = ((now - start).toFloat() / (stop - start).coerceAtLeast(1)).coerceIn(0f, 1f), now = if (match) card.title else title,
+            scene = if (s != null && start == s.start) s.picture else s?.nextPicture.orEmpty(), then = if (s != null && start == s.start) s.nextPicture else "")
     }
 
     /**

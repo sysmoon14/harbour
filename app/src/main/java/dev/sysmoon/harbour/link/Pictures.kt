@@ -38,9 +38,12 @@ import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Scrim
 import dev.sysmoon.harbour.ui.Shade
 import dev.sysmoon.harbour.ui.Pictures
+import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.ui.CardArt
 import dev.sysmoon.harbour.ui.CardShape
+import dev.sysmoon.harbour.ui.Cut
 import dev.sysmoon.harbour.ui.Posters
+import dev.sysmoon.harbour.ui.Shot
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -109,6 +112,95 @@ class Art(context: Context) : Pictures {
         return null
     }
 
+    /** Large pictures, for the skins that have them. A screenful is a dozen or so, and they are no use to the others. */
+    private val shots = object : LruCache<String, Shot>(44 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Shot) = value.bitmap.allocationByteCount + value.glow.allocationByteCount
+    }
+    /** Those that were asked for a second time because what came was small. There may be no larger one to be had. */
+    private val again = HashSet<String>()
+
+    override fun shot(card: Card, cut: Cut): Shot? {
+        val from = source(card, cut)
+        val key = "$cut " + if (from.isEmpty()) card.picture + if (card.kind == CardKind.CHANNEL) " ${card.big}" else "" else from.substringBefore('?')
+        if (from.isEmpty() && card.kind in BARE) return null
+        val had = shots.get(key)
+        if (had != null && (had.sharp || had.from == from) || key in failed || !asked.add(key)) return had
+        Hub.pictures.execute {
+            val made = runCatching { shot(card, cut, from, key) }.onFailure { if (from.isNotEmpty()) android.util.Log.w("Harbour", "No large picture of ${card.title}: ${it.message}") }.getOrNull()
+            Hub.main.post { if (made != null) { shots.put(key, made); asked.remove(key) } else failed.add(key); Hub.changed() }
+        }
+        return had
+    }
+
+    /** Whether there's no use waiting for that one. */
+    fun lacks(card: Card, cut: Cut) = source(card, cut).let { it.isEmpty() && card.kind in BARE || "$cut " + it.substringBefore('?') in failed }
+
+    private fun source(card: Card, cut: Cut): String = when (card.kind) {
+        CardKind.CHANNEL -> if (cut == Cut.SMALL) card.scene else card.scene.replace(SKY, "/16-9/${cut.w}")
+        CardKind.GAME -> if (cut == Cut.TALL) card.tall.ifEmpty { card.art } else card.behind.ifEmpty { card.art }
+        CardKind.TITLE, CardKind.COLLECTION, CardKind.WISH -> (if (cut == Cut.TALL) card.tall.ifEmpty { card.art } else card.art).let { if (cut == Cut.WIDE) it.replace("/${Wanted.SMALL}/", "/w1280/") else it }
+        CardKind.MUSIC -> card.art
+        else -> ""
+    }
+
+    /** On a worker. */
+    private fun shot(card: Card, cut: Cut, from: String, key: String): Shot {
+        val w = cut.w
+        val h = cut.h
+        if (from.isEmpty()) {
+            val out = when (card.kind) {
+                CardKind.CHANNEL -> badge(card.logo, w, h)
+                CardKind.MATCH -> versus(card, w, h)
+                else -> sign(card, w, h)
+            }
+            return Shot(fast(out), glow(out), named = true)
+        }
+        // Silo has the same address for every size, but for its query, and this may be another size from the one on the card.
+        val name = "large $cut " + from.substringBefore('?')
+        val file = save(name, from)
+        val real = BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeFile(file.path, this) }
+        val upright = real.outHeight > real.outWidth
+        // It was asked for at the size the first skin has them, and next time it won't be. That's only worth finding out once.
+        val sharp = real.outWidth >= w * .7f || !synchronized(again) { again.add(key) }
+        val small = decode(file, 96, 54, hardware = false)
+        val out = when {
+            card.kind == CardKind.MUSIC && cut == Cut.WIDE -> framed(small, decode(file, 520, 520, hardware = false), .74f)
+            upright && cut == Cut.WIDE -> framed(small, decode(file, 440, 660, hardware = false), .84f)
+            else -> decode(file, w, h)
+        }
+        if (!sharp && file.parentFile == dir) file.delete()
+        return Shot(if (out.config == Bitmap.Config.HARDWARE) out else fast(out), glow(small), named = cut == Cut.TALL && upright && card.kind != CardKind.CHANNEL, from, sharp)
+    }
+
+    /** Something that isn't the shape of a TV, whole, on its own colours. [across] is where its middle goes. */
+    private fun framed(small: Bitmap, whole: Bitmap, across: Float): Bitmap {
+        val w = Cut.WIDE.w.toFloat()
+        val h = Cut.WIDE.h.toFloat()
+        val out = Bitmap.createBitmap(Cut.WIDE.w, Cut.WIDE.h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.drawBitmap(soft(small, .55f), null, RectF(0f, 0f, w, h), SMOOTH)
+        val l = w * across - whole.width / 2f
+        val t = (h - whole.height) / 2f
+        val p = Paint(SMOOTH).apply { shader = BitmapShader(whole, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(android.graphics.Matrix().apply { setTranslate(l, t) }) } }
+        c.drawRoundRect(l, t, l + whole.width, t + whole.height, 28f, 28f, Paint().apply { color = 0xFF000000.toInt(); setShadowLayer(46f, 0f, 18f, 0x99000000.toInt()) })
+        c.drawRoundRect(l, t, l + whole.width, t + whole.height, 28f, 28f, p)
+        return out
+    }
+
+    /** What an app has for a sign, whole and in the middle of its own colours. */
+    private fun sign(card: Card, w: Int, h: Int): Bitmap {
+        val face = checkNotNull(if (card.art.isEmpty()) banner(card.target) else runCatching { worn(card.art) }.getOrNull() ?: banner(card.target)) { "nothing to show" }.copy(Bitmap.Config.ARGB_8888, false)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val same = listOf(face.getPixel(2, 2), face.getPixel(face.width - 3, 2), face.getPixel(2, face.height - 3), face.getPixel(face.width - 3, face.height - 3)).let { all -> all.none { Face.apart(it, all[0]) } }
+        if (same) c.drawColor(face.getPixel(2, 2)) else c.drawBitmap(soft(Bitmap.createScaledBitmap(face, 96, 54, true), .7f), null, RectF(0f, 0f, w.toFloat(), h.toFloat()), SMOOTH)
+        val s = minOf(w / face.width.toFloat(), h / face.height.toFloat(), 2f) * if (w * face.height > h * face.width * 9 / 10 && w <= 480) 1f else .82f
+        val at = RectF((w - face.width * s) / 2f, (h - face.height * s) / 2f, (w + face.width * s) / 2f, (h + face.height * s) / 2f)
+        if (same) c.drawBitmap(face, null, at, SMOOTH)
+        else c.drawRoundRect(at, 28f, 28f, Paint(SMOOTH).apply { shader = BitmapShader(face, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(android.graphics.Matrix().apply { setScale(s, s); postTranslate(at.left, at.top) }) } })
+        return out
+    }
+
     private val hoping = HashMap<String, ArrayList<() -> Unit>>()
     /** A record's cover, large enough for the page that's about it, or [small] for one of a list. Whoever asks hears when it lands. */
     fun cover(address: String, small: Boolean = false, landed: () -> Unit): Bitmap? {
@@ -160,7 +252,7 @@ class Art(context: Context) : Pictures {
     }
 
     fun retryFailed() { asked.clear(); failed.clear() }
-    fun trim() { memory.evictAll(); shelved() }
+    fun trim() { memory.evictAll(); shots.evictAll(); shelved() }
 
     /**
      * Putting a card together from its still and its lettering takes a TV a good fifth of a second. The
@@ -274,34 +366,39 @@ class Art(context: Context) : Pictures {
     }
 
     /** A channel's badge on a plate it can be seen against. */
-    private fun badge(url: String): Bitmap {
-        val art = software(save(url), BADGE_W * 2)
+    private fun badge(url: String): Bitmap = fast(badge(url, W, H))
+    private fun badge(url: String, wide: Int, high: Int): Bitmap {
+        // The same on a card of any shape: it's as large as it would be on one as wide as this.
+        val more = maxOf(1f, minOf(wide / W.toFloat(), high / H.toFloat()) * .8f)
+        val art = software(save(url), (BADGE_W * 2 * more).toInt())
         val marks = checkNotNull(marks(art)) { "an empty badge" }
-        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         val light = !marks.solid && (marks.dark || lost(art))
-        c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply {
-            shader = LinearGradient(0f, 0f, 0f, H.toFloat(), if (light) 0xFFF1F4F8.toInt() else 0xFF22384F.toInt(), if (light) 0xFFD3DBE6.toInt() else 0xFF101E30.toInt(), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, wide.toFloat(), high.toFloat(), Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, high.toFloat(), if (light) 0xFFF1F4F8.toInt() else 0xFF22384F.toInt(), if (light) 0xFFD3DBE6.toInt() else 0xFF101E30.toInt(), Shader.TileMode.CLAMP)
         })
-        val (w, h) = Marks.fit(marks.width, marks.height, BADGE_W.toFloat(), BADGE_H.toFloat())
-        c.drawBitmap(art, Rect(marks.left, marks.top, marks.right, marks.bottom), RectF((W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2), SMOOTH)
-        return fast(out)
+        val (w, h) = Marks.fit(marks.width, marks.height, BADGE_W * more, BADGE_H * more)
+        c.drawBitmap(art, Rect(marks.left, marks.top, marks.right, marks.bottom), RectF((wide - w) / 2, (high - h) / 2, (wide + w) / 2, (high + h) / 2), SMOOTH)
+        return out
     }
 
     /** Two clubs' badges, either side of a match's card. */
-    private fun versus(card: Card): Bitmap {
-        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+    private fun versus(card: Card): Bitmap = fast(versus(card, W, H))
+    private fun versus(card: Card, wide: Int, high: Int): Bitmap {
+        val out = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888)
+        val more = minOf(wide / W.toFloat(), high / H.toFloat())
         val c = Canvas(out)
-        c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, H.toFloat(), 0xFF1D5A43.toInt(), 0xFF0C2A20.toInt(), Shader.TileMode.CLAMP) })
-        val mid = H / 2f
+        c.drawRect(0f, 0f, wide.toFloat(), high.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, high.toFloat(), 0xFF1D5A43.toInt(), 0xFF0C2A20.toInt(), Shader.TileMode.CLAMP) })
+        val mid = high / 2f
         MatchCards.badges(card).forEachIndexed { i, url ->
-            val b = logo(url, CREST, CREST, hardware = false)
-            val s = H * .46f / maxOf(b.width, b.height)
-            val x = W * if (i == 0) .28f else .72f
+            val b = (CREST * maxOf(1f, more)).toInt().let { logo(url, it, it, hardware = false) }
+            val s = H * more * .46f / maxOf(b.width, b.height)
+            val x = wide * if (i == 0) .28f else .72f
             c.drawBitmap(b, null, RectF(x - b.width * s / 2, mid - b.height * s / 2, x + b.width * s / 2, mid + b.height * s / 2), SMOOTH)
         }
-        c.drawText("v", W / 2f, mid + 10f, Kit.print(30f, 0xFFB9D6C9.toInt()).apply { textAlign = Paint.Align.CENTER })
-        return fast(out)
+        c.drawText("v", wide / 2f, mid + 10f * more, Kit.print(30f * more, 0xFFB9D6C9.toInt()).apply { textAlign = Paint.Align.CENTER })
+        return out
     }
 
     /** Lettering trimmed to its ink and sized to fit. Black lettering turns white, or it would vanish here. */
@@ -423,6 +520,31 @@ class Art(context: Context) : Pictures {
             Blur.soften(pixels, 64, 36, 3, light)
             b.setPixels(pixels, 0, 64, 0, 0, 64, 36)
             return b
+        }
+
+        /** What Sky's pictures say of their size. */
+        private val SKY = Regex("/16-9/\\d+$")
+        /** Those that have no picture of their own to be had. */
+        private val BARE = setOf(CardKind.LINK, CardKind.INPUT, CardKind.TITLE, CardKind.COLLECTION, CardKind.WISH, CardKind.GAME, CardKind.MUSIC)
+
+        /** The colours of a picture as they'd fall on the wall behind it, going to nothing at the edges. */
+        private fun glow(from: Bitmap): Bitmap {
+            val w = 48
+            val h = 27
+            val small = Bitmap.createScaledBitmap(if (from.config == Bitmap.Config.HARDWARE) from.copy(Bitmap.Config.ARGB_8888, false) else from, w, h, true)
+            val pixels = IntArray(w * h)
+            small.getPixels(pixels, 0, w, 0, 0, w, h)
+            val up = 6
+            val soft = Blur.frost(pixels, w, h, up, 1.2f, 0, 0f, 0f)
+            val sw = w * up
+            val sh = h * up
+            for (y in 0 until sh) for (x in 0 until sw) {
+                val across = kotlin.math.abs(x - sw / 2f) / (sw / 2f)
+                val down = kotlin.math.abs(y - sh / 2f) / (sh / 2f)
+                fun fall(v: Float) = ((1f - v) / .42f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+                soft[y * sw + x] = soft[y * sw + x] and 0xFFFFFF or ((255 * fall(across) * fall(down)).toInt() shl 24)
+            }
+            return Bitmap.createBitmap(soft, sw, sh, Bitmap.Config.ARGB_8888)
         }
 
         /** The front of a game's box, made into something for behind its name. */

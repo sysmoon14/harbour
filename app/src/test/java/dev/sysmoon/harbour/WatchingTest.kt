@@ -799,15 +799,16 @@ class WatchingTest {
         home()
         Hub.live.changed()
         until("the row of sport", 100) { Hub.shelves[Hub.LIVE].map { it.title } == listOf("Your channels", "Sport") }
-        pass(1_000); key(down); pass(600); shot("groups")
+        // They wait for a pause in pressing, and for longer if something else turns up in the meantime.
+        until("it's on the screen", 100) { its<Array<List<Row>>>("shown")[Hub.LIVE] === Hub.shelves[Hub.LIVE] }
+        key(down); pass(600); shot("groups")
         key(ok); assertEquals("live:ch5", banner.about)
         until("it's on", 50) { played.lastOrNull()?.stream?.id == "ch5-1" }
         key(above, ok); until("the next in that row", 50) { played.last().stream.id == "ch6-1" }
         out(); pass(1_000)
         repeat(2) { key(right) }
         key(ok); assertTrue(page.open)
-        until("at that list") { nav.group?.id == "sport" && nav.rows.isNotEmpty() }
-        assertEquals("ch3", nav.dial!!.id)
+        until("at that list, on its first channel") { nav.group?.id == "sport" && nav.dial?.id == "ch3" }
         // And from its own card it opens as it always did.
         key(back, back); pass(500); assertFalse(page.open)
     }
