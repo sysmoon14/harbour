@@ -16,9 +16,11 @@ import dev.sysmoon.harbour.core.Chip
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.House
 import dev.sysmoon.harbour.core.PanelNav
+import dev.sysmoon.harbour.core.Rooms
 import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Say
 import dev.sysmoon.harbour.core.railStart
+import dev.sysmoon.harbour.link.MusicLink
 import dev.sysmoon.harbour.link.Stills
 
 /**
@@ -28,7 +30,7 @@ import dev.sysmoon.harbour.link.Stills
  * Over other apps ([lone]) there is no line, only the card. It looks after its
  * own highlight, so whoever shows it only passes presses on.
  */
-class Dock(context: Context, private val lone: Boolean = false, private val look: (Camera) -> Unit) : Layer(context) {
+class Dock(context: Context, private val lone: Boolean = false, private val speakers: (String) -> Unit = {}, private val look: (Camera) -> Unit) : Layer(context) {
     private val nav = PanelNav()
     private var all = emptyList<Chip>()
     private var name = ""
@@ -99,11 +101,22 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         invalidate()
     }
 
-    private val there get() = all.isNotEmpty() || cameras.isNotEmpty()
+    /** Music, wherever in the house it is. It has a line of its own above the rest, with three buttons. */
+    private var tune: MusicLink.Showing? = null
+    private val cover = Cover(this)
+    private val song = Kit.text(Kit.strong, 32f, Kit.TEXT)
+    private val by = Kit.text(Kit.body, 25f, 0xFFD5DDE6.toInt())
+    private val button = Kit.fill(0xFF22344E.toInt())
+    private val buttons get() = if (tune != null && choosing == null) 3 else 0
+    /** Which of those the highlight is on, or -1. */
+    private val on get() = nav.control.takeIf { it in 0 until buttons } ?: -1
+    private val from get() = HEAD + if (buttons > 0) TUNE else 0f
+
+    private val there get() = all.isNotEmpty() || cameras.isNotEmpty() || tune != null
     private val showCameras get() = cameras.isNotEmpty() && choosing == null
     /** How much of the 1080 grid the card needs, from its top edge to the foot of the screen. */
     val tall: Float get() = card() + FOOT
-    private fun card(): Float = if (!there) 200f else HEAD + rows * (H + GAP) - (if (showCameras) 0f else GAP) + (if (showCameras) VIEW else 0f) + PAD
+    private fun card(): Float = if (!there) 200f else from + rows * (H + GAP) - (if (showCameras) 0f else GAP) + (if (showCameras) VIEW else 0f) + PAD
 
     fun raise(on: Boolean) {
         if (on == up) return
@@ -140,9 +153,12 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
     private fun watch() = stills.start(cameras.filter { it.live && it.there }.map { it.entity }, 1_500)
 
     /** True when it needs a different amount of room than before. */
-    fun show(room: String, chips: List<Chip>, looks: List<Camera>, nothing: String): Boolean {
-        if (room == name && chips == all && looks == cameras && nothing == note) return false
+    fun show(room: String, chips: List<Chip>, looks: List<Camera>, nothing: String, music: MusicLink.Showing? = null): Boolean {
+        if (room == name && chips == all && looks == cameras && nothing == note && (music == tune || music?.same(tune) == true)) return false
         val before = tall
+        val had = buttons
+        val at = nav.at
+        tune = music
         name = room
         note = nothing
         all = chips
@@ -151,33 +167,38 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
             views = looks.map { View(Kit.cut(it.name, label, W - 60f), it.live) }
             if (up) watch()
         }
-        said = if (!there) listOf(nothing) else House.brief(chips) + if (looks.size == 1) listOf("1 camera") else if (looks.size > 1) listOf("${looks.size} cameras") else emptyList()
+        said = if (!there) listOf(nothing) else heard(music) + House.brief(chips) + if (looks.size == 1) listOf("1 camera") else if (looks.size > 1) listOf("${looks.size} cameras") else emptyList()
         if (up && all.none { it.entity == choosing && it.menu.isNotEmpty() }) choosing = null
         lay()
+        // The highlight stays on what it was on as the line above comes and goes.
+        if (up && had != buttons) { nav.go(if (at >= had) at - had + buttons else 0); aim() }
         if (chip()?.entity != turning) turning = null
         invalidate()
         return tall != before
     }
 
+    /** Music in another room is news. Here it can be heard, and there's a card for it. */
+    private fun heard(m: MusicLink.Showing?) = if (m == null) emptyList() else if (m.on && Hub.music.me !in m.rooms) listOf("Music ${m.rooms.singleOrNull()?.let { Rooms.at(m.where) } ?: "on ${m.where}"}") else if (all.isEmpty() && cameras.isEmpty()) listOf("Music") else emptyList()
+
     /** The tiles to draw: the room's controls, or one control's menu. */
     private fun lay() {
         val from = chosen
         val lines = if (from == null) all.chunked(PanelNav.COLUMNS) else House.lines(House.options(from), PanelNav.COLUMNS)
-        nav.size(lines.map { it.size }, if (from == null) cameras.size else 0)
+        nav.size((if (buttons > 0) listOf(buttons) else emptyList()) + lines.map { it.size }, if (from == null) cameras.size else 0)
         rows = lines.size
         tiles = lines.flatMapIndexed { row, line ->
             line.mapIndexed { i, c ->
                 // Heating has more to say, so at the end of a short row it takes the space left over.
                 val wide = if (from == null && row == lines.lastIndex && i == line.lastIndex && i < PanelNav.COLUMNS - 1 && c.big.isNotEmpty()) 2 * W + GAP else W
                 val room = wide - 86f - (if (c.big.isEmpty()) 22f else large.measureText(c.big) + 44f)
-                Tile(c, PAD + i * (W + GAP), HEAD + row * (H + GAP), wide, Kit.cut(c.label, label, room), Kit.cut(c.value, value, room))
+                Tile(c, PAD + i * (W + GAP), this.from + row * (H + GAP), wide, Kit.cut(c.label, label, room), Kit.cut(c.value, value, room))
             }
         }
         aim()
         lid.to(card())
     }
 
-    private fun chip() = tiles.getOrNull(nav.control)?.chip
+    private fun chip() = if (on >= 0) null else tiles.getOrNull(nav.control - buttons)?.chip
     /** The control whose menu is open. */
     private val chosen get() = choosing?.let { c -> all.firstOrNull { it.entity == c } }
 
@@ -206,6 +227,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
 
     fun press(long: Boolean) {
         cameras.getOrNull(nav.camera)?.let { if (!long) look(it); return }
+        tune?.takeIf { on >= 0 }?.let { m -> if (!long) when (on) { 0 -> Hub.music.toggle(m); 1 -> Hub.music.next(m); else -> speakers(m.lead) }; return }
         val chip = chip() ?: return
         val call = chip.call
         val from = choosing
@@ -229,7 +251,7 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
     private fun leaveMenu(entity: String) {
         choosing = null
         lay()
-        nav.go(all.indexOfFirst { it.entity == entity })
+        nav.go(buttons + all.indexOfFirst { it.entity == entity })
         aim()
     }
 
@@ -382,8 +404,27 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         if (!there) { value.color = Kit.MUTED; c.drawText(note, PAD, 130f, value); return }
         hint.color = if (message.isNotEmpty() || turning != null) Kit.gold else Kit.MUTED
         Prompts.draw(c, Prompts.cut(help(), hint, RIGHT - LEFT - 2 * PAD - title.measureText(heading) - 40f), RIGHT - LEFT - PAD, 58f, hint)
+        if (buttons > 0) tune?.let { music(c, it) }
         tiles.forEachIndexed { i, tile -> tile(c, i, tile) }
         if (showCameras) cameras(c)
+    }
+
+    private fun music(c: Canvas, m: MusicLink.Showing) {
+        cover.draw(c, m.song.art, PAD, HEAD, 118f, 14f)
+        var right = RIGHT - LEFT - PAD
+        val says = arrayOf(if (m.on) "Pause" else "Play", "Next", "Speakers")
+        for (i in says.indices.reversed()) {
+            val w = label.measureText(says[i]) + 60f
+            val l = right - w
+            c.drawRoundRect(l, HEAD + 17f, right, HEAD + 101f, 20f, 20f, button)
+            label.color = Kit.TEXT
+            c.drawText(says[i], l + 30f, HEAD + 68f, label)
+            if (i == on) c.drawRoundRect(l - 3f, HEAD + 14f, right + 3f, HEAD + 104f, 23f, 23f, ring)
+            right = l - 24f
+        }
+        val room = right - PAD - 142f
+        c.drawText(Kit.cut(m.song.title, song, room), PAD + 142f, HEAD + 52f, song)
+        c.drawText(Kit.cut(listOf(if (m.on && !m.starting) m.song.by else m.line, m.where).filter { it.isNotEmpty() }.joinToString(" \u00b7 "), by, room), PAD + 142f, HEAD + 90f, by)
     }
 
     private fun tile(c: Canvas, i: Int, tile: Tile) {
@@ -415,12 +456,12 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
             c.drawRoundRect(x + 86f, y + H - 20f, x + w - 28f, y + H - 13f, 3.5f, 3.5f, track)
             c.drawRoundRect(x + 86f, y + H - 20f, x + 86f + (w - 114f) * at, y + H - 13f, 3.5f, 3.5f, level)
         }
-        if (i == nav.control) c.drawRoundRect(x - 3f, y - 3f, x + w + 3f, y + H + 3f, 27f, 27f, ring)
+        if (i == nav.control - buttons) c.drawRoundRect(x - 3f, y - 3f, x + w + 3f, y + H + 3f, 27f, 27f, ring)
     }
 
     private fun cameras(c: Canvas) {
         val x0 = PAD - scroll.step()
-        val y = HEAD + rows * (H + GAP)
+        val y = from + rows * (H + GAP)
         val clip = c.save()
         // More than four slide under the edge of the glass.
         if (cameras.size > PanelNav.COLUMNS) c.clipRect(12f, y - 10f, RIGHT - LEFT - 12f, y + VIEW + 10f)
@@ -482,6 +523,8 @@ class Dock(context: Context, private val lone: Boolean = false, private val look
         const val ROUND = 48f
         const val PAD = 44f
         const val HEAD = 96f
+        /** The music's own line. */
+        const val TUNE = 150f
         const val GAP = 20f
         const val W = 411f
         const val H = 112f

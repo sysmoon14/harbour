@@ -14,18 +14,26 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * A WebSocket, as much of one as Home Assistant needs: text both ways, pings
- * answered. One thread reads; any thread may send.
+ * A WebSocket, as much of one as Home Assistant and Music Assistant need: text
+ * and bytes both ways, pings answered. One thread reads; any thread may send.
  */
 class Wire private constructor(private val socket: Socket) : Closeable {
     private val from = DataInputStream(socket.getInputStream().buffered(16 * 1024))
     private val to = socket.getOutputStream()
     private val random = SecureRandom()
 
+    /** What came: words, or bytes that aren't. */
+    class Message(val words: Boolean, val body: ByteArray)
+
     fun send(text: String) = frame(TEXT, text.toByteArray())
+    fun send(bytes: ByteArray) = frame(BINARY, bytes)
+
+    /** The next message as words, or null once the other end has said goodbye. */
+    fun receive(): String? = next()?.let { String(it.body) }
 
     /** The next message, or null once the other end has said goodbye. */
-    fun receive(): String? {
+    fun next(): Message? {
+        var words = true
         val whole = ByteArrayOutputStream()
         while (true) {
             val head = from.readUnsignedByte()
@@ -35,7 +43,11 @@ class Wire private constructor(private val socket: Socket) : Closeable {
             if (length < 0 || whole.size() + length > MOST) throw IOException("Too long a message")
             val body = ByteArray(length.toInt()).also(from::readFully)
             when (head and 0x0F) {
-                0, TEXT, BINARY -> { whole.write(body); if (head and 0x80 != 0) return whole.toString("UTF-8") }
+                0, TEXT, BINARY -> {
+                    if (head and 0x0F != 0) words = head and 0x0F == TEXT
+                    if (head and 0x80 != 0 && whole.size() == 0) return Message(words, body)
+                    whole.write(body); if (head and 0x80 != 0) return Message(words, whole.toByteArray())
+                }
                 PING -> frame(PONG, body)
                 CLOSE -> return null
             }
@@ -55,6 +67,9 @@ class Wire private constructor(private val socket: Socket) : Closeable {
         for (i in body.indices) out.write(body[i].toInt() xor mask[i and 3].toInt())
         synchronized(to) { out.writeTo(to); to.flush() }
     }
+
+    /** Says goodbye, as some servers note it down when nobody does. [close] still has to follow. */
+    fun leave() = frame(CLOSE, byteArrayOf(3, -24))
 
     /** Also ends a [receive] that is waiting on another thread. */
     override fun close() = socket.close()

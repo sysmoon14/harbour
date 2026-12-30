@@ -12,7 +12,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /** A [COLLECTION] opens into its own titles rather than playing. A [WISH] is something Silo hasn't got. A [MATCH] is football. A [GAME] is on a PC: see [GameCards]. */
-enum class CardKind { TITLE, CHANNEL, APP, LINK, COLLECTION, INPUT, WISH, MATCH, GAME }
+enum class CardKind { TITLE, CHANNEL, APP, LINK, COLLECTION, INPUT, WISH, MATCH, GAME, MUSIC }
 
 /** What a card has in its corner: it could be asked for, it has been, or a reminder is set. */
 enum class Sign { NONE, WANT, ASKED, BELL }
@@ -61,7 +61,7 @@ data class Card(
     val does: String get() = leaves?.hint ?: hint
 
     /** Worth saying above the title: which competition a match is in. Where a card comes from isn't. */
-    val tag: String get() = if (kind == CardKind.MATCH || kind == CardKind.CHANNEL && source != LiveCards.SOURCE) source else ""
+    val tag: String get() = if (kind == CardKind.MATCH || kind == CardKind.MUSIC || kind == CardKind.CHANNEL && source != LiveCards.SOURCE) source else ""
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("k", kind.name).put("t", title).put("s", source).put("m", meta).put("h", hint)
         .put("a", art).put("b", big).put("c", colour).put("p", progress.toDouble()).put("g", target).put("o", position).put("l", logo).put("n", now).put("f", silo?.toJson())
@@ -116,15 +116,16 @@ object SiloCards {
 
     fun section(o: JSONObject) = Section(o.optString("id"), o.optString("section_type"), o.optString("title"), o.optJSONArray("items") ?: JSONArray(), o.optJSONArray("collections") ?: JSONArray(), o.optInt("total_count", -1))
 
-    fun cards(section: Section, base: String): List<Card> = titles(section.items, base) + collections(section.collections, base)
+    /** With [veils], an episode they haven't begun has the show's picture and not its own. */
+    fun cards(section: Section, base: String, veils: Boolean = false): List<Card> = titles(section.items, base, veils) + collections(section.collections, base)
 
     /** Silo's own row, or null when there is nothing in it this app can show. */
-    fun shelf(section: Section, base: String, most: Int): Row? =
-        cards(section, base).distinctBy { it.id }.take(most).takeIf { it.isNotEmpty() }?.let { Row("silo:" + section.id, section.title.ifEmpty { "More" }, it) }
+    fun shelf(section: Section, base: String, most: Int, veils: Boolean = false): Row? =
+        cards(section, base, veils).distinctBy { it.id }.take(most).takeIf { it.isNotEmpty() }?.let { Row("silo:" + section.id, section.title.ifEmpty { "More" }, it) }
 
-    fun titles(items: JSONArray, base: String): List<Card> = List(items.length()) { items.getJSONObject(it) }
+    fun titles(items: JSONArray, base: String, veils: Boolean = false): List<Card> = List(items.length()) { items.getJSONObject(it) }
         .filter { it.optString("type") in WATCHABLE }
-        .map { card(it, base) }
+        .map { card(it, base, veils) }
 
     fun collections(a: JSONArray, base: String): List<Card> = List(a.length()) { a.getJSONObject(it) }.filter { it.optString("id").isNotEmpty() }.map { o ->
         val count = o.optInt("item_count")
@@ -137,7 +138,10 @@ object SiloCards {
 
     private fun JSONObject.text(key: String) = optString(key).takeIf { it != "null" }.orEmpty()
 
-    private fun card(o: JSONObject, base: String): Card {
+    /** The address there is under [key], unless that would show them an episode they haven't begun. */
+    internal fun picture(o: JSONObject, key: String, veils: Boolean): String = o.text(key).takeUnless { veils && o.optString("type") == "episode" && !key.startsWith("series_") && Veil.unbegun(o) && Veil.own(o, key.removeSuffix("_url")) }.orEmpty()
+
+    private fun card(o: JSONObject, base: String, veils: Boolean): Card {
         val type = o.optString("type")
         val episode = type == "episode"
         val id = o.getString("content_id")
@@ -153,7 +157,7 @@ object SiloCards {
                 o.optJSONArray("genres")?.let { g -> (0 until minOf(2, g.length())).map(g::getString) }?.takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
             }
         }
-        val art = listOf("backdrop_url", "series_backdrop_url", "poster_url").firstNotNullOfOrNull { k -> o.text(k).takeIf { it.isNotEmpty() } }
+        val art = listOf("backdrop_url", "series_backdrop_url", "poster_url").firstNotNullOfOrNull { k -> picture(o, k, veils).takeIf { it.isNotEmpty() } }
         val state = o.optJSONObject("user_state")
         val play = o.text("play_content_id")
         return Card(

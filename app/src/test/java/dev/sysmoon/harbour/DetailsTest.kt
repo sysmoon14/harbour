@@ -67,6 +67,7 @@ class DetailsTest {
     @Volatile private var listed = false
     /** What Silo has been told of the second series: null for as it was. */
     @Volatile private var ticks: Boolean? = null
+    @Volatile private var forgotten = false
     @Volatile private var copies = 2
     /** What a newer Silo has to say: favourites and ratings, the rest of a box set, what's still to come, and names for some series. */
     @Volatile private var newer = false
@@ -76,6 +77,8 @@ class DetailsTest {
     private val orders = CopyOnWriteArrayList<String>()
     private val told = CopyOnWriteArrayList<String>()
     @Volatile private var revision = 0
+    /** What they've turned on in Silo's apps. */
+    @Volatile private var likes = emptyList<String>()
     private val opinions get() = if (newer) ""","is_favorite":$loved""" else ""
     private fun day(n: Long) = java.time.LocalDate.now().plusDays(n)
     @Volatile private var more = true
@@ -91,7 +94,7 @@ class DetailsTest {
 
     private fun item(id: String, type: String, title: String, year: Int, and: String = "") = """{"content_id":"$id","type":"$type","title":"$title","year":$year,"runtime":104,"content_rating":"PG","genres":["Drama","Family"],"backdrop_url":"/api/v2/art/$id.jpg?sig=1&w=530"$and}"""
     private val lantern get() = item("lantern", "movie", "The Lantern", 2021, if (at > 0) ""","position_seconds":$at,"duration_seconds":6240,"user_data":{"position_seconds":$at,"duration_seconds":6240}""" else "")
-    private fun part(series: Int, n: Int) = item("s${series}e$n", "episode", "Part $n", 2024, ""","series_id":"harbour","series_title":"Harbour Lights","season_number":$series,"episode_number":$n,"overview":"The boat comes in with nobody aboard, and part $n is about finding out why. The keeper has seen it before, a long time ago.","air_date":"2024-03-0$n","still_url":"/api/v2/art/s${series}e$n.jpg?sig=1","files":[{}]${if (series < 2 || series == 2 && n < next || series == 3 && n == watched) ""","user_data":{"played":true}""" else if (series == 2 && n == next) ""","position_seconds":700,"duration_seconds":2700,"user_data":{"position_seconds":700,"duration_seconds":2700}""" else ""}""")
+    private fun part(series: Int, n: Int) = item("s${series}e$n", "episode", "Part $n", 2024, ""","series_id":"harbour","series_title":"Harbour Lights","season_number":$series,"episode_number":$n,"overview":"The boat comes in with nobody aboard, and part $n is about finding out why. The keeper has seen it before, a long time ago.","air_date":"2024-03-0$n","still_url":"/api/v2/art/s${series}e$n.jpg?sig=1","series_backdrop_url":"/api/v2/art/harbour.jpg?sig=1","files":[{}]${if (series < 2 || series == 2 && n < next || series == 3 && n == watched) ""","user_data":{"played":true}""" else if (series == 2 && n == next) ""","position_seconds":700,"duration_seconds":2700,"user_data":{"position_seconds":700,"duration_seconds":2700}""" else ""}""")
 
     private val people = """"cast":[${(1..9).joinToString(",") { """{"person_id":"$it","name":"${listOf("Ada Vale", "Bo Marsh", "Cleo Hart", "Dan Osei", "Edie Lund", "Finn Adair", "Greta Moss", "Hal Brandt-Williamson", "Ivy Stone")[it - 1]}","character":"The Keeper $it","order":$it${if (it == 7) "" else ""","photo_url":"/api/v2/art/face$it.jpg?sig=1""""}}""" }}],
         "crew":[{"person_id":"20","name":"Jo Reed","job":"Producer"},{"person_id":"21","name":"Kit Lowe","job":"Director"},{"person_id":"21","name":"Kit Lowe","job":"Writer"}]"""
@@ -99,7 +102,7 @@ class DetailsTest {
     private val versions get() = """"versions":[${listOf(copy("9", "2160p", 41_800_000_000, "truehd", """{"language":"en"},{"language":"fr"}"""), copy("10", "1080p", 9_200_000_000, "eac3", """{"language":"en"}""")).take(copies).joinToString(",")}],"playback_variants":[{"default_file_id":"9","part_count":1}]"""
 
     private fun about(id: String): String? = when (id) {
-        "lantern" -> lantern.dropLast(1) + ""","overview":"A lighthouse keeper's daughter finds a boat with nobody in it, and goes to sea to find out whose it was. What she brings back changes everyone in the village.","rating_imdb":7.4,"rating_rt_critic":91,"release_date":"2021-10-08","studios":["Longshore Films"],"countries":["GB"],"user_state":{"in_watchlist":$listed$opinions}${if (rated > 0) ""","user_rating":$rated""" else ""},$people,$versions,
+        "lantern" -> lantern.dropLast(1) + ""","overview":"A lighthouse keeper's daughter finds a boat with nobody in it, and goes to sea to find out whose it was. What she brings back changes everyone in the village.","rating_imdb":7.4,"advisory_age":8,"advisory_source":"commonsense","rating_rt_critic":91,"release_date":"2021-10-08","studios":["Longshore Films"],"countries":["GB"],"user_state":{"in_watchlist":$listed$opinions}${if (rated > 0) ""","user_rating":$rated""" else ""},$people,$versions,
             "extras":[{"content_id":"x1","kind":"behind_the_scenes","title":"Building the lighthouse","duration_seconds":900,"still_url":"/api/v2/art/x1.jpg?sig=1"},{"content_id":"x2","kind":"trailer","title":"Trailer","duration_seconds":140}],"videos":[{"site":"YouTube","site_key":"abc-DEF_123","kind":"Featurette","name":"Meet the keeper"}]}"""
         "snow" -> item("snow", "movie", "Snowbound", 2019, ""","overview":"A train stops in the snow.",$people""")
         "harbour" -> item("harbour", "series", "Harbour Lights", 2023, ""","season_count":2,"play_content_id":"s2e$next","overview":"Everyone in the village has a reason to watch the sea.","first_air_date":"2023-02-05","networks":["BBC One"],"user_state":{"in_watchlist":$listed$opinions}${if (rated > 0) ""","user_rating":$rated""" else ""},$people""")
@@ -121,16 +124,18 @@ class DetailsTest {
             path.endsWith("/unavailable-episodes") -> Answer(200, """{"items":[${if ("hs2" in path) listOf(9 to 2L, 10 to 9L, 11 to 40L).joinToString(",") { (n, d) -> """{"content_id":"u$n","season_number":2,"episode_number":$n,"title":"${if (n == 11) "Episode 11" else "Part $n"}","overview":"Nobody knows yet what happens in this one.","air_date":"${day(d)}","runtime":45,"still_url":"/api/v2/art/u$n.jpg?sig=1"}""" } else ""}]}""")
             path == "/catalog/items/batch" -> Answer(200, """{"items":[$lantern],"missing_ids":[]}""")
             path.startsWith("/catalog/items/") -> about(path.substringAfterLast('/'))?.let { Answer(200, it) } ?: Answer(404, "")
-            path == "/catalog/series/harbour/seasons" -> Answer(200, """{"items":[${listOf(8, when (ticks) { null -> 6; true -> 8; false -> 0 }, 0).mapIndexed { i, n -> """{"content_id":"hs${i + 1}","season_number":${i + 1},"title":"${if (newer && i > 0) listOf("The Long Winter", "Season 3: Thaw")[i - 1] else "Season ${i + 1}"}","episode_count":9,"user_data":{"watched_count":$n,"unplayed_count":${8 - n},"played":${n == 8}}}""" }.joinToString(",")}]}""")
+            path == "/catalog/series/harbour/seasons" -> Answer(200, """{"items":[${(if (forgotten) listOf(0, 0, 0) else listOf(8, when (ticks) { null -> 6; true -> 8; false -> 0 }, 0)).mapIndexed { i, n -> """{"content_id":"hs${i + 1}","season_number":${i + 1},"title":"${if (newer && i > 0) listOf("The Long Winter", "Season 3: Thaw")[i - 1] else "Season ${i + 1}"}","episode_count":9,"user_data":{"watched_count":$n,"unplayed_count":${8 - n},"played":${n == 8}}}""" }.joinToString(",")}]}""")
             path.startsWith("/favorites/") || path.startsWith("/ratings/") || path.startsWith("/not-interested/") -> Answer(if (refuses) 500 else 204, "")
             path.startsWith("/playback/remote/") -> { if (path.endsWith("/responses")) { JSONObject(x.body).let { o -> told += o.getString("command_id") + " " + o.getString("result"); orders.removeIf { "\"id\":\"${o.getString("command_id")}\"" in it } } } else if (JSONObject(x.body).getInt("wait_ms") > 0) Thread.sleep(100)
                 Answer(200, """{"self_id":"tv","revision":${++revision},"server_ms":1000000,"devices":[],"groups":[],"operations":[],"commands":[${orders.joinToString(",")}]}""") }
+            path == "/settings/values/effective" -> Answer(200, """{"items":[${likes.joinToString(",") { """{"key":"$it","value":true,"source":"profile"}""" }}]}""")
             path == "/shuffles" -> if (refuses) Answer(500, "") else Answer(201, """{"id":"mix-1","current":${part(3, 5)},"next":${part(1, 2)}}""")
             path == "/catalog/series/bare/seasons" -> Answer(200, """{"items":[]}""")
             path.startsWith("/catalog/series/harbour/seasons/") -> path.split('/')[5].toInt().let { n -> Answer(200, """{"items":[${(1..8).joinToString(",") { part(n, it) }}]}""") }
             path.startsWith("/recommendations/similar/") -> if (more) Answer(200, """{"items":[$lantern,${item("snow", "movie", "Snowbound", 2019)},${item("harbour", "series", "Harbour Lights", 2023)}]}""") else Answer(200, """{"items":[]}""")
             path.startsWith("/catalog/people/") -> Answer(200, """{"id":"1","name":"Ada Vale","tmdb_id":"501"}""")
             path == "/catalog" -> Answer(200, """{"items":[$lantern,${item("snow", "movie", "Snowbound", 2019)}]}""")
+            path == "/history/remove" -> Answer(if (refuses) 500 else 204, "").also { if (!refuses) forgotten = true }
             path.startsWith("/watchlist/") || path.startsWith("/watched/") -> { Thread.sleep(slow); Answer(if (refuses) 500 else 204, "") }
             path.startsWith("/watch/") -> path.substringAfterLast('/').let { id -> Answer(200, """{"content_id":"$id","type":"movie","title":"T",$versions}""") }
             path == "/playback/capabilities" -> Answer(200, """{"installation_id":"home-1"}""")
@@ -237,6 +242,28 @@ class DetailsTest {
         key(back); rest(); assertFalse(page.open); assertFalse(a.isFinishing)
     }
 
+    /** They've changed how they like things on their phone, and home has found out. */
+    private fun liking(vararg keys: String) {
+        likes = keys.toList(); looper.idleFor(Duration.ofSeconds(61)); Hub.silo.freshen(); val before = asked.count { it.path.endsWith("/home/sections") }
+        until("home knows") { Hub.silo.tastes().let { it.veils == ("catalog.hide_unwatched_episode_images" in likes) && it.ages == ("catalog.show_advisory_age" in likes) } }
+        if (Hub.silo.tastes().veils) until("and has the rows again") { asked.count { it.path.endsWith("/home/sections") } > before && Hub.shelves[Hub.LIBRARY].isNotEmpty() }
+        rest()
+    }
+
+    @Test fun `nothing's given away about an episode to those who'd rather it wasn't`() {
+        val had = Hub.shelves[Hub.LIBRARY].flatMap { it.cards }.first { it.id == "silo:s3e2" }.art; assertTrue(had, "s3e2.jpg" in had)
+        liking("catalog.hide_unwatched_episode_images", "catalog.hide_unwatched_episode_overviews")
+        until("the show's own picture") { "harbour.jpg" in Hub.shelves[Hub.LIBRARY].flatMap { it.cards }.first { it.id == "silo:s3e2" }.art }
+        showPage(); row(Kind.EPISODES); until("the episodes") { page.now!!.episodes?.size == 8 }
+        val s = page.now!!; assertTrue(s.tastes.veils && s.tastes.hushes); val e = s.episodes!!.first { !it.seen && it.at <= 0 }
+        assertTrue(e.picture(s.tastes).startsWith("veil:")); assertEquals("What happens is hidden until you start it", e.about(s.tastes)); shot("details-veiled")
+    }
+
+    @Test fun `what age it's suggested for, once they've asked to be told`() {
+        filmPage(); assertFalse("Suggested" in page.now!!.about!!.facts()); key(back); rest()
+        liking("catalog.show_advisory_age"); filmPage(); assertTrue(page.now!!.about!!.facts(), "PG \u00b7 Suggested for 8+" in page.now!!.about!!.facts()); shot("details-advice")
+    }
+
     @Test fun `from the start, the trailer, and the remote's own play button`() {
         filmPage()
         key(right); assertEquals("start", on); key(ok); assertEquals("lantern", films().single().getStringExtra("film"))
@@ -310,9 +337,20 @@ class DetailsTest {
         repeat(6) { key(right) }; assertEquals("more", on); key(ok)
         assertTrue(chooser.open); assertEquals("title", chooser.kind); shot("details-more")
         val all = ArrayList<String>(); repeat(6) { chooser.picked!!.id.let { if (it !in all) all += it }; key(down) }
-        assertEquals("nothing that's on the page already", listOf("seen s2e7", "seen hs2", "seen harbour", "unseen harbour", "drop"), all)
-        assertEquals(listOf("Mark episode 7 as watched", "Mark series 2 as watched", "Mark the whole show as watched", "Mark the whole show as not watched", "Remove from Carry on"), offered)
+        assertEquals("nothing that's on the page already", listOf("seen s2e7", "seen hs2", "seen harbour", "unseen harbour", "forget harbour", "drop"), all)
+        assertEquals(listOf("Mark episode 7 as watched", "Mark series 2 as watched", "Mark the whole show as watched", "Mark the whole show as not watched", "Remove from Watched", "Remove from Carry on"), offered)
         key(back); assertFalse(chooser.open); assertTrue("back to the page", page.open); assertEquals("more", on)
+    }
+
+    @Test fun `what they've watched can be forgotten, once they're sure`() {
+        showPage(); along("more"); key(ok); onto("forget harbour"); key(ok)
+        assertEquals("forget", chooser.kind); assertEquals(listOf("Remove from Watched", "Leave it"), offered); assertEquals("it can't be undone", "no", chooser.picked!!.id); shot("details-forget")
+        key(ok); assertFalse(chooser.open); rest(1_000); assertTrue(asked.none { "/history" in it.path })
+        key(ok); onto("forget harbour"); key(ok, up, ok); assertFalse(chooser.open)
+        until("told Silo") { asked.any { it.method == "POST" && it.path == "/api/v2/history/remove" && it.headers["x-profile-id"] == "dad" } }
+        assertEquals("every episode of it", "harbour item", JSONObject(asked.single { "/history" in it.path }.body).getJSONArray("targets").let { t -> assertEquals(1, t.length()); t.getJSONObject(0).let { it.getString("content_id") + " " + it.getString("scope") } })
+        until("as Silo has it") { page.now!!.seasons.isNotEmpty() && page.now!!.seasons.none { it.seen > 0 } }; rest(1_000); assertTrue(page.open)
+        along("more"); key(ok); assertFalse("and there's nothing left to forget", "Remove from Watched" in offered)
     }
 
     @Test fun `a show starts at the episode they're on`() {

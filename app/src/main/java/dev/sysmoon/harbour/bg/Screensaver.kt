@@ -19,6 +19,7 @@ class Screensaver : DreamService() {
     private var director: Director? = null
     private var tick: Runnable? = null
     private var tell: (() -> Unit)? = null
+    private var heard: (() -> Unit)? = null
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -39,6 +40,7 @@ class Screensaver : DreamService() {
         }.also { it.run() }
         // Tonight's weather, not whatever it was when Harbour was last open.
         tell = { rest.at(Date()) }.also(Hub::listen)
+        heard = { rest.tune = Hub.music.here()?.takeIf { it.on } }.also { it(); Hub.music.listen(it) }
         Hub.house.watch()
     }
 
@@ -49,6 +51,8 @@ class Screensaver : DreamService() {
         if (by != null) { if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) director?.flip(by); return true }
         // The sound is the TV's business, and Play is for whatever is paused underneath.
         if (Rest.ignores(e.keyCode)) return false
+        // Music here is what they'd mean, if there is some, and it needn't end the pictures.
+        if (Hub.music.here() != null && e.keyCode in PLAYING) return if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) Hub.music.key(e.keyCode) || super.dispatchKeyEvent(e) else true
         if (e.keyCode in PLAYING) { if (e.action == KeyEvent.ACTION_DOWN) wakeUp(); return false }
         // It goes when the button is let go, or the app underneath would hear the end of a press it never saw begin.
         if (e.action == KeyEvent.ACTION_DOWN) { if (e.repeatCount == 0) leaving = e.keyCode } else if (leaving == e.keyCode) wakeUp()
@@ -83,6 +87,8 @@ class Screensaver : DreamService() {
         tick?.let(Hub.main::removeCallbacks)
         tell?.let { Hub.forget(it); Hub.house.unwatch() }
         tell = null
+        heard?.let(Hub.music::forget)
+        heard = null
         super.onDetachedFromWindow()
     }
 }

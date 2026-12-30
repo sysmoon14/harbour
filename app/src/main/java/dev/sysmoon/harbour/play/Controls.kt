@@ -60,6 +60,8 @@ class Controls(context: Context) : Layer(context) {
     /** What the film looks like at each of a few places round where a skip would land, where that's known yet, and how far apart to have them. */
     var round: (List<Double?>) -> List<Bitmap?> = { it.map { null } }
     var each: () -> Double = { 10.0 }
+    /** How far one press goes back, and on. */
+    var taps: () -> Pair<Double, Double> = { Skip.TAP to Skip.TAP }
     /** Something OK would skip, such as the intro, and where in the film the offer runs out. */
     var leap = ""
         set(v) { if (field != v) { field = v; jump.to(if (v.isEmpty()) 0f else 1f); if (v.isNotEmpty()) leapt = v; invalidate() } }
@@ -295,7 +297,7 @@ class Controls(context: Context) : Layer(context) {
 
     /** The film every few seconds either side of [at], if there is anything of it to be had. */
     private fun strip(at: Double): List<Pair<Double?, Bitmap?>>? {
-        val places = Skip.round(at, maxOf(10.0, each()), length, SIDE)
+        val places = taps().let { (back, on) -> Skip.round(at, maxOf(back, each()), length, SIDE, maxOf(on, each())) }
         val all = round(places)
         return if (all.getOrNull(SIDE) == null) null else places.zip(all)
     }

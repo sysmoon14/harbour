@@ -1,6 +1,45 @@
 # Changes
 
-## 0.23.1: Surround sound that stays surround
+## 0.24.0: Music
+
+**Music**
+
+This needs [Music Assistant](https://www.music-assistant.io) 2.11 or later, with your Spotify added to it. Sign each person in under **Music** on the phone page.
+
+- The TV is now a speaker, on its own or in time with others around the house.
+- There's a **Music** tab with what you played last, your playlists and your albums.
+- What's playing sits in the top corner. Press up to it: OK opens it, with what's next and the speakers. Back stops it.
+- Pick which rooms play, and how loud each one is.
+- Hold OK on something to shuffle it, play it next, or put it on the end.
+- Search finds music. You can also say "play" and a name, and which room to play it in.
+- The screensaver shows the song, and the TV stays on while it plays.
+- A film, live TV or a game pauses the music. Play carries on from the same place.
+- Hold Home for what's playing anywhere in the house.
+- With Spotify Connect turned on in Music Assistant, the TV is also in Spotify's list of devices on your phone.
+- A child's profile has no music of its own.
+
+**Silo's settings**
+
+Harbour now goes by what each person has chosen in Silo's own apps, so there's nothing to set here:
+
+- How far left and right skip.
+- Whether the next episode is offered, whether it plays by itself, and how long before the end.
+- Hiding the pictures of episodes you haven't started, and what they're about.
+- The age a film or show is suggested for, on its page.
+
+If you'd already turned off playing the next episode in Silo, Harbour now does as you asked.
+
+**Search**
+
+- **People**: type a name, and OK on somebody shows their films and shows. It isn't on a child's screen.
+- What's really called that comes first, then people, then everything else Silo found.
+
+**Films & shows**
+
+- **Remove from Watched**, when you hold OK on a title or behind the three dots on its page, has Silo forget you've watched it. It can't be undone, so it asks first.
+- A collection with no picture had its name on it twice. It doesn't any more.
+
+**Games**
 
 - With 5.1 or 7.1 turned on, a game's sound could drop to stereo if the TV changed its picture mode as the game started, and stay that way. Harbour now notices and starts the sound again. There's a short gap in it when that happens.
 - If Android stops a game's sound because HDMI went away, it comes back by itself. Before, the game could stay silent until you left it and went back.

@@ -233,7 +233,7 @@ class PlayerTest {
             path == "/catalog" -> Answer(200, """{"items":[${if ("person_id=1&" !in x.query) "" else listOf(title("tides", "Tides", "movie", 2024, ""","tmdb_id":"42","poster_url":"/t/p/w342/tides.jpg?sig=1""""), title("show", "Some Show", "series", 2023), title("harbour-lights", "Harbour Lights", "series", 2021), title("snow", "Snow at Christmas", "movie", 1994, ""","tmdb_id":"41","poster_url":"/t/p/w342/snow.jpg?sig=1","runtime":103,"user_state":{"played":true}"""), title("long", "The Long Road to the Very Edge of the World", "movie", 1988)).joinToString(",")}]}""")
             path.startsWith("/watchlist/") -> Answer(204, "")
             path.startsWith("/face/") -> pictures[path]?.let { Answer(200, file = it) } ?: Answer(404, "")
-            path == "/settings/values/effective" -> Answer(200, """{"items":[{"key":"playback.intro_skip_mode","value":"$intro"},{"key":"playback.auto_skip_recap","value":false}]}""")
+            path == "/settings/values/effective" -> if (unheard.any { it in x.query }) Answer(422, "{}") else Answer(200, """{"items":[{"key":"playback.intro_skip_mode","value":"$intro"},{"key":"playback.auto_skip_recap","value":false}${likes.entries.joinToString("") { (k, v) -> """,{"key":"$k","value":$v,"source":"profile"}""" }}]}""")
             path == "/playback/start" -> if (JSONObject(x.body).getString("installation_id") != installation) Answer(409, "") else Answer(201, decision(0))
             path.endsWith("/replan") -> Answer(200, decision(JSONObject(x.body).getJSONObject("selected_tracks").getJSONObject("audio").getInt("index")))
             path.endsWith("/progress") -> Answer(progress, "{}")
@@ -250,6 +250,11 @@ class PlayerTest {
             else -> Answer(404, "")
         }
     }
+
+    /** What they've chosen in Silo's apps, and what an older Silo hasn't heard of. */
+    @Volatile private var likes = emptyMap<String, Any>()
+    @Volatile private var unheard = emptyList<String>()
+    private fun tastes() = PlayerActivity::class.java.getDeclaredField("tastes").apply { isAccessible = true }.get(a) as dev.sysmoon.harbour.core.Tastes
 
     /** A shuffle of a whole library has a film in it. */
     @Volatile private var anything = false
@@ -1322,9 +1327,54 @@ class PlayerTest {
     }
 
     @Test fun `skipped by itself for those who've told Silo so, once`() {
-        intro = "always"; about = ""","intro":{"start_seconds":100,"end_seconds":160}"""; watching(); until("asked") { said("/settings/values/effective").size == 1 }; rest()
+        intro = "always"; about = ""","intro":{"start_seconds":100,"end_seconds":160}"""; watching(); until("asked") { tastes().skips.intro == "always" }
         p.position = 101_000; looper.idleFor(Duration.ofSeconds(1)); assertEquals(listOf(160_000L), p.sought)
         p.position = 101_000; looper.idleFor(Duration.ofSeconds(1)); assertEquals("they went back for it", 1, p.sought.size); assertEquals("Skip intro", controls.leap)
+    }
+
+    @Test fun `a press goes as far as they've told Silo they like`() {
+        watching(); p.position = 600_000; key(right); assertEquals("ten seconds, until they say", 610.0, controls.target!!, 1.0); key(left, 2); assertEquals(590.0, controls.target!!, 1.0); c.pause().stop().destroy(); players.clear()
+        likes = mapOf("player.video_skip_back_seconds" to 5, "player.video_skip_forward_seconds" to 30); about = chapters; watching(); until("asked") { tastes().on == 30.0 }
+        p.position = 600_000; key(right); assertEquals(630.0, controls.target!!, 1.0); key(right); assertEquals(660.0, controls.target!!, 1.0); key(left); assertEquals(655.0, controls.target!!, 1.0)
+        looper.idleFor(Duration.ofSeconds(1)); assertEquals("that's where it goes", 655_000L, p.sought.last())
+        // The pictures along the bottom are as far apart as the presses are.
+        until("the film round there") { controls.target = 655.0; drawn(); glimpse(655.0) != null }; shot("player-skip-far"); controls.target = 655.0
+        // Held down, it's as it always was, and doesn't run away with them.
+        val t = android.os.SystemClock.uptimeMillis(); repeat(6) { a.dispatchKeyEvent(KeyEvent(t, t + it * 50L, KeyEvent.ACTION_DOWN, right, it)) }; assertEquals(655.0 + 30 + 5 * 10, controls.target!!, 1.0); a.dispatchKeyEvent(KeyEvent(t, t + 400, KeyEvent.ACTION_UP, right, 0))
+    }
+
+    @Test fun `the next episode comes up when they've said, and waits for them if they like`() {
+        likes = mapOf("playback.next_up_prompt_seconds" to 45, "playback.auto_play_next" to false); watching(); until("asked") { !tastes().goesOn }; until("known") { follows() }
+        p.position = 1_420_000; looper.idleFor(Duration.ofSeconds(1)); assertNull("whatever the credits say", controls.next)
+        p.position = 1_456_000; looper.idleFor(Duration.ofSeconds(1)); assertEquals("The Next One", controls.next!!.name); assertEquals("nothing's counting down", -1, controls.nextIn); until("its picture") { drawn(); controls.ahead() != null }; shot("player-next-waits")
+        p.position = 1_500_000; p.become(Player.STATE_ENDED); assertTrue("it doesn't go on by itself", a.isFinishing); assertEquals(1, players.size)
+    }
+
+    @Test fun `OK still plays the next one for somebody who likes to be asked`() {
+        likes = mapOf("playback.auto_play_next" to false); watching(); until("asked") { !tastes().goesOn }; until("known") { follows() }
+        p.position = 1_410_000; looper.idleFor(Duration.ofSeconds(1)); assertNotNull("as the credits begin", controls.next); key(ok); until("the next one") { players.size == 2 && p.played.isNotEmpty() }; assertTrue(said("/watch/e5").isNotEmpty())
+    }
+
+    @Test fun `nobody is offered another who'd rather not be, unless they shuffle`() {
+        likes = mapOf("playback.next_up_enabled" to false); watching(); until("asked") { !tastes().offers }; until("known") { follows() }
+        p.position = 1_480_000; looper.idleFor(Duration.ofSeconds(1)); assertNull(controls.next); assertEquals("it's still there to be found", "The Next One", menuNote("next")); key(back)
+        p.position = 1_500_000; p.become(Player.STATE_ENDED); assertTrue(a.isFinishing); assertEquals(1, players.size); c.pause().stop().destroy(); players.clear()
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(card.copy(meta = ""), Hub.silo.profile!!, false, mix = Mix("series", "show"))).setup()
+        until("something to play") { players.isNotEmpty() && p.played.isNotEmpty() }; p.picture(); until("asked") { !tastes().offers }; until("which is next") { follows() }
+        p.position = 1_410_000; until("offered") { looper.idleFor(Duration.ofMillis(300)); controls.next != null }; assertTrue(controls.nextIn > 0); p.position = 1_500_000; p.become(Player.STATE_ENDED); until("another") { players.size == 2 && p.played.isNotEmpty() }
+    }
+
+    @Test fun `an episode they haven't begun is out of focus, for those who like it so`() {
+        fun colours(b: Bitmap) = b.copy(Bitmap.Config.ARGB_8888, false).let { s -> (1 until s.width).maxOf { x -> kotlin.math.abs((s.getPixel(x, s.height / 2) and 255) - (s.getPixel(x - 1, s.height / 2) and 255)) } }
+        fun next() { until("known") { follows() }; p.position = 1_410_000; until("offered") { looper.idleFor(Duration.ofMillis(300)); controls.next != null }; until("its picture") { drawn(); controls.ahead() != null } }
+        watching(); next(); val sharp = colours(controls.ahead()!!); c.pause().stop().destroy(); players.clear()
+        likes = mapOf("catalog.hide_unwatched_episode_images" to true); watching(); until("asked") { tastes().veils }; next(); val soft = colours(controls.ahead()!!); shot("player-next-veiled")
+        assertTrue("$soft is no softer than $sharp", soft < sharp / 2 && soft < 20)
+    }
+
+    @Test fun `an older Silo says as much as it can`() {
+        unheard = listOf("next_up_enabled", "hide_unwatched"); likes = mapOf("player.video_skip_forward_seconds" to 60); intro = "always"; watching()
+        until("asked") { tastes().on == 60.0 }; assertEquals("always", tastes().skips.intro); assertTrue(tastes().offers)
     }
 
     @Test fun `another version, from the same place`() {

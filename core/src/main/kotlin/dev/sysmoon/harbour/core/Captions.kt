@@ -63,16 +63,18 @@ object Rates {
     }
 }
 
-/** Going back and forth in a film. A tap is ten seconds; holding covers more ground the longer it goes on. */
+/** Going back and forth in a film. A tap is ten seconds, unless they've told Silo otherwise; holding covers more ground the longer it goes on. */
 object Skip {
-    fun step(repeats: Int) = if (repeats < 40) 10.0 else if (repeats < 80) 30.0 else 60.0
+    const val TAP = 10.0
+    /** A long [tap] is only for one press at a time. Held down, it would be gone before anyone could let go. */
+    fun step(repeats: Int, tap: Double = TAP) = if (repeats == 0) tap else if (repeats < 40) TAP else if (repeats < 80) 30.0 else 60.0
 
     /** Where a press takes them. The last few seconds are left, so holding right doesn't end the film. */
-    fun to(from: Double, forward: Boolean, repeats: Int, length: Double): Double =
-        (from + if (forward) step(repeats) else -step(repeats)).coerceIn(0.0, if (length > 0) maxOf(length - 5, 0.0) else Double.MAX_VALUE)
+    fun to(from: Double, forward: Boolean, repeats: Int, length: Double, tap: Double = TAP): Double =
+        (from + if (forward) step(repeats, tap) else -step(repeats, tap)).coerceIn(0.0, if (length > 0) maxOf(length - 5, 0.0) else Double.MAX_VALUE)
 
-    /** [at] and the places either side of it, [side] each way and [each] apart. Null beyond the ends of the film. */
-    fun round(at: Double, each: Double, length: Double, side: Int): List<Double?> = (-side..side).map { n -> (at + n * each).takeIf { it >= 0 && (length <= 0 || it <= length) } }
+    /** [at] and the places either side of it, [side] each way: [each] apart before it, and [after] apart after it. Null beyond the ends of the film. */
+    fun round(at: Double, each: Double, length: Double, side: Int, after: Double = each): List<Double?> = (-side..side).map { n -> (at + n * if (n > 0) after else each).takeIf { it >= 0 && (length <= 0 || it <= length) } }
 
     /** 1:02:03, or 2:03 for less than an hour. */
     fun clock(seconds: Double): String = seconds.toLong().coerceAtLeast(0).let { s -> if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }

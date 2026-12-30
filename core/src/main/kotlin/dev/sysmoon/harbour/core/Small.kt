@@ -35,7 +35,7 @@ object Small {
         CardKind.COLLECTION -> card.meta.substringBefore(' ').toIntOrNull()?.let { "$it to choose from" }.orEmpty()
         CardKind.APP -> ""
         CardKind.GAME -> if (card.now.isEmpty()) "Game" else card.now
-        CardKind.LINK, CardKind.INPUT, CardKind.WISH, CardKind.MATCH -> card.meta
+        CardKind.LINK, CardKind.INPUT, CardKind.WISH, CardKind.MATCH, CardKind.MUSIC -> card.meta
     }
 
     /** True when the card's hint is about the OK button. */
@@ -50,7 +50,7 @@ object Small {
         CardKind.COLLECTION -> "Look inside"
         CardKind.APP -> "Open"
         CardKind.GAME -> if (card.now.isEmpty()) "Play" else "Keep playing"
-        CardKind.LINK, CardKind.INPUT, CardKind.WISH, CardKind.MATCH -> card.hint.substringBefore(Prompt.GAP).removePrefix("[OK] ")
+        CardKind.LINK, CardKind.INPUT, CardKind.WISH, CardKind.MATCH, CardKind.MUSIC -> card.hint.substringBefore(Prompt.GAP).removePrefix("[OK] ")
     }
 
     fun left(seconds: Double): String {

@@ -88,6 +88,7 @@ class SetupActivity : Activity() {
         const val PAGE = "page"
         const val LIVE = "live"
         const val GAMES = "games"
+        const val MUSIC = "music"
         /** Tests are on whatever network they're on. */
         internal var where: () -> String? = SetupPage::address
     }

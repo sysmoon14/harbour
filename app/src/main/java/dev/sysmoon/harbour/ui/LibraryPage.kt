@@ -18,6 +18,7 @@ import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.GameCards
 import dev.sysmoon.harbour.core.Library
+import dev.sysmoon.harbour.core.Lists
 import dev.sysmoon.harbour.core.Sieve
 import dev.sysmoon.harbour.core.Source
 import dev.sysmoon.harbour.core.Stock
@@ -133,6 +134,8 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     var open = false
         private set
     val picked: Card? get() = library.aisle?.picked
+    /** See [Aisle.among]. */
+    val among: Lists? get() = library.aisle?.among
 
     private val posters = Posters(this, pictures)
     private val art = CardArt(this, pictures)
@@ -183,9 +186,26 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     private fun begin(what: () -> Unit) {
         what()
         open = true
+        led = false
         visibility = VISIBLE
         shade.to(1f)
         aim()
+    }
+
+    /** A search led here, and Back goes to that. */
+    var led = false
+    /** The search is on top of it and about to clear, so it's all there already. */
+    fun follow(source: Source) {
+        open(source)
+        led = true
+        shade.snap(1f)
+        if (!covered) { covered = true; covering(true) }
+    }
+    /** The search is coming back over it, and it stays until that has. */
+    fun leave() {
+        if (!open) return
+        open = false
+        postDelayed({ if (!open) gone() }, 160)
     }
 
     /** Into a collection that's on it. */
@@ -194,6 +214,9 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     fun close() {
         if (!open) return
         open = false
+        gone()
+    }
+    private fun gone() {
         if (covered) { covered = false; covering(false) }
         shade.to(0f)
         invalidate()

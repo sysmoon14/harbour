@@ -25,6 +25,8 @@ object Later {
         dev.sysmoon.harbour.link.PhoneDoor.host = InetAddress.getLoopbackAddress()
         // Nothing here asks the real GitHub anything.
         dev.sysmoon.harbour.link.Updates.BASE = "http://127.0.0.1:9"
+        // Or is a speaker for a Music Assistant that happens to be here, but where that's what is being tested.
+        dev.sysmoon.harbour.music.Stereo.PORT = 9
     }
     fun start(looper: org.robolectric.shadows.ShadowLooper) = looper.idleFor(java.time.Duration.ofHours(3L * ++runs))
 }
@@ -91,6 +93,9 @@ class Talk(private val from: java.io.DataInputStream, private val to: OutputStre
         val mask = ByteArray(4).also(from::readFully)
         return JSONObject(String(ByteArray(n).also(from::readFully).also { b -> b.indices.forEach { b[it] = (b[it].toInt() xor mask[it and 3].toInt()).toByte() } }))
     }
+
+    /** As if somebody had pulled the plug. */
+    fun hangUp() = from.close()
 
     @Synchronized fun say(o: JSONObject) {
         val b = o.toString().toByteArray()

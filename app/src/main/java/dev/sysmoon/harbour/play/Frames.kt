@@ -13,6 +13,7 @@ import android.util.Log
 import android.util.LruCache
 import dev.sysmoon.harbour.core.Part
 import dev.sysmoon.harbour.core.Previews
+import dev.sysmoon.harbour.core.Veil
 import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.Net
 import java.io.File
@@ -213,7 +214,30 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
     /** It isn't coming. */
     fun missing(url: String) = url.substringBefore('?') in failed
 
-    private fun whole(url: String) = ImageDecoder.decodeBitmap(ImageDecoder.createSource(save(url))) { d, i, _ -> if (i.size.width > WIDE) d.setTargetSize(WIDE, maxOf(1, i.size.height * WIDE / i.size.width)) }
+    private fun whole(url: String): Bitmap = Veil.under(url)?.let { blur(save(it)) } ?: ImageDecoder.decodeBitmap(ImageDecoder.createSource(save(url))) { d, i, _ -> if (i.size.width > WIDE) d.setTargetSize(WIDE, maxOf(1, i.size.height * WIDE / i.size.width)) }
+
+    /** So far out of focus that there's only its colours to go by. It's made small, as nothing in it is sharp enough to need more. */
+    private fun blur(file: File): Bitmap {
+        val b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, i, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE; d.setTargetSize(VEIL, maxOf(1, i.size.height * VEIL / i.size.width)) }
+        val a = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        val on = IntArray(a.size)
+        repeat(3) { smear(a, on, b.width, b.height); smear(on, a, b.height, b.width) }
+        return Bitmap.createBitmap(a, b.width, b.height, Bitmap.Config.ARGB_8888)
+    }
+
+    /** Each point of [a] becomes the average of those to its left and right, and it's all put into [out] on its side, so that doing it twice does up and down as well. */
+    private fun smear(a: IntArray, out: IntArray, w: Int, h: Int) {
+        val n = 2 * SMEAR + 1
+        for (y in 0 until h) {
+            var r = 0; var g = 0; var b = 0
+            fun add(x: Int, by: Int) { val p = a[y * w + x.coerceIn(0, w - 1)]; r += by * (p shr 16 and 255); g += by * (p shr 8 and 255); b += by * (p and 255) }
+            for (x in -SMEAR..SMEAR) add(x, 1)
+            for (x in 0 until w) {
+                out[x * h + y] = 255 shl 24 or (r / n shl 16) or (g / n shl 8) or b / n
+                add(x + SMEAR + 1, 1); add(x - SMEAR, -1)
+            }
+        }
+    }
 
     private fun fetch(key: String, by: (Runnable) -> Unit, wrong: (Throwable, Int) -> Unit, done: () -> Unit = {}, make: () -> Bitmap): Bitmap? {
         kept.get(key)?.let { return it }
@@ -309,5 +333,8 @@ class Frames(private val dir: File, private val landed: () -> Unit) {
         const val WIDE = 530
         /** And posters. */
         const val POSTER = 342
+        /** One that's out of focus, and how far each point of it is spread. */
+        private const val VEIL = 120
+        private const val SMEAR = 7
     }
 }

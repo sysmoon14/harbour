@@ -20,7 +20,9 @@ import dev.sysmoon.harbour.link.FrontDoor
 import dev.sysmoon.harbour.ui.Dock
 import dev.sysmoon.harbour.ui.Doorstep
 import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Murmur
 import dev.sysmoon.harbour.ui.OK
+import dev.sysmoon.harbour.ui.Speakers
 import dev.sysmoon.harbour.ui.direction
 
 /**
@@ -84,11 +86,44 @@ class RemoteService : AccessibilityService() {
         if (Hub.homePressed?.invoke() != true) FrontDoor.open(this)
     }
 
-    private fun toggle() { if (sheet != null) close() else sheet = Sheet(this, ::close).also { it.open() } }
+    private fun toggle() { if (sheet != null || side != null) close() else sheet = Sheet(this, ::close) { lead -> close(); side = Side(this, lead, ::close).also { it.open() } }.also { it.open() } }
+
+    /** Which speakers the music is on, over whatever is. */
+    private var side: Side? = null
 
     private fun close() {
         sheet?.dismiss()
         sheet = null
+        side?.dismiss()
+        side = null
+    }
+
+    // A few words over a film or a game, which nobody has to do anything about.
+
+    private var murmur: Murmur? = null
+
+    private fun murmur(what: String) {
+        if (!awake) return
+        val windows = getSystemService(WindowManager::class.java)
+        val shown = murmur ?: Murmur(this.also(Kit::load), lone = true).also { view ->
+            val k = resources.displayMetrics.widthPixels / 1920f
+            val place = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, (Murmur.H * k).toInt(), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT)
+            place.gravity = Gravity.BOTTOM
+            place.title = "Harbour words"
+            view.gone = ::quiet
+            windows.addView(view, place)
+            murmur = view
+        }
+        shown.say(what)
+    }
+
+    private fun quiet() {
+        val view = murmur ?: return
+        murmur = null
+        view.visibility = View.GONE
+        runCatching { getSystemService(WindowManager::class.java).removeView(view) }
     }
 
     // The door. Home Assistant is listened to while the TV is on, and only if something here is turned on.
@@ -139,6 +174,7 @@ class RemoteService : AccessibilityService() {
     override fun onServiceConnected() {
         running = true
         Hub.overlay = ::knock
+        Hub.overMurmur = ::murmur
         Hub.listen(onData)
         registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) })
         awake = getSystemService(PowerManager::class.java).isInteractive
@@ -150,6 +186,8 @@ class RemoteService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         running = false
         Hub.overlay = null
+        Hub.overMurmur = null
+        quiet()
         Hub.forget(onData)
         runCatching { unregisterReceiver(screen) }
         awake = false
@@ -169,9 +207,9 @@ class RemoteService : AccessibilityService() {
 }
 
 /** This room's controls over any app. The app underneath keeps playing. */
-private class Sheet(context: Context, private val close: () -> Unit) : FrameLayout(context) {
+private class Sheet(context: Context, private val close: () -> Unit, speakers: (String) -> Unit) : FrameLayout(context) {
     private val windows = context.getSystemService(WindowManager::class.java)
-    private val panel = Dock(context.also(Kit::load), lone = true) { close(); Hub.errand = Hub.onHome != null; context.startActivity(CameraActivity.of(context, it.entity)) }.also { if (Kit.young) it.dress() }
+    private val panel = Dock(context.also(Kit::load), lone = true, speakers = speakers) { close(); Hub.errand = Hub.onHome != null; context.startActivity(CameraActivity.of(context, it.entity)) }.also { if (Kit.young) it.dress() }
     private val place = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, 0, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
     private var held = false
@@ -188,7 +226,7 @@ private class Sheet(context: Context, private val close: () -> Unit) : FrameLayo
     }
 
     fun open() {
-        panel.show(Hub.house.room, Hub.chips, Hub.cameras, Hub.house.note)
+        panel.show(Hub.house.room, Hub.chips, Hub.cameras, Hub.house.note, Hub.music.house())
         place.height = height()
         place.gravity = Gravity.BOTTOM
         place.title = "Harbour room controls"
@@ -196,6 +234,7 @@ private class Sheet(context: Context, private val close: () -> Unit) : FrameLayo
         requestFocus()
         panel.post { panel.raise(true) }
         Hub.listen(onData)
+        Hub.music.listen(onData)
         Hub.house.watch()
         draw()
         linger()
@@ -204,6 +243,7 @@ private class Sheet(context: Context, private val close: () -> Unit) : FrameLayo
     fun dismiss() {
         removeCallbacks(away)
         Hub.forget(onData)
+        Hub.music.forget(onData)
         Hub.house.unwatch()
         // Slides away with nothing in its way: buttons are the app's again at once.
         panel.closed = { visibility = View.GONE; runCatching { windows.removeView(this) } }
@@ -217,7 +257,7 @@ private class Sheet(context: Context, private val close: () -> Unit) : FrameLayo
     private fun height() = (resources.displayMetrics.widthPixels * (panel.tall + 8f) / 1920f).toInt()
 
     private fun draw() {
-        if (!panel.show(Hub.house.room, Hub.chips, Hub.cameras, Hub.house.note) || !isAttachedToWindow) return
+        if (!panel.show(Hub.house.room, Hub.chips, Hub.cameras, Hub.house.note, Hub.music.house()) || !isAttachedToWindow) return
         // Only ever taller while it is open: shrinking would cut the glass off as it settles.
         val next = height()
         if (next <= place.height) return
@@ -237,6 +277,58 @@ private class Sheet(context: Context, private val close: () -> Unit) : FrameLayo
                 else if (!down && !held) panel.press(long = false)
             }
             e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE -> if (!down && !panel.back()) close()
+            else -> return super.dispatchKeyEvent(e)
+        }
+        return true
+    }
+}
+
+/** The speakers, over any app. */
+private class Side(context: Context, private val lead: String, private val close: () -> Unit) : FrameLayout(context) {
+    private val windows = context.getSystemService(WindowManager::class.java)
+    private val panel = Speakers(context.also(Kit::load)).also { if (Kit.young) it.dress() }
+    private val place = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
+    private val onMusic: () -> Unit = { panel.again() }
+    private val away = Runnable { close() }
+
+    init {
+        addView(panel)
+        isFocusable = true
+        isFocusableInTouchMode = true
+        defaultFocusHighlightEnabled = false
+    }
+
+    fun open() {
+        place.title = "Harbour speakers"
+        windows.addView(this, place)
+        requestFocus()
+        panel.post { panel.show(lead) }
+        Hub.music.listen(onMusic)
+        linger()
+    }
+
+    fun dismiss() {
+        removeCallbacks(away)
+        Hub.music.forget(onMusic)
+        panel.closed = { visibility = View.GONE; runCatching { windows.removeView(this) } }
+        if (!isAttachedToWindow || !panel.open) return panel.closed()
+        place.flags = place.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        runCatching { windows.updateViewLayout(this, place) }
+        panel.close()
+    }
+
+    private fun linger() { removeCallbacks(away); postDelayed(away, 20_000) }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val down = e.action == KeyEvent.ACTION_DOWN
+        if (down) linger()
+        val dir = direction(e.keyCode)
+        when {
+            dir != null -> if (down) panel.move(dir)
+            e.keyCode in OK -> if (down && e.repeatCount == 0) panel.press()
+            // It goes as the button comes up, so the app underneath never sees half a press.
+            e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE -> if (!down) close()
             else -> return super.dispatchKeyEvent(e)
         }
         return true

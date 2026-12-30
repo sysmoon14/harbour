@@ -138,6 +138,6 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
         private const val MAX_BODY = 64 * 1024
         private const val MAX_LONG = 8 * 1024 * 1024
         private val LONG = setOf("/api/apps/upload", "/api/tv/restore")
-        private val PAGES = mapOf("/" to ("setup.html" to "text/html"), "/games" to ("setup.html" to "text/html"), "/live" to ("live.html" to "text/html"), "/page.css" to ("page.css" to "text/css"), "/page.js" to ("page.js" to "text/javascript"))
+        private val PAGES = mapOf("/" to ("setup.html" to "text/html"), "/games" to ("setup.html" to "text/html"), "/music" to ("setup.html" to "text/html"), "/live" to ("live.html" to "text/html"), "/page.css" to ("page.css" to "text/css"), "/page.js" to ("page.js" to "text/javascript"))
     }
 }

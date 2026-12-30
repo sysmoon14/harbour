@@ -30,6 +30,7 @@ import dev.sysmoon.harbour.link.GamesLink
 import dev.sysmoon.harbour.link.HouseLink
 import dev.sysmoon.harbour.link.IconPacks
 import dev.sysmoon.harbour.link.ImmichLink
+import dev.sysmoon.harbour.link.MusicLink
 import dev.sysmoon.harbour.link.ScryerLink
 import dev.sysmoon.harbour.link.SiloLink
 import dev.sysmoon.harbour.link.Updates
@@ -61,9 +62,10 @@ object Hub {
     const val CARRY_ON = 0
     const val LIVE = 1
     const val LIBRARY = 2
-    const val GAMES = 3
-    const val APPS = 4
-    val TABS = listOf("Carry on", "Live TV", "Films & shows", "Games", "Apps")
+    const val MUSIC = 3
+    const val GAMES = 4
+    const val APPS = 5
+    val TABS = listOf("Carry on", "Live TV", "Films & shows", "Music", "Games", "Apps")
 
     lateinit var app: Context private set
     lateinit var prefs: SharedPreferences private set
@@ -75,6 +77,7 @@ object Hub {
     lateinit var house: HouseLink private set
     lateinit var immich: ImmichLink private set
     lateinit var games: GamesLink private set
+    lateinit var music: MusicLink private set
     lateinit var apps: Apps private set
     lateinit var packs: IconPacks private set
     lateinit var art: Art private set
@@ -90,9 +93,9 @@ object Hub {
     val shelves = Array(TABS.size) { emptyList<Row>() }
     /** Silo's own, before it's said what is leaving. */
     private val plain = Array(TABS.size) { emptyList<Row>() }
-    private val others = setOf(LIVE, GAMES, APPS)
-    /** Tabs the person watching doesn't have: everything but Silo, on a child's profile, if you've chosen that. Until a PIN is entered it could be anyone. And there are games only with a PC to play them on. */
-    val gone: Set<Int> get() = if (silo.young && prefs.getBoolean("child.only", false)) others else setOfNotNull(LIVE.takeIf { silo.locked && live.limited }, GAMES.takeIf { !games.here })
+    private val others = setOf(LIVE, MUSIC, GAMES, APPS)
+    /** Tabs the person watching doesn't have: everything but Silo, on a child's profile, if you've chosen that. Until a PIN is entered it could be anyone. There are games only with a PC to play them on, and music only for those with some of their own. */
+    val gone: Set<Int> get() = if (silo.young && prefs.getBoolean("child.only", false)) others else setOfNotNull(LIVE.takeIf { silo.locked && live.limited }, GAMES.takeIf { !games.here }, MUSIC.takeIf { silo.locked || !music.here })
     /**
      * A child is watching, or could be, as nobody has entered the PIN. So how the TV is set up is for somebody else, who has a profile of
      * their own to do it from. It's for anyone when there's no such profile, or when all of them need a PIN and Silo isn't there to check
@@ -117,6 +120,10 @@ object Hub {
     var onRest: (() -> Unit)? = null
     fun post(post: Post) { (overlay ?: onHome)?.invoke(post) }
     fun say(notice: Notice) = post(Post.Say(notice))
+    /** A few words in the corner that nobody has to answer, over whatever is on. */
+    var onMurmur: ((String) -> Unit)? = null
+    var overMurmur: ((String) -> Unit)? = null
+    fun murmur(what: String) { (onMurmur ?: overMurmur)?.invoke(what) }
     /** Somebody would see it: the TV is on, and there's something to show it with. */
     val canSay get() = (overlay ?: onHome) != null && app.getSystemService(PowerManager::class.java).isInteractive
 
@@ -152,6 +159,8 @@ object Hub {
     val slow: ExecutorService = pool(1, "backdrops")
     /** The gaming PC. Waking it takes a while, and shouldn't hold up asking it anything else. */
     val gaming: ExecutorService = pool(2, "gaming", Process.THREAD_PRIORITY_DEFAULT)
+    /** What's said to Music Assistant. One at a time, so it hears things in the order they were pressed. */
+    val tunes: ExecutorService = pool(1, "tunes", Process.THREAD_PRIORITY_DEFAULT)
     /** Finding pictures for behind a child's cards. */
     val scenery: ExecutorService = pool(1, "scenery")
     /** Reading one back: someone is looking at the screen. */
@@ -169,6 +178,7 @@ object Hub {
         house = HouseLink()
         immich = ImmichLink()
         games = GamesLink(context)
+        music = MusicLink(context)
         packs = IconPacks(context)
         apps = Apps(context)
         backdrops = Store(context, gate)
@@ -181,6 +191,7 @@ object Hub {
                 if (i.action != Intent.ACTION_SCREEN_ON) askWho = true
                 // A phone has no business with a TV that's off.
                 if (i.action == Intent.ACTION_SCREEN_ON) silo.door.open() else if (i.action == Intent.ACTION_SCREEN_OFF) silo.door.shut()
+                if (i.action == Intent.ACTION_SCREEN_ON) music.wake() else if (i.action == Intent.ACTION_SCREEN_OFF) music.sleep()
             }
         }, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_DREAMING_STARTED) })
         shelves[LIVE] = listOf(Row("only", "", LiveCards.links))
@@ -191,6 +202,7 @@ object Hub {
         silo.recall()
         silo.restore()
         leaving.restore()
+        music.restore()
         // Left on from last time.
         SetupPage.settle()
         // Rows from before each person had their own.
@@ -254,6 +266,7 @@ object Hub {
         wishes.watch(soon = true)
         leaving.refresh()
         games.refresh()
+        music.refresh()
         tags.fill()
         silo.door.open()
         updates.look()

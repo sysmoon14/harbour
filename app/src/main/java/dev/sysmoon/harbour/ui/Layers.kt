@@ -31,6 +31,7 @@ import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Small
 import dev.sysmoon.harbour.core.Weather
 import dev.sysmoon.harbour.core.railStart
+import dev.sysmoon.harbour.link.MusicLink
 import dev.sysmoon.harbour.link.Profile
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -621,12 +622,14 @@ class CardShape(val w: Float, val h: Float) {
         private const val GAME = 920f / 430f
         val WIDE = CardShape(CardArt.H * GAME, CardArt.H)
         val LOW = CardShape(CardArt.W, CardArt.W / GAME)
+        /** Records are square. */
+        val SQUARE = CardShape(CardArt.H, CardArt.H)
 
-        fun grid(card: Card) = if (card.kind == CardKind.GAME) LOW else CARD
+        fun grid(card: Card) = if (card.kind == CardKind.GAME) LOW else if (card.kind == CardKind.MUSIC) SQUARE else CARD
         /** In a row of games, the cards at its ends that aren't one match them. */
         fun row(cards: List<Card>): (Card) -> CardShape {
             val games = cards.any { it.kind == CardKind.GAME } && cards.all { it.kind == CardKind.GAME || it.kind == CardKind.LINK }
-            return { if (games || it.kind == CardKind.GAME) WIDE else CARD }
+            return { if (games || it.kind == CardKind.GAME) WIDE else if (it.kind == CardKind.MUSIC) SQUARE else CARD }
         }
     }
 }
@@ -634,6 +637,7 @@ class CardShape(val w: Float, val h: Float) {
 /** Draws cards, the same way wherever they are. */
 class CardArt(private val view: View, private val pictures: Pictures) {
     private val label = Kit.text(Kit.strong, 24f, Kit.TEXT)
+    private val small = Kit.text(Kit.strong, 22f, Kit.TEXT)
     private val big = Kit.text(Kit.display, 34f, Kit.TEXT)
     private val faint = Kit.stroke(Kit.MUTED, 1.6f)
     private val plate = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -678,6 +682,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         val room = w - if (Kit.young) 48f else 36f
         return when {
             card.kind == CardKind.WISH -> Kit.cut(card.title, label, room)
+            card.kind == CardKind.MUSIC -> Kit.cut(card.title, if (Kit.young) label else small, w - if (Kit.young) 48f else 26f)
             card.now.isNotEmpty() -> Kit.cut(card.now, label, room)
             // Said large on the card already, but for a child a collection's name goes on the strip.
             card.big.isNotEmpty() && card.title == card.big && !(Kit.young && card.kind == CardKind.COLLECTION) -> ""
@@ -719,10 +724,16 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         val titled = card.kind == CardKind.TITLE || card.kind == CardKind.COLLECTION || wish
         if (titled && (!look.named || said)) c.drawRoundRect(look.shape.box, R, R, look.shape.shade)
         // How long it has left goes where the big name would be. Its name is along the bottom as well.
-        if (look.bitmap == null && !wish && card.leaves == null) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
+        if (look.bitmap == null && card.kind == CardKind.MUSIC) Icons.draw(c, "note", w / 2f - 30f, (h - 46f) / 2f - 30f, 60f, faint)
+        else if (look.bitmap == null && !wish && card.leaves == null && card.kind != CardKind.COLLECTION) look.big.forEachIndexed { n, s -> c.drawText(s, 22f, 54f + n * 38f, big) }
         if (card.kind == CardKind.INPUT) Icons.draw(c, "plug", w - 64f, h - STRIP - 50f, 42f, faint)
         else if (card.kind == CardKind.COLLECTION && !look.named) look.big.asReversed().forEachIndexed { n, s -> c.drawText(s, 20f, h - 22f - n * 38f, big) }
-        if (card.now.isNotEmpty() || card.progress >= 0f) {
+        if (card.kind == CardKind.MUSIC) {
+            c.save()
+            c.clipPath(look.shape.clip)
+            c.drawRect(0f, h - 46f, w, h, strip)
+            c.restore()
+        } else if (card.now.isNotEmpty() || card.progress >= 0f) {
             c.save()
             c.clipPath(look.shape.clip)
             if (card.now.isNotEmpty() && !wish && !game) c.drawRect(0f, h - STRIP, w, h, strip)
@@ -736,6 +747,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         if (said) { if (!look.named) c.drawText(look.label, 20f, h - 52f, label); c.drawText(Kit.cut(card.now, state, w - 36f), 20f, h - 20f, state) }
         else if (game && card.now.isNotEmpty()) days.draw(c, card.now, 0f, h - 58f, from = 12f)
         else if (card.now.isNotEmpty()) c.drawText(look.label, 20f, h - 21f, label)
+        else if (card.kind == CardKind.MUSIC) c.drawText(look.label, 14f, h - 15f, small)
         else if (look.label.isNotEmpty() && !look.named && card.kind != CardKind.APP) c.drawText(look.label, 20f, if (card.progress >= 0f) h - 28f else h - 22f, label)
         if (card.mark != Sign.NONE) {
             if (wish && lift < 1f) { hush.alpha = (76 * (1f - lift)).toInt(); c.drawRoundRect(look.shape.box, R, R, hush) }
@@ -887,12 +899,12 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
         if (next !== cards) {
             looks = art.looks(next, cards, looks, CardShape.row(next))
             cards = next
-            lefts = looks.runningFold(0f) { x, l -> x + l.shape.w + GAP }.toFloatArray()
+            lefts = looks.runningFold(0f) { x, l -> x + l.shape.w + if (l.shape === CardShape.SQUARE) 20f else GAP }.toFloatArray()
         }
         name = title
         focused = index
         if (jump) start = 0
-        val shown = if (looks.any { it.shape.w > W }) SHOWN - 1 else SHOWN
+        val shown = if (looks.any { it.shape.w > W }) SHOWN - 1 else if (looks.any { it.shape.w < W }) SQUARES else SHOWN
         start = railStart(start, index, shown).coerceIn(0, maxOf(0, next.size - 1))
         if (jump) { spot.snap(index.toFloat()); scroll.snap(lefts[start]) } else { spot.to(index.toFloat()); scroll.to(lefts[start]) }
         heat.to(if (hot) 1f else 0f)
@@ -930,6 +942,8 @@ class Rail(context: Context, pictures: Pictures) : Layer(context) {
         private const val GAP = 24f
         const val STEP = W + GAP
         const val SHOWN = 5
+        /** Nearly twice as many of those that are square. */
+        const val SQUARES = 8
         private val EASE = DecelerateInterpolator(2f)
     }
 }
@@ -940,6 +954,10 @@ class Toast(context: Context) : Layer(context) {
     private var lines = emptyList<String>()
     private val words = Kit.text(Kit.strong, 28f, Kit.TEXT)
     private val hide = Runnable { animate().alpha(0f).setDuration(160).withEndAction { text = ""; invalidate() } }
+
+    /** The corner has something in it, so this goes beneath. */
+    var low = false
+        set(v) { if (field != v) { field = v; if (text.isNotEmpty()) invalidate() } }
 
     init { alpha = 0f }
 
@@ -958,6 +976,7 @@ class Toast(context: Context) : Layer(context) {
 
     override fun paint(c: Canvas) {
         if (text.isEmpty()) return
+        if (low) c.translate(0f, 220f)
         val left = 1824f - 72f - lines.maxOf { Prompts.width(it, words) }
         Glass.pane(c, left, 146f, 1824f, 186f + 38f * lines.size, 39f)
         lines.forEachIndexed { i, s -> Prompts.draw(c, s, left + 36f, 195f + 38f * i, words) }
@@ -988,6 +1007,28 @@ class Rest(context: Context) : Layer(context) {
     private val dark = Glide(this, 1f, 0, fades = true)
     /** From one picture's words to the next: the old go first, and the new come as their photo arrives. */
     private val turn = Glide(this, 1f, 0, fades = true)
+
+    /** What's playing here, which then has the clock make room for it. */
+    var tune: MusicLink.Showing? = null
+        set(v) { val had = field; field = v; if ((had == null) != (v == null) || had?.song != v?.song) invalidate() }
+    private val cover by lazy { Cover(this) }
+    private val hour by lazy { Kit.text(Kit.display, 116f, Kit.TEXT, -2f).apply { fontFeatureSettings = "tnum"; textAlign = Paint.Align.RIGHT; setShadowLayer(18f, 0f, 2f, 0xB304080F.toInt()) } }
+    private val today by lazy { Kit.text(Kit.body, 30f, 0xFFE3E8EF.toInt()).apply { textAlign = Paint.Align.RIGHT; setShadowLayer(14f, 0f, 2f, 0xB304080F.toInt()) } }
+    private val song by lazy { Kit.text(Kit.strong, 32f, Kit.TEXT).apply { setShadowLayer(14f, 0f, 2f, 0xB304080F.toInt()) } }
+    private val by by lazy { Kit.text(Kit.body, 27f, 0xFFD5DDE6.toInt()).apply { setShadowLayer(14f, 0f, 2f, 0xB304080F.toInt()) } }
+
+    /** With music on: the record in one corner and the time in the other, and the picture has the rest. */
+    private fun playing(c: Canvas, t: MusicLink.Showing) {
+        foot.alpha = 255
+        c.drawRect(0f, 620f, 1920f, 1080f, foot)
+        val x = 96f + drift * 14f
+        val y = -drift * 9f
+        cover.draw(c, t.song.art, x, 900f + y, 104f, 14f)
+        c.drawText(Kit.cut(t.song.title, song, 900f), x + 130f, 943f + y, song)
+        c.drawText(Kit.cut(t.song.by, by, 900f), x + 130f, 984f + y, by)
+        c.drawText(time, 1824f - drift * 14f, 948f + y, hour)
+        c.drawText(day, 1824f - drift * 14f, 1003f + y, today)
+    }
 
     /** The time, and the date with the weather by it. */
     fun at(now: Date) {
@@ -1036,6 +1077,7 @@ class Rest(context: Context) : Layer(context) {
     private val foot = Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, 0x0004080F, 0xB804080F.toInt(), Shader.TileMode.CLAMP) }
 
     override fun paint(c: Canvas) {
+        tune?.let { return playing(c, it) }
         foot.alpha = (255 * dark.step()).toInt()
         c.drawRect(0f, 620f, 1920f, 1080f, foot)
         val x = x.step()

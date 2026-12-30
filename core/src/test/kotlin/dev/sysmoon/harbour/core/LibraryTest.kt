@@ -251,13 +251,13 @@ class LibraryTest {
     @Test fun `their own lists, and all of one`() {
         val silo = Pretend(films(62)); silo.own = listOf(Lists.row(Lists.WATCHLIST, cards(5), 23), Lists.row(Lists.FAVOURITES, cards(3), 3))
         assertEquals("the way to the rest is the last", listOf(5, 3), silo.own.map { it.cards.size }); assertEquals("23 titles" to "See all", silo.own[0].cards.last().let { it.meta to it.title })
-        val l = Library(silo) {}; l.open(Wing.LISTS); assertEquals(listOf("Watchlist", "Favourites"), l.aisle!!.names); assertEquals("", l.aisle!!.count); assertTrue(l.aisle!!.chips.isEmpty())
+        val l = Library(silo) {}; l.open(Wing.LISTS); assertEquals(Lists.WATCHLIST, l.aisle!!.among); assertEquals(listOf("Watchlist", "Favourites"), l.aisle!!.names); assertEquals("", l.aisle!!.count); assertTrue(l.aisle!!.chips.isEmpty())
         assertEquals("silo:movie:0", l.act()!!.id); repeat(4) { l.move(Dir.RIGHT) }; assertNull("all of it opens here", l.act())
-        val a = l.aisle!!; assertEquals("Watchlist", a.source.title); assertEquals("watchlist", silo.asks.last { it.optInt("seek") == 0 }.getString("source")); assertEquals(Order.OWN, a.sift.order); assertFalse(Order.ADDED in a.source.orders); assertTrue(Sieve.GENRE in a.chips)
+        val a = l.aisle!!; assertEquals("Watchlist", a.source.title); assertEquals(Lists.WATCHLIST, a.among); assertNull(aisle(Pretend(films(2))).among); assertEquals("watchlist", silo.asks.last { it.optInt("seek") == 0 }.getString("source")); assertEquals(Order.OWN, a.sift.order); assertFalse(Order.ADDED in a.source.orders); assertTrue(Sieve.GENRE in a.chips)
         // One comes off it from its page.
         a.press(Dir.RIGHT, Dir.RIGHT); val asks = silo.asks.size; l.listed(); assertEquals(asks + 1, silo.asks.size); a.at(Part.CARD, 2)
         assertTrue(l.back()); assertEquals("where they were", Spot(Part.CARD, 4), l.aisle!!.spot)
-        silo.own = silo.own.drop(1); l.listed(); assertEquals(listOf("Favourites"), l.aisle!!.names); l.aisle!!.at(Part.CARD, 2)
+        silo.own = silo.own.drop(1); l.listed(); assertEquals(listOf("Favourites"), l.aisle!!.names); l.aisle!!.at(Part.CARD, 2); assertEquals(Lists.FAVOURITES, l.aisle!!.among)
         assertEquals("only what can be done with it", listOf(Sieve.SORT), Source.list(Lists.RATED).sieves); assertEquals("ratings", Source.list(Lists.RATED).fields["source"]); assertEquals("4\u00bd stars \u00b7 1972", Ratings.say(cards(1)[0].copy(meta = "1972"), 9).meta)
         val page = JSONObject("""{"items":[{"item_id":"a","rating":9},{"item_id":"b","rating":2}],"page":{"has_more":true,"next_cursor":"n"}}"""); assertEquals(listOf("a" to 9, "b" to 2), Ratings.read(page)); assertEquals("n", Ratings.next(page)); assertEquals("", Ratings.next(JSONObject("""{"items":[],"page":{"has_more":false,"next_cursor":null}}""")))
     }

@@ -8,6 +8,9 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.graphics.ImageDecoder
 import android.hardware.display.DisplayManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -366,6 +369,7 @@ class GameActivity : Activity() {
         val conn = NvConnection(r.plan)
         val s = Stream(conn, r.decoder, ControllerHandler(this, conn, people, seats, r.prefs))
         stream = s
+        hearing(true)
         r.decoder.setRenderTarget(h)
         curtain.line = ""
         // It says that it has begun a moment before anything can be sent, so it's this that counts.
@@ -501,6 +505,7 @@ class GameActivity : Activity() {
         figures.lines = emptyList()
         val s = stream ?: return
         stream = null
+        hearing(false)
         usb?.let { runCatching { unbindService(it) } }
         usb = null
         quietly = true
@@ -509,6 +514,13 @@ class GameActivity : Activity() {
         // Its screen may be going this moment, and it mustn't draw on it after that.
         s.decoder.prepareForStop()
         Thread({ s.conn.stop() }, "stream end").start()
+    }
+
+    /** Whatever was playing music stops for the game. Moonlight itself never asks for the sound, it only makes it. */
+    private fun hearing(on: Boolean) { getSystemService(AudioManager::class.java).let { if (on) it.requestAudioFocus(ear) else it.abandonAudioFocusRequest(ear) } }
+    private val ear by lazy {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
+            .setOnAudioFocusChangeListener {}.build()
     }
 
     // Who's playing.

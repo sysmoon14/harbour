@@ -3,7 +3,9 @@ package dev.sysmoon.harbour.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Finder
 import dev.sysmoon.harbour.core.Finding
@@ -81,8 +83,22 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         groups = emptyList()
         cards = emptyList()
         looks = emptyList()
+        covers.clear()
         spot.snap(0, 0); scroll.snap(0f); heat.snap(0f)
         ear = null
+        aside = false
+        open = true
+        visibility = VISIBLE
+        shade.to(1f)
+        invalidate()
+    }
+
+    /** Still as it was, behind something it led to. */
+    private var aside = false
+    fun aside() { close(); aside = true }
+    /** Back from there. */
+    fun again() {
+        aside = false
         open = true
         visibility = VISIBLE
         shade.to(1f)
@@ -91,6 +107,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
 
     fun close() {
         open = false
+        aside = false
         if (covered) { covered = false; covering(false) }
         shade.to(0f)
         invalidate()
@@ -103,31 +120,36 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     /** What has been typed so far. */
     fun type(next: String) { text = next; if (next.isBlank() && kind == Kind.SEARCH) note = start; invalidate() }
 
-    /** [keep] when these are the same results with something changed about them: the highlight stays on the one it was on. Others go [under] them, by name. */
-    fun show(next: List<Card>, about: String, keep: Boolean = false, under: List<Pair<String, List<Card>>> = emptyList()) {
+    /** [keep] when these are the same results with something changed about them: the highlight stays on the one it was on. Others go [under] them, by name, and music can go [over] them. */
+    fun show(next: List<Card>, about: String, keep: Boolean = false, under: List<Pair<String, List<Card>>> = emptyList(), over: List<Card> = emptyList()) {
+        val name = if (next.all { it.kind == CardKind.TITLE || it.kind == CardKind.COLLECTION }) "Films and shows" else "Everything else"
+        show((if (over.isEmpty()) listOf("" to next) else listOf("Music" to over, name to next).filter { it.second.isNotEmpty() }) + under.filter { it.second.isNotEmpty() }, about, keep)
+    }
+
+    private fun show(next: List<Pair<String, List<Card>>>, about: String, keep: Boolean) {
         val was = cards.getOrNull(finder.at)?.id
-        groups = listOf("" to next) + under.filter { it.second.isNotEmpty() }
+        groups = next
         val all = groups.flatMap { it.second }
         looks = art.looks(all, cards, looks)
         cards = all
         note = about
-        val to = if (!keep) 0 else if (all.getOrNull(finder.at)?.id == was) finder.at else all.indexOfFirst { it.id == was }.takeIf { it >= 0 } ?: finder.at
-        finder.results(*IntArray(groups.size) { groups[it].second.size }, to = to)
+        // Nobody has gone to them yet while the highlight is on the letters, so what turns up in front of the first is where they'd start.
+        val to = if (!keep || finder.typing && finder.at == 0) 0 else if (all.getOrNull(finder.at)?.id == was) finder.at else all.indexOfFirst { it.id == was }.takeIf { it >= 0 } ?: finder.at
+        finder.results(*IntArray(groups.size) { groups[it].second.size }, to = to, across = IntArray(groups.size) { if (round(it)) TUNES else finder.columns })
         aim(jump = !keep)
     }
 
     /** The same title with something changed about it. */
     fun swap(card: Card) {
-        if (!open || groups.isEmpty()) return
-        val next = groups.map { (name, list) -> name to list.map { if (it.id == card.id) card else it } }
-        show(next[0].second, note, keep = true, next.drop(1))
+        if (!open && !aside || groups.isEmpty()) return
+        show(groups.map { (name, list) -> name to list.map { if (it.id == card.id) card else it } }, note, keep = true)
     }
 
     /** The same titles, with something else to say about some of them. */
     fun mark(how: (List<Card>) -> List<Card>) {
-        if (!open || groups.isEmpty()) return
+        if (!open && !aside || groups.isEmpty()) return
         val next = groups.map { (name, list) -> name to how(list) }
-        if (next != groups) show(next[0].second, note, keep = true, next.drop(1))
+        if (next != groups) show(next, note, keep = true)
     }
 
     fun letters() { finder.letters(); aim(false) }
@@ -136,15 +158,22 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
 
     private fun aim(jump: Boolean) {
         val top = (finder.row - 1).coerceIn(0, maxOf(0, finder.rows - 3))
-        val down = top * ROW + HEAD * groups.indices.count { headed(it) && finder.line(it) < top }
+        val down = (0 until top).sumOf { high(it).toDouble() }.toFloat() + HEAD * groups.indices.count { headed(it) && finder.line(it) < top }
         if (jump) { spot.snap(finder.at, finder.row); scroll.snap(down) } else { spot.to(finder.at, finder.row); scroll.to(down) }
         heat.to(if (finder.typing) 0f else 1f)
         invalidate()
     }
 
+    /** Music, which has rows of its own shape. */
+    private fun round(group: Int) = groups[group].second.firstOrNull()?.kind == CardKind.MUSIC
+    private fun high(line: Int) = if (groups.indices.any { round(it) && line >= finder.line(it) && line < finder.line(it) + (groups[it].second.size + TUNES - 1) / TUNES }) TALL_ROW else ROW
     /** Whether a group needs room above it for its name. With nothing above it, there is room already. */
     private fun headed(group: Int) = groups[group].first.isNotEmpty() && finder.line(group) > 0
-    private fun top(i: Int) = finder.group(i).let { g -> TOP + finder.row(i) * ROW + HEAD * (0..g).count(::headed) }
+    private fun top(i: Int): Float {
+        var y = TOP + HEAD * (0..finder.group(i)).count(::headed)
+        for (line in 0 until finder.row(i)) y += high(line)
+        return y
+    }
 
     override fun paint(c: Canvas) {
         val a = shade.step()
@@ -190,12 +219,31 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
             val g = finder.group(i)
             if (headed(g) && (i == 0 || finder.group(i - 1) != g)) c.drawText(groups[g].first, x0, y - 26f, meta)
             if (y > 1080f || y + CardArt.H < TOP - 40f) continue
+            if (round(g)) { tune(c, i, x0 + finder.column(i) * TUNE_STEP, y, if (finder.typing) 0f else spot.lift(i) * hot); continue }
             if (i == finder.at && !finder.typing) { last = i; continue }
             art.draw(c, cards[i], looks[i], x0 + finder.column(i) * STEP, y, spot.lift(i) * hot)
         }
         if (last >= 0) art.draw(c, cards[last], looks[last], x0 + finder.column(last) * STEP, top(last) - down, hot)
         c.restoreToCount(clip)
     }
+
+    private val covers = HashMap<String, Cover>()
+    private val name = Kit.text(Kit.strong, 25f, Kit.TEXT)
+    private val what = Kit.text(Kit.body, 22f, Kit.MUTED)
+    private val ring = Kit.stroke(Kit.GOLD, 5f)
+
+    /** A record, or somebody who makes them: those are round. */
+    private fun tune(c: Canvas, i: Int, x: Float, y: Float, lit: Float) {
+        val card = cards[i]
+        val r = if (Hub.music.tune(card)?.kind == "artist") TUNE / 2f else 16f
+        covers.getOrPut(card.id) { Cover(this) }.draw(c, card.art, x, y, TUNE, r)
+        if (lit > 0f) { ring.color = Kit.gold; ring.alpha = (255 * lit).toInt(); c.drawRoundRect(x - 3f, y - 3f, x + TUNE + 3f, y + TUNE + 3f, r + 3f, r + 3f, ring) }
+        c.drawText(Kit.cut(card.title, name, TUNE + 14f), x, y + TUNE + 40f, name)
+        c.drawText(Kit.cut(card.meta.substringBefore(" \u00b7 "), what, TUNE + 14f), x, y + TUNE + 70f, what)
+    }
+
+    /** Something to try saying, under the letters, or empty. */
+    var tip = ""
 
     private fun letters(c: Canvas) {
         val prompt = ear.orEmpty().ifEmpty { if (text.isNotEmpty()) "" else if (kind == Kind.ICONS) "Find an icon" else "Search" }
@@ -232,9 +280,15 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
                 else -> c.drawText(k.uppercase(), mx, my + 13f, letter)
             }
         }
+        if (tip.isNotEmpty()) Kit.wrap(tip, meta, 580f, 2).forEachIndexed { i, s -> c.drawText(s, 96f, TOP + (6 + (finder.keys.size - Finding.WIDE + 2) / 3) * TALL + 42f + i * 38f, meta) }
     }
 
     companion object {
+        /** Square, so more of them fit. */
+        private const val TUNES = 5
+        private const val TUNE = 190f
+        private const val TUNE_STEP = 221f
+        private const val TALL_ROW = 292f
         private const val HEAD = 66f
         private const val TOP = 214f
         private const val ROW = CardArt.H + 26f
@@ -243,8 +297,8 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         private const val TALL = 84f
         private const val START = "Films and shows on Silo"
         /** What a search looks through, for whoever is watching. */
-        fun start(live: Boolean, games: Boolean, apps: Boolean): String {
-            val also = listOfNotNull("your channels".takeIf { live }, "your games".takeIf { games }, "your apps".takeIf { apps })
+        fun start(live: Boolean, games: Boolean, apps: Boolean, people: Boolean = false, music: Boolean = false): String {
+            val also = listOfNotNull("who\u2019s in them".takeIf { people }, "music".takeIf { music }, "your channels".takeIf { live }, "your games".takeIf { games }, "your apps".takeIf { apps })
             return START + if (also.isEmpty()) "" else also.dropLast(1).joinToString("") { ", $it" } + " and " + also.last()
         }
     }

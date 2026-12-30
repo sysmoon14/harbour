@@ -49,6 +49,8 @@ class Details(private val context: Context, private val home: Home) {
         fun choose(kind: String, title: String, hint: String, choices: List<Choice>, start: Int)
         /** Keeps it, or lets it go again, if it's about to be deleted. */
         fun keep(card: Card)
+        /** Takes it out of what they've watched, once they've said they're sure. */
+        fun forget(card: Card)
         fun say(what: String)
         /** For a game: closes it on the PC, or opens how they all look. */
         fun game(what: String, card: Card)
@@ -114,6 +116,7 @@ class Details(private val context: Context, private val home: Home) {
         if (s.game) return game(s)
         val f = s.card.silo ?: return
         val load = ++s.loads
+        s.tastes = silo.tastes()
         val marks = s.marks
         if (s.show) {
             silo.series(id(s), s.about?.title ?: s.card.title) { all ->
@@ -269,7 +272,7 @@ class Details(private val context: Context, private val home: Home) {
             if (a?.loved != null) Button("love", "Favourite", "heart", quiet = true, on = a.loved == true) else null,
             if (a != null && !young && silo.can("ratings")) Button(DetailsPage.RATE, if (a.rated > 0) About.stars(a.rated) else "Rate it", "star", quiet = true, on = a.rated > 0) else null,
             // All but the first wait until it's known what there will be, so that nothing arrives under anybody's thumb.
-            if (s.told && (home.seldom(p, whole(s)) || marks(s).isNotEmpty())) Button("more", "", "more") else null))
+            if (s.told && (home.seldom(p, whole(s)) || marks(s).isNotEmpty() || past(s).isNotEmpty())) Button("more", "", "more") else null))
     }
 
     // Doing what's pressed.
@@ -379,6 +382,9 @@ class Details(private val context: Context, private val home: Home) {
             if (done || seen > 0) mark(id(s), "the whole show", false) else null)
     }
 
+    /** Marking it as not watched leaves it among what they've watched, and this doesn't. */
+    private fun past(s: Sheet): List<Choice> = if (young || s.game || s.about?.seen != true && s.seasons.none { it.seen > 0 }) emptyList() else listOf(Choice("forget ${id(s)}", HomeActivity.FORGET))
+
     private fun mark(id: String, what: String, on: Boolean) = Choice((if (on) "seen " else "unseen ") + id, listOf("Mark", what, if (on) "as watched" else "as not watched").filter { it.isNotEmpty() }.joinToString(" "))
 
     /** One of those was chosen: what to do, and to which. */
@@ -392,6 +398,7 @@ class Details(private val context: Context, private val home: Home) {
             "seen" -> tick(s, id, true)
             "unseen" -> tick(s, id, false)
             "season" -> home.shuffle(whole(s), Mix("season", id))
+            "forget" -> home.forget(whole(s))
         }
     }
 
@@ -453,7 +460,7 @@ class Details(private val context: Context, private val home: Home) {
             // Something to start from, for the first time.
             "rate" -> { s.stars = s.about?.rated?.takeIf { it > 0 } ?: 6; page.invalidate() }
             "mix" -> home.shuffle(whole(s), Mix("series", id(s)))
-            "more" -> home.more(p, whole(s), marks(s))
+            "more" -> home.more(p, whole(s), marks(s) + past(s))
         }
     }
 
