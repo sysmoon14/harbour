@@ -528,7 +528,7 @@ class GamesTest : GamesCase() {
         toGames()
         val director = a.javaClass.getDeclaredField("director").apply { isAccessible = true }.get(a) as dev.sysmoon.harbour.bg.Director
         val c = Hub.cards(Hub.GAMES).first { it.title == "Dota 2" }
-        until("it's been made") { director.kept(c) != null }
+        until("it's been made") { director.kept(c)!!.exists() }
         assertTrue(steam.asked.any { it.startsWith("steam:570/hero/") })
         until("it's up") { "${director.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(director)}".startsWith("game steam:570/hero/") }
         looper.idleFor(Duration.ofSeconds(3)); shot("games-library-behind")

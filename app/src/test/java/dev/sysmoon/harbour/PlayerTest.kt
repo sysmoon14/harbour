@@ -649,7 +649,7 @@ class PlayerTest {
         key(back); key(down); assertTrue(panel.open); choose("sleep"); assertTrue(panel.kind != "menu")
         key(back, 3)
         // Paused already, it stays paused.
-        open(); p.picture(); looper.idleFor(Duration.ofMillis(400)); key(ok, 2); assertFalse(p.going); hold(); assertTrue(panel.open); assertFalse(p.going)
+        close(); players.clear(); open(); p.picture(); looper.idleFor(Duration.ofMillis(400)); key(ok, 2); assertFalse(p.going); hold(); assertTrue(panel.open); assertFalse(p.going)
         val back = p.sought.size; key(this.back); key(ok); assertTrue(p.going); assertEquals("it goes back once, not twice", back, p.sought.size)
     }
 
