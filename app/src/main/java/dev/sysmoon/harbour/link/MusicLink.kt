@@ -136,7 +136,7 @@ class MusicLink(private val context: Context) {
         if (!set) { stereo.off(); music.begin(JSONArray(), JSONArray()); asked = null; aside = null; said(); fill(); return }
         if (!awake) return
         begin()
-        stereo.on(url, keys, called(), Sendspin.State(true, Hub.prefs.getInt("music.volume", 60), false, Hub.prefs.getInt("music.delay", 0)))
+        stereo.on(url, { keys }, called(), Sendspin.State(true, Hub.prefs.getInt("music.volume", 60), false, Hub.prefs.getInt("music.delay", 0)))
         fill()
     }
 
@@ -166,6 +166,7 @@ class MusicLink(private val context: Context) {
         val token = voice
         val at = url
         Thread({
+            badge = keys.name
             var pause = 500L
             while (run == mine) {
                 val since = System.nanoTime()
@@ -268,8 +269,11 @@ class MusicLink(private val context: Context) {
         val k = Hub.prefs.getString("music.key", null)?.let { runCatching { Keys(Keys.bytes(it)) }.getOrNull() }
         k ?: Keys.make().also { Hub.prefs.edit().putString("music.key", Keys.text(it.secret)).apply() }
     }
+    /** The name this TV gives when it rings, which is half of its key. A slow TV takes a moment over that, so nobody looking at the screen waits for it, and there is none until there's someone to ring. */
+    @Volatile private var badge = ""
+    private val own get() = if (badge.isEmpty()) null else music.known(badge)?.id
     /** What Music Assistant calls this TV, once it knows it. */
-    val me: String? get() = music.known(keys.name)?.id ?: Hub.prefs.getString("music.me", null)?.takeIf { music[it] != null }
+    val me: String? get() = own ?: Hub.prefs.getString("music.me", null)?.takeIf { music[it] != null }
 
     val stereo = Stereo(context, object : Stereo.Home {
         override fun sounding(on: Boolean) { said() }
@@ -369,7 +373,7 @@ class MusicLink(private val context: Context) {
     private fun said() {
         val now = SystemClock.uptimeMillis()
         for (p in music.anywhere()) if (p.on) lately[p.lead] = now
-        music.known(keys.name)?.id?.let { if (it != Hub.prefs.getString("music.me", null)) Hub.prefs.edit().putString("music.me", it).apply() }
+        own?.let { if (it != Hub.prefs.getString("music.me", null)) Hub.prefs.edit().putString("music.me", it).apply() }
         val s = here()
         deck.show(s, stereo.sounding)
         val held = waiting != null

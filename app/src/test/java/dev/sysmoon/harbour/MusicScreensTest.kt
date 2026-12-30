@@ -139,6 +139,15 @@ class MusicScreensTest {
     private inline fun <reified T : View> the() = find(T::class.java)
     private fun <T> of(v: Any, field: String): T { @Suppress("UNCHECKED_CAST") return v.javaClass.getDeclaredField(field).apply { isAccessible = true }.get(v) as T }
 
+    /** It takes a slow TV a moment to make one, just as Harbour starts, and most have no use for it. */
+    @Test fun `there's no key made for music on a TV without any`() {
+        Hub.prefs.edit().remove("music.key").remove("music.url").remove("music.voices").commit()
+        val fresh = dev.sysmoon.harbour.link.MusicLink(Hub.app)
+        fresh.refresh(); looper.idleFor(Duration.ofSeconds(2))
+        assertFalse(fresh.set); assertNull(fresh.here()); assertNull(fresh.house()); assertNull(fresh.me)
+        assertFalse(Hub.prefs.contains("music.key"))
+    }
+
     /** On the Music tab, on its first card. */
     private fun home() {
         c = Robolectric.buildActivity(HomeActivity::class.java).setup(); looper.idleFor(Duration.ofSeconds(1))

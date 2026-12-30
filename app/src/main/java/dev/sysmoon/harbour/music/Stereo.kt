@@ -53,8 +53,8 @@ class Stereo(private val context: Context, private val home: Home) {
 
     val volume get() = state.volume
 
-    /** Rings [url], and goes on ringing. Main thread. */
-    fun on(url: String, me: Keys, name: String, state: Sendspin.State) {
+    /** Rings [url], and goes on ringing. Main thread, but [me] is asked for on the line's own, as it can take a moment. */
+    fun on(url: String, me: () -> Keys, name: String, state: Sendspin.State) {
         off()
         this.state = state
         open = true
@@ -63,7 +63,7 @@ class Stereo(private val context: Context, private val home: Home) {
             var pause = 500L
             while (run == mine) {
                 val since = System.nanoTime()
-                val why = runCatching { talk(mine, url, me, name) }.exceptionOrNull()
+                val why = runCatching { talk(mine, url, me(), name) }.exceptionOrNull()
                 if (run != mine) return@Thread
                 Log.i("Harbour", "Music line closed: ${why?.message ?: "goodbye"}")
                 if (System.nanoTime() - since > 30_000_000_000) pause = 500L
