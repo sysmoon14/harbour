@@ -38,7 +38,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
         val l = g.look
         val pads = ControllerHandler.count()
         return listOfNotNull(
-            if (!g.known) Choice("pair", "Pair it with this TV again") else if (g.awake == false) Choice("wake", "Wake it") else null,
+            if (!g.known) Choice("pair", "Pair it with this TV again") else if (g.waking) Choice("wake", "Waking it\u2026") else if (g.awake == false) Choice("wake", "Wake it") else null,
             Choice("tall", "Picture", GameLook.size(l.tall), turns = true),
             Choice("fps", "Smoothness", GameLook.often(l.fps), turns = true),
             Choice("mbps", "Data", GameLook.much(l.mbps), turns = true),
@@ -116,7 +116,7 @@ class GameSettings(private val chooser: Chooser, private val say: (String) -> Un
             "pair" -> return pair(g.pc!!)
             "else" -> return find()
             "forget" -> return chooser.show(FORGET, "Remove ${g.pc?.name}?", "Nothing changes on the PC.", Chooser.Shape.LIST, listOf(Choice("stay", "Keep it"), Choice("forget", "Remove it")))
-            "wake" -> { say("Waking ${g.pc?.name}"); g.wake { up -> if (up) say("${g.pc?.name} is awake") else say("${g.pc?.name} isn't answering"); redraw() } }
+            "wake" -> if (!g.waking) { say("Waking ${g.pc?.name}"); g.wake { up -> if (up) say("${g.pc?.name} is awake") else say("${g.pc?.name} isn't answering"); redraw() } }
         }
         redraw()
     }

@@ -81,12 +81,17 @@ class GameActivity : Activity() {
         @Volatile var begun = false
         /** There has been a picture. */
         var seen = false
+        /** Moonlight's marks for the ports it couldn't get through, if that's what went wrong. */
+        @Volatile var shut = 0
     }
     /** What has been agreed with the PC, waiting for somewhere to show it. */
     private class Ready(val plan: NvConnection.Plan, val prefs: PreferenceConfiguration, val decoder: Decoder, val look: GameLook, val hz: Float, val mode: ScreenMode?)
     /** Something else is running on it. */
     private class Busy(val game: Int) : IOException()
-    private class Asleep : IOException()
+    /** [called] if it has been tried to wake it. */
+    private class Asleep(val called: Boolean) : IOException()
+    /** They've thought better of it, or something else is being done instead. */
+    private class Never : IOException()
     /** Others in the family have every copy of it. */
     private class Taken(val who: String) : IOException()
 
@@ -125,6 +130,10 @@ class GameActivity : Activity() {
     private var asleep = false
     /** It has already been tried again by itself. */
     private var retried = false
+    /** They've been in this game, so what's pressed on a controller is meant for it, whether or not it's back yet. */
+    private var played = false
+    /** The PC has been asked to start it, and nobody has got as far as playing it. */
+    @Volatile private var fresh = false
     private var struggling = 0L
     private var advised = false
 
@@ -150,7 +159,6 @@ class GameActivity : Activity() {
         stage.requestFocus()
         @Suppress("DEPRECATION")
         stage.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // The TV's own game mode, if it has one that Android can ask for.
         if (Build.VERSION.SDK_INT >= 30) window.setPreferMinimalPostProcessing(true)
         panel.onOpen = { on -> curtain.bare = on; if (on) toast.hush() else main.removeCallbacks(freshen) }
@@ -185,6 +193,9 @@ class GameActivity : Activity() {
         left = 0
         retried = false
         advised = false
+        played = false
+        fresh = false
+        chosen = game
         curtain.title = title
         curtain.logo = i.getStringExtra(LOGO)?.takeIf { it.isNotEmpty() }?.let { runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(it))) }.getOrNull() }
         curtain.show(listOfNotNull(i.getStringExtra(BEHIND)?.takeIf { it.isNotEmpty() }?.let(::File)), solid = true)
@@ -196,11 +207,15 @@ class GameActivity : Activity() {
 
     // Getting to the game.
 
-    /** From the beginning, whatever was going on. [instead] is once they've said that what's running can be closed, and [anyway] that it's to be tried though somebody else has it. */
-    private fun begin(instead: Boolean = false, anyway: Boolean = false) {
+    /**
+     * From the beginning, whatever was going on. [instead] is once they've said that what's running can be closed, and [anyway] that it's to be tried though
+     * somebody else has it. By [itself], with nobody having asked, it doesn't wake the PC: they may have only just put it to sleep.
+     */
+    private fun begin(instead: Boolean = false, anyway: Boolean = false, itself: Boolean = false) {
         end()
         lost = false
         val mine = turn
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         panel.close()
         curtain.busy = true
         curtain.line = ""
@@ -208,12 +223,12 @@ class GameActivity : Activity() {
         val pads = ControllerHandler.count()
         val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
         asks.execute {
-            val r = runCatching { arrange(mine, instead, anyway, pads, display) }
+            val r = runCatching { arrange(mine, instead, anyway, itself, pads, display) }
             main.post { if (mine == turn && !gone) r.fold({ ready = it; go() }, ::refused) }
         }
     }
 
-    private fun arrange(mine: Int, instead: Boolean, anyway: Boolean, pads: Int, display: Display?): Ready {
+    private fun arrange(mine: Int, instead: Boolean, anyway: Boolean, itself: Boolean, pads: Int, display: Display?): Ready {
         telly.load()
         val look = den.look
         val safe = den.plain > System.currentTimeMillis()
@@ -234,7 +249,7 @@ class GameActivity : Activity() {
         if (hdr) decoder.expectHdr(den.hdr)
 
         val known = den.pc ?: throw NotPaired()
-        val (h, info, woken) = reach(mine, known)
+        val (h, info, woken) = reach(mine, known, wake = !itself)
         val p = checkNotNull(pc)
         if (!info.paired) throw NotPaired()
         var running = info.game
@@ -242,6 +257,7 @@ class GameActivity : Activity() {
         if (running != game && !anyway) taken(p)?.let { throw Taken(it) }
         if (running != 0 && running != game) {
             if (!instead) throw Busy(running)
+            if (mine != turn) throw Never()
             say(mine, "Closing ${called(running)}")
             h.quit()
             running = 0
@@ -249,6 +265,7 @@ class GameActivity : Activity() {
         say(mine, if (running == game) "" else "Starting on ${p.name}")
         val wish = HowToPlay(prefs.width, prefs.height, prefs.fps, hdr, Streaming.sound(look.speakers).surroundAudioInfo, pads, plain = info.plain && !Streaming.plus(display))
         val agreed = begin(mine, h, running == game, wish, instead, patient = woken)
+        if (leaving) throw Never()
         tells.execute { den.played = den.played + ((den.games.firstOrNull { it.id == game }?.key ?: "$game") to System.currentTimeMillis()); Line.running(applicationContext, game) }
         var formats = MoonBridge.VIDEO_FORMAT_H264
         if (decoder.isHevcSupported) formats = formats or MoonBridge.VIDEO_FORMAT_H265 or if (hdr && decoder.isHevcMain10Hdr10Supported) MoonBridge.VIDEO_FORMAT_H265_MAIN10 else 0
@@ -258,28 +275,28 @@ class GameActivity : Activity() {
         return Ready(Streaming.plan(p, info, agreed, prefs, look.speakers, formats, hz), prefs, decoder, look, hz, mode?.takeIf { it != now })
     }
 
-    /** The PC, awake. It's woken if it doesn't answer, and looked for if it isn't where it was. The last of these is whether it had to be. */
-    private fun reach(mine: Int, known: GamingPc): Triple<GameHost, PcInfo, Boolean> {
+    /** The PC, awake. It's woken if it doesn't answer, if it may be, and looked for if it isn't where it was. The last of these is whether it had to be. */
+    private fun reach(mine: Int, known: GamingPc, wake: Boolean): Triple<GameHost, PcInfo, Boolean> {
         val me = den.passport()
         var p = known
         fun at(it: GamingPc): GameHost { p = it; pc = it; return Dial.to(me, it).also { h -> host = h } }
         var h = at(known)
-        fun here() = try { h.info() } catch (e: NotPaired) { throw e } catch (e: IOException) { null }
+        fun here() = try { h.info().also { p = den.heard(p, it); pc = p } } catch (e: NotPaired) { throw e } catch (e: IOException) { null }
         here()?.let { return Triple(h, it, false) }
-        say(mine, "Waking ${p.name}")
+        if (wake) say(mine, "Waking ${p.name}")
         val began = SystemClock.elapsedRealtime()
         var looked = 0L
-        while (mine == turn && SystemClock.elapsedRealtime() - began < PATIENCE) {
-            Dial.wake(p)
+        while (mine == turn && SystemClock.elapsedRealtime() - began < if (wake) PATIENCE else A_MOMENT) {
+            if (wake) Dial.wake(p)
             Thread.sleep(PAUSE)
-            here()?.let { return Triple(h, it, true) }
+            here()?.let { return Triple(h, it, wake) }
             // The router may have given it another address since.
             if (SystemClock.elapsedRealtime() - maxOf(began, looked) > LOOK_AFTER) {
                 Dial.look(me, p).firstOrNull()?.takeIf { it.address != p.address }?.let { f -> h = at(p.copy(address = f.address, port = f.port, secure = f.secure)); den.pc = p }
                 looked = SystemClock.elapsedRealtime()
             }
         }
-        throw Asleep()
+        throw Asleep(wake)
     }
 
     /** Who has the last copy of it, or null if there's one to play or nobody can say. It isn't worth waiting long to hear. */
@@ -295,9 +312,12 @@ class GameActivity : Activity() {
     private fun begin(mine: Int, h: GameHost, running: Boolean, wish: HowToPlay, instead: Boolean, patient: Boolean): Agreed {
         var tries = if (patient) 5 else 2
         while (true) try {
+            if (mine != turn) throw Never()
+            if (!running) fresh = true
             // Rubylight only says what another device has running once something else is asked for, and this is how it's told that that can go.
             return h.start(den.games.firstOrNull { it.id == game } ?: PcGame(game, title), running, wish, MoonBridge.getLaunchUrlQueryParameters().orEmpty() + if (instead) "&rlConfirmReplace=1" else "")
         } catch (e: PcSaysNo) {
+            fresh = false
             if (e.code == 410 && !instead) throw Busy(0)
             if (e.code != 503 || --tries == 0 || mine != turn) throw e
             Thread.sleep(PAUSE * 2)
@@ -313,14 +333,10 @@ class GameActivity : Activity() {
         when (e) {
             is Busy -> asks.execute {
                 val other = called(e.game)
-                main.post { if (mine == turn && !gone) { curtain.busy = false; curtain.line = ""; panel.show("busy", if (e.game == 0) "Something else is running" else "$other is running", listOfNotNull(if (e.game == 0) null else Choice("other:${e.game}", "Resume"), Choice("instead", "Close it", "And play $title"), Choice("leave", "Not now")), lead = "On $name", about = if (e.game == 0) "Another device started it. Closing it loses anything not saved." else "Closing it loses anything not saved.") } }
+                main.post { if (mine == turn && !gone) halt("busy", if (e.game == 0) "Something else is running" else "$other is running", listOfNotNull(if (e.game == 0) null else Choice("other:${e.game}", "Resume"), Choice("instead", "Close it", "And play $title"), Choice("leave", "Not now")), "On $name", if (e.game == 0) "Another device started it. Closing it loses anything not saved." else "Closing it loses anything not saved.") }
             }
-            is Taken -> {
-                curtain.busy = false
-                curtain.line = ""
-                panel.show("taken", GameCards.taken(e.who), listOf(Choice("again", "Check again"), Choice("anyway", "Play anyway"), Choice("leave", "Not now")), about = "Your Steam Family has no other copy.")
-            }
-            is Asleep -> stuck("$name isn't answering", "Check it's on, and running Rubylight or Sunshine.")
+            is Taken -> halt("taken", GameCards.taken(e.who), listOf(Choice("again", "Check again"), Choice("anyway", "Play anyway"), Choice("leave", "Not now")), about = "Your Steam Family has no other copy.")
+            is Asleep -> stuck("$name isn't answering", if (e.called) "Check it's on, and running Rubylight or Sunshine." else "It may have gone to sleep. Trying again wakes it.")
             is NotPaired -> stuck("$name doesn't know this TV", "Pair again in Settings, under Gaming PC.", again = false)
             is PcSaysNo -> stuck("$name wouldn't start it", e.message.orEmpty().ifEmpty { "It didn't say why." })
             else -> stuck("That didn't work", e.message?.takeIf { it.isNotBlank() && e is IllegalStateException } ?: "$name stopped answering.")
@@ -328,11 +344,17 @@ class GameActivity : Activity() {
     }
 
     /** It can't go on by itself. What to do about it is up to them. */
-    private fun stuck(what: String, why: String, again: Boolean = true) {
+    private fun stuck(what: String, why: String, again: Boolean = true) =
+        halt("stuck", what, listOfNotNull(if (again) Choice("again", "Try again") else null, Choice("leave", "Back to Harbour")), about = why)
+
+    /** Nothing more happens until somebody has chosen. If nobody does, the TV may go to sleep as it would anywhere else. */
+    private fun halt(kind: String, what: String, choices: List<Choice>, lead: String = "", about: String = "") {
         curtain.busy = false
         curtain.line = ""
-        panel.show("stuck", what, listOfNotNull(if (again) Choice("again", "Try again") else null, Choice("leave", "Back to Harbour")), about = why)
+        panel.show(kind, what, choices, lead = lead, about = about)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
+    private val halted get() = panel.open && panel.kind in setOf("busy", "taken", "stuck")
 
     // The stream.
 
@@ -414,6 +436,7 @@ class GameActivity : Activity() {
     private fun arrived() {
         val s = stream ?: return
         s.seen = true
+        played = true
         curtain.lift()
         gaming()
         Log.i("Harbour", "Game: a picture after ${SystemClock.elapsedRealtime() - s.since} ms")
@@ -424,7 +447,7 @@ class GameActivity : Activity() {
         private fun then(what: () -> Unit) { main.post { if (mine == turn && !gone) what() } }
         override fun stageStarting(stage: String) = Unit
         override fun stageComplete(stage: String) = Unit
-        override fun stageFailed(stage: String, ports: Int, error: Int) { Log.w("Harbour", "Game: $stage failed, $error") }
+        override fun stageFailed(stage: String, ports: Int, error: Int) { Log.w("Harbour", "Game: $stage failed, $error"); s.shut = ports }
         override fun connectionStarted() = Unit
         override fun connectionTerminated(error: Int) = then { broke(s, error) }
         override fun connectionStatusUpdate(status: Int) = then { struggles(status == MoonBridge.CONN_STATUS_POOR) }
@@ -445,6 +468,7 @@ class GameActivity : Activity() {
     private fun began(s: Stream) {
         if (stream !== s) return
         s.begun = true
+        fresh = false
         quietly = true
         s.pads.joinAll(first)
         quietly = false
@@ -471,18 +495,22 @@ class GameActivity : Activity() {
         val lasted = s.seen && SystemClock.elapsedRealtime() - s.since > 30_000
         if (lasted) retried = false
         // It was fine, so it's worth another go before saying anything.
-        if (s.seen && !retried) { retried = true; begin(); curtain.line = "Lost $name for a moment"; return }
+        if (s.seen && !retried) { retried = true; begin(itself = true); curtain.line = "Lost $name for a moment"; return }
         // The TV couldn't show it. The next go asks for a plainer picture.
-        if (s.decoder.refused && !retried) { retried = true; begin(); curtain.line = "Trying a plainer picture"; return }
+        if (s.decoder.refused && !retried) { retried = true; begin(itself = true); curtain.line = "Trying a plainer picture"; return }
         end()
         if (!curtain.up) curtain.show(emptyList(), solid = true)
         when (error) {
             MoonBridge.ML_ERROR_NO_VIDEO_TRAFFIC -> stuck("No picture came", "Check $name\u2019s firewall.")
             MoonBridge.ML_ERROR_NO_VIDEO_FRAME -> stuck("The picture never began", "Slow connection. Try a lower quality.")
             MoonBridge.ML_ERROR_UNEXPECTED_EARLY_TERMINATION, MoonBridge.ML_ERROR_PROTECTED_CONTENT -> stuck("$name stopped it", "It couldn't show its screen. Try again.")
-            else -> stuck("$name can't be reached", "It may have gone to sleep.")
+            // It answered when it was asked for the game, so it isn't asleep.
+            else -> if (!s.begun && s.shut != 0) stuck("Can't get through to $name", "It's awake, but its firewall may be blocking port ${door(s.shut)}.") else stuck("$name can't be reached", "It may have gone to sleep.")
         }
     }
+
+    /** Which port that is. They're counted from the one the PC answers on, and Moonlight's marks are named for the usual one. */
+    private fun door(shut: Int): String = (pc?.port ?: 47989).let { if (shut and MoonBridge.ML_PORT_FLAG_TCP_48010 != 0) "TCP ${it + 21}" else if (shut and MoonBridge.ML_PORT_FLAG_UDP_47999 != 0) "UDP ${it + 10}" else "UDP ${it + 9}" }
 
     /** Said once in a game, and only when it goes on for a while. */
     private fun struggles(on: Boolean) {
@@ -497,7 +525,8 @@ class GameActivity : Activity() {
         ready = null
         sized = null
         main.removeCallbacks(advise)
-        host?.hangUp()
+        // Hanging up on it as it starts a game doesn't stop it, and then nobody would know whether it had.
+        if (!fresh) host?.hangUp()
         figures.lines = emptyList()
         val s = stream ?: return
         stream = null
@@ -528,7 +557,8 @@ class GameActivity : Activity() {
 
     /** Presses the Home button's service hands back, as the TV had taken them for its own. */
     private val line = Messenger(Handler(Looper.getMainLooper()) { m ->
-        if (m.what == Line.GUIDE) { if (panel.open) { if (m.arg2 == 1) panel.close() } else stream?.pads?.guide(m.arg1, m.arg2 == 1) }
+        // With no game to go back to, it's all there is to choose from.
+        if (m.what == Line.GUIDE) { if (panel.open) { if (m.arg2 == 1 && stream != null) panel.close() } else stream?.pads?.guide(m.arg1, m.arg2 == 1) }
         true
     })
 
@@ -654,10 +684,14 @@ class GameActivity : Activity() {
         calm { main.post(go) }
         main.postDelayed(go, TvMode.WORTH)
     }
-    private var leaving = false
+    @Volatile private var leaving = false
 
     private fun away() {
         end()
+        // Backed out of before it had begun, it isn't left running over there, unless by then it has been chosen again.
+        val h = host; val it = game
+        chosen = 0
+        if (fresh && h != null) asks.execute { if (fresh && chosen != it) runCatching { if (h.info().game == it) h.quit(); Line.running(applicationContext, 0) } }
         val behind = runCatching { getSystemService(ActivityManager::class.java).appTasks.map { it.taskInfo } }.getOrNull()
         if (behind != null && behind.none { it.numActivities > 0 && it.baseActivity?.className == HomeActivity::class.java.name })
             startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(HomeActivity.AS_IT_WAS, true))
@@ -686,8 +720,8 @@ class GameActivity : Activity() {
         val s = stream?.takeIf { it.begun }
         val pad = e.device?.let(ControllerHandler::isPad) == true || KeyEvent.isGamepadButton(e.keyCode) || e.isFromSource(InputDevice.SOURCE_JOYSTICK)
         if (s == null) {
-            // Nothing to play yet. They can only change their mind.
-            if (once && e.keyCode in BACK) { spent += which; leave() }
+            // Nothing to play yet. They can only change their mind. If it's a game they were in, what's on a controller is still the game's.
+            if (once) { spent += which; if (e.keyCode in BACK && !(played && pad)) leave() }
             return true
         }
         if (pad) return (if (down) s.pads.handleButtonDown(e) else s.pads.handleButtonUp(e)) || super.dispatchKeyEvent(e)
@@ -743,7 +777,7 @@ class GameActivity : Activity() {
         val back = !asleep && SystemClock.elapsedRealtime() - left < 5 * 60_000
         left = 0
         // The TV has been off, or this has been forgotten about: coming back to a game nobody asked for would be odd.
-        if (back) begin() else leave()
+        if (!back) leave() else if (!halted) begin()
     }
 
     /** The last there'll be of its picture, so whatever comes next can wait a moment for the TV. */
@@ -783,6 +817,10 @@ class GameActivity : Activity() {
         private const val WORTH = 5_000L
         /** How long a PC has to wake up. */
         private const val PATIENCE = 60_000L
+        /** And how long one that was there a moment ago has to come back. */
+        private const val A_MOMENT = 15_000L
+        /** The last one anybody chose, whichever of these it was for, until they've left it. */
+        @Volatile private var chosen = 0
         internal var PAUSE = 1_000L
         private const val LOOK_AFTER = 12_000L
         /** What Windows calls it, and so Moonlight. */
