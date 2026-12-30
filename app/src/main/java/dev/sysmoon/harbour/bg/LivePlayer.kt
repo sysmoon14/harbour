@@ -38,12 +38,14 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import dev.sysmoon.harbour.core.Beat
 import dev.sysmoon.harbour.core.LiveTv
 import dev.sysmoon.harbour.core.Signal
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.core.Track
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -79,6 +81,11 @@ abstract class Clip(protected val holder: SurfaceHolder) : SurfaceHolder.Callbac
     @Volatile var held = false
         private set
     fun hold(on: Boolean) { if (held != on) { held = on; worker.post { if (!over) holding() } } }
+    /** The screen is dark for a moment, so it waits for that, whatever they've had it [hold]. */
+    @Volatile private var blinking = false
+    fun blink(on: Boolean) { if (blinking != on) { blinking = on; worker.post { if (!over) holding() } } }
+    /** It's to go on for as long as there's something to show. */
+    protected val going get() = !held && !blinking
     protected open fun holding() = Unit
     /** How far into it this has got, and how much of it is in hand to jump to, in milliseconds. */
     open val at: Long get() = 0
@@ -150,10 +157,10 @@ class LivePlayer(
     private val onEnd: (Snag) -> Unit,
 ) : Clip(holder), Player.Listener {
     private var player: ExoPlayer? = null
-    private val late = Runnable { if (!held) finish(if (showing) Snag.DROPPED else Snag.LATE) }
+    private val late = Runnable { if (going) finish(if (showing) Snag.DROPPED else if (meter.reached) Snag.LATE else Snag.UNREACHED) }
     private val dried = Runnable { parched(false) }
     private val drier = Runnable { parched(true) }
-    private fun parched(still: Boolean) { if (loud && !held) main.post { if (!over && showing) dry(still) } }
+    private fun parched(still: Boolean) { if (loud && going) main.post { if (!over && showing) dry(still) } }
     private fun flowing() { worker.removeCallbacks(late); worker.removeCallbacks(dried); worker.removeCallbacks(drier) }
 
     @Volatile override var at = 0L
@@ -179,14 +186,18 @@ class LivePlayer(
         coming = p.isLoading
         val v = p.videoFormat
         val a = p.audioFormat
-        signal = Signal(p.videoSize.width, p.videoSize.height, v?.frameRate?.takeIf { it > 0 } ?: 0f, meter.rate(), ColorInfo.isTransferHdr(v?.colorInfo),
+        signal = Signal(p.videoSize.width, p.videoSize.height, v?.frameRate?.takeIf { it > 0 } ?: beat.rate, meter.rate(), ColorInfo.isTransferHdr(v?.colorInfo),
             v?.sampleMimeType?.let(::codec).orEmpty(), a?.sampleMimeType?.let(::codec).orEmpty(), a?.channelCount?.takeIf { it > 0 } ?: 0, p.videoDecoderCounters?.droppedBufferCount ?: 0, p.totalBufferedDuration)
     }
     private val meter = Meter()
+    private val beat = Beat()
 
     override fun holding() {
         flowing()
-        player?.playWhenReady = !held
+        player?.playWhenReady = going
+        // Nobody was counting meanwhile, so it has as long again to come up with something.
+        if (going && player != null && !showing) worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
+        else if (player?.playbackState == Player.STATE_BUFFERING) onPlaybackStateChanged(Player.STATE_BUFFERING)
         look()
     }
 
@@ -231,6 +242,7 @@ class LivePlayer(
             louder()
             p.addListener(this)
             p.setVideoSurface(holder.surface)
+            p.setVideoFrameMetadataListener { at, _, _, _ -> beat.next(at) }
             p.setMediaItem(MediaItem.fromUri(stream.url))
             p.playWhenReady = true
             p.prepare()
@@ -256,7 +268,7 @@ class LivePlayer(
         if (on) look.run()
     }
 
-    override fun carryOn() { player?.playWhenReady = !held }
+    override fun carryOn() { player?.playWhenReady = going }
 
     override fun end() {
         flowing()
@@ -279,6 +291,8 @@ class LivePlayer(
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
             val why = generateSequence<Throwable>(info.exception) { it.cause }.toList()
             if (why.any { it is Cut }) return C.TIME_UNSET
+            // Whoever is watching has it asked for again from the start, so there's no use in waiting just as long for the same thing here.
+            if (!meter.reached && why.any { it is SocketTimeoutException }) return C.TIME_UNSET
             if (endless && showing) { cut = true; Log.w("Harbour", "Channel: lost its connection, ${why.last()}" + if (loud) ", with ${signal.ahead} ms in hand" else "") }
             return if (why.any { it is HttpDataSource.InvalidResponseCodeException || it is java.net.ProtocolException }) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
@@ -327,7 +341,7 @@ class LivePlayer(
     override fun onPlaybackStateChanged(state: Int) {
         if (!showing) { if (state == Player.STATE_ENDED) finish(Snag.LATE); return }
         flowing()
-        if (state == Player.STATE_BUFFERING && !held) {
+        if (state == Player.STATE_BUFFERING && going) {
             ran = SystemClock.elapsedRealtime()
             worker.postDelayed(late, if (loud) STUCK_MS else LATE_MS.toLong())
             worker.postDelayed(dried, DRY_MS)
@@ -342,7 +356,7 @@ class LivePlayer(
         // It fell too far behind what's being sent. There's nothing wrong with it, so it goes to where that has got to.
         if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player?.let { it.seekToDefaultPosition(); return it.prepare() }
         look()
-        finish(if (showing) Snag.DROPPED else snag(e))
+        finish(if (showing) Snag.DROPPED else snag(e, meter.reached))
     }
 
     private fun finish(why: Snag) {
@@ -391,10 +405,13 @@ class LivePlayer(
         private const val DRY_MS = 1_000L
         private const val DRIER_MS = 8_000L
 
-        fun snag(e: PlaybackException): Snag {
+        /** What went wrong before there was a picture. [reached] is whether anything had arrived by then. */
+        fun snag(e: PlaybackException, reached: Boolean = true): Snag {
             val causes = generateSequence<Throwable>(e) { it.cause }
             val code = causes.firstNotNullOfOrNull { (it as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: if (it is java.net.ProtocolException) LiveTv.code(it.message) else null }
-            return if (code != null) LiveTv.refused(code) else if (e.errorCode in 2_000..2_999) Snag.LATE else Snag.BROKEN
+            return if (code != null) LiveTv.refused(code)
+                else if (!reached && (e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)) Snag.UNREACHED
+                else if (e.errorCode in 2_000..2_999) Snag.LATE else Snag.BROKEN
         }
     }
 }
@@ -405,9 +422,12 @@ private class Meter : TransferListener {
     private val bytes = AtomicLong()
     private var since = SystemClock.elapsedRealtime()
     private var last = 0
+    /** Something has answered. */
+    @Volatile var reached = false
+        private set
 
     override fun onTransferInitializing(source: DataSource, spec: DataSpec, network: Boolean) = Unit
-    override fun onTransferStart(source: DataSource, spec: DataSpec, network: Boolean) = Unit
+    override fun onTransferStart(source: DataSource, spec: DataSpec, network: Boolean) { reached = true }
     override fun onTransferEnd(source: DataSource, spec: DataSpec, network: Boolean) = Unit
     override fun onBytesTransferred(source: DataSource, spec: DataSpec, network: Boolean, count: Int) { bytes.addAndGet(count.toLong()) }
 

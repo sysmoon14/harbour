@@ -171,6 +171,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
             if (field == on) return
             field = on
             player?.loud(on)
+            // All there is of it is the last picture, which was only there until the next.
+            if (!on && player == null) stopAerial(LEAVING)
             if (floor) { invalidate(); still.invalidate() }
             if (shape > 0f) fit(shape)
         }
@@ -242,6 +244,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
     fun leave() {
         val shown = player?.showing == true
         letGo()
+        // With nothing in front of it, that's however long another channel takes. The menus' picture has no business between the two.
+        if (loud) return
         if (!shown) { if (leftAt == 0L) stopAerial(LEAVING); return }
         leftAt = SystemClock.uptimeMillis()
         postDelayed(shut, REST_MS)

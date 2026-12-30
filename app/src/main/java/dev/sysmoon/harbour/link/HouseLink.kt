@@ -44,6 +44,9 @@ class HouseLink {
         private set
     /** Home Assistant may send this TV notifications. */
     val told get() = Hub.prefs.getBoolean("ha.told", false) && post.isNotEmpty()
+    /** They were asked for, and it has said no for now. It answers the phone well before it's ready to send any. */
+    @Volatile var deaf = false
+        private set
     /** Where Home Assistant knows to send them: its name for this TV's registration. */
     private val post get() = Hub.prefs.getString("ha.post", "").orEmpty()
     /** Outside, for the clock. Main thread. */
@@ -54,6 +57,10 @@ class HouseLink {
     /** What to say while there is nothing to show. */
     var note = ""
         private set
+    /** This TV's token has been turned away, so nothing more is asked with it. */
+    private var refused = false
+    /** What's wrong with the line, for the phone page, or nothing. Main thread. */
+    val trouble get() = if (refused) "Needs a new token" else if (running && note == SILENT) "Not answering" else ""
 
     private var watchers = 0
     @Volatile private var run = 0
@@ -99,6 +106,8 @@ class HouseLink {
     fun restart() {
         end()
         settled()
+        refused = false
+        deaf = false
         real = emptyList()
         known = emptyMap()
         weather = null
@@ -130,7 +139,7 @@ class HouseLink {
                 if (run != mine) return@Thread
                 // Asking again with a refused token would only get this TV locked out.
                 if (why is Refused) return@Thread tell(mine, "Reconnect Home Assistant in settings", over = true)
-                tell(mine, "Home Assistant isn't answering")
+                tell(mine, SILENT)
                 if (System.nanoTime() - since > 60_000_000_000) pause = 1_000L
                 runCatching { Thread.sleep(pause) }
                 pause = (pause * 2).coerceAtMost(30_000)
@@ -141,7 +150,7 @@ class HouseLink {
     private class Refused : IOException("Home Assistant refused the token")
 
     private fun tell(mine: Int, what: String, over: Boolean = false) = Hub.main.post {
-        if (run == mine) { note = what; if (over) running = false; Hub.changed() }
+        if (run == mine) { note = what; refused = over; if (over) running = false; Hub.changed() }
     }.let { }
 
     private fun follow(mine: Int) {
@@ -165,15 +174,17 @@ class HouseLink {
             }
             w.send(JSONObject().put("id", 1).put("type", "subscribe_entities").put("entity_ids", JSONArray((order + looks + doors + watched.keys + listOf(outside, unless).filter { it.isNotEmpty() }).distinct())).toString())
             own = w
-            synchronized(replies) { hangUp(); questions = 1; line = w }
-            val letters = if (told) subscribe(w) else -1
+            synchronized(replies) { hangUp(); questions = 1; line = w; letters = -1 }
+            if (told) subscribe(w)
+            // It said so twice running, as it could while it's still finding its feet.
+            var gone = false
             // Every card there is, and any there will be.
             val cards = send(w, JSONObject().put("type", "subscribe_entities").put("include", JSONObject().put("domains", JSONArray(listOf("tag")))))
             var reads: HouseStates? = null
             val states = HouseStates()
             while (run == mine) {
                 val m = JSONObject(w.receive() ?: throw IOException("Closed"))
-                if (m.optInt("id") == letters) { letter(mine, m); continue }
+                if (m.optInt("id") == letters) { gone = letter(mine, w, m, gone); continue }
                 if (m.optInt("id") == cards) {
                     // A Home Assistant too old to be asked this way says no, and there are no cards.
                     val e = m.optJSONObject("event") ?: continue
@@ -204,20 +215,34 @@ class HouseLink {
 
     // Notifications. Home Assistant treats this TV as it would a phone with its app on, and sends over the line already open.
 
-    private fun subscribe(w: Wire): Int = send(w, JSONObject().put("type", "mobile_app/push_notification_channel").put("webhook_id", post).put("support_confirm", false))
+    /** The number its answers will have, known before the first of them can come. */
+    @Volatile private var letters = -1
+
+    private fun subscribe(w: Wire) = synchronized(replies) {
+        letters = questions + 1
+        send(w, JSONObject().put("type", "mobile_app/push_notification_channel").put("webhook_id", post).put("support_confirm", false))
+    }.let { }
 
     /** Asks for something that goes on answering, and gives the number its answers will have. */
     private fun send(w: Wire, o: JSONObject): Int = synchronized(replies) { (++questions).also { w.send(o.put("id", it).toString()) } }
 
-    private fun letter(mine: Int, m: JSONObject) {
+    /** A message, or its answer to being asked for them. Says whether it has [gone] and forgotten this TV: it can seem to have, for a moment, as it starts. */
+    private fun letter(mine: Int, w: Wire, m: JSONObject, gone: Boolean): Boolean {
         if (m.optString("type") == "event") {
-            val p = Post.of(m.optJSONObject("event") ?: return) ?: return
+            val p = m.optJSONObject("event")?.let(Post::of) ?: return false
             Hub.main.post { if (run == mine && Hub.prefs.getBoolean("ha.told", false)) Hub.post(p) }
-        } else if (m.optString("type") == "result" && !m.optBoolean("success") && m.optJSONObject("error")?.optString("code") in setOf("not_found", "unauthorized")) {
+            return false
+        }
+        deaf = !m.optBoolean("success")
+        if (!deaf) return false
+        val unknown = m.optJSONObject("error")?.optString("code") in setOf("not_found", "unauthorized")
+        if (unknown && gone) {
             // Someone took this TV out of Home Assistant. That means no, so don't put it back.
+            deaf = false
             Hub.prefs.edit().remove("ha.post").putBoolean("ha.told", false).apply()
             Hub.main.post { settled(); Hub.changed() }
-        }
+        } else Hub.main.postDelayed({ if (run == mine) Hub.background("Asking for messages") { synchronized(replies) { if (line === w) subscribe(w) } } }, AGAIN_MS)
+        return unknown
     }
 
     /** Lets Home Assistant send this TV messages, or stops it. Not on the main thread. Turning it on the first time adds the TV to Home Assistant's devices. */
@@ -437,5 +462,11 @@ class HouseLink {
             .put("callers", JSONArray(found.map { it.json() })).put("areas", JSONArray(rooms.map { a ->
             JSONObject().put("id", a.getString(0)).put("name", a.getString(1)).put("suggested", JSONArray(House.defaults(byRoom[a.getString(0)].orEmpty())))
         }))
+    }
+
+    private companion object {
+        const val SILENT = "Home Assistant isn't answering"
+        /** How long before asking again for messages. */
+        const val AGAIN_MS = 30_000L
     }
 }

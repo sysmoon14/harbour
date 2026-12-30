@@ -53,13 +53,72 @@ class Captions(all: List<Caption>) {
 
 /** A TV set can change its rate to a film's, so every frame is up for as long as every other. */
 object Rates {
+    /** On a screen that goes at [hz], each of [rate] frames a second is up for as long as every other. */
+    fun fits(rate: Double, hz: Float): Boolean { if (rate <= 0) return false; val times = Math.round(hz / rate); return times >= 1 && Math.abs(hz / rate - times) < .0005 * times }
+
     /** Which of [modes], all the size the screen is now, suits a film of [rate] frames a second. Null to leave it alone. */
     fun best(rate: Double, now: Float, modes: List<Float>): Float? {
-        if (rate <= 0) return null
-        fun fits(hz: Float): Boolean { val times = Math.round(hz / rate); return times >= 1 && Math.abs(hz / rate - times) < .0005 * times }
-        if (fits(now)) return null
+        if (rate <= 0 || fits(rate, now)) return null
         // The fastest that fits: menus over a film are smoother for it.
-        return modes.filter(::fits).maxOrNull()
+        return modes.filter { fits(rate, it) }.maxOrNull()
+    }
+
+    /** What films and television are made at, the slowest first. */
+    internal val MADE = listOf(24_000 / 1_001.0, 24.0, 25.0, 30_000 / 1_001.0, 30.0, 50.0, 60_000 / 1_001.0, 60.0)
+    /** Which of those something counted at [rate] must be. Null if it's none of them. */
+    fun made(rate: Double): Double? = MADE.minByOrNull { Math.abs(rate / it - 1) }?.takeIf { Math.abs(rate / it - 1) < .002 }
+}
+
+/**
+ * How many pictures a second a channel has, as hardly any of them say: worked out over a few seconds from when each is due, in
+ * microseconds. One thread feeds it, and any may read it.
+ */
+class Beat {
+    private val gaps = LongArray(400)
+    private var n = 0
+    private var total = 0L
+    private var last = Long.MIN_VALUE / 2
+    /** 0 until it's known, which is never for something television isn't made at. */
+    @Volatile var rate = 0f
+        private set
+
+    fun next(at: Long) {
+        val gap = at - last
+        last = at
+        // The first of them, or it has jumped, and what came before may have been something else.
+        if (gap !in 1..500_000) { n = 0; total = 0; return }
+        gaps[n++] = gap
+        total += gap
+        if (total < ENOUGH && n < gaps.size) return
+        Rates.MADE.firstOrNull(::goes)?.let { rate = it.toFloat() }
+        n = 0
+        total = 0
+    }
+
+    /**
+     * Whether these are [rate] a second. A TV that can't keep up leaves some out, and nobody is told of those, so how many there have been says little: with three
+     * gone from three seconds of 25, there are as many as there would be of 24. But the gap where one was is twice as long, so it's known how many were due.
+     */
+    private fun goes(rate: Double): Boolean {
+        val each = 1e6 / rate
+        var due = 0L
+        var near = 0
+        var next = 0
+        for (i in 0 until n) {
+            val times = gaps[i] / each
+            val whole = Math.round(times).coerceAtLeast(1)
+            due += whole
+            // A film shown as television has each picture up for longer and shorter by turns, by a fifth.
+            if (Math.abs(times - whole) < .3) near++
+            if (whole == 1L) next++
+        }
+        // If hardly any come straight after another, it's something slower.
+        return near >= n * 9 / 10 && next >= n / 4 && Rates.made(due * 1e6 / total) == rate
+    }
+
+    private companion object {
+        /** Some only give times to the nearest millisecond, and then it takes this long to tell 60 from 59.94. */
+        const val ENOUGH = 3_000_000L
     }
 }
 

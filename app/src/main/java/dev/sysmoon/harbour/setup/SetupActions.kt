@@ -104,9 +104,10 @@ class SetupActions(private val closed: () -> Boolean) {
             "/api/silo" -> {
                 val c = Hub.silo.begin(o.getString("url").trim())
                 code = c
+                Hub.silo.note("")
                 Thread({
-                    val ok = runCatching { Hub.silo.finish(c) }.getOrDefault(false)
-                    if (code === c) { code = null; if (!ok) Hub.prefs.edit().putString("silo.last", "Sign-in wasn't approved").apply() }
+                    val why = try { Hub.silo.finish(c) { code === c } } catch (e: Exception) { "Silo's answer didn't make sense (${e.message})" }
+                    if (code === c) { code = null; if (why != null) Hub.silo.note("That sign-in didn't go through: $why") }
                 }, "silo sign-in").start()
             }
             // How films play on this TV.
@@ -178,6 +179,8 @@ class SetupActions(private val closed: () -> Boolean) {
             "/api/music/look" -> return JSONObject().put("url", Hub.music.nearby())
             "/api/music/leave" -> o.getString("who").let { who -> onMain { Hub.music.leave(who) } }
             "/api/immich" -> return Hub.immich.connect(o.getString("url"), o.optString("key").trim())
+            // So the page can say what there is without being given the key again.
+            "/api/immich/look" -> return Hub.immich.choices()
             "/api/photos" -> {
                 Hub.immich.choose(o.getJSONArray("picks").let { a -> List(a.length()) { a.getString(it) } })
                 changePhotos()
@@ -239,8 +242,8 @@ class SetupActions(private val closed: () -> Boolean) {
             .put("version", BuildConfig.VERSION_NAME).put("newer", Hub.updates.ready?.version).put("early", Hub.updates.early).put("front", FrontDoor.ours(Hub.app))
             .put("house", JSONObject().put("url", Hub.prefs.getString("ha.url", "")).put("token", !Hub.prefs.getString("ha.token", "").isNullOrEmpty()).put("room", Hub.house.room).put("chips", JSONArray(Hub.house.ids)).put("most", House.MAX_CHIPS)
                 .put("cameras", JSONArray(Hub.house.cameras)).put("mostCameras", House.MAX_CAMERAS).put("callers", JSONArray(Hub.house.callers.map { it.json() }))
-                .put("plain", JSONArray(Hub.house.plain)).put("weather", Hub.prefs.getString("ha.weather", "")).put("told", Hub.house.told).put("action", Hub.house.action).put("line", Hub.house.note))
-            .put("silo", JSONObject().put("url", Hub.prefs.getString("silo.url", "")).put("ready", Hub.silo.ready).put("code", c?.shown).put("link", c?.link).put("last", Hub.prefs.getString("silo.last", "")).put("tmdb", Hub.silo.player.tmdb.isNotEmpty())
+                .put("plain", JSONArray(Hub.house.plain)).put("weather", Hub.prefs.getString("ha.weather", "")).put("told", Hub.house.told).put("deaf", Hub.house.deaf).put("action", Hub.house.action).put("trouble", Hub.house.trouble))
+            .put("silo", JSONObject().put("url", c?.at ?: Hub.silo.base).put("ready", Hub.silo.ready).put("code", c?.shown).put("link", c?.link).put("last", Hub.prefs.getString("silo.last", "")).put("tmdb", Hub.silo.player.tmdb.isNotEmpty())
                 .put("rewind", Hub.silo.player.rewind).put("rewinds", choices(Rewind.ALL.map { it to Rewind.said(it) })).put("lead", Hub.silo.player.lead).put("leads", choices(HeadStart.ALL.map { it to HeadStart.said(it) }))
                 .put("ask", Hub.prefs.getBoolean("who.ask", true)).put("only", Hub.prefs.getBoolean("child.only", false)).put("rows", JSONArray(Hub.shelves[Hub.LIBRARY].map { "${it.title} (${it.cards.size})" })).put("carry", Hub.cards(Hub.CARRY_ON).size)
                 .put("profile", Hub.silo.profile?.id).put("profiles", JSONArray().apply { Hub.silo.profiles.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("pin", it.pin).put("child", it.child)) } }))

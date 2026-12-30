@@ -19,8 +19,11 @@ data class M3uEntry(
  */
 object M3uParser {
     private val attr = Regex("""([A-Za-z0-9_-]+)="([^"]*)"""")
+    private val guide = Regex("""\b(?:x-tvg-url|url-tvg|tvg-url)=(?:"([^"]*)"|(\S+))""", RegexOption.IGNORE_CASE)
+    private val betweenGuides = Regex(""",\s*(?=https?://)""", RegexOption.IGNORE_CASE)
 
-    fun parse(reader: BufferedReader): Sequence<M3uEntry> = sequence {
+    /** [onGuides] is told where the playlist says its guide is, if it does. That's at the top, before any of the entries. */
+    fun parse(reader: BufferedReader, onGuides: (List<String>) -> Unit = {}): Sequence<M3uEntry> = sequence {
         var info: String? = null
         var extGroup: String? = null
         for (raw in reader.lineSequence()) {
@@ -29,7 +32,8 @@ object M3uParser {
                 line.isEmpty() -> Unit
                 line.startsWith("#EXTINF", ignoreCase = true) -> { info = line; extGroup = null }
                 line.startsWith("#EXTGRP:", ignoreCase = true) -> extGroup = line.substringAfter(':').trim()
-                line.startsWith("#") -> Unit // #EXTM3U, #EXTVLCOPT, #KODIPROP etc.
+                line.startsWith("#EXTM3U", ignoreCase = true) -> guides(line).let { if (it.isNotEmpty()) onGuides(it) }
+                line.startsWith("#") -> Unit // #EXTVLCOPT, #KODIPROP etc.
                 else -> {
                     val i = info
                     if (i != null) yield(entry(i, line, extGroup))
@@ -39,6 +43,10 @@ object M3uParser {
             }
         }
     }
+
+    /** There can be a few of them, with commas in between. */
+    internal fun guides(line: String): List<String> = guide.findAll(line).map { m -> m.groupValues[1].ifEmpty { m.groupValues[2] } }
+        .flatMap { it.split(betweenGuides) }.map(String::trim).filter { it.startsWith("http://", true) || it.startsWith("https://", true) }.distinct().toList()
 
     /** The address itself can hold a login, and names end up in Home Assistant, backups and the log. */
     private fun nameless(url: String): String =

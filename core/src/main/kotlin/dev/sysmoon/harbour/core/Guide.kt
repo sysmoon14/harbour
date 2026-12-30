@@ -211,8 +211,13 @@ class GuideNav(private val zone: ZoneId = ZoneId.systemDefault(), private val cl
     /** To the channel with this number in the list that's showing. */
     fun number(n: Int): Boolean = rows.firstOrNull { it.number == n }?.let { find(it.id) } == true
 
-    /** The minute has changed. Left showing what's on now, it goes along with the clock. */
-    fun tick(was: Long) { if (from == slot(was) && from != slot(clock())) toNow() }
+    /** The minute has changed. Left showing what's on now, it goes along with the clock, but a highlight on something later stays on it. */
+    fun tick(was: Long) {
+        val now = clock()
+        if (from != slot(was) || from == slot(now)) return
+        from = slot(now)
+        time = maxOf(time, now)
+    }
 
     /** "Tonight", "Tomorrow evening", "Saturday evening": as far as the listings go. */
     fun evenings(): List<Pair<String, Long>> {

@@ -189,9 +189,12 @@ class PlayerTest {
     private val chapters get() = ""","trickplay_available":true,"chapters":[${names.indices.joinToString { """{"index":$it,"title":"${names[it]}","start_seconds":${it * 160},"end_seconds":${(it + 1) * 160},"thumbnail_url":"/api/v2/still/$it.jpg?sig=1"}""" }}]"""
 
     private fun sub(n: Int, language: String, more: String = "") = """{"track_id":"file:42:subtitle:$n","combined_index":$n,"source":"embedded","codec":"subrip","language":"$language","forced":false,"hearing_impaired":false,"label":"","delivery":"sidecar"$more}"""
+    /** A film with no subtitles at all. */
+    @Volatile private var wordless = false
+    private val inventory get() = if (wordless) "" else """${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}${if (more.isEmpty()) "" else ",$more"}"""
     private fun decision(sound: Int) = if (refuse) """{"outcome":"adaptation_unavailable","session_id":"s1","terminal":{"reason":"transcode_disabled","message":"This film needs converting","retryable":false}}""" else """{"outcome":"playable","session_id":"s1","playback_plan":{"plan_id":"plan-${++plans}","plan_attempt_key":"v3:$plans","session_id":"s1","delivery":"$delivery",
         "stream":{"url":"/api/v2/stream/s1?n=$plans","protocol":"http_progressive","container":"mkv"},"timeline":{$timeline},"selected_tracks":{"audio":{"id":"","index":$sound}},"effective_recipe":{"video_codec":"hevc","audio_codec":"eac3","audio_channels":6,"height":$tall,"frame_rate":23.976},
-        "claims":{"video":{$looks}},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}${if (more.isEmpty()) "" else ",$more"}]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
+        "claims":{"video":{$looks}},"subtitle":{"mode":"${if (burnt) "burn_in" else "off"}","track_id":"${if (burnt) "file:42:subtitle:2" else ""}","inventory":[$inventory]},"decision_reason":"ok","source":{"duration_seconds":1500}}}"""
 
     /** Who's in it, as Silo has it, and whether it has anything to say about them. */
     @Volatile private var kinds = """["Drama"]"""
@@ -228,6 +231,7 @@ class PlayerTest {
                 "playback_variants":[{"default_file_id":"42","part_count":1}]$had,"versions":[{"file_id":"42","resolution":"1080p"$about,"credits":{"start_seconds":1400},"audio_tracks":[{"codec":"eac3","channels":6,"language":"$tongue","title":""},{"codec":"aac","channels":2,"language":"$second","title":"Commentary"}]}$versions]}""")
             path.startsWith("/sheet/") || path.startsWith("/still/") || path.startsWith("/art/") -> pictures[path]?.takeIf { !expired || x.query == "sig=2" }?.let { Answer(200, file = it) } ?: Answer(403, "")
             silent && path.startsWith("/catalog") -> Answer(500, "")
+            path == "/catalog/items/done" -> Answer(200, """{"content_id":"done","type":"series","play_content_id":null,"cast":[]}""")
             path == "/catalog/items/harbour-lights" -> Answer(200, """{"content_id":"harbour-lights","type":"series","play_content_id":"hl3","cast":[]}""")
             path.startsWith("/catalog/items/") -> Answer(200, """{"content_id":"show","type":"series","genres":$kinds,"cast":[${billed.mapIndexed { i, (n, c) -> """{"person_id":"${i + 1}","name":"$n","character":"$c","order":$i${if (i == 6) "" else ""","photo_url":"/api/v2/face/$i.jpg?sig=1""""}}""" }.joinToString(",")}]}""")
             path == "/catalog" -> Answer(200, """{"items":[${if ("person_id=1&" !in x.query) "" else listOf(title("tides", "Tides", "movie", 2024, ""","tmdb_id":"42","poster_url":"/t/p/w342/tides.jpg?sig=1""""), title("show", "Some Show", "series", 2023), title("harbour-lights", "Harbour Lights", "series", 2021), title("snow", "Snow at Christmas", "movie", 1994, ""","tmdb_id":"41","poster_url":"/t/p/w342/snow.jpg?sig=1","runtime":103,"user_state":{"played":true}"""), title("long", "The Long Road to the Very Edge of the World", "movie", 1988)).joinToString(",")}]}""")
@@ -329,6 +333,18 @@ class PlayerTest {
         // The same phone again, on another line.
         val again = nearby(); until("the old line goes") { away.over }; assertEquals("replaced", away.last("close")!!.getString("reason")); again.close()
         val quiet = nearby(answers = false); until("it's let go") { Thread.sleep(10); quiet.over }
+    }
+
+    @Test fun `whatever is said to the door, it's only ever hung up on`() {
+        val died = CopyOnWriteArrayList<Throwable>(); val was = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> died += e }
+        try {
+            for (text in listOf("{\"type\":" + "[".repeat(200_000), "{'\"':" + "[".repeat(200_000), "not even that")) {
+                val somebody = nearby(hello = false); runCatching { somebody.nonsense(text) }; until("hung up on") { somebody.over }; somebody.close()
+            }
+            nearby().close()
+        } finally { Thread.setDefaultUncaughtExceptionHandler(was) }
+        assertEquals("$died", 0, died.size)
     }
 
     // Silo's phone app, by way of the server: what it asks for, and what it's told.
@@ -654,7 +670,7 @@ class PlayerTest {
         key(back); key(down); assertTrue(panel.open); choose("sleep"); assertTrue(panel.kind != "menu")
         key(back, 3)
         // Paused already, it stays paused.
-        open(); p.picture(); looper.idleFor(Duration.ofMillis(400)); key(ok, 2); assertFalse(p.going); hold(); assertTrue(panel.open); assertFalse(p.going)
+        close(); players.clear(); open(); p.picture(); looper.idleFor(Duration.ofMillis(400)); key(ok, 2); assertFalse(p.going); hold(); assertTrue(panel.open); assertFalse(p.going)
         val back = p.sought.size; key(this.back); key(ok); assertTrue(p.going); assertEquals("it goes back once, not twice", back, p.sought.size)
     }
 
@@ -793,6 +809,21 @@ class PlayerTest {
         p.position = 5_000; p.picture(); looper.idleFor(Duration.ofMillis(400)); key(right); assertEquals("still in the film's own time", 615.0, controls.target!!, 1.0)
     }
 
+    @Test fun `the button for subtitles goes straight to them`() {
+        val cc = KeyEvent.KEYCODE_CAPTIONS
+        watching(); key(cc); assertEquals("words", panel.kind); assertEquals("they're off", "", panel.picked!!.id); shot("player-straight")
+        choose("file:42:subtitle:0"); assertFalse(panel.open); until("on the screen") { said("0.vtt").isNotEmpty() }
+        key(cc); assertEquals("on the one there is", "file:42:subtitle:0", panel.picked!!.id); key(cc); assertFalse("and it closes what it opened", panel.open)
+        // The rest of the menu is one step back, and it goes there from any of that.
+        key(cc); key(back); assertEquals("menu", panel.kind); assertEquals("words", panel.picked!!.id); key(cc); assertEquals("words", panel.kind); key(back); key(back); assertFalse(panel.open)
+        key(KeyEvent.KEYCODE_MENU); assertEquals("the others open the whole of it", "menu", panel.kind); key(KeyEvent.KEYCODE_MENU); assertFalse(panel.open)
+    }
+
+    @Test fun `with no subtitles it says so`() {
+        wordless = true; watching(); key(KeyEvent.KEYCODE_CAPTIONS); assertFalse(panel.open); assertEquals("No subtitles", toasted())
+        key(down); assertEquals("Off", note("words")); assertFalse(panel.open); key(down); choose("words"); assertEquals("words", panel.kind)
+    }
+
     @Test fun `subtitles and sound`() {
         watching()
         assertEquals("Off", note("words"))
@@ -926,6 +957,13 @@ class PlayerTest {
     @Test fun `a show that doesn't say what's next has it looked up`() {
         open(card = Card("silo:harbour-lights", CardKind.TITLE, "Harbour Lights", "Silo", "2021", silo = SiloFacts("harbour-lights", "series", "harbour-lights")))
         assertEquals(1, said("/catalog/items/harbour-lights").size); assertEquals(1, said("/watch/hl3").size)
+    }
+
+    @Test fun `a show with nothing next says so, rather than play some other episode`() {
+        val show = Card("silo:done", CardKind.TITLE, "All Seen", "Silo", "2021", silo = SiloFacts("done", "series", "done"))
+        c = Robolectric.buildActivity(PlayerActivity::class.java, Hub.silo.player.open(show, Hub.silo.profile!!, false)).setup()
+        until("says why") { toasted() == "Silo hasn't said which episode is next, so choose one" }; assertTrue(said("/watch/done").isEmpty())
+        until("back to where they can") { a.isFinishing }
     }
 
     @Test fun `a lost connection is tried again, and a lost session is a new one`() {

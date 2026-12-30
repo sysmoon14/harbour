@@ -169,6 +169,7 @@ class ImmichTest {
         assertTrue("the screen-sized copy, not the original", calls.filter { "/assets/" in it }.all { "size=preview" in it })
         val state = page("/api/state")
         assertFalse("the key never goes back to the page", "secret-key" in state.toString())
+        page("/api/immich/look", JSONObject()).let { assertEquals("and it isn't wanted again to change what's chosen", found.toString(), it.toString()) }
         assertEquals(10, state.getJSONObject("immich").getInt("photos"))
 
         choose("person:$nell")
@@ -178,6 +179,7 @@ class ImmichTest {
         page("/api/immich/forget", JSONObject())
         assertEquals(emptyList<Scene>(), own()); assertEquals(emptyList<String>(), files())
         assertFalse(Hub.immich.connected)
+        assertTrue("nor is there anything to look at", page("/api/immich/look", JSONObject()).has("error")); assertFalse(Hub.immich.connected)
     }
 
     @Test fun `the ones that have been shown make way for others the next day`() {

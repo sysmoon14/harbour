@@ -118,6 +118,10 @@ class PretendHouse(private val token: String = "ha-token") {
     val states = LinkedHashMap<String, JSONObject>()
     val asked = CopyOnWriteArrayList<String>()
     @Volatile var broken = false
+    /** It has only just been turned on: it takes calls, and has yet to get to its cards or to sending messages. */
+    @Volatile var starting = false
+    /** How many times it has been asked to send messages. */
+    @Volatile var begged = 0
     /** How long the next line takes to be put through. Only that one. */
     @Volatile var slow = 0L
     /** Lights that are really plugs: they say they can dim, and only ever go on and off. */
@@ -220,7 +224,8 @@ class PretendHouse(private val token: String = "ha-token") {
                 val id = m.getInt("id")
                 when (m.getString("type")) {
                     "camera/stream" -> { asked += "stream ${m.getString("entity_id")}"; t.say(JSONObject().put("id", id).put("type", "result").put("success", false).put("error", JSONObject().put("code", "start_stream_failed").put("message", "no stream here"))) }
-                    "mobile_app/push_notification_channel" -> {
+                    "mobile_app/push_notification_channel" -> if (starting) { begged++; t.say(JSONObject().put("id", id).put("type", "result").put("success", false).put("error", JSONObject().put("code", "unknown_command").put("message", "Unknown command."))) } else {
+                        begged++
                         val known = registered.containsKey(m.getString("webhook_id"))
                         t.say(JSONObject().put("id", id).put("type", "result").put("success", known).also { if (!known) it.put("error", JSONObject().put("code", "not_found").put("message", "Webhook ID not found")) else it.put("result", JSONObject.NULL) })
                         if (known) reader = Listener(t, id, emptySet()).also { readers += it }

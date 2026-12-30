@@ -8,7 +8,10 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import dev.sysmoon.harbour.core.Card
+import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Fame
+import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.play.Bill
@@ -262,6 +265,43 @@ class DetailsTest {
     @Test fun `what age it's suggested for, once they've asked to be told`() {
         filmPage(); assertFalse("Suggested" in page.now!!.about!!.facts()); key(back); rest()
         liking("catalog.show_advisory_age"); filmPage(); assertTrue(page.now!!.about!!.facts(), "PG \u00b7 Suggested for 8+" in page.now!!.about!!.facts()); shot("details-advice")
+    }
+
+    @Test fun `Play before Silo has said which episode is next waits for that in the player`() {
+        val shut = java.util.concurrent.CountDownLatch(1)
+        try {
+            filmPage(); row(Kind.ALIKE); key(right); assertEquals("Harbour Lights", (page.pick as Pick.Title).card.title)
+            hold = { if ("harbour" in it.path) shut.await() }
+            key(ok); assertTrue(page.now!!.show); assertNull("nobody has said", page.now!!.play); assertEquals("Play", names.first()); nothing("it's only a look")
+            key(ok); val i = films().single(); assertEquals("the show itself", "harbour", i.getStringExtra("film")); assertEquals("Harbour Lights", i.getStringExtra("title"))
+            rest(2_000); assertTrue("it's never guessed", asked.none { "/watch/" in it.path })
+            shut.countDown()
+            until("the one that's next") { asked.any { it.path.endsWith("/playback/start") } }
+            assertEquals(listOf("s2e7"), asked.filter { "/watch/" in it.path }.map { it.path.substringAfterLast('/') })
+            // From here on the page knows as well.
+            c.pause().resume(); until("the page has caught up") { names.first() == "Resume episode 7" }
+            key(ok); assertEquals("s2e7", films().single().getStringExtra("film")); c.pause().resume(); rest()
+            // The remote's own button does the same, from the row it's in.
+            key(back); rest(); assertEquals("lantern", page.now!!.about!!.id); row(Kind.ALIKE); assertEquals("Harbour Lights", (page.pick as Pick.Title).card.title)
+            key(play); assertEquals("harbour", films().single().getStringExtra("film"))
+        } finally { shut.countDown() }
+    }
+
+    @Test fun `with nothing next, or a series they chose, it doesn't play something else instead`() {
+        val shut = java.util.concurrent.CountDownLatch(1)
+        val pages = a.javaClass.getDeclaredField("details").apply { isAccessible = true }.get(a) as Details
+        try {
+            hold = { if (it.path.startsWith("/api/v2/catalog/")) shut.await() }
+            pages.open(Card("silo:bare", CardKind.TITLE, "Nothing Yet", "Silo", silo = SiloFacts("bare", "series", "bare"))); rest()
+            key(ok); val i = films().single(); assertEquals("bare", i.getStringExtra("film")); c.pause().resume(); rest(); key(back); rest()
+            pages.open(Card("silo:hs1", CardKind.TITLE, "Harbour Lights: Season 1", "Silo", silo = SiloFacts("hs1", "season", "harbour", season = 1))); rest()
+            assertNull(page.now!!.play); key(ok); nothing("what's next in the show is in another series")
+            assertEquals("Silo is still finding the episode. Try again in a moment.", find(dev.sysmoon.harbour.ui.Toast::class.java).let { v -> v.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(v) })
+            shut.countDown()
+            assertEquals("Silo hasn't said which episode is next, so choose one", Hub.silo.player.answer(i.getStringExtra("asked")!!)!!.getString("failed"))
+            assertTrue(asked.none { "/watch/" in it.path })
+            until("the series they chose") { page.now!!.play != null }; assertEquals("s1e1", page.now!!.play!!.target)
+        } finally { shut.countDown() }
     }
 
     @Test fun `from the start, the trailer, and the remote's own play button`() {
@@ -562,7 +602,10 @@ class DetailsTest {
         assertEquals("an episode, which stands for its show", listOf("Resume", "From the start", "Shuffle", "Mark episode 7 as watched", "Remove from Carry on"), offered); shot("hold-show")
         key(down, down, down, ok); until("told Silo") { asked.any { it.method == "POST" && it.path == "/api/v2/watched/s2e7" } }
         // From the library it's the show itself.
-        onto(Hub.LIBRARY, 1); key(ok, holdMs = 700); assertEquals(listOf("Play the next episode", "Shuffle", "Mark as watched", "Add to your watchlist", "Add to your favourites"), offered); key(back)
+        onto(Hub.LIBRARY, 1); key(ok, holdMs = 700); assertEquals(listOf("Play the next episode", "Shuffle", "Mark as watched", "Add to your watchlist", "Add to your favourites"), offered)
+        // All of it, which it asks about first.
+        key(down, down, ok); assertEquals(listOf("Leave it as it is", "Mark every episode as watched"), offered); key(ok); assertFalse(chooser.open); rest(500); assertTrue(asked.none { it.path == "/api/v2/watched/harbour" })
+        key(ok, holdMs = 700); key(down, down, ok, down, ok); assertFalse(chooser.open); until("told Silo that") { asked.any { it.method == "POST" && it.path == "/api/v2/watched/harbour" } }; rest(1_000)
         // And one series of it is only that.
         key(right); key(ok, holdMs = 700); key(down); assertEquals("mix", chooser.picked!!.id); key(ok)
         until("only that series") { asked.any { it.path == "/api/v2/shuffles" && JSONObject(it.body).getJSONObject("scope").let { s -> s.getString("kind") == "season" && s.getString("id") == "hs3" } } }
@@ -601,8 +644,15 @@ class DetailsTest {
 
         // And all of it, from the dots.
         key(up); along("more"); key(ok); assertTrue("$offered", "Mark series 2 as not watched" in offered)
-        onto("seen harbour"); shot("details-dots"); key(ok); assertTrue(page.now!!.about!!.seen); assertTrue(page.now!!.seasons.all { it.done })
-        until("told Silo that") { asked.any { it.method == "POST" && it.path == "/api/v2/watched/harbour" } }
+        // That would lose which episodes they've seen, so a slip of the thumb isn't enough.
+        fun told(how: String) = asked.count { it.method == how && it.path == "/api/v2/watched/harbour" }
+        onto("seen harbour"); shot("details-dots"); key(ok); assertTrue(chooser.open); assertEquals(listOf("Leave it as it is", "Mark every episode as watched"), offered); shot("details-sure")
+        key(ok); assertFalse(chooser.open); assertTrue(page.open); rest(500); assertFalse(page.now!!.about!!.seen); assertFalse(page.now!!.seasons.all { it.done }); assertEquals(0, told("POST"))
+        key(ok); onto("seen harbour"); key(ok, down, ok); assertFalse(chooser.open); assertTrue(page.now!!.about!!.seen); assertTrue(page.now!!.seasons.all { it.done })
+        until("told Silo that") { told("POST") == 1 }; rest(1_000)
+        // Nor to have seen none of it.
+        key(ok); onto("unseen harbour"); key(ok); assertEquals(listOf("Leave it as it is", "Mark every episode as not watched"), offered); key(back); assertFalse(chooser.open); rest(500); assertEquals(0, told("DELETE"))
+        key(ok); onto("unseen harbour"); key(ok, down, ok); assertTrue(page.now!!.seasons.all { it.seen == 0 }); until("told Silo that too") { told("DELETE") == 1 }
     }
 
     private fun nell() { Hub.silo.choose("nell"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.CARRY_ON].isNotEmpty() }; rest(); started() }
@@ -642,8 +692,22 @@ class DetailsTest {
     /** Which bands there are, going by where the highlight can be. */
     private fun seen(): Set<Kind?> { val all = HashSet<Kind?>(); repeat(12) { all += page.now!!.focus; key(up) }; return all }
 
+    @Test fun `the Menu and Search buttons work from here too`() {
+        filmPage(); key(right, right); val was = on
+        key(KeyEvent.KEYCODE_MENU); assertTrue("the settings come up over it", chooser.open); assertEquals("settings", chooser.kind); shot("details-settings")
+        key(back); assertFalse(chooser.open); assertTrue("and it's still here after", page.open); assertEquals(was, on)
+        key(down, ok); assertTrue(bill.open); key(KeyEvent.KEYCODE_MENU, back); assertTrue("so is what they'd got to", bill.open)
+        key(KeyEvent.KEYCODE_SEARCH); rest(1_000); val browse = find(dev.sysmoon.harbour.ui.Browse::class.java)
+        assertFalse(page.open); assertFalse(bill.open); assertTrue(browse.open); assertTrue("ready to type", browse.typing); assertEquals(dev.sysmoon.harbour.ui.Browse.Kind.SEARCH, browse.kind); shot("details-search")
+        key(back); assertFalse(browse.open); assertFalse(page.open)
+        // A page they found by searching: it's a new search, and not that one's results.
+        key(KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_A); until("some results") { browse.cards.isNotEmpty() }
+        repeat(8) { if (browse.typing) key(right) }; key(ok); assertTrue(page.open); key(KeyEvent.KEYCODE_SEARCH); rest(500); assertFalse(page.open); assertTrue(browse.open); assertEquals("", browse.text)
+        nothing("none of that played anything")
+    }
+
     @Test fun `Home, someone else and an odd press all leave it tidy`() {
-        filmPage(); key(KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_A); assertTrue(page.open); assertFalse(chooser.open)
+        filmPage(); key(KeyEvent.KEYCODE_A); assertTrue(page.open); assertFalse(chooser.open)
         key(down, ok); assertTrue(bill.open)
         c.newIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)); rest()
         assertFalse(page.open); assertFalse(bill.open); rest(2_000)

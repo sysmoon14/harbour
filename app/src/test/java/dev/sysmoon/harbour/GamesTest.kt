@@ -106,8 +106,11 @@ internal class FakePc(var pc: GamingPc) : GameHost {
     override fun poster(id: Int): ByteArray? { up(); return if (id == 2) box(0xFF7A1F2B.toInt(), 0xFFE58A3C.toInt()) else if (id == 3) box(0xFF1E5E8C.toInt(), 0xFFF2C14E.toInt()) else box(0xFF808080.toInt(), 0xFF808080.toInt()) }
     /** Another device has something running, which only comes out when it's asked for something else. */
     @Volatile var busy = false
-    override fun start(game: PcGame, running: Boolean, wish: HowToPlay, extra: String): Agreed { up(); asked += (if (running) "back to " else "start ") + game.id; no?.let { throw it }; if (busy && "rlConfirmReplace=1" !in extra) throw PcSaysNo(410, "An app is already running"); busy = false; this.running = game.id; this.wish = wish; return Agreed(ByteArray(16), 1, "rtsp://x") }
-    override fun quit() { up(); asked += "quit"; running = 0 }
+    /** It has been asked to start something, and takes until this is open. */
+    @Volatile var shut: java.util.concurrent.CountDownLatch? = null
+    override fun start(game: PcGame, running: Boolean, wish: HowToPlay, extra: String): Agreed { up(); asked += (if (running) "back to " else "start ") + game.id; shut?.await(); no?.let { throw it }; if (busy && "rlConfirmReplace=1" !in extra) throw PcSaysNo(410, "An app is already running"); busy = false; this.running = game.id; this.wish = wish; return Agreed(ByteArray(16), 1, "rtsp://x") }
+    override fun quit() { up(); asked += "quit"; quitting?.await(); running = 0 }
+    @Volatile var quitting: java.util.concurrent.CountDownLatch? = null
     override fun pair(pin: String, name: String): GamingPc { asked += "pair"; val end = SystemClock.elapsedRealtime(); val mine = lines; while (typed.isEmpty()) { Thread.sleep(10); if (end < 0) break; if (lines != mine) throw IOException("hung up") }; val t = typed; typed = ""; if (t != pin) throw WrongPin(); return pc.copy(cert = "cert") }
     @Volatile private var lines = 0
     override fun hangUp() { asked += "hung up"; lines++ }
@@ -312,9 +315,12 @@ class GamesTest : GamesCase() {
         assertTrue(woken.isEmpty())
         key(above, above, down, right, right, right, down, right, right, right, right, ok)
         assertEquals(GameSettings.TOP, list.kind); shot("games-pc")
-        choose("wake")
+        // It's slow to. Asked again meanwhile, it's still the first time of asking.
+        val by = java.util.concurrent.ConcurrentHashMap.newKeySet<Thread>(); Dial.wake = { woken += it.name; by += Thread.currentThread() }
+        choose("wake"); assertEquals("Waking it\u2026", list.picked!!.label); shot("games-pc-waking")
+        key(ok); val soon = woken.size; until("it goes on asking") { woken.size > soon + 4 }; assertEquals("and only one of them is", 1, by.size); pc.awake = true
         until("it's awake") { Hub.games.awake == true }
-        assertEquals(listOf("Apollo"), woken.distinct())
+        assertEquals(listOf("Apollo"), woken.distinct()); assertFalse(Hub.games.waking)
         key(back); assertFalse("it wasn't the settings that led here", list.open)
     }
 
@@ -528,7 +534,7 @@ class GamesTest : GamesCase() {
         toGames()
         val director = a.javaClass.getDeclaredField("director").apply { isAccessible = true }.get(a) as dev.sysmoon.harbour.bg.Director
         val c = Hub.cards(Hub.GAMES).first { it.title == "Dota 2" }
-        until("it's been made") { director.kept(c) != null }
+        until("it's been made") { director.kept(c)!!.exists() }
         assertTrue(steam.asked.any { it.startsWith("steam:570/hero/") })
         until("it's up") { "${director.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(director)}".startsWith("game steam:570/hero/") }
         looper.idleFor(Duration.ofSeconds(3)); shot("games-library-behind")
@@ -713,6 +719,81 @@ class GameScreenTest : GamesCase() {
         assertEquals(3, woken.size); assertEquals("", curtain.line)
     }
 
+    private fun stream() = a.javaClass.getDeclaredField("stream").apply { isAccessible = true }.get(a)
+    /** The PC has stopped sending, without a word. */
+    private fun drops(error: Int = -1) { val s = stream(); a.javaClass.getDeclaredMethod("broke", s.javaClass, Int::class.java).apply { isAccessible = true }.invoke(a, s, error) }
+    private val lit get() = a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+
+    @Test fun `one that has gone to sleep in the middle of a game is left asleep until somebody asks`() {
+        play(); playing(); seen(); looper.idleFor(Duration.ofSeconds(40))
+        pc.awake = false; drops(); assertEquals("Lost Apollo for a moment", curtain.line)
+        until("it gives it a moment") { panel.kind == "stuck" }
+        assertEquals("Apollo isn't answering", panel.title()); shot("game-gone")
+        assertTrue("they may have only just put it to sleep", woken.isEmpty())
+        pick("again"); playing(starts = 2); assertEquals("now they've asked", listOf("Apollo"), woken.distinct())
+        // Only the network, for a second.
+        seen(); looper.idleFor(Duration.ofSeconds(40)); woken.clear(); drops(); playing(starts = 3); assertTrue(woken.isEmpty()); assertFalse(panel.open)
+    }
+
+    @Test fun `what's pressed on a controller while the game comes back is meant for the game`() {
+        Pads.plug(11); Pads.remote(5); play(pad = 11); playing(); seen(); looper.idleFor(Duration.ofSeconds(40))
+        drops(); key(KeyEvent.KEYCODE_BUTTON_B, pad = 11); key(back, pad = 11); assertFalse("they were only playing", a.isFinishing)
+        playing(starts = 2); seen()
+        key(back); pick("picture"); pick("tall:720"); key(KeyEvent.KEYCODE_BUTTON_B, pad = 11); assertFalse("nor out of the menu they've just left", a.isFinishing)
+        playing(starts = 3); seen()
+        drops(); looper.idleFor(Duration.ofSeconds(1)); key(back); assertTrue("the remote is how to leave", a.isFinishing)
+        at!!.pause().stop().destroy()
+        // Before there has been a game, B is as good as any way to change your mind.
+        Pads.clear(); Pads.plug(11); pc.awake = false; Dial.wake = {}; play(pad = 11); until("waking") { curtain.line == "Waking Apollo" }
+        key(KeyEvent.KEYCODE_BUTTON_B, pad = 11); assertTrue(a.isFinishing)
+    }
+
+    @Test fun `a question stays up whatever the controller's own button says, and lets the TV go to sleep`() {
+        Pads.plug(11); pc.no = PcSaysNo(400, "Failed"); play(pad = 11); assertTrue(lit)
+        until("it's said") { panel.kind == "stuck" }; assertFalse("nobody may be there", lit)
+        until("the game has said it's on") { Line.guide(11, true) }; looper.idleFor(Duration.ofMillis(200)); Line.guide(11, false); looper.idle()
+        assertTrue("there's nothing behind it", panel.open)
+        // The door comes and goes. It's still up to them.
+        val asked = pc.asked.count { it.startsWith("start") }
+        at!!.pause().stop(); looper.idleFor(Duration.ofSeconds(30)); at!!.restart().start().resume(); looper.idleFor(Duration.ofSeconds(1))
+        assertEquals("stuck", panel.kind); assertEquals(asked, pc.asked.count { it.startsWith("start") })
+        pc.no = null; pick("again"); assertTrue(lit); playing(); seen(); assertTrue(lit)
+    }
+
+    @Test fun `backing out as it starts doesn't leave it running on the PC`() {
+        val shut = java.util.concurrent.CountDownLatch(1); pc.shut = shut
+        play(); until("it's on its way") { "start 3" in pc.asked }
+        key(back); assertTrue(a.isFinishing); shut.countDown(); pc.shut = null
+        until("closed again") { "quit" in pc.asked }; assertEquals(0, pc.running); assertTrue("nobody has played it", den.played.isEmpty())
+        at!!.pause().stop().destroy()
+        // It had got as far as being closed to make room, and no further.
+        pc.asked.clear(); ShadowBridge.clear(); pc.running = 2; val slow = java.util.concurrent.CountDownLatch(1)
+        play(); until("it asks") { panel.kind == "busy" }; steam.there = false; pc.quitting = slow
+        pick("instead"); until("closing the other") { "quit" in pc.asked }; key(back); slow.countDown(); pc.quitting = null
+        repeat(20) { looper.idleFor(Duration.ofMillis(50)); Thread.sleep(20) }
+        assertTrue("and no other is begun", pc.asked.none { it.startsWith("start") })
+        at!!.pause().stop().destroy()
+        // One that was running already isn't theirs to close, nor is one they went Home from.
+        pc.asked.clear(); ShadowBridge.clear(); pc.running = 3; val again = java.util.concurrent.CountDownLatch(1); pc.shut = again
+        play(); until("going back to it") { "back to 3" in pc.asked }; key(back); again.countDown(); pc.shut = null
+        repeat(20) { looper.idleFor(Duration.ofMillis(50)); Thread.sleep(20) }; assertEquals(3, pc.running); assertTrue("quit" !in pc.asked)
+    }
+
+    @Test fun `a blocked port isn't a PC that's asleep`() {
+        ShadowBridge.shut = MoonBridge.ML_PORT_FLAG_TCP_48010 or MoonBridge.ML_PORT_FLAG_UDP_48010 or MoonBridge.ML_PORT_FLAG_UDP_48000
+        play(); until("it's said") { panel.kind == "stuck" }
+        assertEquals("Can't get through to Apollo", panel.title()); shot("game-blocked")
+        assertEquals("It's awake, but its firewall may be blocking port TCP 48010.", panel.about())
+        ShadowBridge.shut = MoonBridge.ML_PORT_FLAG_UDP_47999; pick("again"); until("the next one") { panel.kind == "stuck" }
+        assertTrue(panel.about(), panel.about().endsWith("UDP 47999."))
+    }
+
+    @Test fun `a PC that's moved to a cable is woken by that`() {
+        val now = apollo.copy(mac = "0A:0B:0C:0D:0E:0F")
+        Dial.to = { _, _ -> pc.also { it.pc = now } }
+        play(); playing(); until("it's written down") { den.pc?.mac == now.mac }; assertEquals("and nothing else is", apollo.copy(mac = now.mac), den.pc)
+    }
+
     @Test fun `one that's running already isn't closed without asking`() {
         pc.running = 2
         play()
@@ -868,6 +949,8 @@ class GameScreenTest : GamesCase() {
     }
 
     @Test fun `a game takes itself off a Shield's list as it goes`() {
+        // It's been set up, so it has its key: making one can take longer than a game waits for the TV.
+        den.adb()
         allowed = true; den.listed = true; android.provider.Settings.System.putString(app.contentResolver, "allm_enable_apps", "a.b,dev.sysmoon.harbour"); play(); playing(); seen()
         assertTrue(ran.isEmpty()); key(back); pick("house"); until("home") { a.isFinishing }; assertEquals("a.b", android.provider.Settings.System.getString(app.contentResolver, "allm_enable_apps"))
     }
@@ -897,4 +980,5 @@ class GameScreenTest : GamesCase() {
     }
 
     private fun Panel.title() = javaClass.getDeclaredField("title").apply { isAccessible = true }.get(this) as String
+    @Suppress("UNCHECKED_CAST") private fun Panel.about() = (javaClass.getDeclaredField("about").apply { isAccessible = true }.get(this) as List<String>).joinToString(" ")
 }

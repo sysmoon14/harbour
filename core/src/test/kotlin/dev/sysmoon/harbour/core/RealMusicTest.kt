@@ -50,7 +50,7 @@ class RealMusicTest {
             while (System.nanoTime() / 1000 - start < 6_000_000) {
                 val heard = start + 100_000 + wrote * 1_000_000 / r.rate
                 if (heard - System.nanoTime() / 1000 > 150_000) { Thread.sleep(5); continue }
-                val b = r.next(heard) { line.beat.here(it) }
+                val b = r.next(heard) { line.pulse.here(it) }
                 if (b != null && b.any { it != 0.toByte() }) { all.write(b); outs += r.late }
                 wrote += if (b == null) r.rate / 100L else b.size / 4L
             }

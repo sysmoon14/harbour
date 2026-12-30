@@ -31,6 +31,14 @@ class LiveTest {
         now += 1_000; assertTrue(rules.may("bbc1"))
     }
 
+    @Test fun `one that can't be reached has another tried, and if that can't be either it's the connection`() {
+        assertEquals(Again(0, other = true), rules.after(Snag.UNREACHED, "bbc1"))
+        assertNull(rules.after(Snag.UNREACHED, "bbc1", listOf(Snag.UNREACHED)))
+        assertFalse("no other channel would do any better", rules.may("itv1"))
+        now += 15_000; assertTrue("but it's soon worth another go", rules.may("bbc1") && rules.may("itv1"))
+        assertNull("two streams have been tried", rules.after(Snag.UNREACHED, "bbc1", listOf(Snag.GONE)))
+    }
+
     @Test fun `a full account leaves them all alone, after giving the last one time to be let go`() {
         assertEquals(Again(2_500, other = false), rules.after(Snag.FULL, "bbc1", emptyList()))
         assertNull(rules.after(Snag.FULL, "bbc1", listOf(Snag.FULL)))

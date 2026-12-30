@@ -1,7 +1,9 @@
 package dev.sysmoon.harbour.setup
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
+import dev.sysmoon.harbour.core.Strangers
 import dev.sysmoon.harbour.link.Follow
 import dev.sysmoon.harbour.link.HttpFailure
 import org.json.JSONObject
@@ -20,10 +22,12 @@ import java.util.concurrent.Executors
  * says when it exists. It needs the code on the set-up screen, which has [key] in
  * it, or the PIN there. Saved tokens are never sent back to the page.
  * When it isn't [open] there's no page: all it does is tell the TVs that follow this one how live TV is set up here.
+ * The PIN is only good while it's [shown], so nobody gets to guess at a page that's been left on.
  */
-class SetupServer(private val context: Context, val key: String = UUID.randomUUID().toString(), val open: Boolean = true) {
+class SetupServer(private val context: Context, val key: String = UUID.randomUUID().toString(), val open: Boolean = true, private val shown: () -> Boolean = { true }) {
     val pin = "%04d".format(SecureRandom().nextInt(10_000))
     private var wrong = 0
+    private var waits = 0
     private var lockedUntil = 0L
     @Volatile private var socket: ServerSocket? = null
     @Volatile private var stopped = false
@@ -38,7 +42,8 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
             while (!s.isClosed) {
                 val c = runCatching { s.accept() }.getOrNull() ?: break
                 lines += c
-                val taken = runCatching { workers.execute { try { serve(c) } catch (e: Exception) { } finally { shut(c) } } }.isSuccess
+                // Anybody on the network can ask, and nothing they ask is worth losing the home screen over.
+                val taken = runCatching { workers.execute { try { serve(c) } catch (e: Throwable) { Log.i("Harbour", "Setup page: ${e.message ?: e}") } finally { shut(c) } } }.isSuccess
                 // Closed as this one arrived. It is told so now, and not left waiting.
                 if (!taken || s.isClosed) shut(c)
             }
@@ -86,17 +91,18 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
         }
         if (path == "/api/tv/copy") return if (Follow.knows(follower)) reply(c, 200, "application/json", Follow.copy().toByteArray()) else reply(c, 401, "application/json", "{}".toByteArray())
         if (!open) return reply(c, 401, "application/json", error("Set-up is closed on this TV").toString().toByteArray())
-        // Only someone who is already in may send a picture, or a backup.
-        if (length !in 0..if (given == key && path in LONG) MAX_LONG else MAX_BODY) return reply(c, 413, "text/plain", "Too long".toByteArray())
+        // A PIN is short. Only someone who is already in may send a picture, or a backup.
+        val most = if (path == UNLOCK) MAX_PIN else if (given == key && path in LONG) MAX_LONG else MAX_BODY
+        if (length !in 0..most) return reply(c, 413, "application/json", error("That\u2019s too big").toString().toByteArray())
         val body = ByteArray(length)
         var at = 0
         while (at < length) { val n = input.read(body, at, length - at); if (n < 0) return; at += n }
 
         if (method == "GET") PAGES[path]?.let { (file, type) -> return reply(c, 200, "$type; charset=utf-8", context.assets.open(file).use { it.readBytes() }) }
         val (status, answer) = try {
-            if (path == "/api/unlock") unlock(JSONObject(String(body)))
+            if (path == UNLOCK) unlock(Strangers.json(String(body)))
             else if (given != key) 401 to error("Enter the PIN on the TV")
-            else 200 to actions.route(path, if (length > 0) JSONObject(String(body)) else JSONObject())
+            else 200 to actions.route(path, if (length > 0) Strangers.json(String(body)) else JSONObject())
         } catch (e: Said) {
             400 to error(e.message.orEmpty())
         } catch (e: HttpFailure) {
@@ -108,10 +114,12 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
     }
 
     @Synchronized private fun unlock(o: JSONObject): Pair<Int, JSONObject> {
-        val now = System.currentTimeMillis()
-        if (now < lockedUntil) return 429 to error("Too many tries. Wait a minute.")
-        if (o.optString("pin") == pin) { wrong = 0; return 200 to JSONObject().put("key", key) }
-        if (++wrong >= 5) { wrong = 0; lockedUntil = now + 60_000 }
+        if (!shown()) return 403 to error("The PIN only works while it\u2019s on the TV. Open Set up from your phone there, in Settings.")
+        val now = SystemClock.elapsedRealtime()
+        if (now < lockedUntil) return 429 to error("Too many tries. Wait ${((lockedUntil - now + 59_999) / 60_000).let { if (it == 1L) "a minute" else "$it minutes" }}, or scan the code on the TV.")
+        if (o.optString("pin") == pin) { wrong = 0; waits = 0; return 200 to JSONObject().put("key", key) }
+        // Twice as long each time, up to about an hour.
+        if (++wrong >= 5) { wrong = 0; lockedUntil = now + (60_000L shl waits++.coerceAtMost(6)) }
         return 401 to error("That isn't the PIN on the TV")
     }
 
@@ -135,6 +143,8 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
 
     companion object {
         @JvmField var PORT = 8770
+        private const val UNLOCK = "/api/unlock"
+        private const val MAX_PIN = 1024
         private const val MAX_BODY = 64 * 1024
         private const val MAX_LONG = 8 * 1024 * 1024
         private val LONG = setOf("/api/apps/upload", "/api/tv/restore")

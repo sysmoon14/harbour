@@ -380,5 +380,9 @@ class LiveBehindTest {
         assertEquals(Snag.REFUSED, LivePlayer.snag(androidx.media3.common.PlaybackException("", java.net.ProtocolException("Received HTTP_PROXY_AUTH (407) code while not using proxy"), 2000)))
         assertEquals(Snag.LATE, LivePlayer.snag(androidx.media3.common.PlaybackException("", java.net.SocketTimeoutException(), 2002)))
         assertEquals(Snag.BROKEN, LivePlayer.snag(androidx.media3.common.PlaybackException("", null, 4001)))
+        // Before anything had answered, it says nothing about the stream.
+        assertEquals(Snag.UNREACHED, LivePlayer.snag(androidx.media3.common.PlaybackException("", java.net.SocketTimeoutException(), 2002), reached = false))
+        assertEquals(Snag.UNREACHED, LivePlayer.snag(androidx.media3.common.PlaybackException("", java.net.UnknownHostException(), 2001), reached = false))
+        assertEquals(Snag.GONE, LivePlayer.snag(http(404), reached = false))
     }
 }

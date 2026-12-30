@@ -54,6 +54,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         /** The menus are there, whatever is over them. */
         val under: Boolean
         fun awake(on: Boolean)
+        val tempo: Tempo
         fun say(what: String)
         /** The channel the highlight is on, if it's on one. */
         fun highlighted(): Card?
@@ -115,7 +116,13 @@ class Viewer(private val home: Home, private val director: Director, private val
     private var fromMatch = false
 
     init {
-        director.onLive = { up -> val word = if (up) director.word() else ""; if (up && full && aim == null && (banner.up || word.isNotEmpty())) banner.show(airing(), word); if (page.open) page.picture = shown(); lively() }
+        director.onLive = { up ->
+            val word = if (up) director.word() else ""
+            if (up) { if (page.note == news) page.note = ""; news = ""; mark(); suit() }
+            if (up && full && aim == null && (banner.up || word.isNotEmpty())) banner.show(airing(), word)
+            if (page.open) page.picture = shown()
+            lively()
+        }
         director.said = ::told
         backdrop.said = { if (it.isEmpty() || on != null && !page.open) views.lines.found(it) }
         backdrop.learnt = { if (full) banner.change(airing()); if (panel.kind == "menu") panel.show("menu", "", menu(), menu().indexOfFirst { it.id == panel.picked?.id }.coerceAtLeast(0)) }
@@ -159,6 +166,7 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     private fun enter(channel: Card, start: () -> Unit) {
         val was = on
+        anew()
         if (was != null && was.id != channel.id) before = was
         // Something else in a corner has nothing to do with this.
         if (!live.with(channel)) { if (!full) backdrop.blank(); backdrop.tuck(null, 0) } else backdrop.tuck(null)
@@ -176,9 +184,13 @@ class Viewer(private val home: Home, private val director: Director, private val
         home.away()
         shutPage()
         lasting()
+        suit()
     }
 
-    private fun shutPage() { page.close(); if (ball) { if (fromMatch) fixtures.hide() else fixtures.close() } }
+    /** The guide's highlight goes to what's on, wherever they had been looking, as that's where up and down go on from. */
+    private fun point() { if (dial == null) on?.let { desk.back(LiveCards.channel(it)) } }
+
+    private fun shutPage() { page.close(); if (ball) { if (fromMatch) fixtures.hide() else fixtures.close() }; point() }
     /** Back is to the menus after all. */
     private fun noMatch() { if (!fromMatch) return; fromMatch = false; if (!football) fixtures.close() }
 
@@ -193,12 +205,14 @@ class Viewer(private val home: Home, private val director: Director, private val
         val match = fromMatch
         fromMatch = false
         fixtures.unseen = false
+        anew()
         on = null
         small = false
         Hub.watching = false
         lasting()
         bed(0)
-        for (r in arrayOf(landing, seen, facts)) Hub.main.removeCallbacks(r)
+        for (r in arrayOf(landing, seen, facts, suiting)) Hub.main.removeCallbacks(r)
+        home.tempo.rest()
         passing = false
         settled()
         unaim()
@@ -308,6 +322,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         home.away()
         banner.show(airing())
         lasting()
+        suit()
     }
 
     private fun tidy() { settled(); unaim(); type(""); banner.away(100); others.close(); panel.close(); typed.facts = emptyList(); Hub.main.removeCallbacks(facts) }
@@ -348,15 +363,19 @@ class Viewer(private val home: Home, private val director: Director, private val
         return known.firstOrNull { at in it.start until it.stop }?.let { Show(it.title, it.start, it.stop) } to known.firstOrNull { it.start > at }?.let { Show(it.title, it.start, it.stop) }
     }
 
-    /** What's on now, if it could be watched from the start. */
-    private fun again(card: Card): Show? = listed(card).first?.takeIf { (station(card)?.archive ?: 0) > 0 }
+    /** What was on when it was paused, which may be over by the time they're back. */
+    private var left: Show? = null
+    private fun held(card: Card): Show? = left?.takeIf { live.paused && live.tape == null && live.with(card) }
+
+    /** What's on the screen, if it could be watched from the start: what's on now, or was when it was paused. */
+    private fun again(card: Card): Show? = (held(card) ?: listed(card).first)?.takeIf { (station(card)?.archive ?: 0) > 0 }
 
     private fun airing(card: Card? = on): Airing {
         val c = checkNotNull(card)
         val mine = live.with(c)
         val tape = live.tape.takeIf { mine }
-        val at = if (mine) live.going?.let { (tape?.show ?: listed(c).first)?.start?.plus(it) } ?: live.moment else System.currentTimeMillis()
-        val (now, next) = if (tape != null) tape.show to null else listed(c, at)
+        val at = if (mine) live.going?.let { (tape?.show ?: again(c))?.start?.plus(it) } ?: live.moment else System.currentTimeMillis()
+        val (now, next) = if (tape != null) tape.show to null else listed(c, at).let { (now, next) -> (now ?: held(c)) to next }
         val badges = if (mine && director.onAir) backdrop.clip?.signal?.badges.orEmpty() else emptyList()
         val mark = if (mine && live.paused) "Paused" else if (tape == null) "" else System.currentTimeMillis().let { t -> if (t < tape.show.stop) "Recording" else desk.nav.words.whenIs(tape.show, t).replaceFirstChar(Char::uppercase) }
         return Airing(c, station(c)?.number ?: c.number, now?.title.orEmpty(), now?.start ?: 0, now?.stop ?: 0, next?.title.orEmpty(), next?.start ?: 0, badges, at, mark,
@@ -364,16 +383,23 @@ class Viewer(private val home: Home, private val director: Director, private val
             else "[Up][Down] Channel   [Right] On now   Hold [OK] More")
     }
 
+    /** What was last said about what's on, which goes for as long as it has no picture. */
+    private var news = ""
+    /** It was given up on while they were looking for another, so if they stay after all it has to be put on again. */
+    private var over = false
+    private val stay = Runnable { if (over) on?.let { anew(); director.watch(it); if (small) director.small = true } }
+    private fun anew() { news = ""; over = false }
+
     /** Something has gone wrong with what's on, or is right again when there's nothing to say. */
-    private fun told(what: String, over: Boolean) {
+    private fun told(what: String, done: Boolean) {
         if (on == null) return
-        if (over) { leave(); return home.say(what) }
+        // Looking for another is the way out of whatever is wrong with this one, so nothing takes that off the screen.
+        if (done && aim != null) { anew(); over = true; return }
+        if (done) { leave(); return home.say(what) }
+        news = what
         if (small) return mark(what)
         if (page.open) { page.note = what; return }
-        // While they're looking for another, it's only worth saying if something's wrong.
-        if (aim != null && what.isEmpty()) return
-        unaim()
-        banner.show(airing(), what, stays = what.isNotEmpty())
+        if (aim == null) banner.show(airing(), what, stays = what.isNotEmpty())
     }
 
     // Changing channel.
@@ -384,7 +410,7 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     /** The one so many on from [card], in whatever up and down go through. */
     private fun beyond(card: Card, by: Int): Card? {
-        val line = dial ?: return desk.hop(by)?.let { desk.card(it) }
+        val line = dial ?: return desk.hop(by, LiveCards.channel(card))?.let { desk.card(it) }
         return if (line.size < 2) null else fresh(line[Math.floorMod(line.indexOfFirst { it.id == card.id } + by, line.size)])
     }
 
@@ -397,10 +423,12 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     private fun look(by: Int) {
         val next = beyond(aim ?: on ?: return, by) ?: return
+        // All the way round, which is the same as staying.
+        if (next.id == on?.id) { unaim(); return plain() }
         Hub.main.removeCallbacks(lapse)
-        aim = next.takeIf { it.id != on?.id }
-        banner.show(airing(next), stays = aim != null)
-        if (aim != null) Hub.main.postDelayed(lapse, AIM_MS)
+        aim = next
+        banner.show(airing(next), stays = true)
+        Hub.main.postDelayed(lapse, AIM_MS)
     }
 
     /** It isn't to be any of them, and next time starts from the one that's on again. */
@@ -408,9 +436,17 @@ class Viewer(private val home: Home, private val director: Director, private val
         if (aim == null) return
         aim = null
         Hub.main.removeCallbacks(lapse)
-        if (dial == null) on?.let { desk.nav.find(LiveCards.channel(it)) }
+        point()
+        // Not until it's known that they aren't going somewhere else instead.
+        if (over) Hub.main.post(stay)
     }
-    private fun drop() { if (aim != null) { unaim(); banner.away() } }
+    private fun drop() {
+        if (aim == null) return
+        unaim()
+        if (over || news.isNotEmpty()) plain() else banner.away()
+    }
+    /** The one that's on, and for as long as there's something the matter with it, what that is. */
+    private fun plain() = banner.show(airing(), news, stays = over || news.isNotEmpty())
 
     private fun take(card: Card) { aim = null; Hub.main.removeCallbacks(lapse); change(card) }
 
@@ -419,6 +455,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         if (next.id == was.id) return
         // Of those gone past, none was on.
         if (!passing) before = was
+        anew()
         on = next
         others.close()
         panel.close()
@@ -428,6 +465,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         passing = wait > 0
         if (passing) Hub.main.postDelayed(landing, wait) else landing.run()
         keep(next)
+        suit()
     }
 
     /** The same channel, saying what's on it now. */
@@ -437,7 +475,7 @@ class Viewer(private val home: Home, private val director: Director, private val
     private fun swap() {
         val to = before ?: return banner.show(airing(), "No last channel yet")
         dial?.let { l -> if (l.none { it.id == to.id }) dial = null }
-        if (dial == null) desk.nav.find(LiveCards.channel(to))
+        if (dial == null) desk.back(LiveCards.channel(to))
         change(to)
     }
 
@@ -462,7 +500,7 @@ class Viewer(private val home: Home, private val director: Director, private val
             if (!full) return@ask
             if (s == null) return@ask banner.show(airing(), "No channel $n")
             dial = null
-            if (!desk.nav.find(s.id)) desk.seek(s.id)
+            desk.back(s.id)
             change(desk.card(s))
         }
     }
@@ -557,7 +595,10 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     // Stopping it, and going back.
 
-    private fun pause() { live.pause(); banner.show(airing(), "[OK] Resume", stays = true) }
+    private fun pause() {
+        if (!live.paused) { live.pause(); left = on?.let { listed(it, live.moment).first } }
+        banner.show(airing(), "[OK] Resume", stays = true)
+    }
     private fun resume() { live.resume(on?.let(::again)); if (live.tape?.carried != true) banner.show(airing()) }
     private fun skip(by: Long) {
         val c = on ?: return
@@ -585,6 +626,7 @@ class Viewer(private val home: Home, private val director: Director, private val
             if (clip?.words.isNullOrEmpty()) null else Choice("words", "Subtitles", clip?.words?.firstOrNull { it.on }?.name ?: "Off"),
             if ((clip?.sounds?.size ?: 0) > 1) Choice("sound", "Sound", clip?.sounds?.firstOrNull { it.on }?.name.orEmpty()) else null,
             Choice("picture", "Picture", backdrop.how.label),
+            if (child || !home.tempo.can) null else Choice("match", "Match the screen", if (matched(c)) "On" else "Off"),
             Choice("sleep", "Sleep timer", if (bedtime == 0L) "Off" else "${(bedtime - SystemClock.elapsedRealtime() + 59_999) / 60_000} min left"),
             if (child) null else Choice("streams", "Streams"),
             station(c)?.let { Choice("star", if (it.star) "Remove from your channels" else "Add to your channels") },
@@ -601,6 +643,7 @@ class Viewer(private val home: Home, private val director: Director, private val
                 "words" -> words()
                 "sound" -> sound()
                 "picture" -> panel.show("picture", "Picture", Filling.entries.map { Choice(it.name, it.label, it.about, on = it == backdrop.how) }, backdrop.how.ordinal)
+                "match" -> { panel.close(); match() }
                 "sleep" -> panel.show("sleep", "Sleep timer", listOf(Choice("0", "Off", on = bedtime == 0L)) + SLEEPS.map { Choice("$it", "In $it minutes", on = false) })
                 "streams" -> streams()
                 "star" -> on?.let { card -> panel.close(); station(card)?.let(::star) }
@@ -632,7 +675,16 @@ class Viewer(private val home: Home, private val director: Director, private val
         all.map { f -> Choice(f.id, f.name, listOfNotNull(f.quality, if (f.picked) "your pick" else if (f.best) "the best" else null, if (f.archive) "has catch-up" else null).joinToString(" \u00b7 "), on = if (playing != null) f.id == playing else f.picked) }
 
     /** Has a channel start from [stream] from now on, and puts it on. Null is whichever is best. */
-    private fun pick(card: Card, stream: String?) = Hub.live.ask("A channel's stream", { it.pick(LiveCards.channel(card), stream) }) { if (on?.id == card.id && !page.open) { Live.trust(card); live.stop(); director.watch(card); banner.show(airing(), stays = true) } }
+    private fun pick(card: Card, stream: String?) = Hub.live.ask("A channel's stream", { it.pick(LiveCards.channel(card), stream) }) { if (on?.id == card.id && !page.open) afresh(card) }
+
+    /** The same channel from the start, wherever it is, as it's to have another stream. */
+    private fun afresh(card: Card) {
+        anew()
+        Live.trust(card)
+        live.stop()
+        director.watch(card)
+        if (small) { director.small = true; mark() } else banner.show(airing(), stays = true)
+    }
 
     private fun star(s: Station) = Hub.live.altered("Your channels", { it.star(s.id, !s.star) }) {
         val said = if (s.star) "${s.name} removed from your channels" else "${s.name} added to your channels"
@@ -641,6 +693,49 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     private val facts: Runnable = object : Runnable {
         override fun run() { typed.facts = backdrop.clip?.signal?.said().orEmpty().ifEmpty { listOf("Picture" to "None yet") }; Hub.main.postDelayed(this, 1_000) }
+    }
+
+    // Having the screen go as fast as what's on.
+
+    /** The channels it's wanted for, as most would be the worse for it: the screen goes dark for a moment each time. */
+    private val matches get() = Hub.prefs.getStringSet(MATCH, null).orEmpty()
+    private fun matched(card: Card) = LiveCards.channel(card) in matches
+    private val frames get() = backdrop.clip?.signal?.frames ?: 0f
+    private var looks = 0
+
+    /** Only once they've stayed on it for a few seconds, so that nobody going from one channel to another ever waits for it. */
+    private fun suit() {
+        Hub.main.removeCallbacks(suiting)
+        looks = 0
+        if (on?.let(::matched) == true || home.tempo.changed) Hub.main.postDelayed(suiting, STAY_MS)
+    }
+
+    private val suiting: Runnable = object : Runnable {
+        override fun run() {
+            val c = on?.takeIf { full } ?: return
+            // They're in the middle of something, or there's no telling yet.
+            val busy = live.paused || aim != null || panel.open || others.open || digits.isNotEmpty()
+            if (busy || !director.onAir || frames <= 0f) { if (busy || looks++ < LOOKS) Hub.main.postDelayed(this, 1_000); return }
+            if (matched(c)) { if (!home.tempo.never) home.tempo.match(frames, backdrop.clip) } else if (!home.tempo.fits(frames)) home.tempo.rest(backdrop.clip)
+        }
+    }
+
+    /** They want it for what's on, or no longer do. That's worth doing at once. */
+    private fun match() {
+        val c = on ?: return
+        val tempo = home.tempo
+        val yes = !matched(c)
+        Hub.prefs.edit().putStringSet(MATCH, LiveCards.channel(c).let { if (yes) matches + it else matches - it }).apply()
+        val said = when {
+            !yes -> if (tempo.changed) "The screen is going back to normal" else "The screen won\u2019t change for this channel"
+            tempo.never -> "Your TV\u2019s display settings say never to match"
+            frames <= 0f -> "The screen will match this channel in a moment"
+            tempo.fits(frames) -> "The screen already matches this channel"
+            tempo.match(frames, backdrop.clip) -> "Matching the screen to this channel"
+            else -> "Your TV can\u2019t match this channel"
+        }
+        if (!yes) tempo.rest(backdrop.clip) else if (frames <= 0f) suit()
+        banner.show(airing(), said)
     }
 
     // Going to sleep, and whether anybody is still there.
@@ -679,7 +774,7 @@ class Viewer(private val home: Home, private val director: Director, private val
             "hold" -> if (!live.paused) pause()
             "on" -> skip(STEP_MS)
             "back" -> skip(-STEP_MS)
-            "stream" -> if (LiveCards.channel(c) == how) { Live.trust(c); live.stop(); director.watch(c); banner.show(airing(), stays = true) }
+            "stream" -> if (LiveCards.channel(c) == how) afresh(c)
             "sleep" -> { bed(how.toIntOrNull() ?: 0); if (full) banner.show(airing(), if (bedtime == 0L) "Sleep timer off" else "Off in $how minutes") }
         }
         return true
@@ -737,6 +832,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         if (small) { backdrop.tuck(Nook.HOME.at); mark(); return if (home.under) home.redraw() else home.back(on, quietly = false) }
         backdrop.tuck(null)
         banner.show(airing())
+        suit()
     }
 
     /** What's in the corner of the guide: the channel that is on, or the one the highlight is on, without its sound. */
@@ -917,7 +1013,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         return true
     }
 
-    fun forget() { Hub.live.asked = null; Hub.live.signal = { null }; for (r in arrayOf(landing, seen, facts, commit, still, gone, warn, night)) Hub.main.removeCallbacks(r); desk.changed = {}; fixtures.changed = {}; fixtures.close() }
+    fun forget() { Hub.live.asked = null; Hub.live.signal = { null }; for (r in arrayOf(landing, seen, facts, commit, still, gone, warn, night, stay, suiting)) Hub.main.removeCallbacks(r); desk.changed = {}; fixtures.changed = {}; fixtures.close() }
 
     /** A picture has come that may be one of these. */
     fun arrived() { if (ball && page.open) page.invalidate() }
@@ -930,6 +1026,11 @@ class Viewer(private val home: Home, private val director: Director, private val
         /** Asked for from elsewhere, these needn't disturb whoever is in the menus. */
         private val QUIET = setOf("sleep", "stop")
         private const val HOW = "live.picture"
+        private const val MATCH = "live.match"
+        /** Longer than anybody stops on a channel they're only going past. */
+        private const val STAY_MS = 4_000L
+        /** How many more seconds a channel has to show how fast it goes. */
+        private const val LOOKS = 30
         private const val AGAIN = "That didn\u2019t work. Try again."
         private const val ASK = "Still watching? Press any button."
         /** To answer whether anybody is still watching. */

@@ -4,6 +4,7 @@ import android.os.Looper
 import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.setup.SetupActions
 import dev.sysmoon.harbour.setup.SetupPage
+import dev.sysmoon.harbour.link.SiloLink
 import dev.sysmoon.harbour.setup.SetupServer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -100,7 +101,55 @@ class ConnectionsTest {
         assertEquals(401, page("/api/house", JSONObject().put("url", "http://x").put("token", "t")).first)
         val bad = if (setup.pin == "0000") "1111" else "0000"
         repeat(5) { assertEquals(401, page("/api/unlock", JSONObject().put("pin", bad)).first) }
-        assertEquals("even the right PIN waits", 429, page("/api/unlock", JSONObject().put("pin", setup.pin)).first)
+        fun right() = page("/api/unlock", JSONObject().put("pin", setup.pin))
+        assertEquals("even the right PIN waits", 429, right().first)
+        // It's longer every time.
+        for ((n, wait) in listOf(1 to "a minute", 2 to "2 minutes", 4 to "4 minutes")) {
+            assertEquals("Too many tries. Wait $wait, or scan the code on the TV.", right().second.getString("error"))
+            looper.idleFor(Duration.ofSeconds(n * 60L + 1))
+            repeat(5) { assertEquals(401, page("/api/unlock", JSONObject().put("pin", bad)).first) }
+        }
+        assertEquals(429, right().first); looper.idleFor(Duration.ofSeconds(8 * 60 + 1)); assertEquals(200, right().first)
+        repeat(5) { page("/api/unlock", JSONObject().put("pin", bad)) }
+        assertTrue("whoever got it right starts again", "a minute" in right().second.getString("error"))
+    }
+
+    @Test fun `the PIN is only good while it can be read`() {
+        setup.stop()
+        fun ask(pin: String) = runCatching { page("/api/unlock", JSONObject().put("pin", pin)) }.getOrNull()
+        SetupPage.show(true)
+        until("open") { ask(SetupPage.pin)?.first == 200 }
+        val pin = SetupPage.pin; key = ask(pin)!!.second.getString("key")
+        try {
+            SetupPage.keep(true); SetupPage.show(false); looper.idle()
+            val refused = ask(pin)!!
+            assertEquals("a page that's been left on isn't there to be guessed at", 403, refused.first); assertTrue(refused.second.getString("error").startsWith("The PIN only works while it\u2019s on the TV."))
+            repeat(9) { assertEquals(403, ask("0000")!!.first) }
+            assertEquals("a phone that's already in stays in", 200, page("/api/state").first)
+            SetupPage.show(true)
+            assertEquals("and none of that counts against whoever is standing at the TV", 200, ask(SetupPage.pin)!!.first)
+        } finally { SetupPage.keep(false); SetupPage.show(false); looper.idleFor(Duration.ofSeconds(1)) }
+    }
+
+    @Test fun `nothing anybody sends can bring Harbour down`() {
+        val died = CopyOnWriteArrayList<Throwable>(); val was = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> died += e }
+        /** As it's sent by something that isn't a browser. The first line of the answer. */
+        fun send(path: String, body: String) = java.net.Socket("127.0.0.1", SetupServer.PORT).use { s ->
+            s.soTimeout = 8_000
+            runCatching { s.getOutputStream().run { write("POST $path HTTP/1.1\r\nX-Key: $key\r\nContent-Length: ${body.length}\r\n\r\n$body".toByteArray()); flush() } }
+            runCatching { s.getInputStream().bufferedReader().readLine() }.getOrNull().orEmpty()
+        }
+        try {
+            assertTrue(send("/api/unlock", "{\"pin\":" + "[".repeat(900)).startsWith("HTTP/1.1 400"))
+            // It's hung up on without being read, so it may not hear why.
+            send("/api/unlock", "{\"pin\":" + "[".repeat(60_000)).let { assertTrue(it, it.isEmpty() || it.startsWith("HTTP/1.1 413")) }
+            unlock()
+            assertTrue(send("/api/room", "{\"chips\":" + "[".repeat(60_000)).startsWith("HTTP/1.1 400"))
+            assertTrue(send("/api/tv/restore", "{\"a\":".repeat(400_000)).startsWith("HTTP/1.1 400"))
+            assertEquals("still there", 200, page("/api/state").first)
+        } finally { Thread.setDefaultUncaughtExceptionHandler(was) }
+        assertEquals("$died", 0, died.size)
     }
 
     @Test fun `the code on the TV goes straight in, and the page can be left on`() {
@@ -203,9 +252,12 @@ class ConnectionsTest {
         until("it says so") { "Reconnect" in Hub.house.note }
         looper.idleFor(Duration.ofMinutes(5)); Thread.sleep(300)
         assertEquals(1, calls.count { "/api/websocket" in it })
+        fun trouble() = SetupActions { true }.route("/api/state", JSONObject()).getJSONObject("house").getString("trouble")
+        assertEquals("nor is it called connected", "Needs a new token", trouble())
         // From the phone page, and nothing more to press.
         SetupActions { true }.route("/api/house", JSONObject().put("url", url).put("token", "ha-token"))
         until("the new one works") { Hub.chips.size == 1 }
+        assertEquals("", trouble())
         assertTrue("hears nothing it didn't ask for", home.listening == 1)
         Hub.house.unwatch(); looper.idleFor(Duration.ofSeconds(61))
         until("lets go when nobody's looking") { home.put("light.den_lamp", "off"); home.listening == 0 }
@@ -239,6 +291,89 @@ class ConnectionsTest {
         assertEquals("the refresh token is used once", 1, calls.count { it.startsWith("POST /api/v2/auth/refresh") })
         val shown = page("/api/state").second.toString()
         assertFalse("access-" in shown || "refresh-" in shown)
+    }
+
+    /** What comes of a sign-in when Silo answers the question of whether it has been approved with each of [said] in turn, and with the last of them from then on. Each takes three seconds of the code's minute. */
+    private fun signIn(vararg said: Answer): Pair<String?, Int> {
+        var n = 0
+        val url = serve { x ->
+            when (x.path.removePrefix("/api/v2")) {
+                "/system/identity" -> Answer(200, """{"server_id":"srv-1"}""")
+                "/auth/device/start" -> Answer(200, """{"device_code":"dev","user_code":"ABCD-1234","interval":0,"expires_in":60}""")
+                "/auth/device/poll" -> { org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(3)); said[minOf(n++, said.lastIndex)] }
+                else -> Answer(503, "")
+            }
+        }
+        val was = SiloLink.PAUSE
+        SiloLink.PAUSE = 0
+        return try { Hub.silo.finish(Hub.silo.begin(url)) to n } finally { SiloLink.PAUSE = was }
+    }
+
+    @Test fun `a sign-in goes on for as long as the code does, whatever Silo says meanwhile`() {
+        val yet = Answer(200, """{"status":"pending"}"""); val yes = Answer(200, """{"status":"approved","tokens":{"access_token":"a1","refresh_token":"r1"}}""")
+        assertEquals("nobody approved the code in time" to 20, signIn(yet))
+        assertEquals("Silo stopped answering" to 20, signIn(yet, Answer(503, "")))
+        assertEquals("it wasn't approved" to 2, signIn(yet, Answer(200, """{"status":"denied"}""")))
+        assertEquals("Silo turned the code down" to 11, signIn(yet, Answer(404, "")))
+        assertFalse(Hub.silo.ready)
+        // It restarts, and the proxy in front of it has something to say about that too.
+        assertEquals(null to 6, signIn(yet, Answer(502, "<html>"), Answer(404, "page not found"), Answer(200, "<html>"), yet, yes))
+        assertTrue("signed in, though it couldn't say who there is yet", Hub.silo.ready); assertEquals("r1", Hub.prefs.getString("silo.refresh", null))
+    }
+
+    @Test fun `another Silo is told nothing until somebody has signed in there`() {
+        unlock()
+        val home = silo(); approved = true
+        page("/api/silo", JSONObject().put("url", home)); until("signed in at home") { Hub.silo.ready && Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p1" }
+        until("it knows what this one can do") { Hub.prefs.getLong("silo.can.p1.at", 0) > 0 }
+        Hub.prefs.edit().putStringSet("silo.can.p1", setOf("ratings")).commit()
+        var yes = false
+        val heard = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val other = serve { x ->
+            heard += "${x.path.removePrefix("/api/v2")} ${x.headers["authorization"]} ${x.body}"
+            when (x.path.removePrefix("/api/v2")) {
+                "/system/identity" -> Answer(200, """{"server_id":"srv-2"}""")
+                "/auth/device/start" -> Answer(200, """{"device_code":"dev2","user_code":"WXYZ-9876","interval":1,"expires_in":600}""")
+                "/auth/device/poll" -> Answer(200, if (yes) """{"status":"approved","tokens":{"access_token":"theirs","refresh_token":"theirs-too"}}""" else """{"status":"pending"}""")
+                "/profiles" -> if (x.headers["authorization"] == "Bearer theirs") Answer(200, """{"items":[{"id":"q1","name":"Ada","has_pin":false}]}""") else Answer(401, "")
+                else -> Answer(404, "")
+            }
+        }
+        page("/api/silo", JSONObject().put("url", "$other/")).second.getJSONObject("silo").let { assertEquals("WXYZ-9876", it.getString("code")); assertEquals("the page says which it's for", other, it.getString("url")) }
+        // Meanwhile it's an ordinary evening at home.
+        val before = calls.count { "/home/sections p1" in it }
+        Hub.silo.freshen()
+        until("home asked again") { calls.count { "/home/sections p1" in it } > before }
+        until("and so has the other") { heard.count { it.startsWith("/auth/device/poll") } >= 2 }
+        assertEquals(home, Hub.silo.base); assertTrue(Hub.silo.ready); assertTrue(Hub.silo.can("ratings", "p1"))
+        assertEquals("$heard", emptyList<String>(), heard.filter { "access-1" in it || "refresh-1" in it || "Bearer" in it })
+        yes = true
+        until("they've moved") { Hub.silo.profiles.map { it.name } == listOf("Ada") }
+        assertEquals(listOf(other, "theirs", "theirs-too"), listOf("silo.url", "silo.access", "silo.refresh").map { Hub.prefs.getString(it, "") })
+        assertFalse("it may not be able to", Hub.silo.can("ratings", "p1"))
+        assertEquals("and never a word of the old one", emptyList<String>(), heard.filter { "access-1" in it || "refresh-1" in it })
+    }
+
+    @Test fun `somebody's rows from last time don't wait for Silo`() {
+        unlock(); approved = true
+        page("/api/silo", JSONObject().put("url", silo())); until("signed in") { Hub.silo.ready && Hub.silo.profiles.size == 2 }
+        fun saved() = Hub.app.filesDir.listFiles()!!.filter { it.name.startsWith("silo-") && it.name.endsWith("-${Hub.CARRY_ON}.json") }.map { it.readText() }
+        // The first of them is gone again before anything has come for them.
+        val held = java.util.concurrent.CountDownLatch(1)
+        repeat(2) { Hub.io.execute { held.await() } }
+        Hub.silo.choose("p1"); Hub.silo.choose("p2"); held.countDown()
+        until("p2's rows") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p2" }
+        until("both of theirs are kept") { saved().let { all -> listOf("p1", "p2").all { who -> all.any { "For $who" in it } } } }
+        Hub.silo.choose("p1"); until("p1's rows") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p1" }
+        // As after a restart, with Silo keeping everyone waiting.
+        (Hub.silo.javaClass.getDeclaredField("kept").apply { isAccessible = true }.get(Hub.silo) as HashMap<*, *>).clear()
+        val silo = java.util.concurrent.CountDownLatch(1)
+        try {
+            repeat(2) { Hub.io.execute { silo.await() } }
+            Hub.silo.choose("p2")
+            assertTrue("nothing of anybody else's", Hub.cards(Hub.CARRY_ON).isEmpty())
+            until("last time's") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p2" }
+        } finally { silo.countDown() }
     }
 
     @Test fun `favourites come first, then what plenty of people are watching`() {

@@ -1,6 +1,6 @@
 # Changes
 
-## 0.24.0: Music
+## 0.24.0: Music, and steadier live TV
 
 **Music**
 
@@ -18,6 +18,44 @@ This needs [Music Assistant](https://www.music-assistant.io) 2.11 or later, with
 - With Spotify Connect turned on in Music Assistant, the TV is also in Spotify's list of devices on your phone.
 - A child's profile has no music of its own.
 
+**Live TV**
+
+- **Match the screen** sets the TV's refresh rate to the channel's own, so football and anything else that moves a lot is smoother. Hold OK while you're watching to turn it on for that channel. The screen goes dark for a moment as it changes, so it's off to begin with, and waits until you've been there for a few seconds.
+- A channel that loses its connection keeps its last picture while Harbour asks for it again, for about a minute. It used to give up and go back to the menus.
+- Pause until after a programme has finished and you still carry on from where you were.
+- The channel buttons go on from the channel you're watching, wherever you'd got to in the guide.
+- A channel you've picked with Up or Down stays on the screen while the one that's playing has trouble.
+- Leave the guide open with a channel in its corner, and the channel fills the screen after three minutes. It used to stop.
+- Pressing a channel button again before there's a picture no longer shows the menus' background.
+- In the corner, choosing another stream leaves the channel where it is, and **It stopped** goes once it's back.
+- Catch-up is asked of whichever copy of a channel still has the programme, and isn't offered where it couldn't play.
+
+**The TV guide and reminders**
+
+- One mistake in your provider's guide no longer leaves every channel after it with nothing listed.
+- A playlist that names its own guide has it used.
+- If your provider's list is suddenly much shorter, Harbour keeps the old one until it has been that way for a day. It was half an hour.
+- Channels filled in from Sky no longer run out of listings when your playlists are only refreshed every few days.
+- Removing one of two playlists with the same guide leaves the other its listings.
+- A reminder goes with its programme when that moves by up to three hours. One that's due just as Harbour starts is shown.
+- A highlight on something later in the guide stays there on the half hour.
+
+**Search**
+
+- Search lists channels, apps and your own music as you type, without waiting for anything else to answer.
+- **People**: type a name, and OK on somebody shows their films and shows. It isn't on a child's screen.
+- What's really called that comes first, then people, then everything else Silo found.
+
+**Films & shows**
+
+- Play on a show opens the player straight away, and waits there for Silo to say which episode is next. It never guesses.
+- Marking a whole show asks first, as it can't be undone.
+- A subtitles button on the remote goes straight to the subtitles in a film.
+- Signing in to Silo carries on if one answer goes astray. Trying another Silo's address leaves you signed in to yours until you're in.
+- After a restart, everybody's rows from last time are there at once.
+- **Remove from Watched**, when you hold OK on a title or behind the three dots on its page, has Silo forget you've watched it. It can't be undone, so it asks first.
+- A collection with no picture had its name on it twice. It doesn't any more.
+
 **Silo's settings**
 
 Harbour now goes by what each person has chosen in Silo's own apps, so there's nothing to set here:
@@ -29,15 +67,35 @@ Harbour now goes by what each person has chosen in Silo's own apps, so there's n
 
 If you'd already turned off playing the next episode in Silo, Harbour now does as you asked.
 
-**Search**
+**Games**
 
-- **People**: type a name, and OK on somebody shows their films and shows. It isn't on a child's screen.
-- What's really called that comes first, then people, then everything else Silo found.
+- A PC you've moved to a cable still wakes, without pairing it again.
+- Put the PC to sleep in the middle of a game and it stays asleep, unless you choose **Try again**.
+- B on a controller no longer leaves a game that's on its way back. Back on the remote does.
+- A controller's Home button no longer takes away the choices when something has gone wrong, and a choice nobody makes no longer keeps the TV on.
+- Backing out of a game that's starting closes it on the PC too.
+- When it's the PC's firewall that's in the way, Harbour says so. **Wake it** says that it's still trying.
 
-**Films & shows**
+**Home Assistant**
 
-- **Remove from Watched**, when you hold OK on a title or behind the three dots on its page, has Silo forget you've watched it. It can't be undone, so it asks first.
-- A collection with no picture had its name on it twice. It doesn't any more.
+- Notifications come back by themselves after Home Assistant restarts.
+- After a power cut, a card you'd used days ago no longer starts its film.
+- The phone page says when Home Assistant needs a new token, where it used to say **Connected**.
+
+**The remote**
+
+- The menu and search buttons work from a title's page. Back from the settings returns to it.
+- The Guide button says what it's waiting for while Harbour is asking who's watching.
+- Long names no longer run off the edge of a menu, and **Choose apps** no longer covers the name of the app you're on.
+
+**The phone page**
+
+- The PIN only works while it's on the TV, and too many wrong ones make for longer and longer waits. Phones that are already in stay in.
+- Something on your network could crash the home screen by sending it a badly made message. It can't any more.
+- On an iPhone, you can choose the channel for a Sky number, and text boxes no longer zoom in.
+- Your Immich albums and people are there without pressing **Connect** again.
+- A tap on a card, or on a PC that was found, is no longer lost now and then.
+- It says so when Immich or Scryer couldn't be removed, and when another TV isn't taking PINs.
 
 ## 0.23.0: Send a film from your phone
 

@@ -119,12 +119,15 @@ class ShadowBridge {
         var stops = 0
         /** What a start comes to. */
         var result = 0
-        fun clear() { sent.clear(); starts = 0; stops = 0; result = 0 }
+        /** Moonlight's marks for the ports it can't get through, if there are any. */
+        var shut = 0
+        fun clear() { sent.clear(); starts = 0; stops = 0; result = 0; shut = 0 }
 
         @JvmStatic @Implementation fun __staticInitializer__() = ReflectionHelpers.setStaticField(MoonBridge::class.java, "AUDIO_CONFIGURATION_STEREO", MoonBridge.AudioConfiguration(2, 3))
         @JvmStatic @Implementation fun startConnection(address: String?, version: String?, gfe: String?, url: String?, codecs: Int, w: Int, h: Int, fps: Int, bitrate: Int, packet: Int, remote: Int, sound: Int, formats: Int, hz: Int, key: ByteArray?, iv: ByteArray?, caps: Int, space: Int, range: Int): Int {
             starts++
             sent += "start" to "$address ${w}x$h@$fps $bitrate"
+            if (shut != 0) { MoonBridge.bridgeClStageFailed(shut, 110); return 110 }
             return result
         }
         @JvmStatic @Implementation fun stopConnection() { stops++ }
@@ -142,5 +145,7 @@ class ShadowBridge {
         @JvmStatic @Implementation fun sendMouseMove(x: Short, y: Short) { sent += "mouse" to (x.toInt() to y.toInt()) }
         @JvmStatic @Implementation fun sendMouseButton(what: Byte, button: Byte) { sent += "click" to button.toInt() }
         @JvmStatic @Implementation fun getPortFlagsFromTerminationErrorCode(code: Int) = 0
+        @JvmStatic @Implementation fun getPortFlagsFromStage(stage: Int) = stage
+        @JvmStatic @Implementation fun getStageName(stage: Int) = "a stage"
     }
 }

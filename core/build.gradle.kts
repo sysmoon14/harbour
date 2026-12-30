@@ -10,7 +10,7 @@ dependencies {
     compileOnly("org.json:json:20251224")
     testImplementation("org.json:json:20251224")
     // For talking to Music Assistant as a speaker. The app ships it already, for Silo's phone app.
-    compileOnly("org.bouncycastle:bcprov-jdk18on:1.77")
-    testImplementation("org.bouncycastle:bcprov-jdk18on:1.77")
+    compileOnly("org.bouncycastle:bcprov-jdk18on:1.87")
+    testImplementation("org.bouncycastle:bcprov-jdk18on:1.87")
     testImplementation("junit:junit:4.13.2")
 }

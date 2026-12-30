@@ -214,6 +214,42 @@ class SecondVersionTest {
         }
     }
 
+    /** A corner of the screen as it is now, without waiting for anything on it to go. */
+    private fun seen(root: View, x: IntRange, y: IntRange): IntArray {
+        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, 1920, 1080)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        repeat(5) { root.draw(Canvas(b)); looper.idleFor(Duration.ofMillis(100)) }
+        b.eraseColor(0)
+        root.draw(Canvas(b))
+        return IntArray(x.count() * y.count()).also { b.getPixels(it, 0, x.count(), x.first, y.first, x.count(), y.count()) }
+    }
+
+    @Test fun `what's just been said is never on top of the name of what they're on`() {
+        install("Netflix", "Plex", "Silo", "YouTube")
+        val c = Robolectric.buildActivity(HomeActivity::class.java).setup(); val a = c.get(); val root = a.window.decorView
+        Hub.apps.javaClass.getDeclaredField("loaded").apply { isAccessible = true }.set(Hub.apps, false); Hub.apps.refresh(); until("apps") { Hub.cards(Hub.APPS).size == 5 }
+        looper.idleFor(Duration.ofSeconds(1)); a.key(right); a.key(right); a.key(right); a.key(down)
+        val toast = HomeActivity::class.java.getDeclaredField("toast").apply { isAccessible = true }.get(a) as dev.sysmoon.harbour.ui.Toast
+        fun said() = toast.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(toast) as String
+        a.key(ok, holdMs = 700); a.key(down); a.key(ok); assertEquals("Netflix removed", said())
+        // On the home screen it's under the clock, where it always is.
+        val under = seen(root, 1400..1823, 150..223)
+        repeat(5) { a.key(right) }; a.key(ok); assertEquals("Netflix removed", said())
+        val name = seen(root, 1400..1919, 156..200); val above = seen(root, 1400..1823, 62..140); assertEquals("still up", "Netflix removed", said()); assertEquals(1f, toast.alpha)
+        looper.idleFor(Duration.ofSeconds(9)); assertEquals("", said())
+        // As it is with nothing said. A message has a soft shadow, which is all that comes near it.
+        val plain = seen(root, 1400..1919, 156..200); assertTrue("there's a name there", plain.count { Color.red(it) > 200 } > 200)
+        fun off(now: IntArray) = now.indices.maxOf { i -> maxOf(kotlin.math.abs(Color.red(now[i]) - Color.red(plain[i])), kotlin.math.abs(Color.blue(now[i]) - Color.blue(plain[i]))) }
+        assertTrue("and nothing was on top of it: ${off(name)}", off(name) < 40)
+        assertFalse("it was over it instead", seen(root, 1400..1823, 62..140).contentEquals(above))
+        a.key(back); assertFalse("and it was there before", seen(root, 1400..1823, 150..223).contentEquals(under))
+        // Two lines of it have room too, and it goes back to its own place when the list closes.
+        a.key(ok); toast.say("Scryer didn\u2019t answer. A film with a name that goes on for a good while longer than most isn\u2019t kept yet, so it\u2019s worth another go")
+        off(seen(root, 1400..1919, 156..200)).let { assertTrue("nor two lines of it: $it", it < 40) }; shot(root, "v2-said"); a.key(back); assertFalse(toast.above)
+        c.pause().stop().destroy()
+    }
+
     @Test fun `apps are yours to choose and arrange`() {
         install("Netflix", "Plex", "Silo", "YouTube", "Zoom", "Iplayer", "Prime")
         fun row() = Hub.cards(Hub.APPS).map { it.title }

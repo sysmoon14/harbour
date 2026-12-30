@@ -958,6 +958,9 @@ class Toast(context: Context) : Layer(context) {
     /** The corner has something in it, so this goes beneath. */
     var low = false
         set(v) { if (field != v) { field = v; if (text.isNotEmpty()) invalidate() } }
+    /** Something else is written where it goes, so it's above that for now. */
+    var above = false
+        set(v) { if (field != v) { field = v; invalidate() } }
 
     init { alpha = 0f }
 
@@ -976,10 +979,12 @@ class Toast(context: Context) : Layer(context) {
 
     override fun paint(c: Canvas) {
         if (text.isEmpty()) return
-        if (low) c.translate(0f, 220f)
+        if (low && !above) c.translate(0f, 220f)
         val left = 1824f - 72f - lines.maxOf { Prompts.width(it, words) }
-        Glass.pane(c, left, 146f, 1824f, 186f + 38f * lines.size, 39f)
-        lines.forEachIndexed { i, s -> Prompts.draw(c, s, left + 36f, 195f + 38f * i, words) }
+        val tall = 40f + 38f * lines.size
+        val top = if (above) 140f - tall else 146f
+        Glass.pane(c, left, top, 1824f, top + tall, 39f)
+        lines.forEachIndexed { i, s -> Prompts.draw(c, s, left + 36f, top + 49f + 38f * i, words) }
     }
 }
 

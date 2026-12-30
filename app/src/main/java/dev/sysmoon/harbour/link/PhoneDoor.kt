@@ -118,7 +118,8 @@ class PhoneDoor(private val silo: SiloLink) {
             val c = try { s.accept() } catch (e: Exception) { return }
             // Anything on the network can knock. Only so many at once.
             if (calling.incrementAndGet() > MOST) { calling.decrementAndGet(); runCatching { c.close() }; continue }
-            Thread({ try { Phone(c).run() } catch (e: Exception) { Log.i("Harbour", "A phone nearby: ${e.message}") } finally { runCatching { c.close() }; calling.decrementAndGet() } }, "phone nearby").apply { isDaemon = true }.start()
+            // Whatever it says, and whatever comes of that, the worst it can do is lose its own line.
+            Thread({ try { Phone(c).run() } catch (e: Throwable) { Log.i("Harbour", "A phone nearby: ${e.message ?: e}") } finally { runCatching { c.close() }; calling.decrementAndGet() } }, "phone nearby").apply { isDaemon = true }.start()
         }
     }
 

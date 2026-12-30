@@ -31,7 +31,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     /** Someone chose it, so it is on with its sound, and stays until they leave it. */
     var watched = false
         private set(v) { field = v; tell() }
-    private var keeping = Keeping()
+    private var keeping = keeper()
     private val steady = Runnable { keeping.steady() }
     /** Something to say about a channel being watched. True when it has been given up on. */
     var said: (String, Boolean) -> Unit = { _, _ -> }
@@ -47,6 +47,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     /** Streams that wouldn't do, and what has gone wrong, since the highlight got here. */
     private val tried = ArrayList<String>()
     private val before = ArrayList<Snag>()
+    /** Those that may have been at fault, which is only known once another has come up instead. */
+    private val doubts = ArrayList<Stream>()
     /** Counts what has been asked for, so an answer can tell that it's too late. */
     private var turn = 0
     private val again = Runnable { ask() }
@@ -93,6 +95,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     /** The recording that has had a picture, so there is one, and how often it has stopped short since it last played for a while. */
     private var seen: Show? = null
     private var stumbles = 0
+    /** When it last lost its picture. */
+    private var wentAt = 0L
 
     /** How far into [Tape.show] it has got. */
     val place: Long get() = tape?.let { t -> (if (lost) kept else t.base + (view.clip?.at ?: 0)).coerceIn(0, t.show.stop - t.show.start) } ?: 0
@@ -131,7 +135,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     fun watch(next: Card) {
         if (!with(next) || tape != null || paused) { if (card != null) stop(); card = next; since = SystemClock.uptimeMillis() }
         Hub.main.removeCallbacks(again)
-        keeping = Keeping()
+        keeping = keeper()
         watched = true
         wanted = true
         view.loud = true
@@ -164,7 +168,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         if (card != null) stop()
         card = next
         since = 0
-        keeping = Keeping()
+        keeping = keeper()
         watched = true
         wanted = true
         view.loud = true
@@ -183,9 +187,11 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     fun back(say: String = "Back to live") { val c = card ?: return; watch(c); if (say.isNotEmpty()) said(say, false) }
 
     /** A recording has stopped: on from where it broke off, or to what came next, or back to what's on now. */
-    private fun ended(c: Card, t: Tape) {
+    private fun ended(c: Card, t: Tape, why: Snag) {
         val at = place
-        val played = if (showing) SystemClock.elapsedRealtime() - t.since else 0
+        val now = SystemClock.elapsedRealtime()
+        val played = if (showing) now - t.since else 0
+        if (showing) wentAt = now
         showing = false
         view.drop()
         if (paused) { kept = at; lost = true; return }
@@ -193,9 +199,11 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         // It has been playing, and there's more of it to come, so it's the provider that has tripped up. It's asked again, a couple of times.
         val left = minOf(t.show.stop, System.currentTimeMillis()) - t.show.start - at
         if (t.show == seen && left > END_MS) {
-            if (stumbles++ >= 2) return back("The recording kept stopping. This is live.")
+            // With no connection what's on now wouldn't play either, so their place is kept for as long as that would be waited for.
+            val waiting = why == Snag.UNREACHED && now - wentAt < Keeping.WORTH_MS
+            if (!waiting && stumbles++ >= 2) return back("The recording kept stopping. This is live.")
             val mine = ++turn
-            Hub.main.postDelayed({ if (mine == turn) replay(c, t.show, at, t.carried) }, STUMBLE_MS)
+            Hub.main.postDelayed({ if (mine == turn) replay(c, t.show, at, t.carried, if (waiting) Keeping.LOST else "") }, if (waiting) WAIT_MS else STUMBLE_MS)
             return
         }
         val gone = t.carried && played < WORKING_MS
@@ -215,7 +223,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     }
 
     fun pause() {
-        if (!watched || paused) return
+        if (!watched || paused || card == null) return
         paused = true
         lost = false
         heldAt = System.currentTimeMillis()
@@ -288,6 +296,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         wanted = false
         tried.clear()
         before.clear()
+        doubts.clear()
         supply.afresh()
         stops.afresh()
         word = ""
@@ -317,6 +326,9 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
             if (mine != turn) return@tune
             showing = true
             tape?.let { if (seen != it.show) { seen = it.show; stumbles = 0 } }
+            // There was another that would do, so it wasn't the connection.
+            card?.let { c -> for (d in doubts) if (d.id != s.id) Hub.live.failed(c, d) }
+            doubts.clear()
             if (watched) { Hub.main.removeCallbacks(steady); Hub.main.postDelayed(steady, STEADY_MS) }
             if (since > 0) starts.add((SystemClock.uptimeMillis() - since).toFloat())
             since = 0
@@ -331,7 +343,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         note = "${c.big}: ${why.said}"
         stream = null
         val was = showing
-        tape?.let { return ended(c, it) }
+        tape?.let { return ended(c, it, why) }
         // Nobody is there to see it. What to do about it can wait until they're back.
         if (paused) { lost = true; showing = false; return view.drop() }
         if (watched) return persist(why, c, s)
@@ -390,8 +402,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         Hub.main.removeCallbacks(steady)
         val next = keeping.after(why, often)
         // Only once it has been given up on. Until then it's still the one to ask for.
-        if (s != null && next?.other != false && why != Snag.FULL && why != Snag.DROPPED) Hub.live.failed(c, s)
-        if (next != null) Hub.live.happened.tryEmit(if (next.other) Payloads.event("failover", "channel" to c.big.ifEmpty { c.title }, "reason" to why.said, "from_stream" to tried.size + 1, "to_stream" to tried.size + 2)
+        if (s != null && next?.other != false) blame(c, s, why)
+        if (next != null && !keeping.weary) Hub.live.happened.tryEmit(if (next.other) Payloads.event("failover", "channel" to c.big.ifEmpty { c.title }, "reason" to why.said, "from_stream" to tried.size + 1, "to_stream" to tried.size + 2)
             else Payloads.event("backstop", "channel" to c.big.ifEmpty { c.title }, "reason" to why.said, "action" to "retune"))
         if (next == null) {
             // Nor behind the menus, for a while.
@@ -408,7 +420,18 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         Hub.main.postDelayed(again, next.ms)
     }
 
+    /**
+     * Has [s] wait behind the channel's others for a couple of days, which is only right if there's something wrong with it. A connection
+     * that has gone looks much the same from here, and so does one that's only just coming back.
+     */
+    private fun blame(c: Card, s: Stream, why: Snag) = when {
+        why == Snag.FULL || why == Snag.DROPPED || keeping.lately && (why == Snag.UNREACHED || why == Snag.LATE) -> Unit
+        why == Snag.UNREACHED || keeping.lately -> { doubts += s }
+        else -> Hub.live.failed(c, s)
+    }
+
     companion object {
+        private fun keeper() = Keeping { SystemClock.elapsedRealtime() }
         /** Playing for this long, a channel has settled. */
         private const val STEADY_MS = 30_000L
         private const val MINUTE_MS = 60_000L
@@ -421,6 +444,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         private const val END_MS = 3 * 60_000L
         /** Long enough for the provider to have noticed that the last one has been let go. */
         private const val STUMBLE_MS = 700L
+        /** Between asking again for one that can't be reached. */
+        private const val WAIT_MS = 2_000L
         private const val LET_GO_MS = 300L
         private const val SWITCHED = "Switched to a backup stream"
         private val rules = LiveRules { SystemClock.elapsedRealtime() }

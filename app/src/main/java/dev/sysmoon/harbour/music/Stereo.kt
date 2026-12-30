@@ -199,8 +199,8 @@ class Stereo(private val context: Context, private val home: Home) {
                     // When the next of it will be heard. Until it can say, it's given silence to get going on.
                     val sure = out.heard(wrote)
                     val heard = sure ?: (began / 1000 + wrote * 1_000_000 / rate + GUESS).coerceAtLeast(System.nanoTime() / 1000)
-                    val beat = line?.beat
-                    val b = if (beat == null || sure == null && System.nanoTime() - began < 400_000_000L) null else reel.next(heard) { beat.here(it) - state.delay * 1000L }
+                    val pulse = line?.pulse
+                    val b = if (pulse == null || sure == null && System.nanoTime() - began < 400_000_000L) null else reel.next(heard) { pulse.here(it) - state.delay * 1000L }
                     if (b == null && over && reel.empty) {
                         // Whatever is still on its way out has to have been heard first, and something may be right behind it.
                         if (spare++ > out.room * 100 / rate + 5 && leave()) break

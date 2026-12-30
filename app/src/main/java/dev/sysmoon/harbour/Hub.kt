@@ -134,6 +134,8 @@ object Hub {
     /** Off to a screen of Harbour's own, so coming back isn't coming home. */
     var errand = false
 
+    /** What's on this TV already and wanted on the screen now, like the rows from last time. Nothing here asks the network, so none of it waits for a server that isn't answering. */
+    val near: ExecutorService = pool(1, "near", Process.THREAD_PRIORITY_DEFAULT)
     /** Two low-priority threads for everything the screen can wait for. */
     val io: ExecutorService = pool(2, "io")
     /**
@@ -149,8 +151,12 @@ object Hub {
     val tuner: ExecutorService = pool(2, "tuner", Process.THREAD_PRIORITY_DEFAULT)
     /** What's in the TV guide. One at a time, so a list somebody has gone past is never read. */
     val listings: ExecutorService = pool(1, "listings", Process.THREAD_PRIORITY_DEFAULT)
-    /** Answers while you type, so it never waits behind a queue of pictures. */
-    val quick: ExecutorService = pool(1, "search")
+    /** Answers while you type, so it never waits behind a queue of pictures. Two at once, so the next letter needn't wait for Silo to have finished with the last. */
+    val quick: ExecutorService = pool(2, "search", Process.THREAD_PRIORITY_DEFAULT)
+    /** What somebody has pressed that Silo has to hear about: a PIN, a film they've seen. In the order they were pressed, and never behind a search. */
+    val tells: ExecutorService = pool(1, "tells", Process.THREAD_PRIORITY_DEFAULT)
+    /** The same for live TV, which has nothing to do with whether Silo is there: reminders, and whatever is changed about the channels. */
+    val channels: ExecutorService = pool(1, "channels", Process.THREAD_PRIORITY_DEFAULT)
     /** Looking beyond the library, which can take Silo a second or two. It mustn't hold up a search of what's here. */
     val wish: ExecutorService = pool(1, "wishes")
     /** Everything about one title. Somebody is looking at where it goes, so its parts don't wait for each other. */
@@ -210,7 +216,7 @@ object Hub {
     }
 
     /** Puts back what was last on [tab], if [still] nothing newer has arrived by the time it is read. */
-    fun restore(tab: Int, file: String, still: () -> Boolean) = io.execute {
+    fun restore(tab: Int, file: String, still: () -> Boolean) = near.execute {
         val saved = runCatching { Row.list(File(app.filesDir, file).readText()) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@execute
         main.post { if (still()) lay(tab, saved, save = null) }
     }

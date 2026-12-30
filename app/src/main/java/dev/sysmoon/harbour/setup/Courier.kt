@@ -67,10 +67,12 @@ object Courier {
             val code = Hub.silo.begin(silo)
             line.send(JSONObject().put("code", code.shown).toString())
             val answer = JSONObject(line.receive())
-            if (answer.optBoolean("approved") && Hub.silo.finish(code)) {
+            // It's approved by now, so there's only Silo to wait for, and the other TV doesn't for long.
+            val why = if (answer.optBoolean("approved")) Hub.silo.finish(code.copy(until = SystemClock.elapsedRealtime() + 30_000)) else answer.optString("why", "the sign-in wasn't approved")
+            if (why == null) {
                 said += "Silo"
                 given.optString("profile").takeIf { it.isNotEmpty() }?.let { id -> Hub.main.post { Hub.silo.choose(id) } }
-            } else said += "not Silo (${answer.optString("why", "the sign-in wasn't approved")})"
+            } else said += "not Silo ($why)"
         }
         line.send(JSONObject().put("done", said.joinToString(", ")).toString())
         if (settings.has("immich.key")) Hub.backdrops.changeOwn() else Hub.backdrops.askAgain()

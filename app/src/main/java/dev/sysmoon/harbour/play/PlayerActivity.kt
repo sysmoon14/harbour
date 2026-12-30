@@ -1412,6 +1412,15 @@ class PlayerActivity : Activity() {
         panel.show("menu", "", all, all.indexOfFirst { it.id == at }.coerceAtLeast(0))
     }
 
+    /** The ones there are, to choose from. The remote's own button for it goes [straight] there, and with none of them says so. */
+    private fun subtitles(n: Now, straight: Boolean = false) {
+        val all = Words.offered(n.plan.words, Locale.getDefault().language)
+        strip.close()
+        bill.close()
+        if (straight && all.isEmpty()) { panel.close(); return toast.say("No subtitles") }
+        panel.show("words", "Subtitles", listOf(Choice("", "Off", on = chosen == null)) + all.map { Choice(it.id, it.name, it.note, on = it.id == chosen?.id) }, all.indexOfFirst { it.id == chosen?.id } + 1)
+    }
+
     private fun picked(c: Choice) {
         val n = now ?: return
         when (panel.kind) {
@@ -1420,7 +1429,7 @@ class PlayerActivity : Activity() {
                 "cast" -> cast()
                 "version" -> panel.show("version", "Version", n.film.versions.map { Choice(it.file, it.label, on = it.file == n.film.file) }, n.film.versions.indexOfFirst { it.file == n.film.file })
                 "sleep" -> panel.show("sleep", "Sleep timer", listOf(Choice("0", "Off", on = bedtime == 0L), Choice("$LAST", END, on = bedtime == LAST)) + listOf(15, 30, 45, 60, 90).map { Choice("$it", "In $it minutes", on = false) })
-                "words" -> Words.offered(n.plan.words, Locale.getDefault().language).let { all -> panel.show("words", "Subtitles", listOf(Choice("", "Off", on = chosen == null)) + all.map { Choice(it.id, it.name, it.note, on = it.id == chosen?.id) }, all.indexOfFirst { it.id == chosen?.id } + 1) }
+                "words" -> subtitles(n)
                 "sound" -> panel.show("sound", "Sound", n.film.sounds.map { Choice("${it.index}", it.label, on = it.index == n.plan.sound) }, n.plan.sound)
                 "next" -> playNext()
                 "shuffle" -> { panel.close(); shuffle(n) }
@@ -1575,7 +1584,9 @@ class PlayerActivity : Activity() {
             e.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || e.keyCode == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> if (down) skip(true, e.repeatCount)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || e.keyCode == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> if (down) skip(false, e.repeatCount)
             e.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT -> if (once) playNext()
-            e.keyCode == KeyEvent.KEYCODE_CAPTIONS || e.keyCode == KeyEvent.KEYCODE_MENU || e.keyCode == KeyEvent.KEYCODE_INFO -> if (once) { if (panel.open) panel.close() else menu() }
+            // Straight to them, as it is for a channel.
+            e.keyCode == KeyEvent.KEYCODE_CAPTIONS -> if (once) { if (panel.kind == "words") panel.close() else now?.let { subtitles(it, straight = true) } }
+            e.keyCode == KeyEvent.KEYCODE_MENU || e.keyCode == KeyEvent.KEYCODE_INFO -> if (once) { if (panel.open) panel.close() else menu() }
             else -> return super.dispatchKeyEvent(e)
         }
         return true

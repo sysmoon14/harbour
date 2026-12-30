@@ -409,6 +409,10 @@ interface ProgrammeDao : ListingStore {
     @Query("DELETE FROM programmes WHERE sourceId = :sourceId")
     suspend fun deleteForSource(sourceId: Long)
 
+    /** [from]'s listings for channels that [to] has as well become [to]'s. */
+    @Query("UPDATE programmes SET sourceId = :to WHERE sourceId = :from AND channelKey IN (SELECT COALESCE(tvgId, name) FROM channels WHERE sourceId = :to)")
+    suspend fun handOver(from: Long, to: Long)
+
     // "+sourceId": find rows by their channel, not by reading everything the source has.
     @Query("DELETE FROM programmes WHERE +sourceId = :sourceId AND channelKey IN (:keys)")
     suspend fun deleteKeys(sourceId: Long, keys: List<String>)

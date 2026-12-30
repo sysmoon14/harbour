@@ -57,7 +57,8 @@ class TagLink {
     // What Home Assistant says. On its own thread.
 
     private val rule = Reader()
-    private class Read(val entity: String, val id: String, val reader: String, val at: Long) {
+    /** [late] is how long after that Home Assistant said so. It goes by its own clock for both, so this TV's doesn't matter. */
+    private class Read(val entity: String, val id: String, val reader: String, val at: Long, val late: Long) {
         /** A card carried from one room to the next is another tap. */
         val where get() = "$reader $id"
     }
@@ -65,7 +66,7 @@ class TagLink {
     private fun read(states: HouseStates, entity: String): Read? = states[entity]?.let { s ->
         val a = s.getJSONObject("attributes")
         val by = a.optString("last_scanned_by_device_id").takeIf { it != "null" }.orEmpty()
-        Reader.time(s.optString("state"))?.let { Read(entity, a.optString("tag_id"), by, it) }?.takeIf { it.id.isNotEmpty() }
+        Reader.time(s.optString("state"))?.let { Read(entity, a.optString("tag_id"), by, it, (s.optDouble("at", 0.0) * 1_000).toLong() - it) }?.takeIf { it.id.isNotEmpty() }
     }
 
     /** [name] is what Home Assistant calls whatever they're busy with. */
@@ -79,6 +80,8 @@ class TagLink {
         val at = SystemClock.elapsedRealtime()
         for (r in changed.mapNotNull { read(states, it) }) {
             val off = rule.off(r.where, r.at) ?: Long.MAX_VALUE
+            // Home Assistant is only now getting round to its cards, as it does when it has just started. This is when it was last tapped.
+            if (r.late > Reader.RECENT) continue
             val soon = waiting != null || r.id == taught.first && at - taught.second < 60_000
             val again = !soon && off <= Reader.AWAY && held[r.id]?.let { at - it < 60_000 } == true
             if (off > if (soon || again) Reader.LIFTED else Reader.AWAY) Hub.main.post { tapped(r.id, r.reader, at, again = again) }

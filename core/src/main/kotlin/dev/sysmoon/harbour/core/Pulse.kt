@@ -7,7 +7,7 @@ import kotlin.math.abs
  * so this has to be right to well under a thousandth of a second. It's the filter Sendspin asks for: it follows both how far
  * apart the two clocks are and how fast they drift, and trusts an answer less the longer it took to come. Microseconds throughout.
  */
-class Beat {
+class Pulse {
     /** Where the two clocks stood, last time anyone looked. */
     private class Mark(val at: Long, val apart: Double, val drift: Double)
     @Volatile private var mark = Mark(0, 0.0, 0.0)

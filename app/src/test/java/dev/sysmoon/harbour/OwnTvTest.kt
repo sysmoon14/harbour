@@ -6,6 +6,7 @@ import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Lead
 import dev.sysmoon.harbour.core.Match
 import dev.sysmoon.harbour.core.Scores
+import dev.sysmoon.harbour.link.LiveLink
 import dev.sysmoon.harbour.link.OwnTv
 import dev.sysmoon.harbour.link.Stage
 import dev.sysmoon.harbour.tv.Backup
@@ -45,20 +46,23 @@ class OwnTvTest {
     private val hour = 3_600_000L
     private val began = System.currentTimeMillis().let { it - it % 60_000 } - hour / 2
     private fun xml(t: Long) = DateTimeFormatter.ofPattern("yyyyMMddHHmmss Z").withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(t))
-    private val playlist = """#EXTM3U
+    /** More of it, for some. */
+    private var more = ""
+    private val playlist get() = """#EXTM3U
 #EXTINF:-1 tvg-id="bbc1.uk" group-title="UK",BBC One
 http://tv/live/a/b/1.ts
 #EXTINF:-1 tvg-id="itv1.uk" group-title="UK",ITV1
 http://tv/live/a/b/2.ts
 #EXTINF:-1 tvg-id="c4.uk" group-title="UK",Channel 4
 http://tv/live/a/b/3.ts
-"""
+$more"""
     @Volatile private var title = "Coronation Street"
     private val guide get() = """<tv><channel id="bbc1.uk"><display-name>BBC One</display-name></channel><channel id="itv1.uk"><display-name>ITV1</display-name></channel>
 <programme start="${xml(began)}" stop="${xml(began + hour)}" channel="bbc1.uk"><title>The Repair Shop</title></programme>
 <programme start="${xml(began + hour)}" stop="${xml(began + 2 * hour)}" channel="bbc1.uk"><title>The News</title></programme>
 <programme start="${xml(began)}" stop="${xml(began + 2 * hour)}" channel="itv1.uk"><title>$title</title></programme>
-${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop="${xml(began + (it + 1) * hour)}" channel="bbc1.uk"><title>The Archers</title></programme>""" }}</tv>"""
+${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop="${xml(began + (it + 1) * hour)}" channel="bbc1.uk"><title>The Archers</title></programme>""" }}$extra</tv>"""
+    private var extra = ""
     /** How many hours on from the start this is on again. */
     private var daily = emptyList<Int>()
     /** Leeds are playing Everton on ITV1, and Arsenal play Chelsea on Channel 4 tomorrow. */
@@ -92,6 +96,7 @@ ${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop=
     @After fun stop() {
         own.forEach { it.stop() }
         Hub.live.own.stop()
+        Hub.onHome = null
         provider.close()
         OwnTv.asleep = true
         Hub.prefs.edit().clear().commit()
@@ -201,6 +206,55 @@ ${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop=
         until("it's ready at once") { again.ready }
         assertEquals(listOf("ITV1", "BBC One"), again.favourites().map { it.title })
         assertEquals("nothing is downloaded twice", before, asked.count { it == "provider /list.m3u" })
+    }
+
+    @Test fun `one that comes due while Harbour is starting is still shown`() {
+        val link = Hub.live
+        // Nobody could see it yet, and it isn't quite time.
+        val soon = System.currentTimeMillis() + 2 * 60_000 + 5_000
+        extra = """<programme start="${xml(soon)}" stop="${xml(soon + hour)}" channel="c4.uk"><title>Gogglebox</title></programme>"""
+        val first = begin()
+        until("the guide") { link.here && first.listings(listOf("c4.uk"), soon, soon + hour)["c4.uk"].orEmpty().isNotEmpty() }
+        val c4 = first.stations("all").first { it.name == "Channel 4" }.id
+        first.remind(c4, soon / 1_000 * 1_000, true); until("it's set") { first.bells().size == 1 }
+        // It has no channels when it starts again, so there's nothing to show a reminder with until they come.
+        first.stop(); Hub.app.deleteDatabase("tv.db")
+        val said = CopyOnWriteArrayList<dev.sysmoon.harbour.core.Post>()
+        Hub.onHome = { said += it }
+        Thread.sleep((soon - 2 * 60_000 - System.currentTimeMillis()).coerceAtLeast(0) + 100)
+
+        val again = LiveLink(); Hub::class.java.getDeclaredField("live").apply { isAccessible = true }.set(Hub, again)
+        again.own.start(); again.take()
+        until("it comes due") { again.own.ask { reminders.due.value } != null && again.own.stage == Stage.EMPTY }
+        repeat(5) { looper.idle(); Thread.sleep(20) }
+        assertTrue("$said", said.isEmpty())
+        again.own.ask { adopt(Backup.read(setup)) }
+        until("it's said") { said.isNotEmpty() }
+        assertEquals("Gogglebox", (said.single() as dev.sysmoon.harbour.core.Post.Say).notice.title)
+        assertTrue("and that's that", again.own.bells().isEmpty())
+    }
+
+    @Test fun `what was on is only offered where there's a copy that has it, and asked of that one`() {
+        more = """#EXTINF:-1 tvg-id="film.uk" group-title="UK" catchup="xc" catchup-days="1",Film FHD
+http://tv/live/a/b/11.ts
+#EXTINF:-1 tvg-id="film.uk" group-title="UK" catchup="xc" catchup-days="5",Film HD
+http://tv/live/a/b/12.ts
+#EXTINF:-1 tvg-id="film.uk" group-title="UK",Film SD
+http://tv/live/a/b/13.ts
+#EXTINF:-1 tvg-id="arts.uk" group-title="UK" catchup="shift" catchup-days="5",Arts
+https://cdn/arts/index.m3u8
+"""
+        val tv = begin()
+        until("the channels") { Hub.live.here && tv.stations("all").any { it.name.startsWith("Film") } }
+        val film = tv.stations("all").single { it.name.startsWith("Film") }
+        assertEquals("the longest of any", 5, film.archive)
+        fun asked(daysAgo: Int, id: String = film.id) = (System.currentTimeMillis() - daysAgo * 24 * hour).let { t -> tv.replay(id, dev.sysmoon.harbour.core.Show("Jaws", t - hour, t), 0) }?.url?.substringAfterLast('/')
+        assertEquals("the best of them, while it has it", "11.ts", asked(0)); assertEquals("12.ts", asked(3))
+        // In the provider's own list each is only what it is.
+        val each = tv.stations(tv.sources().single { it.name == "UK" }.id).associateBy { it.name }
+        assertEquals(listOf(1, 5, 0), listOf("Film FHD", "Film HD", "Film SD").map { each.getValue(it).archive })
+        assertEquals(listOf("12.ts", null), listOf("Film HD", "Film SD").map { asked(0, each.getValue(it).id) })
+        assertEquals("that isn't a way of asking that Harbour knows", 0, tv.stations("all").single { it.name == "Arts" }.archive)
     }
 
     @Test fun `football, all the way from the scores to who's showing it`() {

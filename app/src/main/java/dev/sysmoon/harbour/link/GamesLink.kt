@@ -151,10 +151,12 @@ class GamesLink(private val context: Context) {
             // It may have been given another address while a game was being started, so what's kept is what counts.
             val fresh = if (i.isFailure) den.pc?.takeIf { it.id == p.id && it.address != p.address } else null
             val told = i.exceptionOrNull() !is NotPaired && i.getOrNull()?.paired != false
+            val met = i.getOrNull()?.let { den.heard(p, it) }
             val g = if (i.isSuccess && told && list) runCatching { h!!.games(i.getOrThrow().knows) }.getOrNull() else null
             if (g != null) den.games = g
             Hub.main.post {
                 if (pc?.id != p.id) return@post
+                if (met != null) pc = pc?.copy(mac = met.mac)
                 known = told
                 awake = i.isSuccess || !told && fresh == null
                 // Asleep, it still has whatever it had.
@@ -201,13 +203,18 @@ class GamesLink(private val context: Context) {
     /** Main thread, and whoever is asking has seen what's at stake. */
     fun close(done: (Boolean) -> Unit) = ask({ it.quit(); true }) { ok -> if (ok == true) running(0); done(ok == true) }
 
+    /** It's being woken, which can take a minute or two. */
+    var waking = false
+        private set
+
+    /** Main thread. Asked for again before the first has come to anything, it's still the first. */
     fun wake(done: (Boolean) -> Unit) {
         val p = pc ?: return
+        if (waking) return
+        waking = true
         Hub.gaming.execute {
-            val me = den.passport()
-            var up = false
-            for (n in 1..WAKES) { Dial.wake(p); Thread.sleep(PAUSE); up = runCatching { Dial.to(me, p).info() }.isSuccess; if (up) break }
-            Hub.main.post { if (up) awake = true; publish(); done(up); if (up) refresh(now = true) }
+            val up = runCatching { val me = den.passport(); (1..WAKES).any { Dial.wake(p); Thread.sleep(PAUSE); runCatching { Dial.to(me, p).info() }.isSuccess } }.getOrDefault(false)
+            Hub.main.post { waking = false; if (up) awake = true; publish(); done(up); if (up) refresh(now = true) }
         }
     }
 

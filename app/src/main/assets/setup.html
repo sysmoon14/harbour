@@ -87,6 +87,7 @@
 
 <details id="d-notes"><summary><h2>Notifications</h2><span class="tag" id="t-notes"></span></summary><div><p>Messages from your Home Assistant automations, at the top of this TV.</p>
 <label class="pick first"><input type="checkbox" id="told"><span>Show notifications on this TV</span></label><p class="err" id="told-x" role="alert"></p>
+<p class="err" id="deaf" hidden>Home Assistant isn't ready to send them yet. This TV asks again every 30 seconds.</p>
 <div id="told-on" hidden><p>Use this action in an automation, with "Continue on error" on for when the TV is off.</p><pre id="action"></pre><button id="try" class="plain" type="button">Show one now</button></div></div></details>
 
 <h2 class="group">How it looks</h2>
@@ -101,6 +102,7 @@
 
 <details id="d-immich"><summary><h2>Immich photos</h2><span class="tag" id="t-immich"></span></summary><div>
 <form id="immich"><label>Address<input id="im-url" placeholder="http://192.168.1.10:2283" autocapitalize="none" autocomplete="off" required></label><label>API key<input id="im-key" type="password" autocomplete="off"></label><p>Make one in Immich under Account settings, API keys, with asset.read, asset.view, album.read, person.read and memory.read.</p><button>Connect</button><p class="err" role="alert"></p></form>
+<p id="im-wait" hidden>Asking Immich what there is</p>
 <form id="photos" hidden><p class="err" id="missing"></p><div id="picks"></div><p id="picked"></p><button>Save photos</button><p class="err" role="alert"></p></form>
 <p id="im"></p><button id="forget" class="plain" type="button" hidden>Remove Immich from this TV</button>
 <form id="matcher"><h3>Who's in the scene</h3><label>Face matcher address<input id="mt-url" placeholder="192.168.1.10:3003" autocapitalize="none" autocomplete="off"></label><p>When you pause, whoever is in the scene comes first under Cast. Immich's machine learning works it out, on port 3003. Small pictures of what's on go there and nowhere else. Leave this empty to turn it off.</p><button>Save</button><p class="err" role="alert"></p></form></div></details>
@@ -131,20 +133,20 @@ function show(s) {
   $('keep').checked = s.kept;
   $('keep-note').textContent = s.kept ? 'Anyone who has scanned the code can change settings. Turn this off when you\u2019ve finished.' : 'It closes when the TV leaves its set-up screen.';
   const h = s.house, on = h.callers.filter(c => c.on).length;
-  tag('t-house', h.token, 'Connected', 'Not connected');
+  tag('t-house', h.token && !h.trouble, 'Connected', h.trouble || 'Not connected');
   tag('t-room', h.chips.length > 0, h.room + ', ' + many(h.chips.length, 'control'), 'None yet');
   tag('t-cams', h.cameras.length > 0, many(h.cameras.length, 'camera'), 'None yet');
   tag('t-callers', on > 0, many(on, 'alert') + ' on', 'Off');
-  tag('t-notes', h.told, 'On', 'Off'); tag('t-silo', s.silo.ready, 'Connected', 'Not connected'); tag('t-live', s.live.stage === 'READY', many(s.live.channels, 'favourite'), {EMPTY: 'Not set up', STARTING: 'Starting', LOADING: 'Downloading'}[s.live.stage]); tag('t-home', s.home, 'On', 'Off');
+  tag('t-notes', h.told && !h.deaf, 'On', h.told ? 'Not yet' : 'Off'); tag('t-silo', s.silo.ready, 'Connected', 'Not connected'); tag('t-live', s.live.stage === 'READY', many(s.live.channels, 'favourite'), {EMPTY: 'Not set up', STARTING: 'Starting', LOADING: 'Downloading'}[s.live.stage]); tag('t-home', s.home, 'On', 'Off');
   const c = s.cards, anyone = s.silo.profiles.filter(p => !p.pin);
   tag('t-cards', c.on, c.all.length ? many(c.all.length, 'card') : 'On', 'Off');
   $('cards-on').hidden = !c.on; $('play-cards').checked = c.on; $('play-cards').disabled = !h.token;
   options($('cards-who'), anyone.map(p => [p.id, p.name]), c.who); if (!busy($('unless'))) $('unless').value = c.unless; options($('cards-wait'), listed(c.waits), c.wait);
-  $('deck').replaceChildren(...[...c.all].sort((a, b) => a.title.localeCompare(b.title)).map(k => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Remove'}); b.dataset.card = k.id; b.setAttribute('aria-label', 'Remove ' + k.title); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: k.title}), k.how ? el('small', {textContent: k.how}) : null), b) }));
+  fill('deck', c.all, () => [...c.all].sort((a, b) => a.title.localeCompare(b.title)).map(k => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Remove'}); b.dataset.card = k.id; b.setAttribute('aria-label', 'Remove ' + k.title); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: k.title}), k.how ? el('small', {textContent: k.how}) : null), b) }));
   $('callers-home').hidden = s.home || !h.token;
   if (!$('ha-url').value) $('ha-url').value = h.url;
   $('ha-token').placeholder = h.token ? 'Saved. Leave empty to keep it.' : '';
-  $('told').checked = h.told; $('told').disabled = !h.token; $('told-on').hidden = !h.told;
+  $('told').checked = h.told; $('told').disabled = !h.token; $('told-on').hidden = !h.told; $('deaf').hidden = !h.deaf;
   $('action').textContent = 'action: ' + h.action + '\ndata:\n  title: Washing machine\n  message: Finished';
 
   if (!$('silo-url').value) $('silo-url').value = s.silo.url;
@@ -182,7 +184,7 @@ function show(s) {
   $('g-pin').hidden = !g.pin; $('g-found').hidden = $('g-find').hidden = $('games').hidden = !!g.pin;
   if (g.pin) { $('g-code').textContent = g.pin; $('g-ask').textContent = 'Type this PIN in on ' + g.to + ':'; $('g-link').href = g.page }
   $('g-x').textContent = g.trouble || none;
-  $('g-found').replaceChildren(...g.found.map(p => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Pair'}); b.dataset.pc = p.id; b.setAttribute('aria-label', 'Pair with ' + p.name); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: p.name}), el('small', {textContent: p.address})), b) }));
+  fill('g-found', g.found, () => g.found.map(p => { const b = el('button', {type: 'button', className: 'plain dim', textContent: 'Pair'}); b.dataset.pc = p.id; b.setAttribute('aria-label', 'Pair with ' + p.name); return el('div', {className: 'row'}, el('p', {className: 'pick'}, el('span', {textContent: p.name}), el('small', {textContent: p.address})), b) }));
 
   const packs = s.icons.packs, pack = packs.find(p => p.id === s.icons.pack);
   options($('pack'), [['', 'None: each app\u2019s own picture'], ...listed(packs)], s.icons.pack); $('pack').disabled = !packs.length;
@@ -350,7 +352,7 @@ on('mu-have', 'click', e => { const who = e.target.dataset.leave; if (who != nul
 form('immich', async () => { const f = await call('/api/immich', {url: $('im-url').value, key: $('im-key').value}); $('im-key').value = ''; show(await call('/api/state')); picks(f) });
 form('tmdb', async () => { const k = $('tm-key').value.trim(); if (!k) return; const s = await call('/api/tmdb', {key: k}); $('tm-key').value = ''; show(s) });
 form('scryer', async () => { const s = await call('/api/scryer', {url: $('sc-url').value, key: $('sc-key').value}); $('sc-key').value = ''; $('sc-url').value = s.scryer.url; show(s) });
-on('sc-none', 'click', async () => { $('sc-url').value = ''; await set('/api/scryer/forget', {}) });
+on('sc-none', 'click', async () => { if (await set('/api/scryer/forget', {})) $('sc-url').value = '' });
 on('tm-none', 'click', () => set('/api/tmdb', {key: ''}));
 form('matcher', async () => { const s = await call('/api/faces', {url: $('mt-url').value}); $('mt-url').value = s.immich.faces; show(s) });
 form('photos', async () => show(await call('/api/photos', {picks: [...$('picks').querySelectorAll(':checked')].map(i => i.value)})));
@@ -400,7 +402,14 @@ on('told', 'change', async e => { const b = e.target, x = $('told-x'); x.textCon
 on('try', 'click', () => call('/api/notices/test', {}).then(() => toast('Look at the TV'), f => toast(why(f), true)));
 on('rest', 'click', async () => { $('rest-x').textContent = ''; try { await call('/api/rest', {}); toast('Look at the TV') } catch (f) { $('rest-x').textContent = why(f) } });
 on('picks', 'change', picked);
-on('forget', 'click', async () => { if (!confirm('Remove the photos and the key from this TV? Nothing changes in Immich.')) return; $('photos').hidden = true; $('im-url').value = ''; show(await call('/api/immich/forget', {})) });
+// With the key the TV already has. It takes a few questions, so not until somebody looks.
+on('d-immich', 'toggle', async e => {
+  if (!e.target.open || !state.immich.key || !$('photos').hidden || !$('im-wait').hidden) return;
+  const x = $('immich').querySelector('.err'); x.textContent = ''; $('im-wait').hidden = false;
+  try { const f = await call('/api/immich/look', {}); if (state.immich.key) picks(f) } catch (f) { x.textContent = why(f) }
+  $('im-wait').hidden = true;
+});
+on('forget', 'click', async () => { if (confirm('Remove the photos and the key from this TV? Nothing changes in Immich.') && await set('/api/immich/forget', {})) { $('photos').hidden = true; $('im-url').value = '' } });
 on('pack', 'change', async e => { const id = e.target.value; e.target.blur(); if (await set('/api/apps/pack', {id})) faces() });
 on('app', 'change', e => { e.target.blur(); $('face-find').value = ''; faces() });
 let typing;

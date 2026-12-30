@@ -50,6 +50,9 @@ class XtreamClient(private val http: OkHttpClient) {
             return runCatching { Account(base, plain(user), plain(pass)) }.getOrNull()
         }
 
+        /** What was on there can be asked for again. */
+        fun replays(liveUrl: String) = LIVE_URL.matches(liveUrl)
+
         /**
          * Xtream catch-up ("timeshift") URL for a live stream URL, or null if it isn't an Xtream
          * live URL. [start] is given in the server's time zone, [minutes] is the programme length.

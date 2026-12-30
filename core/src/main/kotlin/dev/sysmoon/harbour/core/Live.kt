@@ -40,6 +40,8 @@ enum class Snag(val said: String) {
     REFUSED("the provider turned it down"),
     GONE("the provider hasn't got it"),
     LATE("no picture came"),
+    /** Nothing answered at all, which says as much about the TV's own connection as about whatever was asked for. */
+    UNREACHED("it couldn't be reached"),
     HDR("it would have switched the TV to HDR"),
     BROKEN("this TV couldn't play it"),
     DROPPED("it stopped part way"),
@@ -66,6 +68,8 @@ class LiveRules(private val clock: () -> Long) {
             Snag.FULL -> if (times < 1) return Again(2_500, other = false) else rest(60_000)
             in STREAMS -> if (before.none { it in STREAMS }) return Again(0, other = true) else rest(2 * 60_000, channel)
             Snag.DROPPED -> if (times < 2) return Again(1_000, other = false) else rest(2 * 60_000, channel)
+            // Once is that stream's. Twice is the connection, and then no other channel would do any better.
+            Snag.UNREACHED -> if (before.none { it == snag || it in STREAMS }) return Again(0, other = true) else rest(15_000)
             Snag.NONE -> rest(10 * 60_000, channel)
             else -> rest(15_000)
         }
@@ -84,44 +88,83 @@ class LiveRules(private val clock: () -> Long) {
 /**
  * What to do when a channel somebody chose stops, or won't start. It was asked for, so unlike a picture behind the menus it is worth
  * as many goes as it has streams, and a word about what is happening.
+ *
+ * One that was on and has stopped is worth waiting for: most often it's the connection that has gone, and that comes back. So for about
+ * a minute it isn't given up on, whatever goes wrong meanwhile. [clock] is in milliseconds.
  */
-class Keeping {
+class Keeping(private val clock: () -> Long) {
     private var full = 0
     private var dropped = 0
     private var rounds = 0
     private var refused = 0
+    private var unreached = 0
+    private var silent = 0
+    /** How often it has stopped, and when it last did, or nothing was first to be reached. */
+    private var stops = 0
+    private var stopped: Long? = null
+    private var alone: Long? = null
+    /** Nothing answered, the last time it was asked for. */
+    private var cut = false
 
     /** Have another go in [ms]: without the stream that was tried if [other], or from the best one again if [afresh]. */
     data class Next(val ms: Long, val say: String, val other: Boolean = false, val afresh: Boolean = false)
 
+    /** It was on until a moment ago, so what goes wrong now is more likely the connection than the fault of any one stream. */
+    val lately get() = stopped?.let { clock() - it < WORTH_MS } == true
+    private val worthwhile get() = lately || alone?.let { clock() - it < WAKING_MS } == true
+    /** It has been round every stream there is a few times, so there's nothing new in what goes wrong. */
+    val weary get() = rounds > 2
+
     /** It has played for long enough that whatever goes wrong next is something new. */
-    fun steady() { full = 0; dropped = 0; rounds = 0; refused = 0 }
+    fun steady() { full = 0; dropped = 0; rounds = 0; refused = 0; unreached = 0; silent = 0; stops = 0; stopped = null; alone = null; cut = false }
 
     /** Null when there's nothing left to try. [often] is that it keeps happening, even if it has been steady in between. */
-    fun after(snag: Snag, often: Boolean = false): Next? = when (snag) {
-        // The provider takes a few seconds to notice that the last channel has been let go.
-        Snag.FULL -> if (full++ < 4) Next(2_500, "Your TV account is in use. Trying again\u2026") else null
-        Snag.DROPPED -> if (dropped++ < 1 && !often) Next(300, "It stopped. Starting it again\u2026") else Next(0, "It stopped. Trying another stream\u2026", other = true)
-        // Some turn a stream down for a moment when the last one has only just been let go, and then allow it. One that's really refused is again.
-        Snag.REFUSED -> if (refused < PAUSES.size) Next(PAUSES[refused++], "Trying again\u2026") else Next(0, "Trying another stream\u2026", other = true)
-        Snag.NONE -> if (rounds++ < 2) Next(1_500, "Trying again\u2026", afresh = true) else null
-        else -> Next(0, "Trying another stream\u2026", other = true)
+    fun after(snag: Snag, often: Boolean = false): Next? {
+        if (snag == Snag.UNREACHED) { cut = true; if (alone == null) alone = clock() } else if (snag != Snag.NONE) cut = false
+        return when (snag) {
+            // The provider takes a few seconds to notice that the last channel has been let go.
+            Snag.FULL -> if (full++ < 4 || lately) Next(2_500, "Your TV account is in use. Trying again\u2026") else null
+            Snag.DROPPED -> {
+                // Each time it comes back it's worth waiting for again. One that only ever comes for a moment isn't, for ever.
+                if (stops++ < 4) stopped = clock()
+                if (dropped++ < 1 && !often) Next(300, "It stopped. Starting it again\u2026") else Next(0, "It stopped. Trying another stream\u2026", other = true)
+            }
+            // Some turn a stream down for a moment when the last one has only just been let go, and then allow it. One that's really refused is again.
+            Snag.REFUSED -> if (refused < PAUSES.size) Next(PAUSES[refused++], "Trying again\u2026") else Next(0, "Trying another stream\u2026", other = true)
+            // The one they were watching is the one to go back to, so the others have to wait a moment for their turn.
+            Snag.UNREACHED -> if (lately && unreached++ < 2) Next(1_500, LOST) else Next(0, if (stopped != null) LOST else "Trying another stream\u2026", other = true)
+            Snag.NONE -> { val next = Next(pause(), if (cut && stopped != null) LOST else if (cut) "No answer. Trying again\u2026" else "Trying again\u2026", afresh = true); if (rounds++ < 2 || worthwhile) next else null }
+            // It's still starting, and has no stream to give anybody yet.
+            Snag.SILENT -> if (silent++ < 60) Next(1_000, "One moment\u2026") else null
+            else -> Next(0, "Trying another stream\u2026", other = true)
+        }
     }
+
+    /** Between going round them all. Whoever is at the other end may be just as busy getting going again, so it asks less and less often. */
+    private fun pause() = minOf(1_500L + 500L * maxOf(0, rounds - 1), 5_000L)
 
     /** What to say once another stream is on instead of the one that had that [snag]. */
     fun switched(snag: Snag): String = when (snag) {
         Snag.REFUSED -> "the provider refused that one"
         Snag.GONE -> "that one isn\u2019t available"
         Snag.LATE -> "that one had no picture"
+        Snag.UNREACHED -> "that one didn\u2019t answer"
         Snag.BROKEN -> "this TV can\u2019t play that one"
         Snag.DROPPED -> "that one kept stopping"
         else -> ""
     }.let { if (it.isEmpty()) "" else "Switched to a backup stream because $it" }
 
     /** What to say when it's given up on. */
-    fun sorry(channel: String, snag: Snag): String = if (snag == Snag.FULL) "Your TV account is in use elsewhere" else "$channel isn't playing just now"
+    fun sorry(channel: String, snag: Snag): String = if (snag == Snag.FULL) "Your TV account is in use elsewhere" else if (cut) "Can\u2019t reach your TV provider just now" else "$channel isn't playing just now"
 
-    private companion object { val PAUSES = longArrayOf(400, 1_200) }
+    companion object {
+        private val PAUSES = longArrayOf(400, 1_200)
+        const val LOST = "Lost the connection. Trying again\u2026"
+        /** How long one that has stopped is worth waiting for. */
+        const val WORTH_MS = 60_000L
+        /** A TV that has just been woken can take this long to find its network. */
+        private const val WAKING_MS = 15_000L
+    }
 }
 
 /**

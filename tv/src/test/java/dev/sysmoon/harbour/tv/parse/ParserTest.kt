@@ -45,6 +45,18 @@ class ParserTest {
         assertEquals("Fallback Name", entries[3].name)
     }
 
+    @Test fun aPlaylistSaysWhereItsGuideIs() {
+        val said = mutableListOf<List<String>>()
+        assertEquals("the channels come as they did", 4, M3uParser.parse(BufferedReader(StringReader(playlist)), said::add).count())
+        assertEquals(listOf(listOf("http://epg.example/guide.xml.gz")), said)
+        fun guides(rest: String) = M3uParser.guides("#EXTM3U $rest")
+        assertEquals(listOf("http://a.example/1.xml", "https://b.example/2.xml?in=uk,ie"), guides("""m3u-autoload=1 X-TVG-URL="http://a.example/1.xml, https://b.example/2.xml?in=uk,ie" refresh="3600""""))
+        assertEquals("without its quotes", listOf("http://a.example/xmltv.php?username=me&password=x"), guides("x-tvg-url=http://a.example/xmltv.php?username=me&password=x cache=500"))
+        assertEquals("the same one twice", listOf("http://a.example/1.xml"), guides("""url-tvg="http://a.example/1.xml" x-tvg-url="http://a.example/1.xml""""))
+        assertEquals(emptyList<String>(), guides("""url-tvg="" x-tvg-url="guide.xml""""))
+        assertEquals(emptyList<String>(), guides(""))
+    }
+
     @Test fun aChannelWithoutANameIsNotCalledByItsAddress() {
         fun name(url: String) = M3uParser.entry("#EXTINF:-1,", url, null).name
         assertEquals("Channel 12", name("http://tv.example/me/secret/12"))

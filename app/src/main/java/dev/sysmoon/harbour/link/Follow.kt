@@ -84,7 +84,12 @@ object Follow {
         val mine = runCatching { SetupPage.address() }.getOrNull()
         require(base != mine && !base.contains("127.0.0.1") && !base.contains("localhost")) { "That\u2019s this TV. Enter the address that\u2019s on the other one." }
         val key = try { Net.json("$base/api/unlock", body = JSONObject().put("pin", pin.trim())).getString("key") } catch (e: Exception) {
-            throw IllegalArgumentException(if ((e as? HttpFailure)?.code == 401) "That isn\u2019t the PIN on the other TV" else "Nothing answered there. Leave the other TV on Set up from your phone.")
+            throw IllegalArgumentException(when ((e as? HttpFailure)?.code) {
+                401 -> "That isn\u2019t the PIN on the other TV"
+                403 -> "The PIN only works while it\u2019s on the other TV. Open Set up from your phone there, in Settings."
+                429 -> "The other TV has had too many wrong PINs. Wait a few minutes, then try again."
+                else -> "Nothing answered there. Leave the other TV on Set up from your phone."
+            })
         }
         val met = try { Net.json("$base/api/tv/meet", mapOf("X-Key" to key), JSONObject().put("name", name)) } catch (e: HttpFailure) { throw IllegalArgumentException("The other TV needs this version of Harbour first") }
         val here = t.playlists().size

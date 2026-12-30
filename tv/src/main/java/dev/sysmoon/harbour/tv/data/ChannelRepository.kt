@@ -2,7 +2,6 @@ package dev.sysmoon.harbour.tv.data
 
 import dev.sysmoon.harbour.tv.Logs
 import dev.sysmoon.harbour.tv.Patient
-import android.util.Xml
 import androidx.room.withTransaction
 import dev.sysmoon.harbour.tv.parse.M3uEntry
 import dev.sysmoon.harbour.tv.parse.M3uParser
@@ -149,6 +148,7 @@ class ChannelRepository(
     }
 
     data class GapReport(
+        /** Channels that still have nothing. */
         val missing: Int,
         val fromSky: Int,
         val fromBackup: Int,
@@ -210,7 +210,8 @@ class ChannelRepository(
         dropGaps(BACKUP_GUIDE_SOURCE, if (backups.isNotEmpty()) missing.map { it.epgKey } else emptyList(), filled)
         dropGaps(SPORTS_GUIDE_SOURCE, sports, filled)
         dropOldFeeds(now)
-        gapReport = GapReport(missing.size, fromSky, fromBackup, errors, fromSportsGuides = fromSports)
+        gapReport = GapReport(missing.count { it.epgKey !in filled }, fromSky, fromBackup, errors, fromSportsGuides = fromSports)
+        settings.setGapsFilled(now)
         Logs.i(TAG, "Guide gaps: ${missing.size} empty, Sky filled $fromSky, backup feeds $fromBackup, sports guides $fromSports")
     }
 
@@ -226,7 +227,8 @@ class ChannelRepository(
         val wanted = missing.mapNotNull { r -> r.skyNumber?.let { sidByNumber[it] }?.takeIf { it.isNotBlank() }?.let { it to r.epgKey } }
         if (wanted.isEmpty()) return emptySet()
         val today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/London"))
-        val days = listOf(today, today.plusDays(1)).map { day -> sky.schedules(wanted.map { it.first }, day) }
+        // There's a day at the most until it's next asked for, and this evening's guide should have tomorrow's in it.
+        val days = (0L..2L).map { sky.schedules(wanted.map { (sid, _) -> sid }, today.plusDays(it)) }
         val writer = ListingWriter(db.programmes(), SKY_GUIDE_SOURCE)
         for ((sid, key) in wanted) {
             val list = days.flatMap { it[sid].orEmpty() }.sortedBy { it.start }.distinctBy { it.start }
@@ -251,7 +253,7 @@ class ChannelRepository(
         val idMap = HashMap<String, List<String>>()
         val writer = ListingWriter(db.programmes(), source)
         feed.use { input ->
-            XmltvParser.parse(input, Xml.newPullParser(), accept = { it in idMap },
+            XmltvParser.parse(input, accept = { it in idMap },
                 onChannel = { id, names ->
                     val keys = keysFor(id, names)?.filter { it !in claimed }
                     if (!keys.isNullOrEmpty()) { idMap[id] = keys; claimed += keys }
@@ -400,8 +402,11 @@ class ChannelRepository(
 
     suspend fun deleteSource(id: Long) {
         db.withTransaction {
-            // Another playlist with the same guide may have left some of its listings to this one.
-            if (db.channels().sharesGuide(id)) db.sources().guidesWanted()
+            // Another playlist with the same guide may have left some of its listings to this one: they're its own from now on.
+            if (db.channels().sharesGuide(id)) {
+                db.sources().all().forEach { if (it.id != id) db.programmes().handOver(id, it.id) }
+                db.sources().guidesWanted()
+            }
             db.channels().deleteForSource(id)
             db.channels().deleteChoices(id)
             db.programmes().deleteForSource(id)
@@ -453,8 +458,10 @@ class ChannelRepository(
                     storeChannels(src, live.entries.asSequence())
                 }
                 SourceType.M3U -> open(resolveUrls(src).first).bufferedReader().use { reader ->
+                    var guides = emptyList<String>()
                     // Xtream-style M3Us also list films and series; this is live TV only.
-                    storeChannels(src, M3uParser.parse(reader).filterNot { it.isVod() })
+                    storeChannels(src, M3uParser.parse(reader) { guides = guides + it }.filterNot { it.isVod() })
+                        .also { settings.learn(src.id) { it.copy(guides = guides.distinct()) } }
                 }
                 SourceType.BBC -> storeChannels(src, bbc.entries(bbcRegion(src)).asSequence())
             }
@@ -480,7 +487,7 @@ class ChannelRepository(
         val changed = try {
             val writer = when (src.type) {
                 SourceType.BBC -> refreshBbcSchedules(src)
-                else -> resolveUrls(src).second?.let { refreshEpg(src, it) }
+                else -> guides(src).takeIf { it.isNotEmpty() }?.let { refreshEpg(src, it) }
             }
             writer?.let { Logs.i(TAG, "${src.name}: guide for ${it.listed.size} channels, ${it.changes} changes") }
             db.sources().guideDone(src.id)
@@ -497,10 +504,14 @@ class ChannelRepository(
         return changed
     }
 
+    /** The guide it was given an address for, else the provider's own, else any that the playlist itself names. */
+    private suspend fun guides(src: SourceEntity): List<String> =
+        resolveUrls(src).second?.let(::listOf) ?: if (src.type == SourceType.M3U) settings.learnt(src.id).guides.take(MAX_GUIDES) else emptyList()
+
     /** A playlist much shorter than last time: more likely a provider's bad day than its new line-up. */
     private class ShortPlaylist(val count: Int, previous: Int) : Exception() {
         override val message = "The playlist came back with only $count channels instead of $previous, so Harbour kept the old list. " +
-            "If the next refresh finds the same, Harbour will use it."
+            "If it's still like that tomorrow, Harbour will use it."
     }
 
     private class Stored(val count: Int, val changed: Boolean)
@@ -518,7 +529,13 @@ class ChannelRepository(
             .toList()
         require(parsed.isNotEmpty()) { "No live channels found" }
         val previous = db.channels().countForSource(src.id)
-        if (tooShort(parsed.size, previous, db.sources().get(src.id)?.refusedCount ?: 0)) throw ShortPlaylist(parsed.size, previous)
+        val refused = db.sources().get(src.id)?.refusedCount ?: 0
+        val now = System.currentTimeMillis()
+        val since = settings.learnt(src.id).shortSince.takeIf { it in 1..now && alike(parsed.size, refused) } ?: now
+        if (tooShort(parsed.size, previous, refused, now - since)) {
+            settings.learn(src.id) { it.copy(shortSince = since) }
+            throw ShortPlaylist(parsed.size, previous)
+        }
         val stored = writeRows(src.id) { parsed }
         // Before merging, rows still have the playlist's own categories and order.
         runCatching { providerList.save(src.id, parsed.map { ProviderList.Entry(it.groupTitle?.takeIf(String::isNotBlank), it.id) }) }
@@ -583,7 +600,7 @@ class ChannelRepository(
     private fun bbcRegion(src: SourceEntity) =
         src.url.takeIf { it in BbcIplayer.REGIONS } ?: BbcIplayer.DEFAULT_REGION
 
-    private suspend fun refreshEpg(src: SourceEntity, url: String): ListingWriter {
+    private suspend fun refreshEpg(src: SourceEntity, urls: List<String>): ListingWriter {
         val keys = db.channels().epgKeys(src.id).toHashSet()
         val now = System.currentTimeMillis()
         // Channels with catch-up keep their past programmes for the archive window (max 7 days).
@@ -593,14 +610,30 @@ class ChannelRepository(
         val hidden = db.channels().hiddenKeys(src.id).groupBy { it.epgKey }
         val brief = HashMap<String, Boolean>()
         val writer = ListingWriter(db.programmes(), src.id)
-        open(url).use { input ->
-            XmltvParser.parse(input, Xml.newPullParser(), accept = { it in keys }) { p ->
-                if (p.stop < (archive[p.channel] ?: (now - HOUR))) return@parse
-                if (p.start > now + 2 * DAY && brief.getOrPut(p.channel) { hidden[p.channel]?.none(::isSports) ?: false }) return@parse
-                writer.add(ProgrammeEntity(p.channel, p.start, p.stop, p.title, p.description, src.id))
+        var failed: Exception? = null
+        /** Channels that only part of their listings came for. */
+        val part = HashSet<String>()
+        for (url in urls) {
+            val here = HashSet<String>()
+            try {
+                open(url).use { input ->
+                    // One guide of several may have none of these channels in it, and be big.
+                    XmltvParser.parse(input, accept = { it in keys }, onChannel = if (urls.size > 1) { _, _ -> } else null) { p ->
+                        if (p.stop < (archive[p.channel] ?: (now - HOUR))) return@parse
+                        if (p.start > now + 2 * DAY && brief.getOrPut(p.channel) { hidden[p.channel]?.none(::isSports) ?: false }) return@parse
+                        here += p.channel
+                        writer.add(ProgrammeEntity(p.channel, p.start, p.stop, p.title, p.description, src.id))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed = e
+                part += here
             }
         }
-        db.withTransaction { writer.finish(); writer.dropUnlisted(keys, now) }
+        db.withTransaction { writer.finish(part); if (failed == null) writer.dropUnlisted(keys, now) }
+        failed?.let { throw it }
         if (writer.listed.isEmpty() && db.programmes().hasUpcoming(src.id, now)) error("the provider sent an empty guide, so Harbour kept the old one")
         return writer
     }
@@ -645,6 +678,8 @@ class ChannelRepository(
         /** Other countries' sports guides (epgshare01). */
         const val SPORTS_GUIDE_SOURCE = -3L
         private const val MAX_COUNTRY_FEEDS = 14
+        /** Of the guides a playlist names. Some name one for every country there is. */
+        private const val MAX_GUIDES = 8
         const val USER_AGENT = "Harbour/0.1 (Android TV)"
 
         fun resolveUrls(src: SourceEntity): Pair<String, String?> = when (src.type) {
@@ -670,13 +705,16 @@ class ChannelRepository(
 
         /**
          * Whether to turn down a playlist of [count] channels when the source had [previous]:
-         * under half of a big list, unless the last refresh ([refused]) came back about as short
-         * or the source's address has changed since.
+         * under half of a big list, unless it has come back about as short ([refused]) for a day,
+         * or the source's address has changed since. [waited] is how long it has been.
          */
-        fun tooShort(count: Int, previous: Int, refused: Int): Boolean = when {
+        fun tooShort(count: Int, previous: Int, refused: Int, waited: Long): Boolean = when {
             previous < 200 || count * 2 >= previous || refused == SourceEntity.ANY_SIZE -> false
-            else -> refused == 0 || kotlin.math.abs(count - refused) > maxOf(10, refused / 10)
+            else -> !alike(count, refused) || waited < DAY
         }
+
+        /** Give or take a few channels: a line-up is never quite the same two days running. */
+        private fun alike(count: Int, refused: Int) = refused > 0 && kotlin.math.abs(count - refused) <= maxOf(10, refused / 10)
 
         /** How long to wait after a guide has failed [failures] times before: half an hour, doubling to 8 hours. */
         fun guideRetryDelay(failures: Int): Long = (HOUR / 2) shl failures.coerceIn(0, 4)
@@ -710,7 +748,8 @@ class ChannelRepository(
             streamUrl = url,
             position = index,
             number = number,
-            catchupDays = catchupDays ?: 0,
+            // Some playlists have a way of their own of asking for what was on, and it isn't one that Harbour knows.
+            catchupDays = catchupDays?.takeIf { it > 0 && XtreamClient.replays(url) } ?: 0,
         )
     }
 }

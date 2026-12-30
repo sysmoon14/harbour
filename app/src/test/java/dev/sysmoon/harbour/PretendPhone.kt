@@ -40,6 +40,8 @@ class PretendPhone(port: Int, private val older: Boolean = false, private val an
     }
 
     @Synchronized fun say(kind: String, what: JSONObject? = null) { line.outputStream.write(Nearby.pack(Nearby.say(kind, what))); line.outputStream.flush() }
+    /** What Silo's app would never say. */
+    @Synchronized fun nonsense(text: String) { val b = text.toByteArray(); line.outputStream.write(byteArrayOf((b.size ushr 24).toByte(), (b.size ushr 16).toByte(), (b.size ushr 8).toByte(), b.size.toByte()) + b); line.outputStream.flush() }
     fun hello(server: String, device: String = "phone-1", identity: String = "", can: List<String> = listOf("close_reason", "replace_confirmation", "handoff_approved", "context_actions_v1", "command_receipt_v1")) = say("hello",
         JSONObject().put("role", "phone").put("deviceName", "Nell's phone").put("deviceId", device).put("serverId", Nearby.id(server)).put("serverIdentity", identity).put("supportedVersions", JSONArray(listOf(2))).put("features", JSONArray(can)))
     fun offer(server: String, profile: String, id: String = "r1", more: Map<String, Any> = emptyMap()) = say("handoff_offer",

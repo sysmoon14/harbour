@@ -10,6 +10,7 @@ import dev.sysmoon.harbour.core.GameLook
 import dev.sysmoon.harbour.core.GamingPc
 import dev.sysmoon.harbour.core.Passport
 import dev.sysmoon.harbour.core.PcGame
+import dev.sysmoon.harbour.core.PcInfo
 import dev.sysmoon.harbour.core.Philips
 import dev.sysmoon.harbour.core.Steam
 import dev.sysmoon.harbour.core.SteamHost
@@ -35,6 +36,14 @@ class Den(context: Context) {
     var pc: GamingPc?
         get() = read("pc.json")?.let(GamingPc::load)?.takeIf { it.paired }
         set(v) { if (v == null) File(dir, "pc.json").delete() else write("pc.json", v.save()) }
+
+    /** [from] has said what it is. What wakes it is the network card it answers on, and that's another one once it has been moved to a cable. */
+    fun heard(from: GamingPc, said: PcInfo): GamingPc {
+        if (!said.paired || said.mac.isEmpty() || said.mac == from.mac) return from
+        // Only that: where it is could have been found out by the other half meanwhile.
+        pc?.takeIf { it.id == from.id && it.mac != said.mac }?.let { pc = it.copy(mac = said.mac) }
+        return from.copy(mac = said.mac)
+    }
 
     var look: GameLook
         get() = GameLook.load(read("look.json").orEmpty())

@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import kotlinx.serialization.builtins.serializer
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -51,6 +52,15 @@ data class Child(
     val limited get() = lists != null || no.isNotEmpty()
 }
 
+/** What downloading a playlist has shown about it. */
+@kotlinx.serialization.Serializable
+data class Learnt(
+    /** Where the playlist itself says its guide is. */
+    val guides: List<String> = emptyList(),
+    /** Since when it has come back about as short as it did last time, which was too short to believe. */
+    val shortSince: Long = 0,
+)
+
 class Settings(private val context: Context) {
     private val store get() = context.dataStore
 
@@ -83,7 +93,18 @@ class Settings(private val context: Context) {
         val lastSection = stringPreferencesKey("last_section")
         val lastGroup = stringPreferencesKey("last_group")
         val children = stringPreferencesKey("children")
+        val learnt = stringPreferencesKey("learnt")
+        val gapsFilled = longPreferencesKey("gaps_filled")
     }
+
+    /** By the playlist's id. All of it can be learnt again, so it's in no backup. */
+    suspend fun learnt(source: Long): Learnt = learnt(store.data.first())[source] ?: Learnt()
+    suspend fun learn(source: Long, what: (Learnt) -> Learnt) = store.edit { p -> learnt(p).let { p[Keys.learnt] = json.encodeToString(learntMap, it + (source to what(it[source] ?: Learnt()))) } }
+    private fun learnt(p: Preferences): Map<Long, Learnt> = p[Keys.learnt]?.let { runCatching { json.decodeFromString(learntMap, it) }.getOrNull() } ?: emptyMap()
+
+    /** When the channels the providers have no listings for were last given some from elsewhere. */
+    suspend fun gapsFilled(): Long = store.data.first()[Keys.gapsFilled] ?: 0
+    suspend fun setGapsFilled(at: Long) = store.edit { it[Keys.gapsFilled] = at }
 
     /** Fill foreign sports channels' listings from other countries' guides (on by default). */
     suspend fun sportsGuides(): Boolean = store.data.first()[Keys.sportsGuides] ?: true
@@ -265,6 +286,7 @@ class Settings(private val context: Context) {
         private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         private val reminderList = kotlinx.serialization.builtins.ListSerializer(Reminder.serializer())
         private val childMap = kotlinx.serialization.builtins.MapSerializer(String.serializer(), Child.serializer())
+        private val learntMap = kotlinx.serialization.builtins.MapSerializer(Long.serializer(), Learnt.serializer())
         private val picksSerializer = kotlinx.serialization.builtins.MapSerializer(
             String.serializer(),
             kotlinx.serialization.builtins.ListSerializer(String.serializer()),

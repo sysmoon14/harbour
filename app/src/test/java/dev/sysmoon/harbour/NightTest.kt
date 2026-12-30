@@ -31,6 +31,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -571,6 +572,22 @@ class NightTest {
         a.key(KeyEvent.KEYCODE_MENU); assertEquals("pin", chooser(a).kind)
         a.key(KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_8); until("nobody is kept out") { chooser(a).open && chooser(a).kind == "settings" }
         assertTrue("but nobody is let in as her", Hub.silo.locked)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun `the Guide button doesn't get past a PIN, and says what it's waiting for`() {
+        child(); letMumIn()
+        val c = home(); val a = c.get(); val guide = KeyEvent.KEYCODE_GUIDE
+        fun said() = its<Any>(a, "toast").let { t -> t.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(t) as String }
+        c.pause().stop(); c.restart().start().resume(); looper.idle()
+        assertTrue(Hub.silo.locked); assertEquals("who", chooser(a).kind); assertEquals("", said())
+        a.key(guide); assertEquals("Choose who\u2019s watching first", said()); assertEquals("who", chooser(a).kind); shot(a.window.decorView, "n7-guide-who")
+        a.key(ok); assertEquals("pin", chooser(a).kind); a.key(KeyEvent.KEYCODE_2, guide); assertEquals("Enter the PIN first", said()); assertEquals("pin", chooser(a).kind); assertEquals("with what they'd typed", 1, chooser(a).digits)
+        // With nothing being asked, it asks.
+        a.key(back, back); assertFalse(chooser(a).open); assertTrue(Hub.silo.locked)
+        a.key(guide); assertTrue(chooser(a).open); assertEquals("who", chooser(a).kind); assertTrue(Hub.silo.locked)
+        a.key(ok, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_8); until("she's in") { !Hub.silo.locked && !chooser(a).open }
+        looper.idleFor(Duration.ofSeconds(10)); assertEquals("", said()); a.key(guide); assertNotEquals("and now it's only that there's no TV set up", "", said())
         c.pause().stop().destroy()
     }
 
@@ -1217,6 +1234,22 @@ class NightTest {
         shot(root, "n5-notice-picture")
         house.notify("clear_notification", null, """{"tag":"garden"}""")
         until("taken back") { card.notice == null }
+        // It restarts. It takes calls long before it's ready to send anything, or even to know this TV.
+        house.starting = true; val before = house.begged
+        Hub.house.restart()
+        until("it isn't ready") { Hub.house.deaf }
+        fun page() = actions.route("/api/state", JSONObject()).getJSONObject("house")
+        assertTrue("the page can say so", page().getBoolean("deaf")); assertTrue("it's still wanted", page().getBoolean("told"))
+        assertEquals(before + 1, house.begged); assertEquals(0, house.reading())
+        looper.idleFor(Duration.ofSeconds(31)); until("asked again") { house.begged == before + 2 }
+        val known = java.util.HashMap(house.registered); house.registered.clear(); house.starting = false
+        looper.idleFor(Duration.ofSeconds(31)); until("it hasn't got as far as this TV") { house.begged == before + 3 }
+        assertTrue("which isn't being told to go away", Hub.house.told); house.registered += known
+        looper.idleFor(Duration.ofSeconds(31)); until("ready") { house.reading() == 1 && !Hub.house.deaf }
+        assertFalse(page().getBoolean("deaf"))
+        house.notify("Unloaded", "Dishwasher")
+        until("messages again, with nobody having touched anything") { card.notice?.title == "Dishwasher" }
+        looper.idleFor(Duration.ofMinutes(2)); Thread.sleep(200); assertEquals("asked no more than it needs", before + 4, house.begged)
         house.registered.clear()
         Hub.house.restart()
         until("removed in Home Assistant means off here") { !Hub.prefs.getBoolean("ha.told", true) && !Hub.house.told }

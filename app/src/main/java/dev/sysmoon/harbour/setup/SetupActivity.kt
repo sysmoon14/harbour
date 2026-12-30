@@ -45,7 +45,7 @@ class SetupActivity : Activity() {
     /** Looked for until it is there: this may be the first thing anyone does with a new TV. */
     private fun find() {
         if (view.address.isNotEmpty()) return
-        Hub.io.execute { val at = runCatching { where() }.getOrNull(); Hub.main.post { if (at == null) view.lost = true else view.at(at, SetupPage.link(at, intent.getStringExtra(PAGE).orEmpty())) } }
+        Hub.near.execute { val at = runCatching { where() }.getOrNull(); Hub.main.post { if (at == null) view.lost = true else view.at(at, SetupPage.link(at, intent.getStringExtra(PAGE).orEmpty())) } }
     }
 
     override fun onStop() {

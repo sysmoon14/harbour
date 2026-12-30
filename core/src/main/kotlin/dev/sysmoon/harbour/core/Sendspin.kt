@@ -32,7 +32,7 @@ class Sendspin(private val wire: Wire, private val me: Keys, private val name: S
         fun asked(state: State)
     }
 
-    val beat = Beat()
+    val pulse = Pulse()
     @Volatile var state = state
         private set
 
@@ -109,7 +109,7 @@ class Sendspin(private val wire: Wire, private val me: Keys, private val name: S
 
     private fun hear(what: String, p: JSONObject, whole: JSONObject, at: Long) {
         when (what) {
-            "server/time" -> synchronized(clock) { if (p.optLong("client_transmitted") == asked) { answer = Beat.Answer(asked, p.getLong("server_received"), p.getLong("server_transmitted"), at); clock.notifyAll() } }
+            "server/time" -> synchronized(clock) { if (p.optLong("client_transmitted") == asked) { answer = Pulse.Answer(asked, p.getLong("server_received"), p.getLong("server_transmitted"), at); clock.notifyAll() } }
             "server/hello" -> say("client/hello", hello(), always = true)
             "server/activate" -> activate(p)
             "noise/handshake" -> synchronized(pen) {
@@ -149,7 +149,7 @@ class Sendspin(private val wire: Wire, private val me: Keys, private val name: S
         synchronized(pen) { hushed = false }
         if ("pairing" in todo) say("pair/abort", JSONObject().put("reason", "method_not_supported").put("pairing_index", p.optJSONObject("pairing")?.optInt("pairing_index") ?: 0))
         if (told) tell(state)
-        else if (keeper == null) keeper = Thread(::keep, "beat").apply { isDaemon = true; start() }
+        else if (keeper == null) keeper = Thread(::keep, "pulse").apply { isDaemon = true; start() }
     }
 
     /** Says how this TV stands now. Before the clocks agree there is no saying anything, and what's said last is what counts. */
@@ -166,7 +166,7 @@ class Sendspin(private val wire: Wire, private val me: Keys, private val name: S
     // The clock.
     private val clock = Object()
     private var asked = 0L
-    private var answer: Beat.Answer? = null
+    private var answer: Pulse.Answer? = null
     private var keeper: Thread? = null
 
     /** Asks the time eight times over, and believes the quickest answer. Often at first, then every few seconds. */
@@ -174,13 +174,13 @@ class Sendspin(private val wire: Wire, private val me: Keys, private val name: S
         try {
             val since = now(); var silent = 0
             while (!over) {
-                val all = ArrayList<Beat.Answer>()
+                val all = ArrayList<Pulse.Answer>()
                 while (all.size < 8) all += ask() ?: break
                 if (over) return
                 // One that never came means the line was stalled, and then the others were late too.
                 val best = if (all.size < 8) null else all.filter { it.doubt > 0 }.minByOrNull { it.doubt }
                 if (best != null) {
-                    silent = 0; beat.take(best)
+                    silent = 0; pulse.take(best)
                     if (!told) { told = true; tell(state); ear.ready() }
                 } else if (++silent >= 3) return wire.close()
                 synchronized(clock) { if (!over) clock.wait(if (now() - since < 10_000_000) 1_000 else 5_000) }
@@ -188,7 +188,7 @@ class Sendspin(private val wire: Wire, private val me: Keys, private val name: S
         } catch (e: IOException) { runCatching { wire.close() } }
     }
 
-    private fun ask(): Beat.Answer? {
+    private fun ask(): Pulse.Answer? {
         synchronized(clock) { answer = null; asked = now() }
         say("client/time", JSONObject().put("client_transmitted", asked))
         val until = System.nanoTime() + 1_500_000_000

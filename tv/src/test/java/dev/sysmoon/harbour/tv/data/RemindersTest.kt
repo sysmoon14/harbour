@@ -112,6 +112,31 @@ class RemindersTest {
         assertFalse(ReminderRule(title = "Every My teams match").covers("", ""))
     }
 
+    // ---- A single one
+
+    @Test fun aReminderGoesAlongWhenItsProgrammeMoves() {
+        val film = one("The Late Film", now + 6 * hour)
+        fun after(vararg listed: ProgrammeEntity) = withListings(listOf(film), mapOf("news.uk" to listed.toList()), now).single()
+        assertEquals("on when it was", film, after(programme("The Late Film", film.start - 20 * minute), programme("The Late Film", film.start)))
+        assertEquals("later", film.start + 40 * minute to film.stop + 40 * minute, after(programme("Snooker", film.start), programme("New: The Late Film", film.start + 40 * minute)).let { it.start to it.stop })
+        assertEquals("earlier", film.start - hour, after(programme("The Late Film", film.start - hour), programme("The Late Film", film.start + 2 * hour)).start)
+        assertEquals("another day is another showing", film, after(programme("The Late Film", film.start + 24 * hour)))
+        assertEquals("the guide has lost it", film, after(programme("Snooker", film.start)))
+        assertEquals("there's no guide", film, withListings(listOf(film), emptyMap(), now).single())
+        // It's on already, having been moved to before now: so it's due.
+        val soon = one("The Late Film", now + 30 * minute)
+        assertEquals(now - 10 * minute, withListings(listOf(soon), mapOf("news.uk" to listOf(programme("The Late Film", now - 10 * minute))), now).single().start)
+    }
+
+    @Test fun onlyThatOneGoesAndNeverOntoAnother() {
+        val moved = mapOf("news.uk" to listOf(programme("The Evening Show", now + 7 * hour)), "film.uk" to listOf(programme("Film", now + hour)))
+        val dropped = one("The Evening Show", now + 6 * hour); val next = one("The Evening Show", now + 7 * hour)
+        assertEquals("one showing has gone, and there was one for the next already", listOf(next), withListings(listOf(dropped, next), moved, now))
+        val soon = one("The Evening Show", now + minute); val ruled = one("The Evening Show", now + 6 * hour, rule = rule.key); val match = Reminder.of(match("m1", now + 6 * hour))
+        val list = listOf(soon, ruled, match)
+        assertEquals("about to go off, a rule's, or a match's", list, withListings(list, moved + mapOf(match.epgKey to listOf(programme(match.title, now + 7 * hour))), now))
+    }
+
     // ---- Matches
 
     private fun team(id: String) = Team(id, "Club $id", "Club $id", "", null)

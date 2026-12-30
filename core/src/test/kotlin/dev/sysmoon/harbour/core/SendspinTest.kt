@@ -53,18 +53,18 @@ class SendspinTest {
     }
 
     @Test fun `the clock is right to well under a thousandth, on a busy network with a clock that drifts`() {
-        val beat = Beat(); val dice = Random(4)
+        val pulse = Pulse(); val dice = Random(4)
         // The server's clock is a day away, and gains a twenty thousandth.
         fun there(here: Long) = here + 86_400_000_000L + here / 20_000
         var now = 5_000_000L
         repeat(200) {
             // Mostly a few thousandths there and back, and now and then a long wait one way.
             val out = 800L + dice.nextInt(1500) + if (dice.nextInt(12) == 0) 20_000 else 0; val back = 800L + dice.nextInt(1500)
-            beat.take(Beat.Answer(now, there(now + out), there(now + out + 50), now + out + 50 + back))
+            pulse.take(Pulse.Answer(now, there(now + out), there(now + out + 50), now + out + 50 + back))
             now += 500_000
         }
-        assertEquals(there(now).toDouble(), beat.there(now).toDouble(), 400.0)
-        assertEquals(now.toDouble(), beat.here(there(now)).toDouble(), 400.0)
+        assertEquals(there(now).toDouble(), pulse.there(now).toDouble(), 400.0)
+        assertEquals(now.toDouble(), pulse.here(there(now)).toDouble(), 400.0)
     }
 
     private val rate = 48_000
