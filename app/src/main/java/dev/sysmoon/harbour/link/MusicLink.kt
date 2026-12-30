@@ -113,7 +113,8 @@ class MusicLink(private val context: Context) {
     var note = ""
         private set
     private var questions = 0
-    private class Asking(val at: Long, val text: String, val then: (Any?, String?) -> Unit) { val parts = JSONArray() }
+    /** [does] is something that would be done twice if it were asked twice. */
+    private class Asking(val text: String, val does: Boolean, val then: (Any?, String?) -> Unit) { var parts = JSONArray(); var sent = false }
     private val asking = LinkedHashMap<String, Asking>()
 
     /** The TV is on, or this has just started. */
@@ -223,17 +224,20 @@ class MusicLink(private val context: Context) {
     private fun ask(what: String, vararg args: Pair<String, Any?>, then: (Any?, String?) -> Unit = { _, wrong -> if (wrong != null) say(wrong) }) {
         val id = "h${++questions}"
         val o = JSONObject().put("message_id", id).put("command", what).put("args", JSONObject().apply { args.forEach { (k, v) -> if (v != null) put(k, v) } })
-        asking[id] = Asking(SystemClock.uptimeMillis(), o.toString(), then)
-        if (up) send(o.toString())
+        val a = Asking(o.toString(), "/cmd/" in what || what.startsWith("player_queues/play"), then)
+        asking[id] = a
+        if (up) send(a)
         Hub.main.postDelayed({ asking.remove(id)?.then?.invoke(null, NOBODY) }, 15_000)
     }
 
-    private fun send(text: String) { val w = wire ?: return; Hub.tunes.execute { runCatching { w.send(text) } } }
+    private fun send(a: Asking) { val w = wire ?: return; a.sent = true; Hub.tunes.execute { runCatching { w.send(a.text) } } }
 
     private fun opened() {
         up = true
         note = ""
-        asking.values.forEach { send(it.text) }
+        // The line may have gone after something was asked and before it was answered. It was most likely heard.
+        asking.values.removeAll { it.sent && it.does }
+        asking.values.forEach { it.parts = JSONArray(); send(it) }
         asked?.takeIf { !it.sent }?.let(::start)
         said()
         fetch()
@@ -356,8 +360,8 @@ class MusicLink(private val context: Context) {
     /** Asked for with nobody there to ask. It plays as soon as there is. */
     val waiting: Tune? get() = asked?.takeIf { !it.sent && !up && SystemClock.uptimeMillis() - it.at > 1_200 }?.tune
 
-    /** What's on in the whole house: here first, then wherever else there's music. */
-    fun house(): Showing? = here() ?: music.anywhere().firstOrNull { recent(it, SystemClock.uptimeMillis()) }?.let(::showing)
+    /** What's on in the whole house: here first, then wherever else there's music. The other rooms aren't a child's to turn down. */
+    fun house(): Showing? = here() ?: if (Hub.silo.young) null else music.anywhere().firstOrNull { recent(it, SystemClock.uptimeMillis()) }?.let(::showing)
     fun on(lead: String): Showing? = music.on(lead)?.let(::showing)
 
     private var told: Showing? = null

@@ -43,6 +43,9 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
     val url get() = web.url
     override fun close() { web.close(); talks.forEach { runCatching { it.hangUp() } }; talks.clear() }
 
+    /** Hangs up on everybody, and answers when they ring again. */
+    fun drop() { talks.forEach { runCatching { it.hangUp() } }; talks.clear() }
+
     private fun talk(t: Talk) {
         t.say(JSONObject().put("server_id", "x").put("server_version", "2.11.0"))
         var who = ""

@@ -59,6 +59,9 @@ class Deck(private val context: Context, private val music: MusicLink) {
     private fun keep(on: Boolean) {
         if (kept == on) return
         kept = on
+        Playing.wanted = on
+        // One that's still starting has to finish first: Android stops the whole app otherwise. It sees that it isn't wanted.
+        if (!on && !Playing.up) return
         val i = Intent(context, Playing::class.java)
         runCatching { if (on) context.startForegroundService(i) else context.stopService(i) }.onFailure { kept = false; Log.w("Harbour", "Music may stop in other apps: ${it.message}") }
     }
@@ -70,8 +73,14 @@ class Deck(private val context: Context, private val music: MusicLink) {
             val n = Notification.Builder(this, "music").setSmallIcon(R.drawable.ic_note).setContentTitle("Music").setOngoing(true)
                 .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, HomeActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
             runCatching { if (Build.VERSION.SDK_INT >= 29) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(7, n) }.onFailure { Log.w("Harbour", "Music may stop in other apps: ${it.message}"); stopSelf() }
+            up = true
+            if (!wanted) stopSelf()
             return START_NOT_STICKY
         }
+
+        override fun onDestroy() { up = false }
+
+        companion object { var wanted = false; var up = false }
     }
 
     private companion object {

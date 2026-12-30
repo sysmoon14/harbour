@@ -63,6 +63,7 @@ Put a PIN on every grown-up's profile in Silo. Without one a child can simply ch
 * **Channels** can be limited to the ones you choose, and they have their own favourites: see [Children's channels](#childrens-channels).
 * **Apps** are the ones on their row. Moving one is up to them, but **Choose apps** asks for a grown-up's PIN, and once the row is their own, anything installed later stays off it until you add it. Silo's own tile is worth taking off, as it opens as whoever used Silo last.
 * **Heating** isn't among their controls. The lights and the rest still are.
+* **Music** isn't there, and neither is what's playing in other rooms. They can still pause somebody else's on this TV, or turn it down.
 * **Games** aren't there, unless you turn on **Show games on a child's profile** under Gaming PC on the phone page.
 
 The phone page can also give a child's profile only Silo: no Live TV, no Games and no Apps, there or in search.
@@ -380,7 +381,7 @@ Harbour plays music from [Music Assistant](https://www.music-assistant.io), whic
 2. Add everybody's Spotify in it. Each needs Premium. Give everyone a user of their own in Music Assistant, and their own Spotify to it, so that what they play and see is theirs.
 3. Open **Music** on the phone page and sign each person in. If you open Music Assistant through Home Assistant you may not have a password there: make a long-lived access token on your profile in Music Assistant and paste that instead.
 
-The password isn't kept. A TV without Silo has one sign-in for everyone. A child's profile has no music.
+The password isn't kept. A TV without Silo has one sign-in for everyone. A child's profile has no music of its own.
 
 ### Playing it
 

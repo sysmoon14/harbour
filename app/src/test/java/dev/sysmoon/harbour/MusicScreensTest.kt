@@ -20,6 +20,7 @@ import dev.sysmoon.harbour.core.HomeNav
 import dev.sysmoon.harbour.core.Zone
 import dev.sysmoon.harbour.link.Art
 import dev.sysmoon.harbour.link.Profile
+import dev.sysmoon.harbour.music.Deck
 import dev.sysmoon.harbour.setup.SetupServer
 import dev.sysmoon.harbour.ui.Browse
 import dev.sysmoon.harbour.ui.Chooser
@@ -269,6 +270,33 @@ class MusicScreensTest {
         Hub.silo.choose("ana"); until("hers") { Hub.cards(Hub.MUSIC).firstOrNull()?.source == "Ana's Spotify" }
         assertEquals("Ben", music.here()!!.who?.name); assertTrue(music.here()!!.on)
         Hub.silo.choose("kid"); wait(100); assertTrue(Hub.MUSIC in Hub.gone)
+        assertTrue("it's still theirs to pause", music.house()!!.on)
+        ma.put(ma.kitchen, ma.slowWeather, "ana"); music.stop(); until("quiet here") { music.here() == null }; wait(300)
+        assertNull("but the other rooms aren't", music.house())
+        Hub.silo.choose("ana"); until("they are hers") { music.house()?.lead == "kitchen" }
+    }
+
+    @Test fun `a line that drops before the answer doesn't have the same thing done twice`() {
+        home(); key(ok); begun(); wait(200)
+        ma.asked.clear(); ma.slow = 600
+        key(KeyEvent.KEYCODE_MEDIA_NEXT); until("heard") { ma.asked.any { "cmd/next" in it } }
+        ma.drop(); until("down") { !music.up }; ma.slow = 0; until("back") { music.up }; wait(500)
+        assertEquals(ma.asked.toString(), 1, ma.asked.count { "cmd/next" in it }); assertEquals(1, ma.tv.at)
+    }
+
+    @Test fun `music that stops as soon as it has started never has Android stop Harbour`() {
+        val app = RuntimeEnvironment.getApplication(); val on = shadowOf(app)
+        val deck = Deck(app, music)
+        while (on.nextStartedService != null) Unit
+        while (on.nextStoppedService != null) Unit
+        deck.show(null, true); assertEquals(Deck.Playing::class.java.name, on.nextStartedService.component!!.className)
+        deck.show(null, false); assertNull("it hasn't said it's there yet, so it can't be told to go", on.nextStoppedService)
+        val s = Robolectric.buildService(Deck.Playing::class.java).create().startCommand(0, 1)
+        assertTrue("so it goes by itself", shadowOf(s.get()).isStoppedBySelf); assertTrue(shadowOf(s.get()).lastForegroundNotification != null); s.destroy()
+        // And in the ordinary way.
+        deck.show(null, true); val t = Robolectric.buildService(Deck.Playing::class.java).create().startCommand(0, 2)
+        assertFalse(shadowOf(t.get()).isStoppedBySelf)
+        deck.show(null, false); assertEquals(Deck.Playing::class.java.name, on.nextStoppedService.component!!.className); t.destroy()
     }
 
     @Test fun `search has music above the films, and a room can be said`() {

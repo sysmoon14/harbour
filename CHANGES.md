@@ -16,7 +16,7 @@ This needs [Music Assistant](https://www.music-assistant.io) 2.11 or later, with
 - A film, live TV or a game pauses the music. Play carries on from the same place.
 - Hold Home for what's playing anywhere in the house.
 - With Spotify Connect turned on in Music Assistant, the TV is also in Spotify's list of devices on your phone.
-- A child's profile has no music.
+- A child's profile has no music of its own.
 
 **Silo's settings**
 
