@@ -209,6 +209,18 @@ class CardsTest {
         next("another, now that it's on").let { assertFalse(it.hasExtra(PlayerActivity.LIT)); assertFalse(it.getBooleanExtra(PlayerActivity.ALONE, true)) }
     }
 
+    @Test fun `cards Home Assistant gets round to as it starts were tapped long ago`() {
+        // The power has been off. The TV is up first, and there are no cards yet.
+        listening()
+        house.scan("04-AA", ago = 9 * 86_400_000L); house.scan("04-CC", ago = 5 * 86_400_000L); house.scan("04-BB", ago = 90_000)
+        quiet("nobody has touched a card")
+        house.scan("04-AA")
+        assertEquals("somebody has now", "movie-1", next("the film").film().first)
+        // And whatever this TV's own clock says, a card that has never been seen before is a tap.
+        house.scan("04-DD", ago = 1_000)
+        assertEquals("series-1", next("the show").film().first)
+    }
+
     @Test fun `without any history a recent read is taken for a tap`() {
         Hub.house.unwatch(); looper.idleFor(Duration.ofSeconds(61))
         until("not listening") { house.waiting == 0 }

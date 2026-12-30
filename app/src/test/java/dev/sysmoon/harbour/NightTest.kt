@@ -1217,6 +1217,22 @@ class NightTest {
         shot(root, "n5-notice-picture")
         house.notify("clear_notification", null, """{"tag":"garden"}""")
         until("taken back") { card.notice == null }
+        // It restarts. It takes calls long before it's ready to send anything, or even to know this TV.
+        house.starting = true; val before = house.begged
+        Hub.house.restart()
+        until("it isn't ready") { Hub.house.deaf }
+        fun page() = actions.route("/api/state", JSONObject()).getJSONObject("house")
+        assertTrue("the page can say so", page().getBoolean("deaf")); assertTrue("it's still wanted", page().getBoolean("told"))
+        assertEquals(before + 1, house.begged); assertEquals(0, house.reading())
+        looper.idleFor(Duration.ofSeconds(31)); until("asked again") { house.begged == before + 2 }
+        val known = java.util.HashMap(house.registered); house.registered.clear(); house.starting = false
+        looper.idleFor(Duration.ofSeconds(31)); until("it hasn't got as far as this TV") { house.begged == before + 3 }
+        assertTrue("which isn't being told to go away", Hub.house.told); house.registered += known
+        looper.idleFor(Duration.ofSeconds(31)); until("ready") { house.reading() == 1 && !Hub.house.deaf }
+        assertFalse(page().getBoolean("deaf"))
+        house.notify("Unloaded", "Dishwasher")
+        until("messages again, with nobody having touched anything") { card.notice?.title == "Dishwasher" }
+        looper.idleFor(Duration.ofMinutes(2)); Thread.sleep(200); assertEquals("asked no more than it needs", before + 4, house.begged)
         house.registered.clear()
         Hub.house.restart()
         until("removed in Home Assistant means off here") { !Hub.prefs.getBoolean("ha.told", true) && !Hub.house.told }

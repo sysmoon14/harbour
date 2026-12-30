@@ -203,9 +203,12 @@ class ConnectionsTest {
         until("it says so") { "Reconnect" in Hub.house.note }
         looper.idleFor(Duration.ofMinutes(5)); Thread.sleep(300)
         assertEquals(1, calls.count { "/api/websocket" in it })
+        fun trouble() = SetupActions { true }.route("/api/state", JSONObject()).getJSONObject("house").getString("trouble")
+        assertEquals("nor is it called connected", "Needs a new token", trouble())
         // From the phone page, and nothing more to press.
         SetupActions { true }.route("/api/house", JSONObject().put("url", url).put("token", "ha-token"))
         until("the new one works") { Hub.chips.size == 1 }
+        assertEquals("", trouble())
         assertTrue("hears nothing it didn't ask for", home.listening == 1)
         Hub.house.unwatch(); looper.idleFor(Duration.ofSeconds(61))
         until("lets go when nobody's looking") { home.put("light.den_lamp", "off"); home.listening == 0 }

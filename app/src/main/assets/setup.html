@@ -76,6 +76,7 @@
 
 <details id="d-notes"><summary><h2>Notifications</h2><span class="tag" id="t-notes"></span></summary><div><p>Messages from your Home Assistant automations, at the top of this TV.</p>
 <label class="pick first"><input type="checkbox" id="told"><span>Show notifications on this TV</span></label><p class="err" id="told-x" role="alert"></p>
+<p class="err" id="deaf" hidden>Home Assistant isn't ready to send them yet. This TV asks again every 30 seconds.</p>
 <div id="told-on" hidden><p>Use this action in an automation, with "Continue on error" on for when the TV is off.</p><pre id="action"></pre><button id="try" class="plain" type="button">Show one now</button></div></div></details>
 
 <h2 class="group">How it looks</h2>
@@ -120,11 +121,11 @@ function show(s) {
   $('keep').checked = s.kept;
   $('keep-note').textContent = s.kept ? 'Anyone who has scanned the code can change settings. Turn this off when you\u2019ve finished.' : 'It closes when the TV leaves its set-up screen.';
   const h = s.house, on = h.callers.filter(c => c.on).length;
-  tag('t-house', h.token, 'Connected', 'Not connected');
+  tag('t-house', h.token && !h.trouble, 'Connected', h.trouble || 'Not connected');
   tag('t-room', h.chips.length > 0, h.room + ', ' + many(h.chips.length, 'control'), 'None yet');
   tag('t-cams', h.cameras.length > 0, many(h.cameras.length, 'camera'), 'None yet');
   tag('t-callers', on > 0, many(on, 'alert') + ' on', 'Off');
-  tag('t-notes', h.told, 'On', 'Off'); tag('t-silo', s.silo.ready, 'Connected', 'Not connected'); tag('t-live', s.live.stage === 'READY', many(s.live.channels, 'favourite'), {EMPTY: 'Not set up', STARTING: 'Starting', LOADING: 'Downloading'}[s.live.stage]); tag('t-home', s.home, 'On', 'Off');
+  tag('t-notes', h.told && !h.deaf, 'On', h.told ? 'Not yet' : 'Off'); tag('t-silo', s.silo.ready, 'Connected', 'Not connected'); tag('t-live', s.live.stage === 'READY', many(s.live.channels, 'favourite'), {EMPTY: 'Not set up', STARTING: 'Starting', LOADING: 'Downloading'}[s.live.stage]); tag('t-home', s.home, 'On', 'Off');
   const c = s.cards, anyone = s.silo.profiles.filter(p => !p.pin);
   tag('t-cards', c.on, c.all.length ? many(c.all.length, 'card') : 'On', 'Off');
   $('cards-on').hidden = !c.on; $('play-cards').checked = c.on; $('play-cards').disabled = !h.token;
@@ -133,7 +134,7 @@ function show(s) {
   $('callers-home').hidden = s.home || !h.token;
   if (!$('ha-url').value) $('ha-url').value = h.url;
   $('ha-token').placeholder = h.token ? 'Saved. Leave empty to keep it.' : '';
-  $('told').checked = h.told; $('told').disabled = !h.token; $('told-on').hidden = !h.told;
+  $('told').checked = h.told; $('told').disabled = !h.token; $('told-on').hidden = !h.told; $('deaf').hidden = !h.deaf;
   $('action').textContent = 'action: ' + h.action + '\ndata:\n  title: Washing machine\n  message: Finished';
 
   if (!$('silo-url').value) $('silo-url').value = s.silo.url;
