@@ -11,5 +11,5 @@
   <WebUI>http://[IP]:[PORT:8771]/</WebUI>
   <Config Name="Port" Target="8771" Default="8771" Mode="tcp" Description="For its page, for Silo, and for TVs that use its VPN" Type="Port" Display="always" Required="true" Mask="false">8771</Config>
   <Config Name="Folder" Target="/config" Default="/mnt/user/appdata/harbour-channels" Mode="rw" Description="Where the channels, the guide and your logins are kept" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/harbour-channels</Config>
-  <Config Name="PIN" Target="PIN" Default="" Description="For its page. Leave it empty to have one made up, which is then in the log." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="PIN" Target="PIN" Default="" Description="For its page. Leave it empty to choose one when you first open it. Set one here if you have forgotten yours." Type="Variable" Display="always" Required="false" Mask="true"></Config>
 </Container>

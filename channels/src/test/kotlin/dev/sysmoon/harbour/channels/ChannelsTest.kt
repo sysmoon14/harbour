@@ -272,6 +272,42 @@ class ChannelsTest {
         assertEquals("Even the right one has to wait now", 429, it.ask("/unlock", """{"pin":"$PIN"}""", key = "").first)
     }
 
+    private fun hello(c: Channels) = c.ask("/hello", key = "").second
+
+    @Test fun whoeverOpensANewOneChoosesItsPin() {
+        val c = Channels(folder.root.resolve("new"), 0).also { it.start(); running += it }
+        assertEquals("""{"new":true,"logged":true}""", hello(c).toString())
+        assertEquals(401, c.ask("", key = "").first)
+        assertEquals("No PIN isn\u2019t a PIN", 401, c.ask("/unlock", """{"pin":""}""", key = "").first)
+        for (bad in listOf("", "12345", "abcdef", "1234567890123")) assertEquals(bad, 400, c.ask("/claim", """{"pin":"$bad"}""", key = "").first)
+        assertEquals(c.kept.now.key, c.ask("/claim", """{"pin":"135790"}""", key = "").second.getValue("key").jsonPrimitive.content)
+        assertEquals("Only the first can", 401, c.ask("/claim", """{"pin":"246802"}""", key = "").first)
+        assertEquals("""{"new":false,"logged":false}""", hello(c).toString())
+        assertEquals(200, c.ask("/unlock", """{"pin":"135790"}""", key = "").first)
+    }
+
+    @Test fun aPinCanBeChangedByThoseWhoAreIn() {
+        val c = Channels(folder.root.resolve("mine").apply { mkdirs(); resolve("something").writeText("") }, 0).also { it.start(); running += it }
+        val first = c.kept.now.pin
+        assertEquals("There was something there already, so it isn\u2019t for whoever comes first", 6, first.length)
+        assertEquals("""{"new":false,"logged":true}""", hello(c).toString())
+        assertEquals(401, c.ask("/claim", """{"pin":"135790"}""", key = "").first)
+        assertEquals(401, c.ask("/pin", """{"pin":"135790"}""", key = "").first)
+        val key = c.kept.now.key
+        assertEquals(200, c.ask("/pin", """{"pin":"135790"}""").first)
+        assertEquals("Whoever is in stays in", key, c.kept.now.key)
+        assertEquals(200, c.ask("/unlock", """{"pin":"135790"}""", key = "").first)
+        assertEquals(401, c.ask("/unlock", """{"pin":"$first"}""", key = "").first)
+        c.stop(); running -= c
+        assertEquals("135790", Kept(folder.root.resolve("mine/channels.json")).now.pin)
+    }
+
+    @Test fun aPinInTheSettingsIsChangedThere() {
+        assertEquals("""{"new":false,"logged":false}""", hello(it).toString())
+        assertEquals(400, it.ask("/pin", """{"pin":"135790"}""").first)
+        assertEquals(PIN, it.kept.now.pin)
+    }
+
     @Test fun itIsAllStillThereAfterARestart() {
         it.add(); it.sky()
         val before = it.list().replace(":${it.web.port}/", "/")

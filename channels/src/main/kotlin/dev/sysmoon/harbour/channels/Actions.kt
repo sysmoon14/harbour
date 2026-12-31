@@ -101,6 +101,7 @@ class Actions(private val tv: Tv, private val silo: Silo, private val games: Foo
             "/vpn/places" -> return json("places" to withContext(Dispatchers.IO) { vpn.regions() }.map { json("id" to it.id, "label" to it.name, "country" to it.country) })
             // Another TV is to go through here. What it's given is never said again.
             "/welcome" -> { require(vpn.on) { "turn on the VPN on the page of Harbour channels first" }; return json("pass" to memory.welcome(o.must("name"))) }
+            "/pin" -> memory.choose(o.must("pin"))
             "/tv/remove" -> { val id = o.must("id"); memory.change { m -> m.copy(tvs = m.tvs.filter { it.id != id }) } }
             "/gaps" -> guide.start(GuideJobs(gaps = true))
             "/backup" -> return Json.parseToJsonElement(Backup.write(export("the server", logins = o.yes("logins"))))
@@ -156,6 +157,7 @@ class Actions(private val tv: Tv, private val silo: Silo, private val games: Foo
                 "competitions" to Competition.entries.map { json("id" to it.name, "label" to it.label, "area" to it.area.label, "on" to (it in chosen)) }),
             "vpn" to vpn.standing.let { v -> json("on" to vpn.on, "username" to memory.now.vpn.user, "password" to memory.now.vpn.password.isNotEmpty(), "region" to memory.now.vpn.region, "stage" to v.stage.name, "place" to v.place, "trouble" to v.trouble, "stuck" to v.stuck, "since" to v.since,
                 "tvs" to memory.now.tvs.map { json("id" to it.id, "name" to it.name, "at" to visits.at["tv:" + it.id]) }) },
+            "pin" to json("chosen" to memory.now.chosen, "fixed" to memory.fixed),
             "undo" to before()?.let { json("at" to it.at, "from" to it.from) },
         )
     }
