@@ -1,6 +1,10 @@
 # Changes
 
-## 0.28.1: Pictures that are there before you are
+## 0.28.1: Films, trailers and games open again
+
+**Films, trailers and games**
+
+- They open again, in every skin. Since 0.26.0, each one closed as soon as it started.
 
 **Gallery**
 
