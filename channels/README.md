@@ -17,7 +17,7 @@ It uses the same code as Harbour on the TV, and changes nothing on your TVs.
    ```
 
 2. Under Docker, choose **Add Container**, pick **harbour-channels** as the template, and apply it.
-3. Open its page, `http://<your server>:8771`. The PIN is in the container's log, unless you set one.
+3. Open its page, `http://<your server>:8771`. It asks you to choose a PIN, which other phones and computers need to open it, and so does a TV that's to use its VPN. Change it there whenever you like, under **PIN**.
 
 Anywhere else:
 
@@ -27,7 +27,7 @@ docker run -d --name harbour-channels --restart unless-stopped -p 8771:8771 -v /
 
 | Setting | |
 | --- | --- |
-| `PIN` | The PIN for its page. Without one, it makes one up and writes it in the log. |
+| `PIN` | The PIN for its page, if you'd rather set it here than choose it there. It's also the way back in if you've forgotten yours. |
 | `PORT` | Where it answers, 8771 unless you change it. |
 | `PUID`, `PGID` | Who owns its folder: 99 and 100, as on Unraid. |
 
