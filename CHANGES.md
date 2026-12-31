@@ -1,5 +1,11 @@
 # Changes
 
+## 0.27.1: Trailers that stay in Harbour
+
+- A trailer or an extra that's on YouTube now plays in Harbour. It used to open the YouTube app, which could ask you to sign in.
+- It has the controls a film has: OK pauses, left and right skip, and Back returns to the page you were on.
+- If YouTube won't let a trailer play outside its own app, the **Trailer** button tries the film's others. If none will play, it says so.
+
 ## 0.27.0: Live TV through a VPN, and nothing else
 
 - Live TV can go through your VPN while the rest of the TV carries on as normal. The VPN is in the Harbour channels container on your server, so there's no VPN app on the TV to get in the way of Silo, your PC or Home Assistant. It works with PIA.

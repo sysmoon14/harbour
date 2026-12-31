@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<!-- As many across as the screen has, so that what YouTube sends is as good. -->
+<meta name="viewport" content="width=1920">
+<!-- It plays nothing for a page that doesn't say whose it is. -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Harbour: a trailer</title>
+<style>html, body, #it { margin: 0; border: 0; width: 100%; height: 100%; overflow: hidden; background: #000 }</style>
+<div id="it"></div>
+<script>
+'use strict'
+// YouTube's own player, with nothing round it. TrailerActivity.kt has the remote and the controls: it's harbour here, and it calls pause and go.
+const names = harbour.names().split(',')
+let at = 0, it = null, ready = false
+
+function onYouTubeIframeAPIReady() {
+  it = new YT.Player('it', {
+    host: 'https://www.youtube-nocookie.com', width: '100%', height: '100%', videoId: names[0],
+    playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, hl: 'en-GB', origin: location.origin },
+    events: {
+      onReady() { ready = true; harbour.said('ready', 0); if (at > 0) it.loadVideoById(names[at]); else it.playVideo(); setInterval(tell, 250) },
+      onStateChange(e) { const now = { 0: 'over', 1: 'playing', 2: 'paused', 3: 'waiting' }[e.data]; tell(); if (now) harbour.said(now, 0) },
+      // Whoever put it there can keep it off other pages, or have taken it down. There may be another trailer.
+      onError(e) { if (++at >= names.length) harbour.said('none', e.data); else if (ready) it.loadVideoById(names[at]) },
+    },
+  })
+}
+
+function tell() {
+  if (!ready) return
+  const length = it.getDuration() || 0
+  harbour.at(it.getCurrentTime() || 0, length, (it.getVideoLoadedFraction() || 0) * length)
+}
+function pause(on) { if (ready) on ? it.pauseVideo() : it.playVideo() }
+function go(to) { if (ready) it.seekTo(to, true) }
+</script>
+<script src="https://www.youtube.com/iframe_api" onerror="harbour.said('lost', 0)"></script>

@@ -1,9 +1,7 @@
 package dev.sysmoon.harbour
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import dev.sysmoon.harbour.core.About
 import dev.sysmoon.harbour.core.Actor
 import dev.sysmoon.harbour.core.Card
@@ -44,8 +42,8 @@ class Details(private val context: Context, private val home: Home) {
         fun more(card: Card?, whole: Card, first: List<Choice>)
         /** Whether there's any of that just now. */
         fun seldom(card: Card?, whole: Card): Boolean
-        /** Something else on this TV shows it: the first of these that can. False if none can. */
-        fun elsewhere(ways: List<Intent>): Boolean
+        /** Plays something that's on YouTube, here. [names] are what it's called there, and then any others to try if it won't play. */
+        fun tube(card: Card, names: List<String>)
         fun choose(kind: String, title: String, hint: String, choices: List<Choice>, start: Int)
         /** Keeps it, or lets it go again, if it's about to be deleted. */
         fun keep(card: Card)
@@ -64,7 +62,7 @@ class Details(private val context: Context, private val home: Home) {
     val bill = Bill(context, frames::at, frames::missing)
     val open get() = page.open
     private val silo get() = Hub.silo
-    /** A child stays here: nothing on their pages leads to YouTube. */
+    /** Nothing on a child's pages is from YouTube. */
     private val young get() = silo.profile?.child == true
 
     private fun redraw() { page.invalidate(); bill.invalidate() }
@@ -467,7 +465,7 @@ class Details(private val context: Context, private val home: Home) {
             "play" -> if (p != null) home.play(p, file = file) else if (soon(s)) home.play(whole(s).copy(target = "")) else home.say(NOT_YET)
             "start" -> if (p != null) home.play(p.copy(position = 0.0), fresh = true, file = file)
             "keep" -> home.keep(whole(s))
-            "trailer" -> s.about?.extras?.firstOrNull { it.trailer }?.let { look(s, it) }
+            "trailer" -> s.about?.extras?.filter { it.trailer }?.takeIf { it.isNotEmpty() }?.let { look(s, it.first(), it.drop(1)) }
             "want" -> mark(s, silo::want, { it.listed }, { a, on -> a.copy(listed = on) }, "Added to your watchlist", "Removed from your watchlist")
             "seen" -> mark(s, silo::seen, { it.seen }, { a, on -> a.copy(seen = on) }, "Marked as watched", "Marked as not watched")
             "love" -> mark(s, silo::love, { it.loved == true }, { a, on -> a.copy(loved = on) }, "Added to your favourites", "Removed from your favourites")
@@ -509,12 +507,10 @@ class Details(private val context: Context, private val home: Home) {
     /** Another of its series was picked. */
     fun turn(to: String) { page.now?.let { s -> to.toIntOrNull()?.let { n -> if (n != s.season?.number) list(s, n, s.play?.target.orEmpty()) } } }
 
-    private fun look(s: Sheet, x: Extra) {
-        if (x.tube.isEmpty()) return home.play(x.card(s.about ?: return))
-        val there = Uri.parse("https://www.youtube.com/watch?v=${x.tube}")
-        // Its app for TVs only opens on the right one by way of the web address. Anything else that can show it will do.
-        val ways = listOf(Intent(Intent.ACTION_VIEW, there).setPackage(TUBE), Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:${x.tube}")), Intent(Intent.ACTION_VIEW, there))
-        if (!home.elsewhere(ways)) home.say("YouTube isn't on this TV")
+    /** YouTube doesn't let everything play outside it, so there can be [others] that would do as well. */
+    private fun look(s: Sheet, x: Extra, others: List<Extra> = emptyList()) {
+        val card = x.card(s.about ?: return)
+        if (x.tube.isEmpty()) home.play(card) else home.tube(card, (listOf(x) + others).map { it.tube }.filter { it.isNotEmpty() })
     }
 
     // Who's in it, and what else they've been in.
@@ -559,6 +555,5 @@ class Details(private val context: Context, private val home: Home) {
         private const val NOT_YET = "Silo is still finding the episode. Try again in a moment."
         private const val BARE = "Nothing to watch here"
         private const val NOTHING = "Nothing else with them in your library"
-        private const val TUBE = "com.google.android.youtube.tv"
     }
 }

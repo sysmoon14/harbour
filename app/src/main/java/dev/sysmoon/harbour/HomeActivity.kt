@@ -76,6 +76,7 @@ import dev.sysmoon.harbour.live.Viewer
 import dev.sysmoon.harbour.music.MusicSettings
 import dev.sysmoon.harbour.play.Lines
 import dev.sysmoon.harbour.play.Panel
+import dev.sysmoon.harbour.play.TrailerActivity
 import dev.sysmoon.harbour.setup.SetupActivity
 import dev.sysmoon.harbour.ui.Browse
 import dev.sysmoon.harbour.ui.Choice
@@ -321,7 +322,6 @@ class HomeActivity : Activity() {
         // Over a channel it's a line at the foot of the picture. In front of the menus it's said where everything is.
         Hub.onMurmur = { if (viewer.full) murmur.say(it) else toast.say(it) }
         Hub.music.make("")
-        if (outing) { outing = false; backAt = SystemClock.uptimeMillis() }
         speaking = false
         // Back before it had even covered this, so it never began.
         playing = null
@@ -406,9 +406,6 @@ class HomeActivity : Activity() {
     private fun pressedHome() {
         // Home from a channel is the menus, where it carries on in a corner. Home again is the channel.
         if (viewer.full || viewer.guide && viewer.on != null) return viewer.shrink()
-        // Back from a trailer is still them. Home from there could be anybody, and could have come by way of anything.
-        if (outing) { outing = false; Hub.askWho = true; return }
-        if (backAt > 0 && SystemClock.uptimeMillis() - backAt < 700) { backAt = 0; Hub.askWho = true; return askWho() }
         // On the way in from an app this can come first or second. Either way the question stands.
         if (resting) { setResting(false); return askWho() }
         if (aside) setAside(false)
@@ -421,10 +418,6 @@ class HomeActivity : Activity() {
         moving = false
         if (nav.reset()) draw()
     }
-
-    /** They're off watching a trailer somewhere else, and when they were last back from one. */
-    private var outing = false
-    private var backAt = 0L
 
     /** Whatever is open over the menus. */
     private fun closeAll() { chooser.close(); page.close(); details.close(); deafen(); browse.close(); stacks.close(); hushed() }
@@ -1338,12 +1331,7 @@ class HomeActivity : Activity() {
         override fun play(card: Card, fresh: Boolean, file: String) = open(card, fresh, file)
         override fun behind(card: Card) = director.kept(card) to director.behind(card).second
         override fun wish(w: Wanted) { wish(Hub.wishes.note(w), null) }
-        override fun elsewhere(ways: List<Intent>): Boolean {
-            Hub.errand = true
-            outing = ways.any { runCatching { startActivity(it) }.isSuccess }
-            if (!outing) Hub.errand = false
-            return outing
-        }
+        override fun tube(card: Card, names: List<String>) = trailer(card, names)
         override fun choose(kind: String, title: String, hint: String, choices: List<Choice>, start: Int) = chooser.show(kind, title, hint, Chooser.Shape.LIST, choices, start)
         override fun shuffle(card: Card, mix: Mix) = open(card.copy(meta = ""), mix = mix)
         override fun held(card: Card) = this@HomeActivity.more(card)
@@ -1868,11 +1856,28 @@ class HomeActivity : Activity() {
         Hub.errand = true
         val (files, ready) = director.behind(card)
         startActivity(Hub.silo.player.open(card, who, fresh, files, file, mix, cue))
+        lower(card, who, files, ready)
+    }
+
+    /** One that's on YouTube, and plays here all the same. */
+    private fun trailer(card: Card, names: List<String>) {
+        // Free the decoder first, as for a film.
+        viewer.end()
+        director.stop()
+        Hub.music.make(card.title)
+        Hub.errand = true
+        val (files, ready) = director.behind(card)
+        startActivity(TrailerActivity.of(this, names, card.title, card.meta, files))
+        lower(card, null, files, ready)
+    }
+
+    /** The curtain, for what's about to play. */
+    private fun lower(card: Card, who: Profile?, files: List<File>, ready: Bitmap?) {
         curtain.title = card.title
         curtain.logo = Hub.art.lettering(card)
         curtain.hold = curtain.logo == null && Hub.art.coming(card)
         curtain.who = who
-        curtain.face = Hub.art.face(who)
+        curtain.face = who?.let(Hub.art::face)
         curtain.show(files, ready)
         for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
     }
@@ -1884,13 +1889,7 @@ class HomeActivity : Activity() {
         val game = Hub.games.open(card, hand, files.firstOrNull(File::exists), Hub.art.lettered(card))
         Hub.games.ready { startActivity(game) }
         nav.held = card.id
-        curtain.title = card.title
-        curtain.logo = Hub.art.lettering(card)
-        curtain.hold = curtain.logo == null && Hub.art.coming(card)
-        curtain.who = null
-        curtain.face = null
-        curtain.show(files, up)
-        for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
+        lower(card, null, files, up)
     }
 
     /** The PC, and how its games look. */
