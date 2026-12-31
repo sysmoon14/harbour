@@ -346,6 +346,8 @@ class Art(context: Context) : Pictures {
     /** On a worker. */
     fun here(url: String) = File(if ("/cover/" in url) covers else dir, name(url)).exists()
     fun file(url: String): File = save(url)
+    /** Main thread. Where a title's picture may be already, the sharpest first: from its own page, and from its card. */
+    fun kept(url: String): List<File> = if (url.isEmpty() || url.startsWith("/")) emptyList() else url.substringBefore('?').let { listOf(File(dir, name("$WIDE $it")), File(dir, name(it))) }
 
     /** [channel]: it's where a TV provider said, so it's fetched the way live TV is. */
     private fun save(key: String, url: String, where: File, most: Int, channel: Boolean = false): File {

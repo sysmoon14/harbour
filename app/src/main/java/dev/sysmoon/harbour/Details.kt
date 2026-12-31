@@ -104,11 +104,15 @@ class Details(private val context: Context, private val home: Home) {
     private fun sharpen(s: Sheet) {
         if (s.sharp || !s.searched || !s.told) return
         // What's on a game's card has its name on.
-        val url = if (s.game) s.card.behind else s.about?.backdrop?.ifEmpty { null } ?: s.card.art
+        val url = address(s)
         if (url.isEmpty()) return
         s.sharp = true
         Hub.art.wide(url, Art.WIDE, Art.WIDE * 9 / 16) { hang(s, it) }
     }
+
+    private fun address(s: Sheet) = if (s.game) s.card.behind else s.about?.backdrop?.ifEmpty { null } ?: s.card.art
+    /** Where Silo has the picture behind this page, if [card] is played from it. */
+    fun art(card: Card): String = page.now?.takeIf { page.open && !it.game && card.silo?.run { series.ifEmpty { id } } == id(it) }?.let(::address).orEmpty()
 
     private fun id(s: Sheet) = s.card.silo?.let { it.series.ifEmpty { it.id } }.orEmpty()
 

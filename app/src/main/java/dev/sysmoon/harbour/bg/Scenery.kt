@@ -51,11 +51,16 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
     /** On a worker. What there is for [key], [none] if there is nothing to be had, or null if that isn't known yet. */
     fun open(key: String, none: Found): Found? {
         val file = file(key, young)
-        if (!file.exists()) return if (refused && !key.startsWith(GAME) && !key.startsWith(SONG) || key in failed || missing(key).exists()) none else null
+        if (!file.exists()) {
+            if (refused && !key.startsWith(GAME) && !key.startsWith(SONG) || key in failed || missing(key).exists()) return none
+            // It may have been here and gone since, so it can be asked for again.
+            synchronized(queue) { seen -= key }
+            return null
+        }
         return try {
             file.setLastModified(System.currentTimeMillis())
             Found(ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)), runCatching { BitmapFactory.decodeFile(glass(file).path) ?: again(file) }.getOrNull())
-        } catch (e: Exception) { file.delete(); null }
+        } catch (e: Exception) { file.delete(); synchronized(queue) { seen -= key }; null }
     }
 
     /** It couldn't be fetched, and won't be tried again for now. */
@@ -63,6 +68,8 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
 
     /** Where its picture is, if there is one. */
     fun kept(key: String) = file(key, young)
+    /** The same, and a grown-up's copy of it, which only wants shading. */
+    fun any(key: String) = listOf(file(key, young), file(key, child = false)).distinct()
 
     /** Glass isn't made as it was when this one was kept, so its glass is made again. */
     private fun again(file: File): Bitmap {
@@ -98,7 +105,7 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
                 queue.remove(first.key); seen += first.key
                 first.key to first.value
             }
-            if (refused && card.kind == CardKind.TITLE) continue
+            if (refused && card.kind == CardKind.TITLE || key in failed) continue
             val child = young
             val file = file(key, child)
             if (file.exists() || missing(key).let { it.exists() && System.currentTimeMillis() - it.lastModified() < AGAIN_MS }) continue
