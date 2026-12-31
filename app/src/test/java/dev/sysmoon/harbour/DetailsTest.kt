@@ -291,6 +291,24 @@ class DetailsTest {
         } finally { shut.countDown() }
     }
 
+    @Test fun `a series they chose is the one that plays, whichever answer comes first`() {
+        val pages = a.javaClass.getDeclaredField("details").apply { isAccessible = true }.get(a) as Details
+        // What the show is up to, or what's in the series, is still on its way when the other has come.
+        for (late in listOf("/api/v2/catalog/series/harbour/seasons/1/", "/api/v2/catalog/items/")) {
+            val shut = java.util.concurrent.CountDownLatch(1)
+            try {
+                hold = { if (it.path.startsWith(late)) shut.await() }
+                pages.open(Card("silo:hs1", CardKind.TITLE, "Harbour Lights: Season 1", "Silo", silo = SiloFacts("hs1", "season", "harbour", season = 1)))
+                until("the other one") { if ("items" in late) page.now!!.episodes?.size == 8 else page.now!!.told }; rest(2_000); Thread.sleep(100); rest()
+                assertEquals("$late is late", 1, page.now!!.season!!.number)
+                shut.countDown()
+                until("both") { page.now!!.told && page.now!!.episodes?.size == 8 && page.now!!.play != null }; rest(2_000); Thread.sleep(100); rest()
+                assertEquals("$late was late", "s1e1", page.now!!.play!!.target); assertEquals(1, page.now!!.season!!.number)
+                key(back); rest()
+            } finally { shut.countDown() }
+        }
+    }
+
     @Test fun `with nothing next, or a series they chose, it doesn't play something else instead`() {
         val shut = java.util.concurrent.CountDownLatch(1)
         val pages = a.javaClass.getDeclaredField("details").apply { isAccessible = true }.get(a) as Details
@@ -584,7 +602,7 @@ class DetailsTest {
     }
 
     @Test fun `series go by their names`() {
-        newer = true; showPage(); assertEquals("The Long Winter", page.now!!.season!!.name); row(Kind.EPISODES); shot("details-named")
+        newer = true; showPage(); until("its name") { page.now!!.season!!.name == "The Long Winter" }; row(Kind.EPISODES); shot("details-named")
         key(ok, holdMs = 700); assertEquals(listOf("Resume", "From the start", "Mark as watched", "Mark The Long Winter as watched", "Shuffle The Long Winter"), offered); key(back)
         key(up, ok); assertEquals(listOf("Series 1", "The Long Winter", "Thaw"), offered); shot("details-seasons-named"); key(down, ok); until("the third") { page.now!!.season!!.number == 3 && page.now!!.episodes?.size == 8 }; rest()
         key(up, up); assertEquals("Resume The Long Winter, episode 7", names.first()); shot("details-named-other")

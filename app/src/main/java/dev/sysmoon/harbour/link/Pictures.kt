@@ -114,8 +114,11 @@ class Art(context: Context) : Pictures {
         return null
     }
 
-    /** Large pictures, for the skins that have them. A screenful is a dozen or so, and they are no use to the others. */
-    private val shots = object : LruCache<String, Shot>(44 * 1024 * 1024) {
+    /**
+     * Large pictures, for the skins that have them. They are no use to the others. There's room for all that [Board.ahead][dev.sysmoon.harbour.ui.Board.ahead]
+     * asks for and a row that's on its way out as well: any less, and each one that came would push out another that's still wanted.
+     */
+    private val shots = object : LruCache<String, Shot>(56 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Shot) = value.bitmap.allocationByteCount + value.glow.allocationByteCount
     }
     /** Channels' signs that are there until a picture can be had. */
@@ -125,22 +128,32 @@ class Art(context: Context) : Pictures {
 
     override fun shot(card: Card, cut: Cut): Shot? {
         val from = source(card, cut)
-        val key = "$cut " + if (from.isEmpty()) card.picture + if (card.kind == CardKind.CHANNEL) " ${card.big}" else "" else from.substringBefore('?')
+        val key = key(card, cut, from)
         if (from.isEmpty() && card.kind in BARE) return null
         val had = shots.get(key)
         if (had != null && (had.sharp || had.from == from) || key in failed || !asked.add(key)) return had
-        Hub.pictures.execute {
+        val work = Runnable {
             var instead = false
             val made = runCatching { shot(card, cut, from, key) }.onFailure { if (from.isNotEmpty()) android.util.Log.w("Harbour", "No large picture of ${card.title}: ${it.message}") }
                 // Not every programme that's meant to have one does, and then a channel has its own sign.
                 .recoverCatching { if (card.kind != CardKind.CHANNEL || from.isEmpty()) throw it; instead = it !is HttpFailure; shot(card, cut, "", key) }.getOrNull()
-            Hub.main.post { if (made != null) { shots.put(key, made); asked.remove(key); if (instead) signs.add(key) } else failed.add(key); Hub.changed() }
+            Hub.main.post { queued.remove(key); if (made != null) { shots.put(key, made); asked.remove(key); if (instead) signs.add(key) } else failed.add(key); Hub.changed() }
         }
+        queued[key] = work
+        Hub.pictures.execute(work)
         return had
     }
+    /** What's being fetched, or is waiting to be. */
+    private val queued = HashMap<String, Runnable>()
+    private fun key(card: Card, cut: Cut, from: String) = "$cut " + if (from.isEmpty()) card.picture + if (card.kind == CardKind.CHANNEL) " ${card.big}" else "" else from.substringBefore('?')
 
-    /** Whether there's no use waiting for that one. */
-    fun lacks(card: Card, cut: Cut) = source(card, cut).let { it.isEmpty() && card.kind in BARE || "$cut " + it.substringBefore('?') in failed }
+    override fun soon(card: Card, cut: Cut) {
+        if (shot(card, cut) != null) return
+        // It may have been waiting since it was only somewhere they could go, and then everything asked for since is in front of it.
+        queued[key(card, cut, source(card, cut))]?.let(Hub::sooner)
+    }
+
+    override fun lacks(card: Card, cut: Cut) = source(card, cut).let { it.isEmpty() && card.kind in BARE || key(card, cut, it) in failed }
 
     private fun source(card: Card, cut: Cut): String = when (card.kind) {
         // A tall one is cut out of the wide one, so that it can open out into that.

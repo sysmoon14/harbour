@@ -570,6 +570,10 @@ interface Pictures {
     fun poster(address: String, landed: () -> Unit): Bitmap? = null
     /** Its picture for a skin that draws them large. Null until it's here, or if there's none: listeners hear when it lands. */
     fun shot(card: Card, cut: Cut): Shot? = null
+    /** Asks for that one to be fetched before any others that are still waiting. */
+    fun soon(card: Card, cut: Cut) { shot(card, cut) }
+    /** Whether there's no use waiting for that one. */
+    fun lacks(card: Card, cut: Cut): Boolean = false
 }
 
 /** How a picture is cut for a skin that draws them large: the shape of a TV, a poster or a record's cover, or small beside some words. */
@@ -590,7 +594,7 @@ class Shot(val bitmap: Bitmap, val glow: Bitmap, val named: Boolean, internal va
 
     /**
      * Fills a [box] that opens out from the tall shape to the wide one. It's the one picture all along, and stays as large as it is: there's only
-     * more of it to be seen. A tall one does for as long as the wide one isn't here, and nobody can tell when that comes.
+     * more of it to be seen. It can start as a tall one, and nobody can tell when the wide one takes over.
      */
     fun open(c: Canvas, box: RectF, r: Float, seen: Float) {
         if (seen <= 0f || box.isEmpty) return

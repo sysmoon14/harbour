@@ -68,6 +68,8 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     private val row: Line? get() = rows[tab].getOrNull(onRow[tab])
     /** The card the headline describes, even while the highlight is elsewhere. */
     val card: Int get() = row?.let { lastCard[tab][it.id] ?: it.start } ?: 0
+    /** Which card the highlight would come to on each of the tab's shelves. */
+    val places: List<Int> get() = rows[tab].map { lastCard[tab][it.id] ?: it.start }
 
     fun setCards(tab: Int, count: Int) = setShelves(tab, listOf("" to count))
 

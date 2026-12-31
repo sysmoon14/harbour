@@ -162,7 +162,8 @@ class Details(private val context: Context, private val home: Home) {
             if (s.show) {
                 // Silo's idea of what's next is newer than the card's, once anything has been watched.
                 val had = s.play?.target.orEmpty()
-                val next = if (!again && f.type == "episode" && f.episode >= 0) "" else if (exact(s) && had.isNotEmpty()) had else a?.plays.orEmpty().ifEmpty { had }
+                // If they chose a series, what's next in the show may be in another. Its own episodes are on their way, and say what plays.
+                val next = if (!again && f.type == "episode" && f.episode >= 0) "" else if (exact(s)) had else a?.plays.orEmpty().ifEmpty { had }
                 if (next.isNotEmpty()) next(s, next, again) else if (s.season == null) begin(s) else if (again) list(s, s.season!!.number, s.play?.target.orEmpty())
             }
         }

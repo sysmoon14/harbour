@@ -150,6 +150,8 @@ object Hub {
     val pictures: ExecutorService = pool(3, "pictures", Process.THREAD_PRIORITY_DEFAULT + 4, object : LinkedBlockingDeque<Runnable>() {
         override fun offer(e: Runnable) = offerFirst(e)
     })
+    /** One of those goes to the front, unless it has been started on already. */
+    fun sooner(picture: Runnable) = (pictures as ThreadPoolExecutor).queue.let { if (it.remove(picture)) it.offer(picture) }
     /** Light switches and the like, so a press never waits behind a row of films. */
     val hands: ExecutorService = pool(3, "house", Process.THREAD_PRIORITY_DEFAULT)
     /** What someone is waiting to know about live TV: what to play for a channel they've stopped on, or what's on later. It can take a while, and no light switch should wait for that. */

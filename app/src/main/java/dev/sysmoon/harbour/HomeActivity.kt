@@ -2016,7 +2016,7 @@ class HomeActivity : Activity() {
     /** What a [board] is told. */
     private fun desk(rows: List<Row>, card: Card, fitted: Boolean) = Desk(Hub.TABS, Hub.gone, nav.tab, nav.focus, rows, nav.shelf, nav.card, card,
         Hub.silo.profile, Hub.house.weather, Hub.updates.ready != null, top.kept, Hub.house.room.takeIf { fitted }, Hub.chips, Hub.house.note,
-        Hub.music.here().takeIf { !viewer.small }, Hub.music.waiting.takeIf { !viewer.small }, viewer.small, moving, nav.fold > 0)
+        Hub.music.here().takeIf { !viewer.small }, Hub.music.waiting.takeIf { !viewer.small }, viewer.small, moving, nav.fold > 0, nav.places)
 
     /** What the settings say about backgrounds and being left alone. They can change from a phone while you watch. */
     private fun habits() {

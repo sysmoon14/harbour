@@ -364,6 +364,14 @@ class WatchingTest {
         assertEquals(View.INVISIBLE, menus.visibility); assertEquals(1f, video.scaleX)
     }
 
+    @Test fun `the guide is drawn again as each of its pictures comes, and not only when something is pressed`() {
+        guided = true; watching(); goHome(); key(KeyEvent.KEYCODE_GUIDE); until("its listings") { nav.show != null }; pass(1_500)
+        page.draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(480, 270, android.graphics.Bitmap.Config.ARGB_8888)))
+        assertTrue(page.open); assertFalse("nothing is happening", page.isDirty)
+        Hub.changed()
+        assertTrue(page.isDirty)
+    }
+
     @Test fun `the corner is reached from the top, where OK opens it and Back stops it`() {
         watching(); goHome()
         key(above, above, above)

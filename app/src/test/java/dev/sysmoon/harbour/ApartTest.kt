@@ -7,9 +7,13 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
 import dev.sysmoon.harbour.game.GameActivity
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.play.PlayerActivity
@@ -82,6 +86,15 @@ class ApartTest {
 
     private fun rest() = repeat(5) { looper.idleFor(Duration.ofMillis(100)); Thread.sleep(10) }
 
+    /** Drawn, as opening one doesn't here, with whatever OK brings up. */
+    private fun look(a: Activity) {
+        val root = a.window.decorView
+        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY)); root.layout(0, 0, 1920, 1080)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(b))
+        for (k in intArrayOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DPAD_DOWN)) for (up in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) if (!a.isFinishing) { a.dispatchKeyEvent(KeyEvent(up, k)); rest(); root.draw(Canvas(b)) }
+    }
+
     /** Opened in each skin, and then in each of the others while it's still there. */
     private fun <T : Activity> opens(type: Class<T>, by: () -> Intent) {
         var c: ActivityController<T>? = null
@@ -90,8 +103,11 @@ class ApartTest {
             c = c?.newIntent(i) ?: Robolectric.buildActivity(type, i).setup()
             rest()
             assertFalse("still there", c.get().isFinishing); assertSame(s, Kit.skin); assertTrue("$died", died.isEmpty())
+            look(c.get()); assertTrue("$died", died.isEmpty())
+            // What was pressed may have closed it, and then the next is a new one.
+            if (c.get().isFinishing) { c.pause().stop().destroy(); c = null }
         }
-        c!!.pause().stop().destroy(); rest()
+        c?.run { pause().stop().destroy() }; rest()
         assertTrue("$died", died.isEmpty())
         // One that nobody has said anything to, which is how an update finds what was open before it.
         c = Robolectric.buildActivity(type, by().apply { removeExtra(Skin.KEY) }).setup(); rest(); assertSame(Skin.HARBOUR, Kit.skin); c.pause().stop().destroy(); rest(); assertTrue("$died", died.isEmpty())
