@@ -379,6 +379,8 @@ class TellingTest {
 
     @Test fun `with nothing to listen with it's spelt out`() {
         begin(); stopIt(); pick("ask"); assertEquals(Beside.Kind.TYPING, side.kind); assertEquals("", says); key(ok); assertEquals("a", heard); assertFalse("there's nothing to listen with", Finding.SPEAK in own<dev.sysmoon.harbour.core.Finder>("keys").keys); key(down, 12); assertEquals(Ask.SEND, side.key); key(ok); assertEquals("not enough to go by", Beside.Kind.TYPING, side.kind); assertTrue(says.isNotEmpty()); rest(); assertTrue(asks("/ask").isEmpty())
+        // The microphone is how to begin again where there is one. Here there's a key for it.
+        key(up); repeat(9) { if (side.key != Finding.CLEAR) key(right) }; assertEquals(Finding.CLEAR, side.key); shot("beside-clear"); key(ok); assertEquals("", heard)
         // From a keyboard, which needn't go near the keys on the screen.
         key(KeyEvent.KEYCODE_DEL); for (k in listOf(KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_O, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_I, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_I, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_A)) key(k)
         assertEquals("who is isla", heard); key(KeyEvent.KEYCODE_ENTER); until("answered") { side.kind == Beside.Kind.ANSWER }; assertEquals("Who is isla?", JSONObject(asks("/ask").single().body).getString("question"))

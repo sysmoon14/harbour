@@ -11,6 +11,9 @@ import android.view.ViewGroup
 import dev.sysmoon.harbour.core.Story
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.play.PlayerActivity
+import dev.sysmoon.harbour.setup.SetupActions
+import dev.sysmoon.harbour.ui.Choice
+import dev.sysmoon.harbour.ui.Chooser
 import dev.sysmoon.harbour.ui.DetailsPage
 import dev.sysmoon.harbour.ui.DetailsPage.Pick
 import dev.sysmoon.harbour.ui.Kit
@@ -224,6 +227,24 @@ class CatchUpTest {
         until("it can now") { Hub.silo.can(Story.RECAPS) && Hub.silo.can(Story.SAID) }; assertFalse(Hub.silo.can(Story.ASK))
         open(); until("there it is") { "Catch me up" in buttons }
     }
+
+    @Test fun `each TV chooses whether a pause shows what was just said, here or from the phone`() {
+        able = """{"state":"disabled","allowed":false,"just_said":false,"recaps":false}"""
+        begin()
+        val phone = SetupActions { true }; fun told() = phone.route("/api/state", JSONObject()).getJSONObject("silo").opt("said")
+        val list = seek(a.window.decorView, Chooser::class.java)!!; fun row() = chooserRows(list).firstOrNull { it.id == "said" }
+        fun goes(): Set<String> { started(); open(film = true); key(ok); return films().single().getStringArrayExtra("story").orEmpty().toSet().also { Hub.silo.player.left(); c.pause().resume(); key(back); rest() } }
+        key(KeyEvent.KEYCODE_MENU); assertEquals("settings", list.kind); assertNull("there's none of it to turn off", row()); assertNull(told()); key(back)
+        able = """{"state":"available","allowed":true,"just_said":true,"recaps":false,"ask":true}"""
+        // It's looked at every ten minutes. The screensaver has come up by then, and any button ends it.
+        Hub.prefs.edit().putBoolean("who.ask", false).commit(); rest(10 * 60_000L); until("it's noticed") { Hub.silo.player.says }; key(back)
+        assertEquals("on to begin with", true, told()); assertEquals(setOf(Story.SAID, Story.ASK), goes())
+        key(KeyEvent.KEYCODE_MENU); assertEquals("On", row()!!.note); val at = chooserRows(list).indexOfFirst { it.id == "said" }; repeat(at) { key(down) }; assertEquals("said", list.picked!!.id); shot("settings-said")
+        key(ok); assertEquals("Off", row()!!.note); assertEquals(false, told()); key(back); assertEquals("the rest of it stays", setOf(Story.ASK), goes())
+        phone.route("/api/direct", JSONObject().put("said", true)); assertEquals(true, told()); assertEquals(setOf(Story.SAID, Story.ASK), goes())
+        key(KeyEvent.KEYCODE_MENU); assertEquals("On", row()!!.note); key(back)
+    }
+    @Suppress("UNCHECKED_CAST") private fun chooserRows(list: Chooser) = Chooser::class.java.getDeclaredField("choices").apply { isAccessible = true }.get(list) as List<Choice>
 
     @Test fun `when Silo is slow to say, the rest don't wait for long`() {
         stands["previously"] = before
