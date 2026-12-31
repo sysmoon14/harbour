@@ -314,7 +314,8 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
             val x = 98f + head.measureText(shown)
             c.slab(x, 76f, x + 5f, 132f, 2f, 2f, gold)
         }
-        if (busy) dots(c, 674f, 97f)
+        // Level with what's beside them: how the search is going, or the name of what's picked, which is higher up.
+        if (busy) dots(c, 674f, if (picked == null) 107f else 94f)
         finder.keys.forEachIndexed { i, k ->
             val listening = ear != null && k == Finding.SPEAK
             val on = finder.typing && i == finder.key || listening
