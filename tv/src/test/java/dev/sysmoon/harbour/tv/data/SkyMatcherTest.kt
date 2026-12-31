@@ -173,4 +173,14 @@ class SkyMatcherTest {
         assertEquals("another programme, too far out, or nothing to give", setOf(0L, 60 * min, 90 * min), got.keys)
         assertEquals("https://images.metadata.sky.com/pd-image/abc/16-9/640", SkyLineup.picture("abc"))
     }
+
+    @Test fun everyRowOfAChannelIsKnownForItAndNoOther() {
+        fun sky(n: Int, title: String, sid: String, genre: Int = 3) = SkyLineup.SkyChannel(n, title, genre, sid)
+        fun row(name: String, tvg: String? = null, number: Int? = null) = GuideRow(tvg ?: name, name, tvg, number)
+        val all = listOf(sky(101, "BBC One NW HD", "2002"), sky(103, "ITV1 HD", "6000"), sky(203, "ITV1+1", "6001"), sky(301, "SkyPremiereHD", "4021", 6), sky(410, "TNTSports1 HD", "3627", 7), sky(801, "BBC One HD", "9999"), sky(412, "SkySp NFL HD", "1333", 7))
+        val rows = listOf(row("BBC One North West FHD (1080p)", "bbc1nw"), row("BBC One London", "bbc1l"), row("ITV 1 Meridian HD", "itvm"), row("ITV 1 Granada +1", "itvg1"), row("Sky Cinema Premiere", "premiere"),
+            row("BT One", "tntsports1.uk"), row("Whatever they call it now", "nfl", 412), row("PL: BBC First", "pl"), row("Nowhere TV"))
+        assertEquals(mapOf("bbc1nw" to "2002", "bbc1l" to "2002", "itvm" to "6000", "itvg1" to "6001", "premiere" to "4021", "tntsports1.uk" to "3627", "nfl" to "1333"), SkyMatcher.services(all, rows, 45))
+        assertEquals("bakeoff", SkyMatcher.title("New: Bake-Off")); assertEquals(null, SkyMatcher.title("News")); assertEquals(null, SkyMatcher.title("Live: \u2026"))
+    }
 }

@@ -76,6 +76,7 @@ import dev.sysmoon.harbour.live.Viewer
 import dev.sysmoon.harbour.music.MusicSettings
 import dev.sysmoon.harbour.play.Lines
 import dev.sysmoon.harbour.play.Panel
+import dev.sysmoon.harbour.play.TrailerActivity
 import dev.sysmoon.harbour.setup.SetupActivity
 import dev.sysmoon.harbour.ui.Browse
 import dev.sysmoon.harbour.ui.Choice
@@ -111,7 +112,6 @@ import dev.sysmoon.harbour.ui.Veil
 import dev.sysmoon.harbour.ui.WishPage
 import dev.sysmoon.harbour.ui.direction
 import dev.sysmoon.harbour.ui.Plan
-import dev.sysmoon.harbour.ui.TodayBoard
 import dev.sysmoon.harbour.ui.GalleryBoard
 import dev.sysmoon.harbour.ui.FocusBoard
 import dev.sysmoon.harbour.ui.Desk
@@ -321,7 +321,6 @@ class HomeActivity : Activity() {
         // Over a channel it's a line at the foot of the picture. In front of the menus it's said where everything is.
         Hub.onMurmur = { if (viewer.full) murmur.say(it) else toast.say(it) }
         Hub.music.make("")
-        if (outing) { outing = false; backAt = SystemClock.uptimeMillis() }
         speaking = false
         // Back before it had even covered this, so it never began.
         playing = null
@@ -406,9 +405,6 @@ class HomeActivity : Activity() {
     private fun pressedHome() {
         // Home from a channel is the menus, where it carries on in a corner. Home again is the channel.
         if (viewer.full || viewer.guide && viewer.on != null) return viewer.shrink()
-        // Back from a trailer is still them. Home from there could be anybody, and could have come by way of anything.
-        if (outing) { outing = false; Hub.askWho = true; return }
-        if (backAt > 0 && SystemClock.uptimeMillis() - backAt < 700) { backAt = 0; Hub.askWho = true; return askWho() }
         // On the way in from an app this can come first or second. Either way the question stands.
         if (resting) { setResting(false); return askWho() }
         if (aside) setAside(false)
@@ -421,10 +417,6 @@ class HomeActivity : Activity() {
         moving = false
         if (nav.reset()) draw()
     }
-
-    /** They're off watching a trailer somewhere else, and when they were last back from one. */
-    private var outing = false
-    private var backAt = 0L
 
     /** Whatever is open over the menus. */
     private fun closeAll() { chooser.close(); page.close(); details.close(); deafen(); browse.close(); stacks.close(); hushed() }
@@ -511,7 +503,7 @@ class HomeActivity : Activity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_BACKGROUND) { Hub.art.trim(); Hub.house.pictures.clear(); details.trim(); stacks.trim() }
+        if (level >= TRIM_MEMORY_BACKGROUND) { Hub.art.trim(); Hub.house.pictures.clear(); Hub.music.trim(); details.trim(); stacks.trim() }
     }
 
     /**
@@ -577,7 +569,7 @@ class HomeActivity : Activity() {
             else if (down && details.open) { if (details.move(dir)) timed(e) }
             else if (down && browse.open) { if (browse.move(dir)) timed(e) }
             else if (down && stacks.open) { if (stacks.move(dir)) timed(e) }
-            else if (down && moving) { if (dir == Dir.LEFT || dir == Dir.RIGHT) shift(dir) }
+            else if (down && moving) shift(dir)
             // Inside the controls their own highlight moves. Up from the top row falls through, and leaves them.
             else if (down && dock.up && dock.move(dir)) timed(e)
             else if (down && nav.move(dir)) { draw(); timed(e) }
@@ -633,7 +625,9 @@ class HomeActivity : Activity() {
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_STOP -> if (viewer.small) { if (down) viewer.stop(); return true } else if (Hub.music.here() != null) { if (down) Hub.music.stop(); return true }
-            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PAUSE -> if (Hub.music.here() != null) { if (down && e.repeatCount == 0) Hub.music.key(e.keyCode); return true }
+            // With a channel in the corner there's music only if it was stopped for that, and this isn't asking for it back.
+            in MusicLink.ON, in MusicLink.BACK -> if (viewer.small) return true else if (Hub.music.here() != null) { if (down && e.repeatCount == 0) Hub.music.key(e.keyCode); return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> if (Hub.music.here() != null) { if (down && e.repeatCount == 0) Hub.music.key(e.keyCode); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 // On a record's page it means the record, unless there's music on: then it's that, as it always is.
                 if (record.open && !song.open && !chooser.open && !question.open && Hub.music.here()?.on != true) { if (down && e.repeatCount == 0) record.play(); return true }
@@ -669,7 +663,6 @@ class HomeActivity : Activity() {
         browse.open -> browse.picked
         stacks.open -> stacks.picked
         nav.focus.zone == Zone.RAIL -> row()?.cards?.getOrNull(nav.card)
-        nav.focus.zone == Zone.NOW -> channels.getOrNull(nav.focus.index)
         else -> null
     }
     private fun row() = shown[nav.tab].getOrNull(nav.shelf)
@@ -703,14 +696,12 @@ class HomeActivity : Activity() {
                 else -> whosWatching()
             }
             Zone.TABS -> when {
-                shown[nav.tab].isNotEmpty() || nav.tab == Hub.APPS -> if (nav.move(when (nav.way) { Way.SIDE -> Dir.RIGHT; Way.BOARD -> Dir.UP; else -> Dir.DOWN })) draw()
+                shown[nav.tab].isNotEmpty() || nav.tab == Hub.APPS -> if (nav.move(if (nav.way == Way.SIDE) Dir.RIGHT else Dir.DOWN)) draw()
                 !Hub.silo.ready -> setUp()
                 Hub.silo.locked -> whosWatching()
             }
             Zone.RAIL -> highlighted()?.let { if (long) more(it) else look(it) }
             Zone.ROOM -> dock.press(long)
-            Zone.NOW -> channels.getOrNull(f.index)?.let { if (long) more(it) else look(it) } ?: guide()
-            Zone.DEN -> if (nav.toRoom()) draw()
         }
     }
 
@@ -1338,12 +1329,7 @@ class HomeActivity : Activity() {
         override fun play(card: Card, fresh: Boolean, file: String) = open(card, fresh, file)
         override fun behind(card: Card) = director.kept(card) to director.behind(card).second
         override fun wish(w: Wanted) { wish(Hub.wishes.note(w), null) }
-        override fun elsewhere(ways: List<Intent>): Boolean {
-            Hub.errand = true
-            outing = ways.any { runCatching { startActivity(it) }.isSuccess }
-            if (!outing) Hub.errand = false
-            return outing
-        }
+        override fun tube(card: Card, names: List<String>) = trailer(card, names)
         override fun choose(kind: String, title: String, hint: String, choices: List<Choice>, start: Int) = chooser.show(kind, title, hint, Chooser.Shape.LIST, choices, start)
         override fun shuffle(card: Card, mix: Mix) = open(card.copy(meta = ""), mix = mix)
         override fun held(card: Card) = this@HomeActivity.more(card)
@@ -1366,7 +1352,7 @@ class HomeActivity : Activity() {
 
         /** Why [whole] is on Carry on, if it can be taken off. That's as it is now: what was pressed to get here may have been watched since. */
         private fun carried(whole: Card): SiloFacts? {
-            val from = Hub.shelves[Hub.CARRY_ON].asSequence().flatMap { it.cards }.mapNotNull { it.silo }.firstOrNull { it.id == whole.silo?.id || it.series.isNotEmpty() && it.series == whole.silo?.id }
+            val from = Hub.carry.asSequence().flatMap { it.cards }.mapNotNull { it.silo }.firstOrNull { it.id == whole.silo?.id || it.series.isNotEmpty() && it.series == whole.silo?.id }
             return from?.takeIf { it.from == "next_up" && it.series.isNotEmpty() || it.from == "in_progress" && it.stamp.isNotEmpty() }
         }
 
@@ -1516,17 +1502,19 @@ class HomeActivity : Activity() {
 
     private fun cardChoices() = listOfNotNull(if (ways.size > 1) Choice("way", "Each tap plays", ways.first().first) else null, Choice("stop", "Not now"))
 
-    /** Moves the held app one place, taking the highlight with it. */
+    /** Moves the held app one place, or a whole line where there are lines of them, taking the highlight with it. */
     private fun shift(dir: Dir) {
         val row = row() ?: return
         val from = nav.card
-        val to = from + if (dir == Dir.LEFT) -1 else 1
+        val to = from + when (dir) { Dir.LEFT -> -1; Dir.RIGHT -> 1; Dir.UP -> -nav.fold; Dir.DOWN -> nav.fold }
+        if (to == from) return
         // The last card opens the list, and stays last.
         if (row.cards.getOrNull(to)?.kind != CardKind.APP) return
         val next = row.copy(cards = row.cards.toMutableList().also { it.add(to, it.removeAt(from)) })
         shown[Hub.APPS] = shown[Hub.APPS].map { if (it.id == next.id) next else it }
-        nav.move(dir)
+        // Row and all, or going left from the start of a line would be going to the list beside it.
         nav.setRows(Hub.APPS, shown[Hub.APPS], follow = false)
+        nav.point(next.cards[to].id)
         draw()
     }
 
@@ -1868,11 +1856,28 @@ class HomeActivity : Activity() {
         Hub.errand = true
         val (files, ready) = director.behind(card)
         startActivity(Hub.silo.player.open(card, who, fresh, files, file, mix, cue))
+        lower(card, who, files, ready)
+    }
+
+    /** One that's on YouTube, and plays here all the same. */
+    private fun trailer(card: Card, names: List<String>) {
+        // Free the decoder first, as for a film.
+        viewer.end()
+        director.stop()
+        Hub.music.make(card.title)
+        Hub.errand = true
+        val (files, ready) = director.behind(card)
+        startActivity(TrailerActivity.of(this, names, card.title, card.meta, files))
+        lower(card, null, files, ready)
+    }
+
+    /** The curtain, for what's about to play. */
+    private fun lower(card: Card, who: Profile?, files: List<File>, ready: Bitmap?) {
         curtain.title = card.title
         curtain.logo = Hub.art.lettering(card)
         curtain.hold = curtain.logo == null && Hub.art.coming(card)
         curtain.who = who
-        curtain.face = Hub.art.face(who)
+        curtain.face = who?.let(Hub.art::face)
         curtain.show(files, ready)
         for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
     }
@@ -1884,13 +1889,7 @@ class HomeActivity : Activity() {
         val game = Hub.games.open(card, hand, files.firstOrNull(File::exists), Hub.art.lettered(card))
         Hub.games.ready { startActivity(game) }
         nav.held = card.id
-        curtain.title = card.title
-        curtain.logo = Hub.art.lettering(card)
-        curtain.hold = curtain.logo == null && Hub.art.coming(card)
-        curtain.who = null
-        curtain.face = null
-        curtain.show(files, up)
-        for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
+        lower(card, null, files, up)
     }
 
     /** The PC, and how its games look. */
@@ -1935,6 +1934,8 @@ class HomeActivity : Activity() {
 
     private var news = 0
 
+    private fun carry(rows: List<Row>) = rows.firstOrNull { it.id == Hub.CARRY_ON }
+
     /** Fresh rows wait for a pause in pressing, so cards never move under your thumb. */
     private fun takeData(now: Boolean = false) {
         viewer.turned()
@@ -1949,7 +1950,7 @@ class HomeActivity : Activity() {
             return
         }
         // Something has been watched or marked, and whatever is open may say so.
-        if (Hub.shelves[Hub.CARRY_ON] !== shown[Hub.CARRY_ON] || news != Hub.games.news && details.page.now?.game == true) details.again()
+        if (carry(Hub.shelves[Hub.LIBRARY]) != carry(shown[Hub.LIBRARY]) || news != Hub.games.news && details.page.now?.game == true) details.again()
         news = Hub.games.news
         for (tab in shown.indices) {
             val next = Hub.shelves[tab]
@@ -1987,18 +1988,16 @@ class HomeActivity : Activity() {
     private var board: Board? = null
     private var plan = Plan.HARBOUR
     private val boards = HashMap<Plan, Board>()
-    /** Those beside everything else, where there's a place for them. */
-    private var channels = emptyList<Card>()
 
     private fun lay() {
         val next = Kit.skin.plan
         if (next == plan) { board?.dress(); return }
         plan = next
-        nav.fold(Hub.APPS, if (next == Plan.GALLERY) GalleryBoard.APPS else 0)
-        nav.way = when (next) { Plan.HARBOUR -> Way.STACK; Plan.FOCUS -> Way.BAR; Plan.GALLERY -> Way.SIDE; Plan.TODAY -> Way.BOARD }
+        nav.fold(Hub.APPS, when (next) { Plan.HARBOUR -> 0; Plan.FOCUS -> FocusBoard.APPS; Plan.GALLERY -> GalleryBoard.APPS })
+        nav.way = when (next) { Plan.HARBOUR -> Way.STACK; Plan.FOCUS -> Way.BAR; Plan.GALLERY -> Way.SIDE }
         board?.let { it.visibility = View.GONE; it.live = false }
         board = if (next == Plan.HARBOUR) null else boards.getOrPut(next) {
-            when (next) { Plan.GALLERY -> GalleryBoard(this, Hub.art); Plan.TODAY -> TodayBoard(this, Hub.art); else -> FocusBoard(this, Hub.art) }.also { menu.addView(it, 0) }
+            (if (next == Plan.GALLERY) GalleryBoard(this, Hub.art) else FocusBoard(this, Hub.art)).also { menu.addView(it, 0) }
         }
         board?.apply { dress(); visibility = View.VISIBLE; live = headline.silent }
         board?.let { it.time = top.time; it.day = top.day }
@@ -2010,9 +2009,9 @@ class HomeActivity : Activity() {
     }
 
     /** What a [board] is told. */
-    private fun desk(rows: List<Row>, card: Card, fitted: Boolean) = Desk(Hub.TABS, Hub.gone, nav.tab, nav.focus, rows, nav.shelf, nav.card, nav.first, nav.hero, card,
-        Hub.silo.profile, Hub.house.weather, Hub.updates.ready != null, top.kept, Hub.house.room.takeIf { fitted }, Hub.chips, Hub.house.note, channels,
-        Hub.music.here().takeIf { !viewer.small }, Hub.music.waiting.takeIf { !viewer.small }, viewer.small, moving)
+    private fun desk(rows: List<Row>, card: Card, fitted: Boolean) = Desk(Hub.TABS, Hub.gone, nav.tab, nav.focus, rows, nav.shelf, nav.card, card,
+        Hub.silo.profile, Hub.house.weather, Hub.updates.ready != null, top.kept, Hub.house.room.takeIf { fitted }, Hub.chips, Hub.house.note,
+        Hub.music.here().takeIf { !viewer.small }, Hub.music.waiting.takeIf { !viewer.small }, viewer.small, moving, nav.fold > 0)
 
     /** What the settings say about backgrounds and being left alone. They can change from a phone while you watch. */
     private fun habits() {
@@ -2038,8 +2037,6 @@ class HomeActivity : Activity() {
         tune.show(if (viewer.small) null else Hub.music.here(), if (viewer.small) null else Hub.music.waiting)
         toast.low = tune.up && !song.open
         nav.setCorner(viewer.small || tune.up)
-        channels = if (plan == Plan.TODAY) Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL }.take(if (viewer.small) 1 else if (tune.up) 2 else 3) else emptyList()
-        nav.setNow(if (channels.isEmpty()) 0 else channels.size + 1)
         val room = if (viewer.small) Nook.HOME else null
         scrim.gap = room
         veil.gap = room
@@ -2117,7 +2114,6 @@ class HomeActivity : Activity() {
         tab == Hub.MUSIC -> if (Hub.music.up) Card("none", CardKind.LINK, "Nothing here yet", "Music", "Playlists and albums from Music Assistant show up here") else Card("none", CardKind.LINK, "Finding your music", "Music", Hub.music.note)
         !Hub.silo.ready -> Card("none", CardKind.LINK, "Connect Silo", "Set up", "Your films and shows appear here", "[OK] Set up")
         Hub.silo.locked && tab != Hub.LIVE -> Card("none", CardKind.LINK, "${Hub.silo.profile?.name}'s rows are locked", "Silo", "", "[OK] Enter the PIN")
-        tab == Hub.CARRY_ON -> Card("none", CardKind.LINK, "Nothing to carry on with", "Silo", "What you're watching shows up here")
         else -> Card("none", CardKind.LINK, "Nothing here yet", "Silo")
     }
 

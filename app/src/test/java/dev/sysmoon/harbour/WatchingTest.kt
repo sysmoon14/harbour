@@ -153,7 +153,7 @@ class WatchingTest {
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").commit()
         Hub.live.pretend = telly
         Live.on = true
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
     }
 
     @After fun stop() {
@@ -792,6 +792,18 @@ class WatchingTest {
         key(right, ok); assertTrue(Hub.watching)
         key(KeyEvent.KEYCODE_GUIDE)
         assertTrue(page.open && Hub.watching)
+    }
+
+    /** The next test's Harbour has another. Asked late, that was the real one, which nothing has started here: each waited for it for 20 seconds, and before long there was nobody left to ask anything. */
+    @Test fun `your channels are asked of whoever there was when they were asked for`() {
+        val first = CopyOnWriteArrayList<String>(); val second = CopyOnWriteArrayList<String>()
+        fun saying(to: MutableList<String>) = object : Telly by telly { override fun favourites() = telly.favourites().also { to += "asked" } }
+        val busy = java.util.concurrent.CountDownLatch(1)
+        repeat(2) { Hub.io.execute { busy.await(20, java.util.concurrent.TimeUnit.SECONDS) } }
+        Hub.live.pretend = saying(first); Hub.live.changed()
+        Hub.live.pretend = saying(second); busy.countDown()
+        until("asked") { first.size + second.size > 0 }
+        assertEquals("only the first", listOf("asked") to emptyList<String>(), first.toList() to second.toList())
     }
 
     @Test fun `each group has a row, and the rest of it is in the guide`() {

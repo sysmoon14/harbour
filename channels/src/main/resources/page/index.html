@@ -36,6 +36,7 @@
 <label>Connect to<select id="vpn-region"></select></label>
 <button>Save</button><p class="err" role="alert"></p></form>
 <p>BBC iPlayer goes straight there all the same, as the BBC turns VPNs away.</p>
+<details id="vpn-was" hidden><summary><h3>What it&#8217;s been doing</h3></summary><div id="vpn-lately"></div></details>
 <h3>TVs that come through here</h3>
 <p>A TV with Harbour can send its own live TV through this VPN. On the page you set that TV up from, open Live TV, then VPN, and enter this server&#8217;s address and PIN.</p>
 <div id="vpn-tvs"></div></div></details>
@@ -132,10 +133,12 @@ function show(s) {
 
   const v = s.vpn, up = v.stage === 'UP';
   tag('t-vpn', up, v.place, {OFF: 'Off', CONNECTING: 'Connecting', DOWN: 'Not connected'}[v.stage]);
-  $('vpn-note').textContent = up ? 'Connected to ' + v.place + ' since ' + at(v.since) + '.' : v.stage === 'OFF' ? '' : (v.trouble ? v.trouble + '. ' : '') + (v.stuck ? '' : v.stage === 'DOWN' ? 'It tries again by itself.' : 'Connecting.');
+  $('vpn-note').textContent = up ? 'Connected to ' + v.place + ' since ' + at(v.since) + '.' + (v.instead ? ' That\u2019s because ' + v.instead + ' isn\u2019t answering. It goes back there by itself, once it can and nobody\u2019s watching.' : '') : v.stage === 'OFF' ? '' : (v.trouble ? v.trouble + '. ' : '') + (v.stuck ? '' : v.stage === 'DOWN' ? 'It tries again by itself.' : 'Connecting.');
   $('vpn-note').className = v.trouble ? 'err' : '';
   if (drawn.vpn !== (drawn.vpn = [v.on, v.username, v.region].join())) { $('vpn-on').checked = v.on; $('vpn-user').value = v.username; drawVpn() }
   $('vpn-pass').placeholder = v.password ? 'Saved. Leave empty to keep it.' : '';
+  $('vpn-was').hidden = !v.lately.length;
+  fill('vpn-lately', v.lately, () => v.lately.map(e => item(e.what, [small(at(e.at))])));
   fill('vpn-tvs', v.tvs, () => v.tvs.map(t => item(t.name, [small(t.at ? 'last here ' + when(t.at) : 'not since the server started')], button('Remove', 'Remove ' + t.name, async () => { if (confirm('Remove ' + t.name + '? Its live TV stops until it\u2019s let in again, or no longer uses the VPN.')) show(await call('/api/tv/remove', {id: t.id})) }))));
 
   tag('t-pin', s.pin.chosen, 'Yours', 'Made up');

@@ -579,7 +579,7 @@ class PlayerTest {
         val home = Robolectric.buildActivity(HomeActivity::class.java).setup()
         fun press(code: Int) { val t = android.os.SystemClock.uptimeMillis(); home.get().dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)); home.get().dispatchKeyEvent(KeyEvent(t, t + 40, KeyEvent.ACTION_UP, code, 0)) }
         fun sent(): Intent? { looper.idleFor(Duration.ofMillis(300)); return shadowOf(home.get()).nextStartedActivity }
-        Hub.put(Hub.CARRY_ON, listOf(card), save = false)
+        onward(listOf(card))
         looper.idleFor(Duration.ofSeconds(3))
         press(KeyEvent.KEYCODE_MENU); looper.idleFor(Duration.ofMillis(300))
         val list = find(Chooser::class.java, home.get().window.decorView)!!

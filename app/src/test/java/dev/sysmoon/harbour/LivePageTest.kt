@@ -40,7 +40,7 @@ class LivePageTest {
         provider = StandIn { r -> if (r.path == "/get.php") fetched++; if (r.path == "/get.php") Answer(200, "#EXTM3U\n" + names.mapIndexed { i, (n, g) -> "#EXTINF:-1 tvg-id=\"c$i\" group-title=\"$g\",$n\nhttp://tv/live/ann/sesame/${i + 1}.ts" }.joinToString("\n")) else Answer(404) }
         Hub.app.deleteDatabase("tv.db")
         Hub.prefs.edit().clear().commit()
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
         OwnTv.asleep = false
         Hub.live.own.start()
         SetupPage.show(true)

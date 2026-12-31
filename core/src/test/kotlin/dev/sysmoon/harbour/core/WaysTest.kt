@@ -84,39 +84,22 @@ class WaysTest {
         n.fold(5, 0); n.go(Dir.DOWN); n.at(Zone.RAIL, 0, "one line again")
     }
 
-    @Test fun `on the board, the first card has a tile of its own`() {
-        val n = nav(Way.BOARD); n.setNow(4)
-        assertTrue(n.hero)
-        n.go(down); n.at(Zone.RAIL, 1); assertFalse(n.hero)
-        assertFalse("the first one isn't here as well", n.move(left))
-        n.go(right); n.at(Zone.RAIL, 2)
-        n.go(up); assertTrue(n.hero)
-        n.go(down); n.at(Zone.RAIL, 2, "back where it was")
-        n.go(down); assertEquals(1, n.shelf)
-        n.go(down); assertEquals(2, n.shelf)
-        n.go(down); n.at(Zone.TABS, 0)
-        n.go(up); assertEquals(2, n.shelf)
-        n.go(up, up); assertEquals(0, n.shelf); assertFalse(n.hero)
-    }
-
-    @Test fun `on the board, what's on now and the room are beside it`() {
-        val n = nav(Way.BOARD); n.setNow(4)
-        n.go(right); n.at(Zone.NOW, 0)
-        n.go(down, down, down); n.at(Zone.NOW, 3)
-        n.go(down); n.at(Zone.DEN, 0)
-        n.go(left); assertEquals(Zone.RAIL, n.focus.zone); assertFalse(n.hero)
-        repeat(4) { n.go(right) }; n.at(Zone.DEN, 0, "past the last card")
-        assertTrue(n.toRoom()); n.leaveRoom(); n.at(Zone.DEN, 0)
-        n.go(up); n.at(Zone.NOW, 3); n.go(left); assertTrue(n.hero)
-        n.setCorner(true); n.go(right); n.at(Zone.CORNER, 0); n.go(down); n.at(Zone.NOW, 0); n.go(up); n.at(Zone.CORNER, 0)
-    }
-
-    @Test fun `on the board, only the first tab has those`() {
-        val n = nav(Way.BOARD); n.setNow(4)
-        n.go(down, down, down, down, right); n.at(Zone.TABS, 1)
-        n.go(up); n.at(Zone.RAIL, 2); n.go(left); n.at(Zone.RAIL, 0, "past the one that's large")
-        n.go(up); assertTrue(n.hero); n.go(right); n.at(Zone.RAIL, 0, "nothing's beside it, so it goes on along the row")
-        n.go(down, right, right); n.at(Zone.TABS, 3); n.go(up); n.at(Zone.TOP, 0, "an empty tab")
+    @Test fun `up and down go through the lines of one row after another`() {
+        for (way in listOf(Way.SIDE, Way.BAR)) {
+            val n = nav(way)
+            n.setRows(0, listOf(row("apps", 7), row("inputs", 2)))
+            n.fold(0, 5)
+            n.go(right, right, right); n.at(Zone.RAIL, 3)
+            n.go(down); n.at(Zone.RAIL, 6, "$way: a shorter line takes its last"); assertEquals(0, n.shelf)
+            n.go(down); n.at(Zone.RAIL, 1); assertEquals("$way", 1, n.shelf)
+            n.go(up); n.at(Zone.RAIL, 6, "$way: the row's last line"); assertEquals(0, n.shelf)
+            n.go(left); n.at(Zone.RAIL, 5)
+            n.go(up); n.at(Zone.RAIL, 0)
+            n.go(right, right, right, right, right); n.at(Zone.RAIL, 5, "$way: past the end of a line is the next one")
+            n.go(down, down)
+            if (way == Way.BAR) { n.at(Zone.ROOM, 0); n.leaveRoom(); assertEquals(1, n.shelf); n.go(up, up, up); n.at(Zone.TABS, 0) }
+            else { n.at(Zone.RAIL, 0); assertEquals(1, n.shelf); n.go(left); n.at(Zone.TABS, 0) }
+        }
     }
 
     /** Whatever is pressed, the highlight is somewhere there is, and home is always one or two presses of Back away. */
@@ -128,7 +111,7 @@ class WaysTest {
             repeat(400) {
                 when (r.nextInt(40)) {
                     0 -> n.setCorner(r.nextBoolean())
-                    1 -> n.setNow(r.nextInt(5))
+                    1 -> n.fold(r.nextInt(6), r.nextInt(4))
                     2 -> n.setRows(0, List(r.nextInt(3)) { row("abc"[it].toString(), 1 + r.nextInt(6)) })
                     3 -> n.hideTabs(List(r.nextInt(3)) { 1 + r.nextInt(5) }.toSet())
                     4 -> n.hideTops(List(r.nextInt(2)) { 1 + r.nextInt(3) }.toSet())
@@ -138,8 +121,7 @@ class WaysTest {
                 been += n.tab to n.focus
                 if (n.focus.zone == Zone.RAIL) assertEquals(n.card, n.focus.index)
                 if (n.focus.zone == Zone.TABS) assertEquals(n.tab, n.focus.index)
-                if (n.focus.zone == Zone.ROOM || n.focus.zone == Zone.DEN) assertTrue(room)
-                if (way != Way.BOARD) assertTrue(n.focus.zone < Zone.NOW)
+                if (n.focus.zone == Zone.ROOM) assertTrue(room)
             }
             assertTrue("a list is slow to wander along, but $way went to only ${been.size} places", been.size > 5)
             n.back(); n.back(); assertEquals(0, n.tab); assertFalse(n.back())
@@ -150,7 +132,7 @@ class WaysTest {
         for (way in Way.entries) {
             val seen = HashSet<Triple<Int, Int, Focus>>()
             val r = Random(9)
-            val n = nav(way); n.setNow(4); n.setCorner(true)
+            val n = nav(way); n.setCorner(true)
             repeat(60_000) { n.move(Dir.entries[r.nextInt(4)]); if (n.focus.zone == Zone.ROOM) n.leaveRoom(); seen += Triple(n.tab, n.shelf, n.focus) }
             val places = seen.map { it.third }.toSet()
             for (i in 0..4) assertTrue("$way button $i", Focus(Zone.TOP, i) in places)
@@ -158,14 +140,12 @@ class WaysTest {
             assertTrue("$way corner", Focus(Zone.CORNER, 0) in places)
             for ((shelf, count) in listOf(5, 3, 1).withIndex()) for (i in 0 until count) assertTrue("$way card $i of row $shelf", Triple(0, shelf, Focus(Zone.RAIL, i)) in seen)
             for (i in 0..5) assertTrue("$way channel $i", Triple(1, 0, Focus(Zone.RAIL, i)) in seen)
-            if (way == Way.BOARD) { for (i in 0..3) assertTrue(Focus(Zone.NOW, i) in places); assertTrue(Focus(Zone.DEN, 0) in places) }
         }
     }
 
     @Test fun `changing the skin leaves the highlight on something`() {
-        val n = nav(Way.BOARD); n.setNow(4); n.go(right); n.at(Zone.NOW, 0)
-        n.way = Way.BAR; n.at(Zone.TABS, 0)
-        n.go(down, right); n.way = Way.SIDE; n.at(Zone.RAIL, 1)
+        val n = nav(Way.BAR)
+        n.go(right); n.way = Way.SIDE; n.at(Zone.RAIL, 1)
         n.way = Way.STACK; n.at(Zone.RAIL, 1)
     }
 }

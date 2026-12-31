@@ -6,6 +6,23 @@ data class StoredListing(val channelKey: String, val start: Long, val stop: Long
 /** A programme that could do with a picture. */
 data class Unpictured(val channelKey: String, val start: Long, val title: String)
 
+/** Some guides give everything on a channel the same picture, which is its logo and not a picture of anything. This spots them as a guide goes by. */
+class Stamps {
+    private class Seen(val picture: String) { val titles = HashSet<String>(); var others = false }
+    private val seen = HashMap<String, Seen>()
+
+    fun add(channel: String, title: String, picture: String?) {
+        val s = seen.getOrPut(channel) { Seen(picture ?: return) }
+        if (picture != null && picture != s.picture) s.others = true
+        else if (picture != null && !s.others && s.titles.size < ENOUGH) s.titles += title
+    }
+
+    /** Those pictures, by their channel. */
+    val found: Map<String, String> get() = seen.filterValues { !it.others && it.titles.size >= ENOUGH }.mapValues { it.value.picture }
+
+    private companion object { const val ENOUGH = 4 }
+}
+
 /** The parts of [ProgrammeDao] a [ListingWriter] needs. */
 interface ListingStore {
     suspend fun stored(keys: List<String>): List<StoredListing>

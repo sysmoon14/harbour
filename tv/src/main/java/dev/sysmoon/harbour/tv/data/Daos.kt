@@ -74,7 +74,7 @@ data class SkyCandidateRow(
     val sourceId: Long,
 )
 
-data class GuideRow(val epgKey: String, val name: String, val tvgId: String?, val skyNumber: Int?)
+data class GuideRow(val epgKey: String, val name: String, val tvgId: String?, val skyNumber: Int?, val groupTitle: String? = null)
 
 /** A channel that carries a guide, for the guide search. */
 data class CarrierRow(val epgKey: String, val name: String, val groupTitle: String?, val hidden: Boolean)
@@ -238,8 +238,12 @@ interface ChannelDao {
     suspend fun skyIds(section: String?): List<String>
 
     // ---- Guide gaps
-    @Query("SELECT COALESCE(tvgId, name) AS epgKey, name, tvgId, skyNumber FROM channels WHERE primaryId IS NULL AND hidden = 0")
+    @Query("SELECT COALESCE(tvgId, name) AS epgKey, name, tvgId, skyNumber, groupTitle FROM channels WHERE primaryId IS NULL AND hidden = 0")
     suspend fun guideRows(): List<GuideRow>
+
+    /** The logos of a playlist's channels. */
+    @Query("SELECT DISTINCT logo FROM channels WHERE sourceId = :sourceId AND logo IS NOT NULL")
+    suspend fun logos(sourceId: Long): List<String>
 
     /** Every row in the lists, hidden ones included. */
     @Query("SELECT COALESCE(tvgId, name) AS epgKey, name, tvgId, groupTitle FROM channels WHERE primaryId IS NULL")
@@ -409,6 +413,9 @@ interface ProgrammeDao : ListingStore {
     /** What's coming on these channels that has no picture. */
     @Query("SELECT channelKey, start, title FROM programmes WHERE channelKey IN (:keys) AND stop > :now AND start < :until AND picture IS NULL")
     suspend fun unpictured(keys: List<String>, now: Long, until: Long): List<Unpictured>
+
+    @Query("UPDATE programmes SET picture = NULL WHERE channelKey = :key AND picture = :picture")
+    suspend fun unstamp(key: String, picture: String)
 
     @Query("UPDATE programmes SET picture = :picture WHERE channelKey = :key AND start = :start")
     suspend fun illustrate(key: String, start: Long, picture: String)

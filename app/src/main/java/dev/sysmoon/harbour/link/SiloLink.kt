@@ -30,7 +30,6 @@ import dev.sysmoon.harbour.core.Wing
 import dev.sysmoon.harbour.play.Frames
 import org.json.JSONArray
 import org.json.JSONObject
-import dev.sysmoon.harbour.ui.Cut
 import dev.sysmoon.harbour.ui.Plan
 import dev.sysmoon.harbour.ui.Skin
 import java.io.File
@@ -162,8 +161,7 @@ class SiloLink(context: Context) {
             val had = kept[who.id] ?: return@post
             val now = Rows(called(had.carry), called(had.library)).also { kept[who.id] = it }
             if (!showing(who)) return@post
-            Hub.lay(Hub.CARRY_ON, now.carry, file(who.id, Hub.CARRY_ON))
-            Hub.lay(Hub.LIBRARY, now.library, file(who.id, Hub.LIBRARY))
+            Hub.lay(now.carry, now.library, files(who.id))
         }
     }
     private fun called(rows: List<Row>) = rows.map { r -> r.copy(cards = r.cards.map(names::put)) }
@@ -213,8 +211,7 @@ class SiloLink(context: Context) {
     private fun present() {
         val who = profile?.takeIf(::open)
         val rows = who?.let { kept[it.id] }
-        Hub.lay(Hub.CARRY_ON, rows?.carry.orEmpty(), save = null)
-        Hub.lay(Hub.LIBRARY, rows?.library.orEmpty(), save = null)
+        Hub.lay(rows?.carry.orEmpty(), rows?.library.orEmpty())
         Hub.apps.present()
         Hub.live.tick()
         Hub.changed()
@@ -223,10 +220,14 @@ class SiloLink(context: Context) {
 
     fun restore() {
         val who = profile?.takeIf(::open) ?: return
-        for (tab in intArrayOf(Hub.CARRY_ON, Hub.LIBRARY)) Hub.restore(tab, file(who.id, tab)) { showing(who) && who.id !in kept }
+        Hub.near.execute {
+            val (carry, library) = files(who.id).let { Hub.kept(it.first) to Hub.kept(it.second) }
+            if (carry.isNotEmpty() || library.isNotEmpty()) Hub.main.post { if (showing(who) && who.id !in kept) Hub.lay(carry, library) }
+        }
     }
 
-    private fun file(who: String, tab: Int) = "silo-${Integer.toHexString(who.hashCode())}-${who.filter(Char::isLetterOrDigit).take(24)}-$tab.json"
+    /** What they're part way through, and everything else. They're numbered for the tabs those used to be, and every TV has some already. */
+    private fun files(who: String) = "silo-${Integer.toHexString(who.hashCode())}-${who.filter(Char::isLetterOrDigit).take(24)}".let { "$it-0.json" to "$it-2.json" }
 
     private var misses = 0
     private var waiting = false
@@ -273,7 +274,7 @@ class SiloLink(context: Context) {
             fun full(s: SiloCards.Section) = if (!s.unsent) s else runCatching { SiloCards.section(ask("/home/sections/${Uri.encode(s.id)}/items?$SIZES", who.id)).let { s.copy(items = it.items, collections = it.collections) } }.getOrDefault(s)
             val (carry, rest) = sections.partition { it.carryOn }
             val rows = Rows(
-                carry.flatMap { SiloCards.cards(full(it), base, veils) }.distinctBy { it.id }.let { if (it.isEmpty()) emptyList() else listOf(Row("silo:carry", "", it)) },
+                carry.flatMap { SiloCards.cards(full(it), base, veils) }.distinctBy { it.id }.let { if (it.isEmpty()) emptyList() else listOf(Row(Hub.CARRY_ON, "", it)) },
                 // A child's screen has no way into the library, so nothing on it says there's more.
                 rest.take(ROWS).map(::full).mapNotNull { s -> SiloCards.shelf(s, base, MOST, veils)?.let { r -> if (who.child || s.total <= s.items.length() || s.items.length() == 0) r else r.copy(cards = r.cards + Library.more(s.id, "%,d titles".format(Locale.UK, s.total))) } })
                 .let { Rows(called(it.carry), called(it.library)) }
@@ -283,11 +284,10 @@ class SiloLink(context: Context) {
                 val had = kept.put(who.id, rows)
                 if (!showing(who)) {
                     // It's somebody else's turn by now. These are for the next time it's theirs, which may be after a restart.
-                    if (had != rows) { Hub.keep(file(who.id, Hub.CARRY_ON), rows.carry); Hub.keep(file(who.id, Hub.LIBRARY), rows.library) }
+                    if (had != rows) files(who.id).let { (carry, library) -> Hub.keep(carry, rows.carry); Hub.keep(library, rows.library) }
                     return@post
                 }
-                Hub.lay(Hub.CARRY_ON, rows.carry, file(who.id, Hub.CARRY_ON))
-                Hub.lay(Hub.LIBRARY, rows.library, file(who.id, Hub.LIBRARY))
+                Hub.lay(rows.carry, rows.library, files(who.id))
                 survey(who)
             }
         }
@@ -448,14 +448,14 @@ class SiloLink(context: Context) {
         change(card, "/home/dismissals/${if (next) "next_up" else "continue_watching"}/${Uri.encode(f.id)}", "PUT",
             if (next) JSONObject().put("series_id", f.series) else JSONObject().put("progress_updated_at", f.stamp), done)
         // Gone at once; it comes back with the next rows if Silo didn't agree.
-        Hub.lay(Hub.CARRY_ON, Hub.shelves[Hub.CARRY_ON].map { r -> r.copy(cards = r.cards.filter { it.id != card.id }) }.filter { it.cards.isNotEmpty() }, save = null)
+        Hub.carry(Hub.carry.map { r -> r.copy(cards = r.cards.filter { it.id != card.id }) }.filter { it.cards.isNotEmpty() })
     }
 
     /** What has just been sent off to play goes to the front of Carry on, which is where Silo is about to put it. */
     fun started(card: Card) {
         val show = card.silo?.series.orEmpty()
-        val rows = Hub.shelves[Hub.CARRY_ON].map { r -> r.cards.partition { it.id == card.id || show.isNotEmpty() && it.silo?.series == show }.let { (it, rest) -> r.copy(cards = it + rest) } }
-        Hub.lay(Hub.CARRY_ON, rows, save = null)
+        val rows = Hub.carry.map { r -> r.cards.partition { it.id == card.id || show.isNotEmpty() && it.silo?.series == show }.let { (it, rest) -> r.copy(cards = it + rest) } }
+        Hub.carry(rows)
     }
 
     private fun change(card: Card, path: String, method: String, body: JSONObject?, done: (Boolean) -> Unit) {
@@ -617,9 +617,8 @@ class SiloLink(context: Context) {
         /** Rows on a tab, and cards on a row. */
         private const val ROWS = 20
         private const val MOST = 24
-        /** Another skin's pictures are most of the screen, and it has posters at home. */
-        private val SIZES get() = if (Skin.chosen.plan == Plan.HARBOUR) "backdrop_width=${Art.W}&poster_width=${Art.W}&logo_width=${Art.LOGO_W}"
-            else "backdrop_width=${Art.WIDE}&poster_width=${Cut.TALL.w}&logo_width=${Art.LOGO_W}"
+        /** Another skin's pictures are most of the screen. */
+        private val SIZES get() = "backdrop_width=${if (Skin.chosen.plan == Plan.HARBOUR) Art.W else Art.WIDE}&poster_width=${Art.W}&logo_width=${Art.LOGO_W}"
     }
 }
 

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ type begun struct {
 	ended  chan error
 }
 
-func begin(t *testing.T) *begun {
+func begin(t *testing.T, by ...func(string) string) *begun {
 	t.Helper()
 	t.Parallel()
 	s, err := pretend.Start()
@@ -50,7 +51,11 @@ func begin(t *testing.T) *begun {
 	if err := s.Allow(b.hear("key").(string)); err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(orders, `{"peer":%q,"endpoint":%q,"address":%q,"dns":[%q],"pass":"sesame"}`+"\n", s.Key, s.Endpoint, pretend.Them, pretend.Self)
+	to := s.Endpoint
+	for _, f := range by {
+		to = f(to)
+	}
+	fmt.Fprintf(orders, `{"peer":%q,"endpoint":%q,"address":%q,"dns":[%q],"pass":"sesame"}`+"\n", s.Key, to, pretend.Them, pretend.Self)
 	b.port = int(b.hear("port").(float64))
 	for b.hear("seen").(float64) == 0 {
 	}
@@ -240,6 +245,158 @@ func TestAServerThatHasForgottenUs(t *testing.T) {
 		t.Fatal("That took", took)
 	}
 	b.hear("silent")
+}
+
+// Nobody asks for anything new here: somebody is only watching, and it all stops.
+func TestItNoticesByItself(t *testing.T) {
+	b := begin(t)
+	port := b.provider(func(c *net.TCPConn) {
+		for some := make([]byte, 32<<10); ; time.Sleep(10 * time.Millisecond) {
+			if _, err := c.Write(some); err != nil {
+				return
+			}
+		}
+	})
+	c, _ := b.knock(fmt.Sprintf("tv.example:%d", port), "sesame")
+	c.SetDeadline(time.Time{})
+	go io.Copy(io.Discard, c)
+	for b.hear("open").(float64) != 1 {
+	}
+	b.server.Forget()
+	began := time.Now()
+	for heard := false; !heard; {
+		select {
+		case m := <-b.said:
+			_, heard = m["silent"]
+		case <-time.After(12 * time.Second):
+			t.Fatal("It never noticed")
+		}
+	}
+	if took := time.Since(began); took > 9*time.Second {
+		t.Fatal("That took", took)
+	}
+}
+
+// relay stands between the two ends, and can lose all that's sent for a while.
+func relay(t *testing.T, to string) (at string, cut *atomic.Bool) {
+	t.Helper()
+	cut = new(atomic.Bool)
+	near, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	far, err := net.Dial("udp4", to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { near.Close(); far.Close() })
+	var from atomic.Value
+	go func() {
+		for b := make([]byte, 2000); ; {
+			n, a, err := near.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			from.Store(a)
+			if !cut.Load() {
+				far.Write(b[:n])
+			}
+		}
+	}()
+	go func() {
+		for b := make([]byte, 2000); ; {
+			n, err := far.Read(b)
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			if err == nil && !cut.Load() {
+				near.WriteTo(b[:n], from.Load().(net.Addr))
+			}
+		}
+	}()
+	return near.LocalAddr().String(), cut
+}
+
+// The internet goes for a few seconds, as it does. What was being watched is still there afterwards, so it's no reason to begin again.
+func TestAShortBreak(t *testing.T) {
+	var cut *atomic.Bool
+	b := begin(t, func(to string) (at string) { at, cut = relay(t, to); return })
+	port := b.provider(func(c *net.TCPConn) {
+		for some := make([]byte, 8<<10); ; time.Sleep(10 * time.Millisecond) {
+			if _, err := c.Write(some); err != nil {
+				return
+			}
+		}
+	})
+	c, _ := b.knock(fmt.Sprintf("tv.example:%d", port), "sesame")
+	c.SetDeadline(time.Now().Add(20 * time.Second))
+	io.ReadFull(c, make([]byte, 64<<10))
+	cut.Store(true)
+	time.Sleep(4 * time.Second)
+	cut.Store(false)
+	began := time.Now()
+	if _, err := io.ReadFull(c, make([]byte, 4<<20)); err != nil {
+		t.Fatal("It didn't carry on: ", err)
+	}
+	t.Log("All of it was there again after", time.Since(began))
+	for len(b.said) > 0 {
+		if _, silent := (<-b.said)["silent"]; silent {
+			t.Fatal("It was given up on")
+		}
+	}
+}
+
+// The very first word gets lost. That's no reason to think there's nobody there.
+func TestAGreetingThatGetsLost(t *testing.T) {
+	var began time.Time
+	begin(t, func(to string) string {
+		at, cut := relay(t, to)
+		cut.Store(true)
+		began = time.Now()
+		time.AfterFunc(700*time.Millisecond, func() { cut.Store(false) })
+		return at
+	})
+	if took := time.Since(began); took < 700*time.Millisecond || took > 2*time.Second {
+		t.Fatal("That took", took)
+	}
+}
+
+// A provider that has nothing to send says nothing about the VPN.
+func TestAProviderThatGoesQuiet(t *testing.T) {
+	b := begin(t)
+	port := b.provider(func(c *net.TCPConn) { io.Copy(io.Discard, c) })
+	b.knock(fmt.Sprintf("tv.example:%d", port), "sesame")
+	for until := time.After(12 * time.Second); ; {
+		select {
+		case m := <-b.said:
+			if _, silent := m["silent"]; silent {
+				t.Fatal("The VPN was blamed for it")
+			}
+		case <-until:
+			return
+		}
+	}
+}
+
+func TestPulse(t *testing.T) {
+	var p pulse
+	now := time.Unix(1_800_000_000, 0)
+	at := func(in, open int64, after time.Duration) step {
+		now = now.Add(after)
+		return p.next(standing{In: in, Open: open}, now)
+	}
+	for i, x := range []struct {
+		in, open int64
+		after    time.Duration
+		is       step
+	}{
+		{1, 0, 0, wait}, {1, 0, 29 * time.Second, wait}, {1, 0, time.Second, ask}, {2, 0, time.Second, wait}, // It answered.
+		{2, 1, time.Second, wait}, {2, 1, time.Second, ask}, {2, 1, 4 * time.Second, wait}, {2, 1, time.Second, lost}, {2, 1, time.Second, wait}, // And then it didn't.
+	} {
+		if got := at(x.in, x.open, x.after); got != x.is {
+			t.Fatalf("%d: %v instead of %v", i, got, x.is)
+		}
+	}
 }
 
 func TestItEndsWithWhoeverStartedIt(t *testing.T) {

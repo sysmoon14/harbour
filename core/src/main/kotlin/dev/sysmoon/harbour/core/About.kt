@@ -6,13 +6,13 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Something that goes with a film: a trailer, a scene that was cut. [id] is one of our own files, which plays here. One that's only on YouTube has its name there instead, which is [tube]. */
+/** Something that goes with a film: a trailer, a scene that was cut. [id] is one of our own files, which plays here. One that's only on YouTube has its name there instead, which is [tube], and plays here too. */
 data class Extra(val id: String, val kind: String, val name: String, val length: Double = 0.0, val still: String = "", val tube: String = "") {
     val trailer get() = kind == "trailer" || kind == "teaser"
     /** What sort of thing it is. */
     val what: String get() = if (kind.isEmpty()) "Extra" else kind.replace('_', ' ').lowercase().replaceFirstChar(Char::uppercase)
     val title: String get() = name.ifEmpty { what }
-    val line: String get() = listOf(if (name.isEmpty()) "" else what, if (tube.isNotEmpty()) "On YouTube" else if (length > 0) SiloCards.span(length) else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+    val line: String get() = listOf(if (name.isEmpty()) "" else what, if (tube.isNotEmpty()) "From YouTube" else if (length > 0) SiloCards.span(length) else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
 
     /** What plays it, for the film it [of]. */
     fun card(of: About) = Card("silo:$id", CardKind.TITLE, title, "Silo", listOf(of.title, if (name.isEmpty()) "" else what).filter { it.isNotEmpty() }.joinToString(" \u00b7 "), art = of.backdrop, target = id, silo = SiloFacts(id, "extra", of.id))

@@ -212,7 +212,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         val key = card?.let(scenery::key)
         fun landscape() { if (fresh) nextStill(first = true) else if (up != null) nextStill(first = true, ms = QUICK) }
         if (card == null || key == null) return landscape()
-        scenery.want((listOf(card) + near + Hub.cards(Hub.CARRY_ON) + Hub.shelves[Hub.LIBRARY].flatMap { it.cards.take(AHEAD) }).take(MOST))
+        scenery.want((listOf(card) + near + Hub.shelves[Hub.LIBRARY].flatMap { if (it.id == Hub.CARRY_ON) it.cards else it.cards.take(AHEAD) }).take(MOST))
         if (key == up) return
         val ask = asks
         Hub.scene.execute {

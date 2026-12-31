@@ -104,6 +104,7 @@ class Keeping(private val clock: () -> Long) {
     private var unreached = 0
     private var silent = 0
     private var shut = 0
+    private var shutAt: Long? = null
     /** How often it has stopped, and when it last did, or nothing was first to be reached. */
     private var stops = 0
     private var stopped: Long? = null
@@ -118,10 +119,10 @@ class Keeping(private val clock: () -> Long) {
     val lately get() = stopped?.let { clock() - it < WORTH_MS } == true
     private val worthwhile get() = lately || alone?.let { clock() - it < WAKING_MS } == true
     /** It has been round every stream there is a few times, so there's nothing new in what goes wrong. */
-    val weary get() = rounds > 2
+    val weary get() = rounds > 2 || shut > 3
 
     /** It has played for long enough that whatever goes wrong next is something new. */
-    fun steady() { full = 0; dropped = 0; rounds = 0; refused = 0; unreached = 0; silent = 0; shut = 0; stops = 0; stopped = null; alone = null; cut = false }
+    fun steady() { full = 0; dropped = 0; rounds = 0; refused = 0; unreached = 0; silent = 0; shut = 0; shutAt = null; stops = 0; stopped = null; alone = null; cut = false }
 
     /** Null when there's nothing left to try. [often] is that it keeps happening, even if it has been steady in between. */
     fun after(snag: Snag, often: Boolean = false): Next? {
@@ -141,8 +142,9 @@ class Keeping(private val clock: () -> Long) {
             Snag.NONE -> { val next = Next(pause(), if (cut && stopped != null) LOST else if (cut) "No answer. Trying again\u2026" else "Trying again\u2026", afresh = true); if (rounds++ < 2 || worthwhile) next else null }
             // It's still starting, and has no stream to give anybody yet.
             Snag.SILENT -> if (silent++ < 60) Next(1_000, "One moment\u2026") else null
-            // No other stream would get any further, and it usually comes back within seconds.
-            Snag.SHUT, Snag.AWAY -> if (shut++ < 15) Next(2_000, lost(snag)) else null
+            // No other stream would get any further. It usually comes back within seconds, but the server may be starting again, or the
+            // internet may have gone. Nobody else has to be asked, so it's no trouble to go on for as long as somebody is likely to wait.
+            Snag.SHUT, Snag.AWAY -> { val since = shutAt ?: clock().also { shutAt = it }; if (clock() - since < PATIENT_MS) Next(if (shut++ < 15) 2_000 else 5_000, lost(snag)) else null }
             else -> Next(0, "Trying another stream\u2026", other = true)
         }
     }
@@ -171,6 +173,8 @@ class Keeping(private val clock: () -> Long) {
         fun lost(snag: Snag) = when (snag) { Snag.SHUT -> "The VPN isn\u2019t connected. Trying again\u2026"; Snag.AWAY -> "Can\u2019t get through to Harbour channels. Trying again\u2026"; else -> LOST }
         /** How long one that has stopped is worth waiting for. */
         const val WORTH_MS = 60_000L
+        /** How long the VPN is. */
+        const val PATIENT_MS = 10 * 60_000L
         /** A TV that has just been woken can take this long to find its network. */
         private const val WAKING_MS = 15_000L
     }

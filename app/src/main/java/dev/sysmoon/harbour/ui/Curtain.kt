@@ -130,13 +130,13 @@ class Curtain(context: Context) : Layer(context) {
         if (b != null || t < 1f) { dim.tone = 0xFF04080F.toInt(); dim.alpha = (DIM * a * (if (solid && b != null) t else 1f)).toInt(); c.drawRect(0f, 0f, 1920f, 1080f, dim) }
         if (bare) return
         val all = if (a < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 730f, (255 * a).toInt()) else c.save()
-        val l = logo.takeUnless { Kit.skin.light }
+        val l = logo
         if (l != null) {
             val by = minOf(760f / l.width, 200f / l.height, 1.15f)
             box.set(960f - l.width * by / 2, MIDDLE - l.height * by / 2, 960f + l.width * by / 2, MIDDLE + l.height * by / 2)
             smooth.alpha = 255
             c.drawBitmap(l, null, box, smooth)
-        } else if (!hold || Kit.skin.light) c.drawText(Kit.cut(title, name, 1600f), 960f, MIDDLE + 34f, name)
+        } else if (!hold) c.drawText(Kit.cut(title, name, 1600f), 960f, MIDDLE + 34f, name)
         if (busy) going(c)
         if (line.isNotEmpty()) c.drawText(Kit.cut(line, quiet, 1400f), 960f, 712f, quiet)
         who?.let { badge.draw(c, it, face, !hold || it.picture.isEmpty()) }

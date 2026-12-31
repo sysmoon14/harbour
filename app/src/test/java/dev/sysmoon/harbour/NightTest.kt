@@ -152,13 +152,13 @@ class NightTest {
                 else -> Answer(404)
             }
         }
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
         Hub.prefs.edit().putString("bg.mode", "PLAIN").putString("silo.url", web.url).putString("silo.refresh", "r").putString("silo.access", "a").putString("silo.profile", "ana")
             .putString("ha.url", homeServer.url).putString("ha.token", "ha-token").putString("ha.room", "Den").putString("ha.chips", "light.lamp,climate.den").commit()
         Hub.silo.loadProfiles()
         Hub.house.restart()
         until("profiles") { Hub.silo.profiles.size == 3 }
-        until("rows") { Hub.shelves[Hub.LIBRARY].size == 3 }
+        until("rows") { beyond().size == 3 }
         Hub.askWho = false
     }
 
@@ -216,7 +216,7 @@ class NightTest {
         assertEquals(DetailsPage.Pick.Do(what), page(this).pick)
     }
     /** Without the ways into everything else, which [LibraryScreensTest] is about. */
-    private fun library() = Hub.shelves[Hub.LIBRARY].map { r -> r.title to r.cards.filter { !it.id.startsWith("library:") }.map { it.title } }
+    private fun library() = beyond().map { r -> r.title to r.cards.filter { !it.id.startsWith("library:") }.map { it.title } }
     private fun stacks(a: HomeActivity) = find(a.window.decorView, LibraryPage::class.java)
 
     @Test fun `Silo's rows, one under another, and what is inside a collection`() {
@@ -225,7 +225,7 @@ class NightTest {
         assertTrue("always as the person watching", asked.filter { "/home/" in it.path }.all { it.headers["x-profile-id"] == "ana" })
         val c = home(); val a = c.get(); val root = a.window.decorView
         shot(root, "n1-carry-on")
-        a.key(up, right, right, down)
+        a.key(down)
         shot(root, "n1-row")
         a.key(right, right)
         shot(root, "n1-row-right")
@@ -255,7 +255,7 @@ class NightTest {
         assertFalse(chooser(a).open)
         assertTrue("nothing of Ana's is left while theirs come", library().isEmpty() || library()[0].second == titles("kids"))
         until("their own rows") { library().firstOrNull()?.second == titles("kids") }
-        assertEquals(listOf("Bluey", "Night Boats"), Hub.cards(Hub.CARRY_ON).map { it.title })
+        assertEquals(listOf("Bluey", "Night Boats"), onward().map { it.title })
 
         // Settings and back isn't coming home.
         a.key(up, up, right, right, ok, down, ok)
@@ -287,7 +287,7 @@ class NightTest {
 
         // Whoever comes home next has to ask again, and sees none of it meanwhile.
         c.pause().stop(); c.restart().start().resume(); looper.idle()
-        assertTrue(Hub.silo.locked); assertEquals(emptyList<Any>(), library()); assertEquals(0, Hub.cards(Hub.CARRY_ON).size)
+        assertTrue(Hub.silo.locked); assertEquals(emptyList<Any>(), library()); assertEquals(0, onward().size)
         a.key(back)
         shot(root, "n2-locked")
         a.key(ok); assertEquals("OK asks again", "who", chooser(a).kind)
@@ -297,7 +297,7 @@ class NightTest {
     }
 
     @Test fun `out of sight for a while, its pictures make room for whatever is on`() {
-        val c = home(); val card = Hub.cards(Hub.CARRY_ON).first()
+        val c = home(); val card = onward().first()
         // Asking for one that isn't there also sends for it.
         fun here() = Hub.art.card(card) != null
         fun wait(s: Long) = looper.idleFor(Duration.ofSeconds(s))
@@ -393,7 +393,7 @@ class NightTest {
         people = people.replace(""""name":"Ana Lee","has_pin":false""", """"name":"Ana Lee","has_pin":true""")
         again()
         until("locked") { Hub.silo.locked }
-        until("hidden") { library().isEmpty() && Hub.cards(Hub.CARRY_ON).isEmpty() }
+        until("hidden") { library().isEmpty() && onward().isEmpty() }
         a.key(ok); assertNull("not until it's been entered", shadowOf(a).nextStartedActivity); assertTrue(chooser(a).open); assertEquals("who", chooser(a).kind)
         c.pause().stop().destroy()
     }
@@ -416,7 +416,7 @@ class NightTest {
         until("the house") { Hub.chips.size == 2 }
         val films = java.util.concurrent.CountDownLatch(1)
         repeat(4) { Hub.io.execute { films.await() } }
-        a.key(down, ok); a.key(ok)
+        a.room(); a.key(ok); a.key(ok)
         until("told, in order") { house.asked.filter { it.startsWith("light.") }.map { it.substringBefore(' ') } == listOf("light.turn_off", "light.turn_on") }
         films.countDown()
         c.pause().stop().destroy()
@@ -469,11 +469,11 @@ class NightTest {
         fun tabs(): List<Int> { a.key(back, back); if (nav.focus.zone == dev.sysmoon.harbour.core.Zone.RAIL) a.key(up); return List(5) { nav.tab.also { a.key(right) } }.distinct() }
         assertFalse(actions.route("/api/state", JSONObject()).getJSONObject("silo").getBoolean("only"))
         Hub.silo.choose("kids"); looper.idle(); channels(); looper.idle()
-        assertEquals("nothing changes until you ask", listOf(Hub.CARRY_ON, Hub.LIVE, Hub.LIBRARY, Hub.APPS), tabs())
+        assertEquals("nothing changes until you ask", listOf(Hub.LIBRARY, Hub.LIVE, Hub.APPS), tabs())
         assertTrue(actions.route("/api/people", JSONObject().put("only", true)).getJSONObject("silo").getBoolean("only")); looper.idle()
         assertTrue("the other choice is left alone", actions.route("/api/state", JSONObject()).getJSONObject("silo").getBoolean("ask"))
-        assertEquals("on Apps when it changed", Hub.CARRY_ON, nav.tab)
-        assertEquals(listOf(0, 2), tabs())
+        assertEquals("on Apps when it changed", Hub.LIBRARY, nav.tab)
+        assertEquals(listOf(Hub.LIBRARY), tabs())
         shot(root, "n6-child")
         a.key(KeyEvent.KEYCODE_SEARCH)
         fun type(s: String) = s.forEach { a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.keyCodeFromString("KEYCODE_" + it.uppercase()))) }
@@ -481,7 +481,7 @@ class NightTest {
         a.key(right, right, right, right, right, right, right); assertEquals("no channels", null, browse(a).picked)
         browse(a).close()
         Hub.silo.choose("ana"); looper.idle(); channels(); looper.idle()
-        assertEquals("grown-ups have everything there is here", listOf(Hub.CARRY_ON, Hub.LIVE, Hub.LIBRARY, Hub.APPS), tabs())
+        assertEquals("grown-ups have everything there is here", listOf(Hub.LIBRARY, Hub.LIVE, Hub.APPS), tabs())
         a.key(KeyEvent.KEYCODE_SEARCH); type("br"); looper.idleFor(Duration.ofSeconds(1))
         until("the channel") { a.key(right, right, right, right, right, right, right); browse(a).picked?.title == "Bravo" }
         c.pause().stop().destroy()
@@ -498,7 +498,7 @@ class NightTest {
         c.pause().stop(); c.restart().start().resume(); looper.idle()
         assertEquals("who", chooser(a).kind); a.key(back)
         assertTrue(Hub.silo.locked); assertEquals(setOf(Hub.LIVE, Hub.GAMES, Hub.MUSIC, Hub.APPS), Hub.gone)
-        a.key(right); assertEquals("one along from Carry on", Hub.LIBRARY, nav(a).tab)
+        a.key(right); assertEquals("nothing along from it", Hub.LIBRARY, nav(a).tab)
         c.pause().stop().destroy()
     }
 
@@ -522,7 +522,7 @@ class NightTest {
         assertEquals("the lights, but not the heating", listOf("light.lamp"), Hub.chips.map { it.entity })
         a.key(KeyEvent.KEYCODE_GUIDE); assertFalse(chooser(a).open); assertNull(shadowOf(a).nextStartedActivity)
         // An app can be moved, and that's all: Android's page about one leads everywhere.
-        a.key(up); repeat(4) { a.key(left) }; a.key(right, right, right, down); a.key(ok, holdMs = 700)
+        a.key(up); repeat(4) { a.key(left) }; a.key(right, right, down); a.key(ok, holdMs = 700)
         assertTrue(chooser(a).open); assertEquals(listOf("Move", "Choose apps"), labels(a)); a.key(back)
         Hub.silo.choose("ana"); looper.idle()
         assertFalse(top.kept); assertEquals(2, Hub.chips.size); assertTrue(dev.sysmoon.harbour.ui.TopBar.SETTINGS in tops())
@@ -536,7 +536,7 @@ class NightTest {
         install("Plex", "YouTube")
         val c = home(); val a = c.get(); val root = a.window.decorView
         Hub.apps.javaClass.getDeclaredField("loaded").apply { isAccessible = true }.set(Hub.apps, false); Hub.apps.refresh(); until("the apps on it") { Hub.cards(Hub.APPS).count { it.kind == CardKind.APP } >= 2 }
-        fun choose() { a.key(back, back); a.key(up); repeat(4) { a.key(left) }; a.key(right, right, right, down); a.key(ok, holdMs = 700); a.key(down, ok) }
+        fun choose() { a.key(back, back); a.key(up); repeat(4) { a.key(left) }; a.key(right, right, down); a.key(ok, holdMs = 700); a.key(down, ok) }
         choose(); assertEquals("grown", chooser(a).kind); assertEquals("not the child", listOf("Mum", "Ana Lee"), labels(a)); shot(root, "n7-grown-up")
         a.key(ok); assertEquals("pin", chooser(a).kind); shot(root, "n7-grown-up-pin")
         a.key(KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_1); until("it's refused") { chooser(a).complaint.isNotEmpty() }
@@ -627,9 +627,9 @@ class NightTest {
         still(root, "c2-next")
         a.key(up); still(root, "c3-tabs")
         a.key(right, down); still(root, "c4-live")
-        a.key(up, right, down); still(root, "c5-films")
-        a.key(down); until("the collections") { nav(a).shelf == 1 }; still(root, "c6-collections")
-        a.key(up, up, right, down); still(root, "c7-apps")
+        a.key(up, left, down, down); still(root, "c5-films")
+        a.key(down); until("the collections") { nav(a).shelf == 2 }; still(root, "c6-collections")
+        a.key(up, up, up, right, right, down); still(root, "c7-apps")
         a.key(down); still(root, "c8-room"); a.key(back)
         a.key(up, up); still(root, "c9-who"); a.key(ok); still(root, "c10-choose"); a.key(back)
         a.key(back)
@@ -804,7 +804,7 @@ class NightTest {
 
     @Test fun `moving along a row leaves the top of the screen as it is`() {
         val c = home(); val a = c.get(); val root = a.window.decorView
-        a.key(up, right, right, down); shot(root, "n1-still")
+        a.key(down); shot(root, "n1-still")
         // By name, as the other channels have a row of their own.
         fun layer(name: String) = shadowOf(HomeActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(a) as View)
         val top = layer("top"); val rail = layer("rail"); val tabs = layer("tabs")
@@ -813,7 +813,7 @@ class NightTest {
         a.key(right)
         assertTrue("the row moves", rail.wasInvalidated()); assertFalse("the tabs don't", tabs.wasInvalidated())
         assertTrue("nor does the top", !top.wasInvalidated() || find(root, dev.sysmoon.harbour.ui.TopBar::class.java).time != was)
-        a.key(up); assertTrue("the tabs light up", tabs.wasInvalidated())
+        a.key(up, up); assertTrue("the tabs light up", tabs.wasInvalidated())
         a.key(up); assertTrue("and then the top", top.wasInvalidated())
         c.pause().stop().destroy()
     }
@@ -855,6 +855,8 @@ class NightTest {
         assertEquals("nobody has pressed anything", 0, stuck)
     }
 
+    /** Down past all the rows, to the controls under them. */
+    private fun HomeActivity.room() { val dock = find(window.decorView, Dock::class.java); repeat(8) { if (!dock.up) key(down) }; assertTrue(dock.up) }
     private fun nav(a: HomeActivity) = HomeActivity::class.java.getDeclaredField("nav").apply { isAccessible = true }.get(a) as dev.sysmoon.harbour.core.HomeNav
 
     @Test fun `what's new waits until someone has said who's watching`() {
@@ -877,13 +879,13 @@ class NightTest {
         letMumIn()
         Hub.prefs.edit().putBoolean("who.ask", false).commit()
         val c = home(); val a = c.get()
-        a.key(up, right, right, down, right)
-        assertEquals(Hub.LIBRARY, nav(a).tab)
+        a.key(down, right)
+        assertEquals(1, nav(a).shelf)
         looper.idleFor(Duration.ofMinutes(5))
         a.key(back)
         fun <T> its(name: String) = HomeActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(a) as T
         assertFalse(chooser(a).open)
-        assertEquals("on screen and underneath, the same", nav(a).tab, its<Int>("shownTab")); assertEquals(Hub.CARRY_ON, nav(a).tab)
+        assertEquals("on screen and underneath, the same", nav(a).shelf, its<Int>("shownShelf")); assertEquals(0, nav(a).shelf)
         // No waiting for a pause in pressing: they may be holding an arrow down.
         assertTrue(Hub.silo.locked); assertEquals("her rows are gone at once", emptyList<Any>(), its<Array<List<*>>>("shown")[Hub.LIBRARY])
         c.pause().stop().destroy()
@@ -895,7 +897,7 @@ class NightTest {
         assertTrue(library().isNotEmpty())
         Hub.prefs.edit().remove("silo.refresh").remove("silo.access").commit()
         c.pause().stop(); c.restart().start().resume(); looper.idle()
-        assertTrue(library().isEmpty()); assertTrue(Hub.cards(Hub.CARRY_ON).isEmpty())
+        assertTrue(library().isEmpty()); assertTrue(onward().isEmpty())
         c.pause().stop().destroy()
     }
 
@@ -929,21 +931,21 @@ class NightTest {
 
     @Test fun `carry on can be cleared`() {
         val c = home(); val a = c.get()
-        assertEquals(listOf("Paddington", "Night Boats"), Hub.cards(Hub.CARRY_ON).map { it.title })
+        assertEquals(listOf("Paddington", "Night Boats"), onward().map { it.title })
         a.key(right); a.key(ok); a.reach("more"); a.key(ok)
         shot(a.window.decorView, "n3-episode-menu")
         while (chooser(a).picked!!.id != "drop") { val was = chooser(a).picked!!.id; a.key(down); assertTrue("it's on the list", chooser(a).picked!!.id != was) }
         a.key(ok)
-        assertEquals("gone at once", listOf("Paddington"), Hub.cards(Hub.CARRY_ON).map { it.title })
+        assertEquals("gone at once", listOf("Paddington"), onward().map { it.title })
         until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/home/dismissals/next_up/ep9" && JSONObject(it.body).getString("series_id") == "nb" } }
         c.pause().stop().destroy()
     }
 
     @Test fun `back from watching something, it's first and the highlight is on it`() {
         val c = home(); val a = c.get()
-        a.key(right); assertEquals("ep9", Hub.cards(Hub.CARRY_ON)[nav(a).card].target)
-        a.key(ok, ok); assertEquals("nothing moves while it can still be seen", listOf("Paddington", "Night Boats"), Hub.cards(Hub.CARRY_ON).map { it.title })
-        c.pause().stop(); assertEquals(listOf("Night Boats", "Paddington"), Hub.cards(Hub.CARRY_ON).map { it.title })
+        a.key(right); assertEquals("ep9", onward()[nav(a).card].target)
+        a.key(ok, ok); assertEquals("nothing moves while it can still be seen", listOf("Paddington", "Night Boats"), onward().map { it.title })
+        c.pause().stop(); assertEquals(listOf("Night Boats", "Paddington"), onward().map { it.title })
         c.start(); assertEquals(dev.sysmoon.harbour.core.Focus(dev.sysmoon.harbour.core.Zone.RAIL, 0), nav(a).focus); c.resume(); shot(a.window.decorView, "n3-back-again")
         c.pause().stop().destroy()
     }
@@ -953,7 +955,7 @@ class NightTest {
         until("the house") { Hub.chips.size == 2 }
         until("the weather") { Hub.house.weather?.words?.contains("8") == true }
         assertTrue("nothing about its schedule, which it is following", Hub.chips[1].value.endsWith("\u00b0 now"))
-        a.key(down, right)
+        a.room(); a.key(right)
         shot(root, "n4-climate")
         a.key(ok); shot(root, "n4-climate-options")
         assertEquals("nothing is told for looking", 0, house.asked.count { it.startsWith("climate") })
@@ -977,7 +979,7 @@ class NightTest {
         val c = home(); val a = c.get(); val root = a.window.decorView; val dock = find(root, Dock::class.java)
         until("the house") { Hub.chips.size == 2 }
         assertTrue("it says it can dim", Hub.chips[0].dial != null)
-        a.key(down); a.key(ok, holdMs = 700); a.key(left, left, left)
+        a.room(); a.key(ok, holdMs = 700); a.key(left, left, left)
         until("told") { house.asked.any { "brightness_pct" in it } }
         until("it can't") { Hub.chips[0].dial == null }
         assertEquals("On", Hub.chips[0].value); assertTrue("the panel stays", dock.up)
@@ -997,7 +999,7 @@ class NightTest {
     @Test fun `a real light that dims is left alone`() {
         val c = home(); val a = c.get()
         until("the house") { Hub.chips.size == 2 }
-        a.key(down); a.key(ok, holdMs = 700); a.key(left, left, left)
+        a.room(); a.key(ok, holdMs = 700); a.key(left, left, left)
         until("dimmed") { house.asked.any { "brightness_pct" in it } }
         looper.idleFor(Duration.ofSeconds(12)); Thread.sleep(200); looper.idleFor(Duration.ofSeconds(12))
         assertTrue(Hub.chips[0].dial != null); assertEquals("", Hub.prefs.getString("ha.plain", ""))
@@ -1147,7 +1149,7 @@ class NightTest {
         Hub.apps.present(); Hub.apps.refresh()
         until("apps") { row() == listOf("Netflix", "Plex", "Choose apps") }
         looper.idleFor(Duration.ofSeconds(1))
-        a.key(up, right, right, right, down)
+        a.key(up, right, right, down)
         a.key(ok, holdMs = 700); a.key(down, ok)
         assertEquals(listOf("Plex", "Choose apps"), row())
         Hub.silo.choose("kids"); looper.idle()
@@ -1177,7 +1179,7 @@ class NightTest {
         @Suppress("UNCHECKED_CAST") fun found() = (browse.javaClass.getDeclaredField("cards").apply { isAccessible = true }.get(browse) as List<Card>).map { it.big }
         looper.idleFor(Duration.ofSeconds(1))
         pack("a.pack", "zebra", "youtube", "never_made", "youtube_kids", "apple_tv", "bbc_iplayer")
-        a.key(up, right, right, right, down); a.key(ok, holdMs = 700); a.key(down, down, ok); assertEquals("face", chooser(a).kind)
+        a.key(up, right, right, down); a.key(ok, holdMs = 700); a.key(down, down, ok); assertEquals("face", chooser(a).kind)
         val app = Hub.cards(Hub.APPS).first()
         a.key(right); assertEquals("All icons", chooser(a).picked!!.label); a.key(ok); assertTrue(browse.open); assertFalse(chooser(a).open)
         until("all of them, by name") { found() == listOf("apple tv", "bbc iplayer", "youtube", "youtube kids", "zebra") }

@@ -102,7 +102,7 @@ class Banner(context: Context, private val pictures: Pictures, private val clock
         shade.draw(c)
         // The channel's own mark, or its name where that would be.
         box.set(96f, 782f, 332f, 916f)
-        plate.color = Kit.skin.plate(it.card.colour)
+        plate.color = Kit.tone(it.card.colour)
         c.slab(box, 16f, 16f, plate)
         val logo = pictures.card(it.card)
         if (logo != null) {

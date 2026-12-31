@@ -167,10 +167,10 @@ class LibraryScreensTest {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(Hub.app.cacheDir, "warm.png").apply { writeBytes(paint(1, 2, 2)) })).recycle()
         Later.start(looper)
         web = StandIn { a -> asked += a; silo(a) }
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
         Hub.prefs.edit().putString("bg.mode", "PLAIN").putString("silo.url", web.url).putString("silo.refresh", "r").putString("silo.access", "a").putString("silo.profile", "ana").commit()
         Hub.silo.loadProfiles()
-        until("the ways in") { Hub.shelves[Hub.LIBRARY].size == 3 }
+        until("the ways in") { beyond().size == 3 }
         Hub.askWho = false
         dev.sysmoon.harbour.ui.Glass.behind(null)
     }
@@ -217,13 +217,13 @@ class LibraryScreensTest {
         File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    /** On Films & shows, on the card the highlight starts on. */
+    /** On the first row under Carry on, on the card the highlight starts on. */
     private fun start(then: (ActivityController<HomeActivity>) -> Unit) {
         val c = Robolectric.buildActivity(HomeActivity::class.java).setup(); home = c.get()
         // Closed even if it goes wrong, or it's still there, listening, for whatever is tested next.
         try {
             looper.idleFor(Duration.ofSeconds(1))
-            key(up); press(right) { nav.tab == Hub.LIBRARY }; key(down)
+            key(down)
             then(c)
         } finally { c.pause().stop().destroy() }
     }
@@ -247,8 +247,8 @@ class LibraryScreensTest {
     }
 
     @Test fun `from the home screen, through the films, and back`() = start {
-        val row = Hub.shelves[Hub.LIBRARY]
-        assertEquals(listOf("New films", "Collections", "Crime"), row.map { it.title })
+        assertEquals("what they're part way through is first", listOf("Carry on", "New films", "Collections", "Crime"), Hub.shelves[Hub.LIBRARY].map { it.title })
+        val row = beyond()
         assertEquals("62 films, 17 shows and 3 collections", row[0].cards[0].meta); assertEquals("62 titles" to "See all", row[0].cards.last().let { it.meta to it.title })
         assertEquals("Rainy days", row[1].cards[0].title); assertEquals("nothing more to see", CardKind.TITLE, row[2].cards.last().kind)
         assertEquals("the first title, not the card before it", 1, nav.card); shot("lib-home-row")
@@ -299,7 +299,7 @@ class LibraryScreensTest {
     }
 
     @Test fun `straight into a collection, or all of a row, from the home screen`() = start {
-        go(down); shot("lib-home-collections"); go(ok); assertTrue(page.open); until("inside") { aisle.total == 14 }; go(back); assertFalse(page.open); assertEquals(1, nav.shelf)
+        go(down); shot("lib-home-collections"); go(ok); assertTrue(page.open); until("inside") { aisle.total == 14 }; go(back); assertFalse(page.open); assertEquals(2, nav.shelf)
         go(right, right, right); go(ok); until("all of them") { aisle.source.wing == Wing.COLLECTIONS && aisle.total == 3 }; go(back); assertFalse(page.open)
         go(up); repeat(12) { go(right) }; go(ok); until("the whole row") { aisle.total == 62 }; assertEquals("New films", aisle.source.title); assertTrue(aisle.chips.isEmpty())
         repeat(7) { go(down) }; until("further down, too") { page.picked != null }; shot("lib-row"); go(back, back); assertFalse(page.open)
@@ -357,7 +357,7 @@ class LibraryScreensTest {
     }
 
     @Test fun `nor is anybody by a child`() {
-        newer(); Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.LIBRARY].size == 2 && Hub.silo.can("people") }
+        newer(); Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && beyond().size == 2 && Hub.silo.can("people") }
         start {
             key(KeyEvent.KEYCODE_SEARCH); assertTrue(search.open); assertFalse("who" in search.start); type("ada"); until("films") { found.isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1))
             assertEquals(listOf(""), found.map { it.first }); assertTrue(asked.none { it.path.endsWith("/catalog/people") })
@@ -395,7 +395,7 @@ class LibraryScreensTest {
     }
 
     @Test fun `a child can shuffle a collection by holding OK`() {
-        newer(); Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.LIBRARY].size == 2 && Hub.silo.can("shuffle user_collection") }
+        newer(); Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && beyond().size == 2 && Hub.silo.can("shuffle user_collection") }
         val card = dev.sysmoon.harbour.core.Card("silo:collection:u1", CardKind.COLLECTION, "Rainy days", "Silo", "14 titles", target = "source=user_collection&collection_id=u1")
         start { HomeActivity::class.java.getDeclaredMethod("aboutCollection", card.javaClass).apply { isAccessible = true }.invoke(home, card); val chooser = seek(home.window.decorView, dev.sysmoon.harbour.ui.Chooser::class.java)!!; assertTrue(chooser.open); shot("child-hold-collection"); go(ok); until("asked for") { asked.any { it.path == "/api/v2/shuffles" } } }
         Hub.silo.choose("ana")
@@ -407,7 +407,7 @@ class LibraryScreensTest {
     }
 
     @Test fun `a child's screen has no way into all of it, and its collections open as they did`() {
-        Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.LIBRARY].size == 2 }
+        Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && beyond().size == 2 }
         assertTrue(Hub.cards(Hub.LIBRARY).none { it.id.startsWith("library:") })
         start { assertNull(seek(home.window.decorView, Browse::class.java)!!.picked); assertFalse(page.open) }
         Hub.silo.choose("ana")

@@ -50,6 +50,15 @@ class HomeNavTest {
         n.hideTabs(setOf(2)); assertEquals(Focus(Zone.TABS, 0), n.focus)
     }
 
+    @Test fun `with nothing to carry on with, home is the first of the films and not the way in to all of them`() {
+        val n = HomeNav(2, 3)
+        n.setRows(0, listOf(row("new", Library.DOOR, "a", "b", "c"), row("crime", "d", "e")))
+        n.go(Dir.RIGHT, Dir.RIGHT, Dir.DOWN)
+        assertTrue(n.reset())
+        assertEquals(Focus(Zone.RAIL, 1), n.focus)
+        n.go(Dir.LEFT); assertEquals("which is still there to the left", Focus(Zone.RAIL, 0), n.focus)
+    }
+
     @Test fun `each tab remembers its card`() {
         val n = nav()
         n.go(Dir.RIGHT, Dir.UP, Dir.RIGHT, Dir.DOWN, Dir.RIGHT, Dir.RIGHT, Dir.RIGHT)

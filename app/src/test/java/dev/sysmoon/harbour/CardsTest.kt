@@ -384,7 +384,7 @@ class CardsTest {
             a.key(ok)
             assertEquals("tag", chooser.kind); assertTrue(chooser.open)
         }
-        a.key(KeyEvent.KEYCODE_DPAD_UP); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(down)
+        a.key(down)
         Hub.prefs.edit().putBoolean("cards.on", false).commit()
         a.key(ok); until("its page") { page.now?.told == true }
         assertFalse("nothing about cards where there's no reader, and so nothing behind the dots", page.now!!.buttons.any { it.id == "more" })

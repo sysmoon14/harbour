@@ -52,13 +52,10 @@ A TV can be the one that tries new versions: turn on **Get new versions early on
 | | |
 |---|---|
 | **Harbour** | The one it comes with: words over a picture that fills the screen, and a row of cards |
-| **Focus** | One large picture at a time on black, lit by its own colours |
-| **Gallery** | Tall posters in rows. The one you're on opens out, and the tabs are down the left |
-| **Today** | A board of tiles: something to carry on with, what's on now, and the room. It's pale by day and dark after sunset |
+| **Focus** | One large picture at a time on black, lit by its own colours. Apps are in a grid |
+| **Gallery** | Tall pictures in rows. The one you're on opens out with a bright ring round it, and the tabs are down the left |
 
-The home screen, the TV guide, a title's page and the room's controls are laid out afresh in each. Other pages stay where they were, and change their colours and lettering. In the three newer ones, a channel you stop on plays inside its own picture.
-
-Today works out sunset from the date and the TV's time zone, as if you lived about as far north as London. Films are always played in the dark one.
+The home screen, the TV guide, a title's page and the room's controls are laid out afresh in each. Other pages stay where they were, and change their colours and lettering. In Focus and Gallery, a channel you stop on plays inside its own picture.
 
 Each TV has its own skin. A child's profile has its own look and keeps it.
 
@@ -89,8 +86,10 @@ If Silo can't be reached, nobody's PIN can be checked. The settings open without
 
 ## Silo's rows
 
-* **Carry on** is what each person is part way through.
-* **Films & shows** has the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. If Silo doesn't put your collections there, Harbour adds a row of them, second.
+They're all under **Films & shows**.
+
+* **Carry on**, the first row, is what each person is part way through. It's only there when there's something in it.
+* Under that are the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. If Silo doesn't put your collections there, Harbour adds a row of them after the first.
 * **See all**, at the end of a row, has the rest of it, where Silo has more than it shows there.
 * OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row. For a show it waits until Silo says which episode is next, and never guesses.
 * Hold OK on one for the quick things: resume, from the start, shuffle, mark as watched, your watchlist, your favourites and Carry on. **Not interested** has Silo suggest less like it.
@@ -132,7 +131,9 @@ It needs a Silo recent enough to answer these questions. If it isn't, or it's of
 * Episodes that haven't been on yet are greyed out after the rest, with when they're on. So are any from the last two weeks that aren't here yet. Silo has to know when they're on, and be recent enough to say.
 * OK on someone in it shows what else they've been in, as it does while a film is playing.
 * If you have more than one copy of a film, the details are where to choose which to play.
-* A trailer or an extra Silo has plays in Harbour. One it only knows from YouTube opens there, and has the film's own picture until then, so nothing is fetched from YouTube just by looking.
+* Trailers and extras play in Harbour. If Silo has none of its own, they come from YouTube, without its app or an account. OK pauses, left and right skip, and Back returns to the page.
+* One from YouTube has the film's own picture on the page, so nothing is fetched from YouTube just by looking. YouTube can put an advert in front of one. If it won't let a trailer play outside YouTube, Harbour tries the film's others, and says so if none will.
+* Playing one from YouTube needs Android System WebView, which nearly every TV has already.
 * A child has the same page, without YouTube, ratings, marking as watched or the details.
 
 ### Leaving soon
@@ -140,7 +141,7 @@ It needs a Silo recent enough to answer these questions. If it isn't, or it's of
 If [Scryer](https://github.com/scryer-media/scryer) clears old films and shows out of your library, Harbour can say what's about to go while there's time to keep it. Connect it on the phone page, under **Leaving soon**, with Scryer's address and an API key. Make the key in Scryer under Settings, Profile, and choose Never for when it expires, or it stops working after 90 days. It has to be made by someone who can change Scryer's settings, so treat it like a password.
 
 * A row in Films & shows has what's going, soonest first, with the days left on each. The same days show wherever else that title appears.
-* That's the last row, out of the way, until something nobody has kept is within three days of going. Then it's the second.
+* That's the last row, out of the way, until something nobody has kept is within three days of going. Then it moves up, under the first of Silo's rows.
 * Hold OK on one and choose **Keep it**. It's also a button on the title's page. This gives the title the tag `keep` in Scryer, so your deletion rules there need to leave alone anything with that tag.
 * **Go through them all**, at the start of the row, shows everything at once. OK keeps one, and OK again lets it go.
 * Three days before anything goes, a note at the top of the screen says so, once for each day that has something leaving.
@@ -341,7 +342,7 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 * The guide shows one group at a time, with what you're watching in its corner. Hold OK on a programme to be reminded, of that one or of every episode. A note comes up two minutes before, whatever is on, and holding Home tunes in. If a programme moves by up to three hours, its reminder goes with it.
 * Channels that are there more than once share a row, which plays the best stream that works. Hold OK on the channel to choose one yourself. **As your provider lists them** has your provider's own lists, with nothing joined or renamed.
 * With **Sky numbers** the guide has Sky's channels, numbers and sections for your region.
-* In every skin but the first, the guide and the channels' cards have a picture from each programme. Your own guide's are used if it has any. If it hasn't, and **Sky numbers** is on, Sky's are, for today and tomorrow. Sky doesn't offer them as a service, so they could stop.
+* In every skin but the first, the guide and the channels' cards have a picture from each programme. Your own guide's are used if it has any. Where it hasn't, Sky's are, for UK channels, today and the two days after. You don't need **Sky numbers** for that. Sky doesn't offer them as a service, so they could stop.
 * **Football** has matches by competition, with scores and who's showing them. Choose **My teams** and Harbour can remind you of all their matches five minutes before kick-off, and say when there's a goal.
 * The guide is downloaded and sorted by two low-priority threads, and only while nothing is playing on the TV and nobody is pressing buttons.
 
@@ -374,7 +375,8 @@ A VPN app on the TV takes everything on it, and then Silo, your PC and Home Assi
 2. On each TV's live TV page, under **VPN**, enter the container's address and PIN.
 
 * What goes through it is everything between the TV and your provider: channels, catch-up, playlists, the guide and its pictures, and channel badges. BBC iPlayer goes straight there, as the BBC turns VPNs away, and so does a playlist on your own network.
-* If the VPN or the server is down, live TV stops, says which it is, and goes on trying for a while. It never goes without the VPN until you choose **Stop using it**.
+* If the VPN or the server is down, live TV stops, says which it is, and goes on trying for ten minutes. It never goes without the VPN until you choose **Stop using it**.
+* The container connects again by itself, elsewhere in the same country if it has to. A channel that's on plays what the TV has in hand meanwhile, and then starts again.
 * The TV keeps its own channels, guide and favourites. A TV that follows this one has to be given the VPN on its own page.
 
 ### In Home Assistant
@@ -430,7 +432,7 @@ What you choose plays from the account of whoever's row it's in. To play it from
 * Up shows what's next. OK on a song jumps to it, and holding OK has moving it, playing it next and taking it out. Above the songs are shuffle, repeat and clear.
 * The artist is behind the song, in a picture from Music Assistant. When there's more than one of them it changes every 20 seconds, and each song starts with a different one, up to eight for each artist. They move slowly while the song plays, and stay still while you're looking at what's next.
 * Music Assistant looks for the pictures the first time an artist in your library is played, so they may take a few minutes to turn up. It gets them from fanart.tv and TheAudioDB, which are on unless you've turned them off there. Without any, the colours of the album's cover are used. Turning off **Matching backgrounds** turns these off too.
-* The buttons for playing and skipping on the remote work anywhere in the menus, and over the screensaver.
+* The buttons for playing and skipping on the remote work anywhere in the menus, and over the screensaver. If yours has rewind and fast-forward instead, they go to the song before and the next one.
 * Leave it open and it stays up for as long as the music plays. The hints go after a while, and the words move about a little so that nothing marks the screen. Anywhere else, or once the music is paused or over, the screensaver starts as usual. That has the song in its corner, and the TV stays on while the music does.
 * Search finds music too. Say "play" and a name to start it straight away, or "play Slow Weather in the kitchen" to start it there.
 
@@ -650,7 +652,7 @@ Backgrounds use at most 700 MB, or a tenth of the free space if that is less.
 
 The aerials are fine on your own TVs. Check their terms before giving this app to anyone else.
 
-Fonts: Outfit and Inter, and Fredoka and Nunito on a child's screen. The other skins have Manrope, Hanken Grotesk and Onest. All are under the SIL Open Font License (`app/src/main/assets/FONTS-OFL.txt`), which also says what was changed in them.
+Fonts: Outfit and Inter, and Fredoka and Nunito on a child's screen. The other skins have Manrope and Hanken Grotesk. All are under the SIL Open Font License (`app/src/main/assets/FONTS-OFL.txt`), which also says what was changed in them.
 
 ## Build
 

@@ -227,7 +227,7 @@ class PlayerActivity : Activity() {
         super.onCreate(state)
         counter = Counter(applicationContext)
         Kit.load(this)
-        Kit.dress(intent.getBooleanExtra(CHILD, false), film = true)
+        Kit.dress(intent.getBooleanExtra(CHILD, false))
         video = SurfaceView(this)
         lines = Lines(this)
         curtain = Curtain(this)
@@ -292,7 +292,7 @@ class PlayerActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        Kit.dress(intent.getBooleanExtra(CHILD, false), film = true)
+        Kit.dress(intent.getBooleanExtra(CHILD, false))
         end()
         untouched = 0
         bedtime = 0

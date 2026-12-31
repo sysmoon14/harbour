@@ -155,7 +155,7 @@ class Actions(private val tv: Tv, private val silo: Silo, private val games: Foo
             "football" to json("on" to memory.now.football, "looking" to games.looking, "at" to games.last?.at, "matches" to games.last?.matches, "days" to Football.DAYS,
                 "parts" to Football.Part.entries.map { p -> json("group" to p.group, "count" to extras.count { it == p }) },
                 "competitions" to Competition.entries.map { json("id" to it.name, "label" to it.label, "area" to it.area.label, "on" to (it in chosen)) }),
-            "vpn" to vpn.standing.let { v -> json("on" to vpn.on, "username" to memory.now.vpn.user, "password" to memory.now.vpn.password.isNotEmpty(), "region" to memory.now.vpn.region, "stage" to v.stage.name, "place" to v.place, "trouble" to v.trouble, "stuck" to v.stuck, "since" to v.since,
+            "vpn" to vpn.standing.let { v -> json("on" to vpn.on, "username" to memory.now.vpn.user, "password" to memory.now.vpn.password.isNotEmpty(), "region" to memory.now.vpn.region, "stage" to v.stage.name, "place" to v.place, "trouble" to v.trouble, "stuck" to v.stuck, "since" to v.since, "instead" to v.instead, "lately" to vpn.lately.map { json("at" to it.at, "what" to it.what) },
                 "tvs" to memory.now.tvs.map { json("id" to it.id, "name" to it.name, "at" to visits.at["tv:" + it.id]) }) },
             "pin" to json("chosen" to memory.now.chosen, "fixed" to memory.fixed),
             "undo" to before()?.let { json("at" to it.at, "from" to it.from) },

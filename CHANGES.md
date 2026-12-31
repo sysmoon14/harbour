@@ -1,5 +1,48 @@
 # Changes
 
+## 0.28.0: Carry on joins Films & shows, trailers in Harbour, and a VPN that looks after itself
+
+**Films & shows**
+
+- **Carry on** is now the first row of **Films & shows**, in every skin, and no longer a tab of its own. Press down for the rest.
+- With nothing to carry on with, the first of Silo's rows takes its place.
+
+**Trailers**
+
+- A trailer or an extra that's on YouTube now plays in Harbour. It used to open the YouTube app, which could ask you to sign in.
+- It has the controls a film has: OK pauses, left and right skip, and Back returns to the page you were on.
+- If YouTube won't let a trailer play outside its own app, the **Trailer** button tries the film's others. If none will play, it says so.
+
+**Live TV**
+
+- Focus and Gallery show a picture from each programme whether or not you use **Sky numbers**. Before, you'd only have seen the channel's logo.
+- Your own guide's pictures come first. Where it hasn't got any, Sky's are used on UK channels, for today and the two days after.
+- They arrive soon after the update. Before, a TV that already had its guide could wait a day for them.
+- If the VPN or your server is away for a while, a channel that's on goes on trying for ten minutes, and starts again by itself. It used to give up after about half a minute.
+
+**The Harbour channels container** (update it on your server as well)
+
+- The VPN connects again faster, and in more cases. If the place you chose isn't answering, it uses another in the same country until it's back.
+- Its page shows what the VPN has been doing, and you can choose the page's PIN there.
+- The guide it gives Silo has the programmes' pictures. Your provider's own go through the VPN when that's on.
+
+**Music**
+
+- The rewind and fast-forward buttons on the remote change songs, wherever you are in Harbour and over the screensaver. Before, only next and previous buttons did, and many TV remotes have neither.
+- Press a few times to go past several songs. In other apps the buttons do it too, unless the app uses them itself.
+- With a channel playing in the corner, they leave the music it paused alone.
+- Going back to a playlist, album or artist you've opened shows its songs straight away. If it has been more than a minute, Harbour checks for changes while you look, and the highlight stays on the song it was on.
+- Going down a long list takes much less work for the TV, so it keeps up better. The small covers in it are fetched small, and only once each.
+- A long playlist no longer stops early when some of its songs can't be played.
+- The first time you open a playlist it still takes a second or two, while Music Assistant fetches it from Spotify.
+
+**Skins**
+
+- **Focus**: apps are in a grid, five across, so you can see them all at once.
+- **Gallery**: whatever you're on has a bright ring and a glow round it.
+- **Gallery**: a card opens out from the picture it already had. Before, it changed from a poster to another picture as it opened.
+- **Today** has gone. A TV that was using it goes back to **Harbour**.
+
 ## 0.27.0: Live TV through a VPN, and nothing else
 
 - Live TV can go through your VPN while the rest of the TV carries on as normal. The VPN is in the Harbour channels container on your server, so there's no VPN app on the TV to get in the way of Silo, your PC or Home Assistant. It works with PIA.

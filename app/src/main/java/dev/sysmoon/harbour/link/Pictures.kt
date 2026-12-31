@@ -23,6 +23,7 @@ import android.util.LruCache
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.AppRow
 import dev.sysmoon.harbour.core.Blur
+import dev.sysmoon.harbour.core.Aim
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Face
@@ -33,6 +34,7 @@ import dev.sysmoon.harbour.core.MatchCards
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Steam
 import dev.sysmoon.harbour.core.Timings
+import dev.sysmoon.harbour.tv.net.Detour
 import dev.sysmoon.harbour.ui.Drawn
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Scrim
@@ -116,6 +118,8 @@ class Art(context: Context) : Pictures {
     private val shots = object : LruCache<String, Shot>(44 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Shot) = value.bitmap.allocationByteCount + value.glow.allocationByteCount
     }
+    /** Channels' signs that are there until a picture can be had. */
+    private val signs = HashSet<String>()
     /** Those that were asked for a second time because what came was small. There may be no larger one to be had. */
     private val again = HashSet<String>()
 
@@ -126,8 +130,11 @@ class Art(context: Context) : Pictures {
         val had = shots.get(key)
         if (had != null && (had.sharp || had.from == from) || key in failed || !asked.add(key)) return had
         Hub.pictures.execute {
-            val made = runCatching { shot(card, cut, from, key) }.onFailure { if (from.isNotEmpty()) android.util.Log.w("Harbour", "No large picture of ${card.title}: ${it.message}") }.getOrNull()
-            Hub.main.post { if (made != null) { shots.put(key, made); asked.remove(key) } else failed.add(key); Hub.changed() }
+            var instead = false
+            val made = runCatching { shot(card, cut, from, key) }.onFailure { if (from.isNotEmpty()) android.util.Log.w("Harbour", "No large picture of ${card.title}: ${it.message}") }
+                // Not every programme that's meant to have one does, and then a channel has its own sign.
+                .recoverCatching { if (card.kind != CardKind.CHANNEL || from.isEmpty()) throw it; instead = it !is HttpFailure; shot(card, cut, "", key) }.getOrNull()
+            Hub.main.post { if (made != null) { shots.put(key, made); asked.remove(key); if (instead) signs.add(key) } else failed.add(key); Hub.changed() }
         }
         return had
     }
@@ -136,9 +143,10 @@ class Art(context: Context) : Pictures {
     fun lacks(card: Card, cut: Cut) = source(card, cut).let { it.isEmpty() && card.kind in BARE || "$cut " + it.substringBefore('?') in failed }
 
     private fun source(card: Card, cut: Cut): String = when (card.kind) {
-        CardKind.CHANNEL -> if (cut == Cut.SMALL) card.scene else card.scene.replace(SKY, "/16-9/${cut.w}")
-        CardKind.GAME -> if (cut == Cut.TALL) card.tall.ifEmpty { card.art } else card.behind.ifEmpty { card.art }
-        CardKind.TITLE, CardKind.COLLECTION, CardKind.WISH -> (if (cut == Cut.TALL) card.tall.ifEmpty { card.art } else card.art).let { if (cut == Cut.WIDE) it.replace("/${Wanted.SMALL}/", "/w1280/") else it }
+        // A tall one is cut out of the wide one, so that it can open out into that.
+        CardKind.CHANNEL -> if (cut == Cut.SMALL) card.scene else card.scene.replace(SKY, "/16-9/${Cut.WIDE.w}")
+        CardKind.GAME -> card.behind.ifEmpty { card.art }
+        CardKind.TITLE, CardKind.COLLECTION, CardKind.WISH -> if (cut == Cut.SMALL) card.art else card.art.replace("/${Wanted.SMALL}/", "/w1280/")
         CardKind.MUSIC -> card.art
         else -> ""
     }
@@ -148,28 +156,43 @@ class Art(context: Context) : Pictures {
         val w = cut.w
         val h = cut.h
         if (from.isEmpty()) {
-            val out = when (card.kind) {
-                CardKind.CHANNEL -> badge(card.logo, w, h)
-                CardKind.MATCH -> versus(card, w, h)
-                else -> sign(card, w, h)
+            val (out, sign) = when (card.kind) {
+                CardKind.CHANNEL -> badge(card.logo, w, h, bare = true)
+                CardKind.MATCH -> versus(card, w, h, bare = true)
+                else -> sign(card, w, h).let { return Shot(fast(it), glow(it), named = true) }
             }
-            return Shot(fast(out), glow(out), named = true)
+            val whole = Bitmap.createBitmap(96, 54, Bitmap.Config.ARGB_8888)
+            Canvas(whole).apply { drawColor(sign.top); drawBitmap(out, null, RectF(0f, 0f, 96f, 54f), SMOOTH) }
+            return Shot(fast(out), glow(whole), named = true, sign = sign)
         }
         // Silo has the same address for every size, but for its query, and this may be another size from the one on the card.
-        val name = "large $cut " + from.substringBefore('?')
+        val name = "large ${if (cut == Cut.TALL) Cut.WIDE else cut} " + from.substringBefore('?')
         val file = if (card.kind == CardKind.CHANNEL) save(name, from, dir, 500, channel = !theirs(from)) else save(name, from)
         val real = BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeFile(file.path, this) }
         val upright = real.outHeight > real.outWidth
         // It was asked for at the size the first skin has them, and next time it won't be. That's only worth finding out once.
-        val sharp = real.outWidth >= w * .7f || !synchronized(again) { again.add(key) }
+        val sharp = real.outWidth >= (if (cut == Cut.TALL && !upright) Cut.WIDE.w else w) * .7f || !synchronized(again) { again.add(key) }
         val small = decode(file, 96, 54, hardware = false)
+        val large = cut == Cut.WIDE || cut == Cut.TALL
+        val whole = upright && large
+        val eye = if (!large) .5f else if (whole) .84f else IntArray(Aim.W * Aim.H).let { p -> Bitmap.createScaledBitmap(small, Aim.W, Aim.H, true).getPixels(p, 0, Aim.W, 0, 0, Aim.W, Aim.H); Aim.of(p, SLICE) }
         val out = when {
             card.kind == CardKind.MUSIC && cut == Cut.WIDE -> framed(small, decode(file, 520, 520, hardware = false), .74f)
-            upright && cut == Cut.WIDE -> framed(small, decode(file, 440, 660, hardware = false), .84f)
+            cut == Cut.TALL -> slice(if (whole) framed(small, decode(file, 440, 660, hardware = false), eye) else decode(file, h * Cut.WIDE.w / Cut.WIDE.h, h, hardware = false), eye)
+            whole -> framed(small, decode(file, 440, 660, hardware = false), eye)
             else -> decode(file, w, h)
         }
         if (!sharp && file.parentFile == dir) file.delete()
-        return Shot(if (out.config == Bitmap.Config.HARDWARE) out else fast(out), glow(small), named = cut == Cut.TALL && upright && card.kind != CardKind.CHANNEL, from, sharp)
+        return Shot(if (out.config == Bitmap.Config.HARDWARE) out else fast(out), glow(small), named = cut == Cut.TALL && upright && card.kind != CardKind.CHANNEL, from, sharp, eye)
+    }
+
+    /** The tall one out of a wide one, with its middle at [eye]. */
+    private fun slice(wide: Bitmap, eye: Float): Bitmap {
+        val out = Bitmap.createBitmap(Cut.TALL.w, Cut.TALL.h, Bitmap.Config.ARGB_8888)
+        val s = out.height / wide.height.toFloat()
+        val l = (eye * wide.width * s - out.width / 2f).coerceIn(0f, maxOf(0f, wide.width * s - out.width))
+        Canvas(out).drawBitmap(wide, null, RectF(-l, 0f, wide.width * s - l, out.height.toFloat()), SMOOTH)
+        return out
     }
 
     /** Something that isn't the shape of a TV, whole, on its own colours. [across] is where its middle goes. */
@@ -201,20 +224,27 @@ class Art(context: Context) : Pictures {
         return out
     }
 
-    private val hoping = HashMap<String, ArrayList<() -> Unit>>()
-    /** A record's cover, large enough for the page that's about it, or [small] for one of a list. Whoever asks hears when it lands. */
+    private val hoping = HashMap<String, LinkedHashSet<() -> Unit>>()
+    /** A record's cover, large enough for the page that's about it, or [small] for one of a list. Whoever asks hears when it lands, and hears it once, however often they asked. */
     fun cover(address: String, small: Boolean = false, landed: () -> Unit): Bitmap? {
         val key = (if (small) "small " else "cover ") + address.substringBefore('?')
         tall.get(key)?.let { return it }
         if (key in failed) return null
         hoping[key]?.let { it += landed; return null }
-        hoping[key] = arrayListOf(landed)
+        hoping[key] = linkedSetOf(landed)
         Hub.pictures.execute {
-            val b = runCatching { (if (small) COVER / 5 else COVER).let { decode(save(address), it, it) } }.getOrNull()
+            val b = runCatching { if (small) decode(little(address), COVER / 5, COVER / 5) else decode(save(address), COVER, COVER) }.getOrNull()
             Hub.main.post { if (b != null) tall.put(key, b) else failed.add(key); hoping.remove(key)?.forEach { it() } }
         }
         return null
     }
+
+    /** On a worker. The large one will do if it's here already. Otherwise it's fetched small, and kept apart: a playlist can have a thousand of them, and they mustn't cost the home screen its own. */
+    private fun little(address: String): File {
+        val plain = address.substringBefore('?')
+        return if (File(dir, name(plain)).exists()) save(address) else save("small $plain", address, tunes, TUNES)
+    }
+    private val tunes = File(context.cacheDir, "tunes")
 
     /** Nobody is going through the library any more. */
     fun shelved() = tall.evictAll()
@@ -251,7 +281,7 @@ class Art(context: Context) : Pictures {
         runCatching { decode(save("$w ${url.substringBefore('?')}", url), w, h) }.onSuccess { b -> Hub.main.post { got(b) } }
     }
 
-    fun retryFailed() { asked.clear(); failed.clear() }
+    fun retryFailed() { asked.clear(); failed.clear(); signs.forEach(shots::remove); signs.clear() }
     fun trim() { memory.evictAll(); shots.evictAll(); shelved() }
 
     /**
@@ -295,7 +325,6 @@ class Art(context: Context) : Pictures {
 
     /** What only the gaming PC has is asked of it, and the boxes are kept apart: it's mostly asleep, and there can be a great many. What's on this TV already is a file. */
     private fun save(key: String, url: String): File = when {
-        url.startsWith("/") -> File(url).also { check(it.exists()) { "it has gone" } }
         !url.startsWith(Steam.PICTURE) -> save(key, url, dir, 500)
         "/cover/" in url -> save(url, url, covers, COVERS)
         else -> save(url, url, dir, 500)
@@ -307,6 +336,7 @@ class Art(context: Context) : Pictures {
 
     /** [channel]: it's where a TV provider said, so it's fetched the way live TV is. */
     private fun save(key: String, url: String, where: File, most: Int, channel: Boolean = false): File {
+        if (url.startsWith("/")) return File(url).also { check(it.exists()) { "it has gone" } }
         val file = File(where, name(key))
         synchronized(doors[key.hashCode().mod(doors.size)]) {
             if (file.exists()) wanted(file)
@@ -367,8 +397,9 @@ class Art(context: Context) : Pictures {
     }
 
     /** A channel's badge on a plate it can be seen against. */
-    private fun badge(url: String): Bitmap = fast(badge(url, W, H))
-    private fun badge(url: String, wide: Int, high: Int): Bitmap {
+    private fun badge(url: String): Bitmap = fast(badge(url, W, H).first)
+    /** One that's [bare] is only the badge, for whoever draws it to put on a plate of those colours. */
+    private fun badge(url: String, wide: Int, high: Int, bare: Boolean = false): Pair<Bitmap, Shot.Sign> {
         // The same on a card of any shape: it's as large as it would be on one as wide as this.
         val more = maxOf(1f, minOf(wide / W.toFloat(), high / H.toFloat()) * .8f)
         val art = software(save(url.substringBefore('?'), url, dir, 500, channel = true), (BADGE_W * 2 * more).toInt())
@@ -376,21 +407,21 @@ class Art(context: Context) : Pictures {
         val out = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         val light = !marks.solid && (marks.dark || lost(art))
-        c.drawRect(0f, 0f, wide.toFloat(), high.toFloat(), Paint().apply {
-            shader = LinearGradient(0f, 0f, 0f, high.toFloat(), if (light) 0xFFF1F4F8.toInt() else 0xFF22384F.toInt(), if (light) 0xFFD3DBE6.toInt() else 0xFF101E30.toInt(), Shader.TileMode.CLAMP)
-        })
+        val plate = Shot.Sign(if (light) 0xFFF1F4F8.toInt() else 0xFF22384F.toInt(), if (light) 0xFFD3DBE6.toInt() else 0xFF101E30.toInt(), more)
+        if (!bare) c.drawRect(0f, 0f, wide.toFloat(), high.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, high.toFloat(), plate.top, plate.foot, Shader.TileMode.CLAMP) })
         val (w, h) = Marks.fit(marks.width, marks.height, BADGE_W * more, BADGE_H * more)
         c.drawBitmap(art, Rect(marks.left, marks.top, marks.right, marks.bottom), RectF((wide - w) / 2, (high - h) / 2, (wide + w) / 2, (high + h) / 2), SMOOTH)
-        return out
+        return out to plate
     }
 
     /** Two clubs' badges, either side of a match's card. */
-    private fun versus(card: Card): Bitmap = fast(versus(card, W, H))
-    private fun versus(card: Card, wide: Int, high: Int): Bitmap {
+    private fun versus(card: Card): Bitmap = fast(versus(card, W, H).first)
+    private fun versus(card: Card, wide: Int, high: Int, bare: Boolean = false): Pair<Bitmap, Shot.Sign> {
         val out = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888)
         val more = minOf(wide / W.toFloat(), high / H.toFloat())
         val c = Canvas(out)
-        c.drawRect(0f, 0f, wide.toFloat(), high.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, high.toFloat(), 0xFF1D5A43.toInt(), 0xFF0C2A20.toInt(), Shader.TileMode.CLAMP) })
+        val plate = Shot.Sign(0xFF1D5A43.toInt(), 0xFF0C2A20.toInt(), more)
+        if (!bare) c.drawRect(0f, 0f, wide.toFloat(), high.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, high.toFloat(), plate.top, plate.foot, Shader.TileMode.CLAMP) })
         val mid = high / 2f
         MatchCards.badges(card).forEachIndexed { i, url ->
             val b = (CREST * maxOf(1f, more)).toInt().let { logo(url, it, it, hardware = false) }
@@ -399,7 +430,7 @@ class Art(context: Context) : Pictures {
             c.drawBitmap(b, null, RectF(x - b.width * s / 2, mid - b.height * s / 2, x + b.width * s / 2, mid + b.height * s / 2), SMOOTH)
         }
         c.drawText("v", wide / 2f, mid + 10f * more, Kit.print(30f * more, 0xFFB9D6C9.toInt()).apply { textAlign = Paint.Align.CENTER })
-        return out
+        return out to plate
     }
 
     /** Lettering trimmed to its ink and sized to fit. Black lettering turns white, or it would vanish here. */
@@ -499,6 +530,7 @@ class Art(context: Context) : Pictures {
         private const val POSTERS = 700
         /** The same for games, which should all be there. */
         private const val COVERS = 2_500
+        private const val TUNES = 1_000
         const val LOGO_W = 640
         /** A picture for behind everything. */
         const val WIDE = 1280
@@ -524,7 +556,9 @@ class Art(context: Context) : Pictures {
         }
 
         /** Whether a programme's picture is the BBC's or Sky's own. Those aren't a TV provider's, and go straight there with the rest of what's theirs. */
-        internal fun theirs(url: String) = android.net.Uri.parse(url).host.orEmpty().let { h -> listOf("bbci.co.uk", "bbc.co.uk", "sky.com").any { h == it || h.endsWith(".$it") } }
+        internal fun theirs(url: String) = Detour.open(android.net.Uri.parse(url).host.orEmpty())
+        /** How much of a wide picture there is in a tall one as high as it is. */
+        private const val SLICE = 424f / 636f * 729f / 1296f
         /** What Sky's pictures say of their size. */
         private val SKY = Regex("/16-9/\\d+$")
         /** Those that have no picture of their own to be had. */

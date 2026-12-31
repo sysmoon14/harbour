@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.widget.FrameLayout
 import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.link.MusicLink
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Rest
 import java.util.Date
@@ -72,8 +73,7 @@ class Screensaver : DreamService() {
         /** It's what's on the screen. Main thread. */
         var up = false
             private set
-        private val PLAYING = setOf(KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP,
-            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND)
+        private val PLAYING = setOf(KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP) + MusicLink.ON + MusicLink.BACK
     }
 
     override fun onDreamingStopped() {

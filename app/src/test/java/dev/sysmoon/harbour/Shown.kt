@@ -11,15 +11,32 @@ import dev.sysmoon.harbour.core.House
 import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Show
+import dev.sysmoon.harbour.core.Socket
+import dev.sysmoon.harbour.core.Sockets
 import dev.sysmoon.harbour.core.Station
 import dev.sysmoon.harbour.core.Weather
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+/** What they're part way through, which is the first row on Films & shows. */
+fun onward(): List<Card> = Hub.shelves[Hub.LIBRARY].firstOrNull { it.id == Hub.CARRY_ON }?.cards.orEmpty()
+/** The rows after it. */
+fun beyond(): List<Row> = Hub.shelves[Hub.LIBRARY].filter { it.id != Hub.CARRY_ON }
+/** They're part way through [cards], and there's nothing else on Films & shows. */
+fun onward(cards: List<Card>) = Hub.lay(if (cards.isEmpty()) emptyList() else listOf(Row(Hub.CARRY_ON, "", cards)), emptyList())
+
+/** Nothing on any tab, whatever was there for the test before. */
+fun bare() {
+    for (tab in Hub.TABS.indices) Hub.put(tab, emptyList(), save = false)
+    Hub.lay(emptyList(), emptyList())
+}
+
 /** A house with something on every tab, for screens that ought to be looked at full. HARBOUR_SHOW is a folder of other things to have on them. */
 object Shown {
     private val other = System.getenv("HARBOUR_SHOW")?.let(::File)
+
+    private val FILES = listOf("library", "live", "music", "games", "apps")
 
     /** A picture that's plainly itself: a sky, a hill and a moon, in colours of its own. */
     fun painted(name: String, w: Int, h: Int, colour: Int): String {
@@ -38,16 +55,17 @@ object Shown {
     private fun title(id: String, name: String, meta: String, colour: Int, progress: Float = -1f, quality: List<String> = emptyList()) =
         Card(id, CardKind.TITLE, name, "Silo", meta, "[OK] Watch", painted(id.filter(Char::isLetterOrDigit), 1280, 720, colour), progress = progress, target = id, colour = colour, quality = quality, tall = painted(id.filter(Char::isLetterOrDigit), 400, 600, colour))
 
-    fun rows(tab: Int): List<Row> = other?.let { File(it, "row$tab.json") }?.takeIf { it.exists() }?.let { Row.list(it.readText()) } ?: when (tab) {
-        Hub.CARRY_ON -> listOf(
-            Row("on", "Continue watching", listOf(title("movie:1", "The Lighthouse Keepers", "2018 \u00b7 1 h 6 min left", 0xFF7A3B2E.toInt(), .4f, listOf("4K", "Atmos")), title("ep:1", "Low Water", "Series 3, episode 22 \u00b7 The Pilot Boat \u00b7 12 min left", 0xFF2E6B62.toInt(), .7f),
+    fun rows(tab: Int): List<Row> = other?.let { File(it, "row-${FILES[tab]}.json") }?.takeIf { it.exists() }?.let { Row.list(it.readText()) } ?: when (tab) {
+        Hub.LIBRARY -> listOf(
+            Row(Hub.CARRY_ON, "Carry on", listOf(title("movie:1", "The Lighthouse Keepers", "2018 \u00b7 1 h 6 min left", 0xFF7A3B2E.toInt(), .4f, listOf("4K", "Atmos")), title("ep:1", "Low Water", "Series 3, episode 22 \u00b7 The Pilot Boat \u00b7 12 min left", 0xFF2E6B62.toInt(), .7f),
                 title("ep:2", "North by the Marsh, and Other Stories Told in the Winter by the Harbour Master", "Series 1, episode 1", 0xFF5B4A86.toInt()), title("ep:3", "The Quay", "Series 2, episode 4", 0xFF8A6A1F.toInt()), title("movie:2", "A Fair Wind", "2021", 0xFF2F5D8A.toInt()))),
-            Row("next", "Up next", listOf(title("ep:4", "Slack Tide", "Series 1, episode 2", 0xFF386641.toInt()), title("ep:5", "Moorings", "Series 4, episode 9", 0xFF6B2E5B.toInt()))),
-            Row("new", "Recently added", listOf(title("movie:3", "Salt", "2023", 0xFF405A7A.toInt()))))
-        Hub.LIBRARY -> listOf(Row("a", "Recently added films", listOf(title("movie:3", "Salt", "2023", 0xFF405A7A.toInt()), title("movie:4", "Harbour Lights", "1998", 0xFF7A5A40.toInt()))), Row("b", "Recently added shows", listOf(title("series:5", "The Pilots", "4 series", 0xFF40707A.toInt()))))
+            Row("a", "Recently added films", listOf(title("movie:3", "Salt", "2023", 0xFF405A7A.toInt()), title("movie:4", "Harbour Lights", "1998", 0xFF7A5A40.toInt()), title("ep:4", "Slack Tide", "Series 1, episode 2", 0xFF386641.toInt()))),
+            Row("b", "Recently added shows", listOf(title("series:5", "The Pilots", "4 series", 0xFF40707A.toInt()), title("ep:5", "Moorings", "Series 4, episode 9", 0xFF6B2E5B.toInt()))))
         Hub.MUSIC -> listOf(Row("p", "Played lately", (1..5).map { Card("tune:$it", CardKind.MUSIC, "Record $it", "Playlist", "Playlist \u00b7 ${it * 9} songs", "[OK] Play", painted("tune$it", 500, 500, 0xFF000000.toInt() or it * 0x2A3F15)) }))
         Hub.GAMES -> listOf(Row("g", "Ready to play", (1..4).map { Card("game:$it", CardKind.GAME, "A Game of Boats $it", "Den PC", "Played yesterday", "[OK] Play", painted("game$it", 920, 430, 0xFF000000.toInt() or it * 0x35241A)) }))
-        Hub.APPS -> listOf(Row("only", "", listOf("Player" to 0xFFB01064, "Videos" to 0xFFB3261E, "Songs" to 0xFF1F7A43, "Maps" to 0xFF2F5D8A).map { (n, c) -> Card("app:$n", CardKind.APP, n, "App", big = n, colour = c.toInt(), target = "none.$n") }))
+        Hub.APPS -> listOf(Row("only", "Your apps", listOf("Player" to 0xFFB01064, "Videos" to 0xFFB3261E, "Songs" to 0xFF1F7A43, "Maps" to 0xFF2F5D8A, "Radio" to 0xFF6B2E5B, "Photos" to 0xFF8A6A1F, "A browser with a long name" to 0xFF405A7A, "Files" to 0xFF386641, "Games" to 0xFF5B4A86,
+                "Weather" to 0xFF2E6B62, "Recipes" to 0xFF7A3B2E, "Notes" to 0xFF7A5A40, "Chat" to 0xFF40707A).map { (n, c) -> Card("app:$n", CardKind.APP, n, "App", hint = "[OK] Open", big = n, colour = c.toInt(), target = "none.$n") }),
+            Row("inputs", "Inputs", Sockets.cards(listOf(Socket("com.tv/.hdmi/HW5", "HDMI 1", "", false), Socket("com.tv/.hdmi/HW6", "HDMI 2", "Blu-ray", false), Socket("com.tv/.hdmi/HW8", "HDMI 4", "Game Console", true)))))
         else -> live()
     }
 
@@ -79,7 +97,8 @@ object Shown {
 
     /** Every tab, a room to control and some weather. */
     fun fill() {
-        for (tab in Hub.TABS.indices) Hub.lay(tab, rows(tab), null)
+        for (tab in Hub.TABS.indices) if (tab != Hub.LIBRARY) Hub.lay(tab, rows(tab), null)
+        rows(Hub.LIBRARY).partition { it.id == Hub.CARRY_ON }.let { (carry, library) -> Hub.lay(carry, library) }
         Hub.prefs.edit().putString("ha.room", "Den").commit()
         Hub.house.javaClass.getDeclaredField("weather").apply { isAccessible = true }.set(Hub.house, Weather("rain", "9\u00b0 Light rain"))
         Hub.house.heard(listOf("""{"entity_id":"light.den_lamp","state":"on","attributes":{"friendly_name":"Den Lamp","brightness":102,"supported_color_modes":["color_temp"]}}""",

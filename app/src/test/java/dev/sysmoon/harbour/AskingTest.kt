@@ -163,7 +163,7 @@ class AskingTest {
         }
         Wanted.PICTURES = web.url + "/t"
         Hub.live.pretend = Wired { tv.url }
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", web.url).putString("silo.refresh", "r").putString("silo.access", "a").putString("silo.profile", "ana").commit()
         reset()
         Hub.silo.loadProfiles()
@@ -189,7 +189,7 @@ class AskingTest {
         Hub.live.pretend = null
         Hub.prefs.edit().clear().commit()
         reset()
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
     }
 
     private fun until(what: String, ok: () -> Boolean) {

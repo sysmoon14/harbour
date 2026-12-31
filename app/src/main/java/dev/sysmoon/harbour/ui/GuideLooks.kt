@@ -127,7 +127,7 @@ internal abstract class GuideLook(protected val view: Layer, protected val pictu
     protected fun middle(p: Paint, x: Float, s: String) = x - p.measureText(s) / 2f
 
     companion object {
-        fun of(plan: Plan, view: Layer, pictures: Pictures): GuideLook? = when (plan) { Plan.HARBOUR -> null; Plan.FOCUS -> Lit(view, pictures); Plan.GALLERY -> Wall(view, pictures); Plan.TODAY -> Abreast(view, pictures) }
+        fun of(plan: Plan, view: Layer, pictures: Pictures): GuideLook? = when (plan) { Plan.HARBOUR -> null; Plan.FOCUS -> Lit(view, pictures); Plan.GALLERY -> Wall(view, pictures) }
 
         private const val REST_MS = 120L
         private const val STAY_MS = 420L
@@ -362,117 +362,5 @@ internal class Wall(view: Layer, pictures: Pictures) : GuideLook(view, pictures)
         const val DIM = 0xFFA3B0A8.toInt()
         const val LEAF = 0xFFC5E8CF.toInt()
         const val RED = 0xFFFF6F66.toInt()
-    }
-}
-
-/** A tile about one programme, and beside it one with all the channels. */
-internal class Abreast(view: Layer, pictures: Pictures) : GuideLook(view, pictures) {
-    override val grid = Grid(left = 728f, right = 1836f, top = 214f, step = 121f, tall = 74f, rows = 7, hours = 158f, gap = 8f, over = 40f, foot = 1026f)
-    private val top = Kit.text(Kit.body, 24f, Kit.TEXT)
-    private val head = Kit.text(Kit.display, 46f, Kit.TEXT, -1f)
-    private val times = Kit.text(Kit.strong, 26f, Kit.TEXT)
-    private val about = Kit.text(Kit.body, 25f, Kit.TEXT)
-    private val tab = Kit.text(Kit.strong, 24f, Kit.TEXT)
-    private val title = Kit.text(Kit.strong, 24f, Kit.TEXT)
-    private val time = Kit.text(Kit.body, 21f, Kit.TEXT)
-    private val choice = Choice(tab, 728f, 1828f, 26f, 8f, mid = false)
-    private var line = ""
-    private var heads = emptyList<String>()
-    private var abouts = emptyList<String>()
-    private val ink get() = Kit.tone(Kit.TEXT)
-    private val dim get() = Kit.tone(Kit.MUTED)
-
-    private fun foot(corner: Boolean) = if (corner) nook.at.top - G else FOOT
-    private fun high(corner: Boolean) = if (corner) 236f else 344f
-
-    override fun measure(t: Told, corner: Boolean) {
-        line = Kit.cut(t.top, top, R - L - 100f)
-        heads = Kit.wrap(t.head, head, R - L - 64f, 2)
-        // As much of what it's about as there's room for.
-        val room = foot(corner) - (TOP + (if (t.card == null) 0f else high(corner)) + 62f + heads.size * 52f + 74f) - 76f
-        abouts = Kit.wrap(t.about, about, R - L - 64f, (room / 33f).toInt().coerceIn(0, 9))
-        if ((room / 33f).toInt() < 1) abouts = emptyList()
-    }
-
-    override fun ground(c: Canvas) = c.drawColor(Kit.skin.page)
-
-    override fun words(c: Canvas, note: String, corner: Boolean) {
-        val t = told
-        val foot = foot(corner)
-        fill(c, L, TOP, R, foot, ROUND, Kit.skin.tile)
-        fill(c, R + G, TOP, 1856f, FOOT, ROUND, Kit.skin.tile)
-        picture(Cut.WIDE)
-        val x = L + 32f
-        var y = TOP + 62f
-        if (t.card != null) {
-            val b = TOP + high(corner)
-            within(c, L, TOP, R, foot, ROUND) {
-                fill(c, L, TOP, R, b, 0f, Kit.skin.well)
-                if (bare()) icon(c, "tv", (L + R) / 2f - 45f, (TOP + b) / 2f - 45f, 90f, part(dim, .6f), 1.2f)
-                picture(c, L, TOP, R, b, 0f)
-            }
-            y = b + 46f
-        }
-        if (t.live) disc(c, x + 7f, y - 8f, 7f, Kit.tone(Kit.LIVE))
-        write(c, line, x + if (t.live) 24f else 0f, y, top, dim)
-        for (s in heads) { y += 52f; write(c, s, x - 1f, y, head, ink) }
-        y += 42f
-        write(c, t.times, x, y, times, ink)
-        if (t.through >= 0f) bar(c, x, y + 18f, R - 32f, 7f, t.through, part(ink, .14f), ink)
-        y += 60f
-        for (s in abouts) { write(c, s, x, y, about, dim); y += 33f }
-        val does = Prompts.cut(note.ifEmpty { t.does }, about, R - L - 64f)
-        tell(c, does, x, foot - 32f, about, ink)
-    }
-
-    override fun lists(c: Canvas, names: List<String>, at: Int, hot: Boolean) {
-        choice.lay(names, at)
-        c.save()
-        c.clipRect(712f, 48f, 1844f, 128f)
-        choice.each { i, a, b ->
-            val on = i == at
-            fill(c, a, 60f, b, 112f, 26f, if (on) ink else Kit.skin.well)
-            if (on && hot) edge(c, a - 5.5f, 54.5f, b + 5.5f, 117.5f, 31.5f, ink, 4f)
-            write(c, names[i], a + 26f, 94f, tab, if (on) Kit.skin.page else ink)
-        }
-        c.restore()
-    }
-
-    override fun fit(title: String, width: Float, pictured: Boolean) = (width - 36f).let { if (it < 24f) emptyList() else listOf(Kit.cut(title, this.title, it)) }
-    override fun name(s: Station) = listOf(s.name)
-    override fun station(c: Canvas, y: Float, s: Station, name: List<String>, chosen: Boolean) {
-        val n = s.number.toString()
-        write(c, n, 730f, y - 12f, time, dim)
-        var x = 730f + time.measureText(n) + 12f
-        write(c, name[0], x, y - 12f, title, if (chosen) ink else dim)
-        x += title.measureText(name[0]) + 12f
-        if (s.star) icon(c, "star", x, y - 30f, 21f, dim, 2.2f)
-    }
-
-    override fun cell(c: Canvas, box: RectF, cell: Cell?, now: Float, past: Boolean, known: Boolean) {
-        fill(c, box.left, box.top, box.right, box.bottom, CELL, Kit.skin.well)
-        if (now >= 0f) within(c, box.left, box.top, box.right, box.bottom, CELL) { fill(c, box.left, box.top, box.right, box.bottom, 0f, part(ink, .05f)); fill(c, box.left, box.top, now, box.bottom, 0f, part(ink, .1f)) }
-        said(c, box, cell, known, if (past) part(ink, .5f) else ink)
-    }
-    override fun spot(c: Canvas, box: RectF, cell: Cell?, known: Boolean) {
-        fill(c, box.left - 2f, box.top - 2f, box.right + 2f, box.bottom + 2f, CELL + 2f, ink)
-        within(c, box.left, box.top, box.right, box.bottom, CELL) { said(c, box, cell, known, Kit.skin.page) }
-    }
-    private fun said(c: Canvas, box: RectF, cell: Cell?, known: Boolean, colour: Int) {
-        if (cell == null) return if (known) write(c, "No listings", box.left + 18f, box.top + 46f, title, part(colour, .7f)) else Unit
-        val s = cell.text.firstOrNull() ?: return
-        write(c, s, box.left + 18f, box.top + 34f, title, colour)
-        if (box.width() > 110f) write(c, cell.time, box.left + 18f, box.top + 60f, time, part(colour, .72f))
-        if (cell.bell) icon(c, "bell", box.right - 38f, box.top + 10f, 24f, colour, 2.2f)
-    }
-
-    private companion object {
-        const val L = 64f
-        const val R = 676f
-        const val TOP = 40f
-        const val FOOT = 1040f
-        const val G = 24f
-        const val ROUND = 40f
-        const val CELL = 20f
     }
 }

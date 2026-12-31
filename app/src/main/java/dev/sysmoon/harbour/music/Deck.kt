@@ -32,6 +32,9 @@ class Deck(private val context: Context, private val music: MusicLink) {
             override fun onStop() = music.stop()
             override fun onSkipToNext() = music.next()
             override fun onSkipToPrevious() = music.previous()
+            // What a remote has instead, on most TVs.
+            override fun onFastForward() = music.next()
+            override fun onRewind() = music.previous()
         }, Hub.main)
         setPlaybackToLocal(Stereo.MUSIC)
     }.also { session = it }
@@ -84,6 +87,7 @@ class Deck(private val context: Context, private val music: MusicLink) {
     }
 
     private companion object {
-        const val CAN = Playback.ACTION_PLAY or Playback.ACTION_PAUSE or Playback.ACTION_PLAY_PAUSE or Playback.ACTION_STOP or Playback.ACTION_SKIP_TO_NEXT or Playback.ACTION_SKIP_TO_PREVIOUS
+        const val CAN = Playback.ACTION_PLAY or Playback.ACTION_PAUSE or Playback.ACTION_PLAY_PAUSE or Playback.ACTION_STOP or Playback.ACTION_SKIP_TO_NEXT or Playback.ACTION_SKIP_TO_PREVIOUS or
+            Playback.ACTION_FAST_FORWARD or Playback.ACTION_REWIND
     }
 }

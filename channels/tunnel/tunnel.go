@@ -33,6 +33,9 @@ func keys() (private, public string, err error) {
 type tunnel struct {
 	dev *device.Device
 	net *netstack.Net
+	dns []netip.Addr
+	// The other end, as WireGuard's own library wants to hear of it.
+	peer string
 }
 
 func open(private string, o orders) (*tunnel, error) {
@@ -61,11 +64,15 @@ func open(private string, o orders) (*tunnel, error) {
 		return nil, err
 	}
 	dev := device.NewDevice(tun, conn.NewDefaultBind(), device.NewLogger(device.LogLevelError, "tunnel: "))
-	if err := dev.IpcSet(fmt.Sprintf("private_key=%s\npublic_key=%s\nendpoint=%s\npersistent_keepalive_interval=25\nallowed_ip=0.0.0.0/0\n", private, hex.EncodeToString(peer), to)); err != nil {
+	t := &tunnel{dev, inside, dns, fmt.Sprintf("public_key=%s\nendpoint=%s\npersistent_keepalive_interval=25\nallowed_ip=0.0.0.0/0\n", hex.EncodeToString(peer), to)}
+	if err := dev.IpcSet("private_key=" + private + "\n" + t.peer); err != nil {
 		return nil, err
 	}
-	return &tunnel{dev, inside}, dev.Up()
+	return t, dev.Up()
 }
+
+// greet says hello to the other end again. Left to itself it gives a hello that got lost five seconds, and by then we've gone elsewhere.
+func (t *tunnel) greet() { t.dev.IpcSet("replace_peers=true\n" + t.peer) }
 
 // standing is how the tunnel is doing: when the two ends last agreed on a key, which they do every two minutes, and what has gone each way.
 type standing struct {

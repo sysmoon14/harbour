@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import dev.sysmoon.harbour.core.About
 import dev.sysmoon.harbour.core.Actor
 import dev.sysmoon.harbour.core.Camera
+import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Chip
 import dev.sysmoon.harbour.core.Copy
 import dev.sysmoon.harbour.core.Dir
@@ -19,6 +20,7 @@ import dev.sysmoon.harbour.core.Group
 import dev.sysmoon.harbour.core.GuideWords
 import dev.sysmoon.harbour.core.HomeNav
 import dev.sysmoon.harbour.core.House
+import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Series
 import dev.sysmoon.harbour.core.SiloFacts
 import dev.sysmoon.harbour.core.Song
@@ -39,7 +41,6 @@ import dev.sysmoon.harbour.ui.GuidePage
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Room
 import dev.sysmoon.harbour.ui.Skin
-import dev.sysmoon.harbour.ui.TodayBoard
 import dev.sysmoon.harbour.ui.TopBar
 import java.io.File
 import java.time.Duration
@@ -71,17 +72,17 @@ class LayoutsTest {
         Later.start(looper)
         Hub.askWho = false
         Hub.prefs.edit().putString("bg.mode", "PLAIN").commit()
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
         Hub.house.heard(emptyList<Chip>(), emptySet())
         Glass.behind(null)
     }
 
     /** The next test, in this class or any other, starts in the first one. */
-    @After fun undressed() { Skin.dark = { false }; Hub.prefs.edit().remove(Skin.KEY).commit(); Kit.dress(false) }
+    @After fun undressed() { Hub.prefs.edit().remove(Skin.KEY).commit(); Kit.dress(false) }
 
-    private fun HomeActivity.key(vararg codes: Int) = codes.forEach { code ->
+    private fun HomeActivity.key(vararg codes: Int, holdMs: Long = 40) = codes.forEach { code ->
         val t = android.os.SystemClock.uptimeMillis()
-        dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)); dispatchKeyEvent(KeyEvent(t, t + 40, KeyEvent.ACTION_UP, code, 0))
+        dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)); if (holdMs >= 500) dispatchKeyEvent(KeyEvent(t, t + holdMs, KeyEvent.ACTION_DOWN, code, 1)); dispatchKeyEvent(KeyEvent(t, t + holdMs, KeyEvent.ACTION_UP, code, 0))
         looper.idleFor(Duration.ofMillis(60))
     }
 
@@ -121,7 +122,34 @@ class LayoutsTest {
         a.key(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP); shot(root, "focus-tabs")
         a.key(KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "focus-live")
         a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "focus-room")
+        a.key(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "focus-apps")
+        a.key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "focus-apps-second")
+        a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "focus-apps-inputs")
     }
+
+    /** The apps are all there at once, so an arrow goes to whatever is that way, and takes an app that's being moved with it. */
+    private fun apps(skin: Skin, across: Int) = inside(skin) { a, root ->
+        val nav = HomeActivity::class.java.getDeclaredField("nav").apply { isAccessible = true }.get(a) as HomeNav
+        val down = KeyEvent.KEYCODE_DPAD_DOWN; val up = KeyEvent.KEYCODE_DPAD_UP; val right = KeyEvent.KEYCODE_DPAD_RIGHT; val ok = KeyEvent.KEYCODE_DPAD_CENTER
+        val (there, next, into) = if (skin === Skin.GALLERY) Triple(KeyEvent.KEYCODE_DPAD_LEFT, down, right) else Triple(up, right, down)
+        a.key(there); repeat(6) { if (nav.tab != Hub.APPS) a.key(next) }; a.key(into)
+        assertEquals(Hub.APPS to Focus(Zone.RAIL, 0), nav.tab to nav.focus)
+        a.key(right, down); assertEquals("one line down is so many along", across + 1, nav.card)
+        val mine = Hub.cards(Hub.APPS); val list = seek(root, Chooser::class.java)!!
+        a.key(ok, holdMs = 700); assertTrue(list.open); a.key(ok); assertFalse(list.open); shot(root, "${skin.id}-apps-moving")
+        // As they are on the screen, since none of these is really on this TV.
+        @Suppress("UNCHECKED_CAST") fun order() = (HomeActivity::class.java.getDeclaredField("shown").apply { isAccessible = true }.get(a) as Array<List<Row>>)[Hub.APPS][0].cards.map { it.title }
+        a.key(down, right)
+        val to = 2 * across + 2
+        assertEquals("a line down and one along", mine[across + 1].title, order()[to]); assertEquals("the highlight went with it", to, nav.card)
+        assertEquals("and nothing else changed places", mine.filter { it.kind == CardKind.APP }.map { it.title } - mine[across + 1].title, order() - mine[across + 1].title)
+        a.key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN); assertEquals("not off the end of them, nor in among the inputs", 0, nav.shelf)
+        shot(root, "${skin.id}-apps-moved"); a.key(ok)
+        // On to the inputs, which are a row of their own, and back.
+        repeat(3) { if (nav.shelf == 0) a.key(down) }; assertEquals(1, nav.shelf); shot(root, "${skin.id}-apps-inputs"); a.key(up); assertEquals(0, nav.shelf)
+    }
+    @Test fun `apps in Focus`() = apps(Skin.FOCUS, FocusBoard.APPS)
+    @Test fun `apps in Gallery`() = apps(Skin.GALLERY, GalleryBoard.APPS)
 
     private val evening = java.time.LocalDate.of(2026, 6, 10).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     private val quarter = evening + 20 * 3_600_000L + 14 * 60_000L
@@ -157,8 +185,6 @@ class LayoutsTest {
     }
     @Test fun `the guide in Focus`() = guide(Skin.FOCUS)
     @Test fun `the guide in Gallery`() = guide(Skin.GALLERY)
-    @Test fun `the guide in Today`() = guide(Skin.TODAY)
-    @Test fun `the guide in the evening`() { Skin.dark = { true }; guide(Skin.TODAY, "tonight") }
     @Test fun `the guide in the first skin`() = guide(Skin.HARBOUR)
 
     /** A film's page and a show's as [skin] has them, with all there can be on each. */
@@ -169,8 +195,8 @@ class LayoutsTest {
         fun picture(url: String) = held.getOrPut(url) { android.graphics.BitmapFactory.decodeFile(url) }
         val page = DetailsPage(Hub.app, Hub.art, ::picture) { true }
         Kit.dress(false); page.dress()
-        val (film, show) = Shown.rows(Hub.CARRY_ON)[0].cards
-        val like = Shown.rows(Hub.LIBRARY).flatMap { it.cards }.distinctBy { it.id }
+        val (film, show) = Shown.rows(Hub.LIBRARY)[0].cards
+        val like = Shown.rows(Hub.LIBRARY).drop(1).flatMap { it.cards }.distinctBy { it.id }
         val cast = listOf("Ada Vale", "Bo Marsh", "Cleo Hart", "Dan Osei", "Edie Lund", "Finn Adair", "Greta Moss", "Hal Brandt-Williamson").mapIndexed { i, n -> Actor("$i", n, "The Keeper $i", "") }
         val about = About("1", "movie", film.title, 2024, 9_960.0, 0.0, "12A", listOf("Science fiction", "Adventure"), overview = "He joins those who live in the desert, and has to choose between the one he loves and everything that has been foretold. What he does about it changes a good deal for everyone, not all of it for the better, and there is more of it still to come than anybody there would like.",
             score = "8.5", quality = listOf("4K", "Dolby Vision", "Atmos"), cast = cast, crew = cast.take(2), extras = listOf(Extra("x", "trailer", "Trailer", 140.0), Extra("y", "behind_the_scenes", "In the sand", 900.0)),
@@ -204,8 +230,6 @@ class LayoutsTest {
     }
     @Test fun `a title in Focus`() = titles(Skin.FOCUS)
     @Test fun `a title in Gallery`() = titles(Skin.GALLERY)
-    @Test fun `a title in Today`() = titles(Skin.TODAY)
-    @Test fun `a title in the evening`() { Skin.dark = { true }; titles(Skin.TODAY, "tonight") }
     @Test fun `a title in the first skin`() = titles(Skin.HARBOUR)
 
     /** The tabs that only somebody with music or a gaming PC has, a song playing, and a room with all there can be in it. */
@@ -216,12 +240,14 @@ class LayoutsTest {
         val song = MusicLink.Showing("den", Song("1", "u", "The Long Way Round the Harbour", "The Pilots", Shown.painted("tune9", 500, 500, 0xFF6B2E5B.toInt()), 240), true, false, listOf("den"), "Den", null, false, 0, 80.0, android.os.SystemClock.uptimeMillis())
         fun show(tab: Int, focus: Focus, shelf: Int = 0, at: Int = 0, corner: Boolean = false, tune: MusicLink.Showing? = song) {
             val rows = Shown.rows(tab)
-            board.show(Desk(Hub.TABS, emptySet(), tab, focus, rows, shelf, at, 0, focus.zone == Zone.RAIL && shelf == 0 && at == 0, rows[shelf].cards[at], null, Weather("rain", "9\u00b0"), true, false, "Den", emptyList(), "", Shown.rows(Hub.LIVE)[0].cards.take(2), tune, null, corner, false), jump = true)
+            board.show(Desk(Hub.TABS, emptySet(), tab, focus, rows, shelf, at, rows[shelf].cards[at], null, Weather("rain", "9\u00b0"), true, false, "Den", emptyList(), "", tune, null, corner, moving = false, lines = tab == Hub.APPS), jump = true)
         }
         show(Hub.MUSIC, Focus(Zone.RAIL, 1), at = 1); shot(board, "$name-tab-music")
         show(Hub.MUSIC, Focus(Zone.CORNER, 0)); shot(board, "$name-tab-song")
         show(Hub.GAMES, Focus(Zone.RAIL, 0), tune = null); shot(board, "$name-tab-games")
         show(Hub.APPS, Focus(Zone.RAIL, 1), at = 1, corner = true, tune = null); shot(board, "$name-tab-apps")
+        // One row to a tab has the room for larger ones.
+        show(Hub.LIVE, Focus(Zone.RAIL, 1), at = 1, tune = null); shot(board, "$name-tab-live")
 
         Hub.house.heard(emptyList<Chip>(), emptySet())
         fun chip(id: String, name: String, state: String, more: String = "") = House.chip(JSONObject("""{"entity_id":"$id","state":"$state","attributes":{"friendly_name":"Den $name"$more}}"""), "Den")
@@ -238,7 +264,6 @@ class LayoutsTest {
     }
     @Test fun `the rest of Focus`() = rest(Skin.FOCUS, { FocusBoard(Hub.app, Hub.art) })
     @Test fun `the rest of Gallery`() = rest(Skin.GALLERY, { GalleryBoard(Hub.app, Hub.art) })
-    @Test fun `the rest of Today`() = rest(Skin.TODAY, { TodayBoard(Hub.app, Hub.art) })
 
     /** Wherever a skin puts a thing, it's there to be got to with the arrows, and does what it does in the first one. */
     private fun works(skin: Skin) = inside(skin) { a, root ->
@@ -262,12 +287,11 @@ class LayoutsTest {
         to("the gear") { on(Zone.TOP, TopBar.SETTINGS) }
         a.key(ok); assertTrue(list.open); assertEquals("skin", list.also { l -> repeat(12) { if (l.picked?.id != "skin") a.key(KeyEvent.KEYCODE_DPAD_DOWN) } }.picked?.id)
         leave("the settings") { !list.open }
-        for (tab in listOf(Hub.LIVE, Hub.LIBRARY, Hub.APPS, Hub.CARRY_ON)) to(Hub.TABS[tab]) { nav.tab == tab && nav.focus.zone == Zone.RAIL }
-        to("the last thing on a row") { nav.focus.zone == Zone.RAIL && nav.tab == Hub.CARRY_ON && nav.card == Hub.shelves[Hub.CARRY_ON][nav.shelf].cards.lastIndex }
-        to("the first thing there is") { nav.focus.zone == Zone.RAIL && nav.tab == Hub.CARRY_ON && nav.shelf == 0 && nav.card == 0 }
+        for (tab in listOf(Hub.LIVE, Hub.APPS, Hub.LIBRARY)) to(Hub.TABS[tab]) { nav.tab == tab && nav.focus.zone == Zone.RAIL }
+        to("the last thing on a row") { nav.focus.zone == Zone.RAIL && nav.tab == Hub.LIBRARY && nav.card == Hub.shelves[Hub.LIBRARY][nav.shelf].cards.lastIndex }
+        to("the first thing there is") { nav.focus.zone == Zone.RAIL && nav.tab == Hub.LIBRARY && nav.shelf == 0 && nav.card == 0 }
         a.key(KeyEvent.KEYCODE_MENU); assertTrue(list.open); leave("the settings") { !list.open }
-        // On the board the room is a tile among others, so it's opened and not come across.
-        if (skin === Skin.TODAY) { to("the room's tile") { nav.focus.zone == Zone.DEN }; a.key(ok) } else to("the room") { nav.focus.zone == Zone.ROOM }
+        to("the room") { nav.focus.zone == Zone.ROOM }
         assertTrue(dock.up); leave("the room") { !dock.up }
         to("who's watching") { on(Zone.TOP, TopBar.WHO) }
         to("search") { on(Zone.TOP, TopBar.FIND) }
@@ -277,7 +301,6 @@ class LayoutsTest {
     private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
     @Test fun `everything works in Focus`() = works(Skin.FOCUS)
     @Test fun `everything works in Gallery`() = works(Skin.GALLERY)
-    @Test fun `everything works in Today`() = works(Skin.TODAY)
     @Test fun `everything works in the first skin`() = works(Skin.HARBOUR)
 
     @Test fun gallery() = inside(Skin.GALLERY) { a, root ->
@@ -286,20 +309,20 @@ class LayoutsTest {
         a.key(KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "gallery-next")
         a.key(KeyEvent.KEYCODE_DPAD_LEFT); shot(root, "gallery-side")
         a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "gallery-live")
-        a.key(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "gallery-apps")
+        a.key(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "gallery-apps")
         a.key(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "gallery-room")
         a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER); shot(root, "gallery-menu")
     }
 
-    private fun today(name: String) = inside(Skin.TODAY) { a, root ->
-        shot(root, "$name-home")
-        a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "$name-along")
-        a.key(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "$name-now")
-        a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN); shot(root, "$name-den")
-        a.key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT); shot(root, "$name-live")
-        a.key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP); shot(root, "$name-library")
-        a.key(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER); shot(root, "$name-room")
+    /** From one to the next, a moment at a time: it's the same picture the whole way, with more and more of it to be seen. */
+    @Test fun `a picture opens out in Gallery`() = inside(Skin.GALLERY) { a, root ->
+        drawn(root)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        val t = android.os.SystemClock.uptimeMillis()
+        a.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, 0)); a.dispatchKeyEvent(KeyEvent(t, t + 40, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT, 0))
+        for (i in 0..6) {
+            b.eraseColor(0); root.draw(Canvas(b)); File("build/screens/gallery-opening-$i.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            looper.idleFor(Duration.ofMillis(90))
+        }
     }
-    @Test fun today() { Skin.dark = { false }; today("today") }
-    @Test fun tonight() { Skin.dark = { true }; today("tonight") }
 }

@@ -49,7 +49,7 @@ class ScreensTest {
         // Tests never fetch real backgrounds.
         Hub.prefs.edit().putString("bg.mode", "PLAIN").commit()
         // The app's memory outlives each test too.
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
         Hub.house.heard(emptyList<Chip>(), emptySet())
     }
 
@@ -66,7 +66,7 @@ class ScreensTest {
     private fun said(root: View) = find(root, dev.sysmoon.harbour.ui.Toast::class.java).let { v -> v.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(v) as String }
 
     private fun fill() {
-        Hub.put(Hub.CARRY_ON, listOf(
+        onward(listOf(
             Card("movie:1", CardKind.TITLE, "The Grinch", "Silo", "2018 \u00b7 1 h 6 min left", "[OK] Resume", progress = .23f, target = "movie:1", position = 1199.4),
             Card("ep:1", CardKind.TITLE, "Bluey", "Silo", "Series 3, episode 22 \u00b7 Whale Watching", "[OK] Resume", progress = .6f, target = "ep:1"),
             Card("ep:2", CardKind.TITLE, "A title long enough that it has to be cut short somewhere near the edge", "Silo", "Series 1, episode 1", target = "ep:2")))

@@ -30,6 +30,8 @@ data class Memory(
     val football: Boolean = false,
     val matches: List<Football.Seen> = emptyList(),
     val vpn: Vpn.Choice = Vpn.Choice(),
+    /** What PIA gave for that login, so that starting again doesn't depend on its website. */
+    val signed: Vpn.Signed? = null,
     /** The TVs that go through the VPN by way of here. */
     val tvs: List<Guest> = emptyList(),
 )
@@ -64,6 +66,9 @@ class Kept(private val file: File, given: String? = null) {
     }
     /** The first one, from somebody who has only just opened the page. False if somebody else got there first. */
     @Synchronized fun claim(pin: String): Boolean = now.pin.isEmpty().also { if (it) choose(pin) }
+
+    /** Another file, in the same folder. */
+    fun beside(name: String) = File(file.absoluteFile.parentFile, name)
 
     /** Lets a TV in, and gives what it has to say from now on. */
     fun welcome(name: String): String = secret(32).also { pass -> change { it.copy(tvs = it.tvs + Guest(hash(pass), name.trim().take(60).ifEmpty { "A TV" })) } }

@@ -137,7 +137,7 @@ class FootballPageTest {
         fans = Fans(listOf(league, europe), setOf("1"))
         Hub.live.pretend = telly
         Live.on = false
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
     }
 
     @After fun stop() {

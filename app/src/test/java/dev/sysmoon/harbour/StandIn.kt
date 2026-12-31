@@ -100,7 +100,7 @@ class Talk(private val from: java.io.DataInputStream, private val to: OutputStre
     @Synchronized fun say(o: JSONObject) {
         val b = o.toString().toByteArray()
         to.write(0x81)
-        if (b.size < 126) to.write(b.size) else { to.write(126); to.write(b.size shr 8); to.write(b.size and 255) }
+        if (b.size < 126) to.write(b.size) else if (b.size < 65_536) { to.write(126); to.write(b.size shr 8); to.write(b.size and 255) } else { to.write(127); for (at in 56 downTo 0 step 8) to.write((b.size.toLong() shr at).toInt() and 255) }
         to.write(b)
         to.flush()
     }

@@ -71,8 +71,8 @@ object Kit {
     }
 
     /** Main thread. Changes the colours and lettering of everything there is; what has been measured needs measuring again. */
-    fun dress(child: Boolean, film: Boolean = false) {
-        val next = if (child) Skin.HARBOUR else if (film && Skin.worn.light) Skin.TONIGHT else Skin.worn
+    fun dress(child: Boolean) {
+        val next = if (child) Skin.HARBOUR else Skin.chosen
         if (child == young && next === skin) return
         if (child && !::small.isInitialized) small = fonts(CHILD)
         val from = faces

@@ -222,15 +222,15 @@ class ScryerLink(private val silo: SiloLink) {
     var on = false
     private var near = false
 
-    /** One tab's rows as Silo has them, with what's leaving marked, and in the library with a row of its own. */
-    fun onto(tab: Int, rows: List<Row>, carry: List<Row>): List<Row> {
-        val marked = rows.map { r -> mark(r.cards).let { if (it == r.cards) r else r.copy(cards = it) } }
+    /** What they're part way through, and then the library's rows, with what's leaving marked, and a row of its own for it among those. */
+    fun onto(carry: List<Row>, library: List<Row>): List<Row> {
+        fun marked(rows: List<Row>) = rows.map { r -> mark(r.cards).let { if (it == r.cards) r else r.copy(cards = it) } }
         val p = who
-        if (tab != Hub.LIBRARY || rows.isEmpty() || p == null || all.isEmpty()) return marked
+        if (library.isEmpty() || p == null || all.isEmpty()) return marked(carry) + marked(library)
         val cards = people[p.id]?.cards.orEmpty()
         val now = all.map { it.now() }
         if (!on) near = Leaving.near(now)
-        return Leaving.among(marked, Leaving.row(now, mark(all.mapNotNull { cards[it.id] }), carry.flatMap { it.cards }), near)
+        return marked(carry) + Leaving.among(marked(library), Leaving.row(now, mark(all.mapNotNull { cards[it.id] }), carry.flatMap { it.cards }), near)
     }
 
     /** Says so a few days before some go, once. Only when someone's at the home screen who could do something about it. */

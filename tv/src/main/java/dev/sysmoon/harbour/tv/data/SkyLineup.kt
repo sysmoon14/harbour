@@ -261,17 +261,7 @@ object SkyMatcher {
         for (ch in sky.sortedBy { it.number }) {
             val key = canon(ch.title)
             if (!usedKeys.add(key)) continue // HD duplicate at 8xx of a channel already placed
-            val keys = buildList {
-                if (itv != null && key.startsWith("itv1") && !key.startsWith("itv1granada")) add("itv1$itv" + key.removePrefix("itv1"))
-                add(key)
-                if (ch.genre == 6 && key.startsWith("sky") && !key.startsWith("skycinema")) add("skycinema" + key.removePrefix("sky"))
-                if (key.endsWith("hd")) add(key.removeSuffix("hd"))
-                if (key.endsWith("tv") && key.length > 4) add(key.removeSuffix("tv"))          // "LFCTV" → "LFC"
-                SEASONAL[key]?.let { addAll(it) }
-                PREMIER.find(key)?.let { m ->                                                  // Premier Sports
-                    add("premiersports${m.groupValues[1]}"); add("premiersports${m.groupValues[1]}ire")
-                }
-            }
+            val keys = keys(ch, key, itv)
             val found = keys.firstNotNullOfOrNull { k -> index[k]?.filter { it.id !in usedChannels }?.takeIf { it.isNotEmpty() } }
             if (found == null) { unmatched += ch; continue }
             val c = best(found)
@@ -279,6 +269,41 @@ object SkyMatcher {
             matches += Match(c.id, ch)
         }
         return Result(matches, unmatched)
+    }
+
+    /** What one of Sky's channels, which comes to [key], might be called in a playlist. The likeliest is first. [itv] is the region's own. */
+    private fun keys(ch: SkyLineup.SkyChannel, key: String, itv: String?): List<String> = buildList {
+        if (itv != null && key.startsWith("itv1") && !key.startsWith("itv1granada")) add("itv1$itv" + key.removePrefix("itv1"))
+        add(key)
+        if (ch.genre == 6 && key.startsWith("sky") && !key.startsWith("skycinema")) add("skycinema" + key.removePrefix("sky"))
+        if (key.endsWith("hd")) add(key.removeSuffix("hd"))
+        if (key.endsWith("tv") && key.length > 4) add(key.removeSuffix("tv"))          // "LFCTV" → "LFC"
+        SEASONAL[key]?.let { addAll(it) }
+        PREMIER.find(key)?.let { m ->                                                  // Premier Sports
+            add("premiersports${m.groupValues[1]}"); add("premiersports${m.groupValues[1]}ire")
+        }
+    }
+
+    /**
+     * Which of Sky's channels each of these is, by its Sky number if it has one and otherwise by its name: Sky's service ids, by the row's own guide.
+     * Several can be the same one and any region of a channel will do, as this is only for what's on, and the programmes have to agree as well.
+     */
+    fun services(sky: List<SkyLineup.SkyChannel>, rows: List<GuideRow>, region: Int): Map<String, String> {
+        val known = sky.filter { it.sid.isNotBlank() }.sortedBy { it.number }
+        val itv = SkyLineup.ITV_REGION[region]
+        val byNumber = known.associate { it.number to it.sid }
+        val byName = HashMap<String, String>()
+        known.forEach { byName.putIfAbsent(canon(it.title), it.sid) }
+        // What else each might be called never takes the place of what another is.
+        known.forEach { ch -> keys(ch, canon(ch.title), itv).forEach { byName.putIfAbsent(it, ch.sid) } }
+        val byFamily = HashMap<String, String>()
+        known.forEach { ch -> regionalFamily(ch.title)?.let { byFamily.putIfAbsent(it, ch.sid) } }
+        val out = HashMap<String, String>()
+        for (r in rows) {
+            val sid = r.skyNumber?.let(byNumber::get) ?: byName[canon(r.name)] ?: tvgStem(r.tvgId)?.let(byName::get) ?: regionalFamily(r.name)?.let(byFamily::get)
+            if (sid != null) out.putIfAbsent(r.epgKey, sid)
+        }
+        return out
     }
 
     /** Channels a Sky box shows one region of, where the playlist often carries every region. */
@@ -348,6 +373,9 @@ object SkyMatcher {
         }
         return out
     }
+
+    /** A title to look a programme up by whichever channel it's on, or null if it's too short to be sure of. */
+    fun title(t: String): String? = t.lowercase().split(NOT_WORD).filter { it != "new" && it != "live" }.joinToString("").takeIf { it.length >= 5 }
     private val BARE = setOf("live", "new", "the", "and", "with", "from")
 
     /** A programme in the playlist's guide, for schedule comparison. */

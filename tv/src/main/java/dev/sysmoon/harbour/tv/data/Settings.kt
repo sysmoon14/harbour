@@ -94,7 +94,8 @@ class Settings(private val context: Context) {
         val lastGroup = stringPreferencesKey("last_group")
         val children = stringPreferencesKey("children")
         val learnt = stringPreferencesKey("learnt")
-        val gapsFilled = longPreferencesKey("gaps_filled")
+        // Named afresh when it began to bring pictures for everybody, so a TV that's just been updated doesn't go a day without them.
+        val gapsFilled = longPreferencesKey("gaps_filled_pictures")
     }
 
     /** By the playlist's id. All of it can be learnt again, so it's in no backup. */

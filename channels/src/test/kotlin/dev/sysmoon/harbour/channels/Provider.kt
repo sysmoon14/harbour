@@ -18,6 +18,8 @@ class Provider(port: Int = 0) {
     /** A programme of its own on a channel that then has no others, [from] the start of this hour. */
     class Show(val guide: String, val from: Int, val hours: Int, val title: String, val about: String)
     var shows = emptyList<Show>()
+    /** Where its programmes' pictures are, if they have any. */
+    var pictures: String? = null
     /** A match in the Premier League, as many hours from the start of this one. */
     class Match(val home: String, val away: String, val from: Int)
     var matches = emptyList<Match>()
@@ -70,7 +72,7 @@ class Provider(port: Int = 0) {
         val ids = streams.mapNotNull { it.guide }.distinct()
         return ids.joinToString("", "<?xml version=\"1.0\"?><tv>") { """<channel id="$it"><display-name>$it</display-name></channel>""" } +
             shows.joinToString("") { """<programme start="${stamp.format(Instant.ofEpochMilli(hour + it.from * 3_600_000L))}" stop="${stamp.format(Instant.ofEpochMilli(hour + (it.from + it.hours) * 3_600_000L))}" channel="${it.guide}"><title>${it.title}</title><desc>${it.about}</desc></programme>""" } +
-            (ids - shows.map { it.guide }.toSet()).joinToString("") { id -> (-1..30).joinToString("") { h -> """<programme start="${stamp.format(Instant.ofEpochMilli(hour + h * 3_600_000L))}" stop="${stamp.format(Instant.ofEpochMilli(hour + (h + 1) * 3_600_000L))}" channel="$id"><title>$guideTitle &amp; more $h</title><desc>On $id</desc></programme>""" } } + "</tv>"
+            (ids - shows.map { it.guide }.toSet()).joinToString("") { id -> (-1..30).joinToString("") { h -> """<programme start="${stamp.format(Instant.ofEpochMilli(hour + h * 3_600_000L))}" stop="${stamp.format(Instant.ofEpochMilli(hour + (h + 1) * 3_600_000L))}" channel="$id"><title>$guideTitle &amp; more $h</title><desc>On $id</desc>${pictures?.let { """<icon src="$it/$id/$h.jpg?w=1&amp;h=2"/>""" }.orEmpty()}</programme>""" } } + "</tv>"
     }
 
     companion object { const val USER = "somebody"; const val PASS = "s3cret-pass" }

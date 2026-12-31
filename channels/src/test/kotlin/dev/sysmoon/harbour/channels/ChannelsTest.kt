@@ -85,6 +85,16 @@ class ChannelsTest {
         assertTrue(shows.item(0).textContent, shows.item(0).textContent.startsWith("News at Six & more"))
     }
 
+    /** A TV that has its channels from here reads this guide as it would a provider's. */
+    @Test fun programmesHaveTheirPictures() {
+        provider.pictures = "http://pictures.example"
+        it.add(); it.sky()
+        val told = ArrayList<dev.sysmoon.harbour.tv.parse.XmltvProgramme>()
+        it.silo("guide.xml").use { r -> kotlinx.coroutines.runBlocking { dev.sysmoon.harbour.tv.parse.XmltvParser.parse(r.body!!.byteStream()) { told += it } } }
+        assertTrue("${told.size} programmes", told.size in 90..96)
+        for (p in told) assertTrue("${p.title}: ${p.picture}", Regex("http://pictures\\.example/[a-z]+\\.uk/${p.title.substringAfterLast(' ')}\\.jpg\\?w=1&h=2").matches(p.picture.orEmpty()))
+    }
+
     @Test fun aGroupWithAListOfItsOwnComesAfterSkys() {
         it.add(); it.sky()
         it.settle("/groups", """{"use":["UK | General","UK | Sports","UK | Odds and ends"],"own":["UK | Odds and ends"]}""")

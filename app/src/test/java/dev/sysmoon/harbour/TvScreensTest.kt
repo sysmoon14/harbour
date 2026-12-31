@@ -75,7 +75,7 @@ class TvScreensTest {
         Hub.askWho = false
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").commit()
         for ((name, v) in listOf("ready" to null, "at" to 0L, "busy" to false)) Hub.updates.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(Hub.updates, v)
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
     }
 
     @After fun stop() { if (::c.isInitialized) c.pause().stop().destroy(); github.close(); Hub.prefs.edit().clear().commit() }
@@ -126,7 +126,7 @@ class TvScreensTest {
         home()
         Hub.lay(Hub.APPS, listOf(Row("only", "Your apps", apps), Row("inputs", "Inputs", sockets)), save = null); looper.idleFor(Duration.ofSeconds(1))
         // From the tabs, along to Apps and down.
-        key(above, above, down, right, right, right, down); shot("tv-apps")
+        key(above, above, down, right, right, down); shot("tv-apps")
         // Moving an app leaves the row below alone.
         key(ok, holdMs = 700); choose("move"); key(right, down)
         assertEquals("nothing leaves the row while an app is in hand", "app", list.kind)

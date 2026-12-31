@@ -107,7 +107,7 @@ internal abstract class TitleLook(protected val page: DetailsPage, protected val
 
     companion object {
         const val HOW = "[Left][Right] Stars   [OK] Save"
-        fun of(plan: Plan, page: DetailsPage, pictures: Pictures): TitleLook? = when (plan) { Plan.HARBOUR -> null; Plan.FOCUS -> Poised(page, pictures); Plan.GALLERY -> Labelled(page, pictures); Plan.TODAY -> Tiled(page, pictures) }
+        fun of(plan: Plan, page: DetailsPage, pictures: Pictures): TitleLook? = when (plan) { Plan.HARBOUR -> null; Plan.FOCUS -> Poised(page, pictures); Plan.GALLERY -> Labelled(page, pictures) }
     }
 }
 
@@ -240,88 +240,5 @@ internal class Labelled(page: DetailsPage, pictures: Pictures) : TitleLook(page,
         const val SOFT = 0xFFD3DCD6.toInt()
         const val DIM = 0xFFA3B0A8.toInt()
         const val LEAF = 0xFFC5E8CF.toInt()
-    }
-}
-
-/** Tiles: the picture, what it's about, and one for each thing there is to do. */
-internal class Tiled(page: DetailsPage, pictures: Pictures) : TitleLook(page, pictures) {
-    override val first = 936f
-    override val edge = 1856f
-    private val title = Kit.text(Kit.display, 68f, Kit.TEXT, -2f)
-    private val small = Kit.text(Kit.strong, 24f, Kit.TEXT)
-    private val shade = Board.fall(0f, H, 0f to 0, .5f to 0, .78f to 0x66000000, 1f to 0xCC000000.toInt())
-    private val ink get() = Kit.tone(Kit.TEXT)
-    private val dim get() = Kit.tone(Kit.MUTED)
-
-    override fun ground(c: Canvas, s: Sheet, d: Float) = c.drawColor(Kit.skin.page)
-    override fun under(c: Canvas, y: Float, tall: Float) = fill(c, L, y - 62f, R, y + tall - 86f, ROUND, Kit.skin.tile)
-
-    override fun top(c: Canvas, s: Sheet) {
-        photo(c, s, L, Y, L + W, Y + H, ROUND)
-        within(c, L, Y, L + W, Y + H, ROUND) { c.save(); c.translate(0f, Y); c.drawRect(L, 0f, L + W, H, shade); c.restore() }
-        name(c, s, L + 48f, Y + H - 48f, 620f, 180f, title, 2, WHITE)
-        val good = good(s)
-        if (good.isNotEmpty()) Pen.badges(c, good, L + W - 38f - Pen.badges(good), Y + H - 50f, WHITE)
-
-        val l = L + W + G
-        fill(c, l, Y, R, Y + H, ROUND, Kit.skin.tile)
-        val x = l + 40f
-        val wide = R - x - 40f
-        var y = Y + 72f
-        for (it in wrap(facts(s), button, wide, 3)) { write(c, it, x, y, button, ink); y += 40f }
-        if (score(c, s, x, y + 8f, ink) > 0f) y += 52f
-        if (s.going.isNotEmpty()) for (it in wrap(s.going, button, wide, 2)) { write(c, it, x, y + 8f, button, if (Kit.skin.light) 0xFFB2420C.toInt() else 0xFFFF9E5C.toInt()); y += 44f }
-        y += 18f
-        wrap(s.about?.overview.orEmpty(), words, wide, ((Y + H - (if (s.stars != null) 90f else 36f) - y) / 39f).toInt().coerceAtLeast(1)).forEachIndexed { i, it -> write(c, it, x, y + i * 39f, words, dim) }
-        if (s.stars != null) tell(c, HOW, x, Y + H - 38f, small, ink)
-        buttons(c, s)
-    }
-
-    private fun wide(b: Button) = maxOf(158f, small.measureText(b.label) + 40f)
-
-    private fun buttons(c: Canvas, s: Sheet) {
-        val n = s.buttons.size
-        if (n == 0) return
-        val t = Y + H + G
-        val b = t + HIGH
-        // Playing it matters most, and says which episode, so that has whatever the others leave.
-        val rest = R - L - s.buttons.drop(1).sumOf { wide(it) + GAP.toDouble() }.toFloat()
-        val one = rest.coerceIn(300f, 760f)
-        val more = if (n > 1) (rest - one) / (n - 1) else 0f
-        var x = L
-        s.buttons.forEachIndexed { i, k ->
-            val w = if (i == 0) one else wide(k) + more
-            val hot = i == s.at && s.focus == null
-            fill(c, x, t, x + w, b, 34f, if (hot) ink else Kit.skin.tile)
-            val over = if (hot) Kit.skin.page else ink
-            val stars = s.stars
-            val mid = x + w / 2f
-            if (hot && stars != null) {
-                val step = minOf(38f, (w - 30f) / 5f)
-                stars(c, stars, mid - step * 2.5f + 2f, t + HIGH / 2f - 17f, step - 4f, step, over)
-            } else if (i == 0) {
-                val label = Kit.cut(k.label, button, w - 110f)
-                val at = mid - (button.measureText(label) + 48f) / 2f
-                sign(c, k, at, t + HIGH / 2f - 16f, 32f, over)
-                write(c, label, at + 50f, t + HIGH / 2f + 10f, button, over)
-            } else {
-                sign(c, k, mid - 16f, t + 24f, 32f, over)
-                val label = Kit.cut(k.label.ifEmpty { "More" }, small, w - 20f)
-                write(c, label, middle(small, mid, label), b - 24f, small, over)
-            }
-            x += w + GAP
-        }
-    }
-
-    private companion object {
-        const val L = 64f
-        const val R = 1856f
-        const val Y = 40f
-        const val W = 1160f
-        const val H = 652f
-        const val G = 24f
-        const val GAP = 20f
-        const val HIGH = 118f
-        const val ROUND = 40f
     }
 }
