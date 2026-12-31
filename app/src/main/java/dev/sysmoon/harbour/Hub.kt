@@ -59,13 +59,14 @@ open class HarbourApp : Application() {
 
 /** What the screens show, and the workers that keep it fresh. State here is touched on the main thread only. */
 object Hub {
-    const val CARRY_ON = 0
+    const val LIBRARY = 0
     const val LIVE = 1
-    const val LIBRARY = 2
-    const val MUSIC = 3
-    const val GAMES = 4
-    const val APPS = 5
-    val TABS = listOf("Carry on", "Live TV", "Films & shows", "Music", "Games", "Apps")
+    const val MUSIC = 2
+    const val GAMES = 3
+    const val APPS = 4
+    val TABS = listOf("Films & shows", "Live TV", "Music", "Games", "Apps")
+    /** The row of what they're part way through, which is the first of their films and shows. */
+    const val CARRY_ON = "silo:carry"
 
     lateinit var app: Context private set
     lateinit var prefs: SharedPreferences private set
@@ -91,8 +92,10 @@ object Hub {
 
     /** Each tab's rows of cards, top to bottom. */
     val shelves = Array(TABS.size) { emptyList<Row>() }
-    /** Silo's own, before it's said what is leaving. */
-    private val plain = Array(TABS.size) { emptyList<Row>() }
+    /** Silo's own, before it's said what is leaving: what they're part way through, and everything else. */
+    var carry = emptyList<Row>()
+        private set
+    private var library = emptyList<Row>()
     private val others = setOf(LIVE, MUSIC, GAMES, APPS)
     /** Tabs the person watching doesn't have: everything but Silo, on a child's profile, if you've chosen that. Until a PIN is entered it could be anyone. There are games only with a PC to play them on, and music only for those with some of their own. */
     val gone: Set<Int> get() = if (silo.young && prefs.getBoolean("child.only", false)) others else setOfNotNull(LIVE.takeIf { silo.locked && live.limited }, GAMES.takeIf { !games.here }, MUSIC.takeIf { silo.locked || !music.here })
@@ -217,9 +220,11 @@ object Hub {
 
     /** Puts back what was last on [tab], if [still] nothing newer has arrived by the time it is read. */
     fun restore(tab: Int, file: String, still: () -> Boolean) = near.execute {
-        val saved = runCatching { Row.list(File(app.filesDir, file).readText()) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@execute
+        val saved = kept(file).ifEmpty { return@execute }
         main.post { if (still()) lay(tab, saved, save = null) }
     }
+    /** On a worker. What was there last time. */
+    fun kept(file: String): List<Row> = runCatching { Row.list(File(app.filesDir, file).readText()) }.getOrDefault(emptyList())
 
     fun listen(on: () -> Unit) { listeners += on }
     fun forget(on: () -> Unit) { listeners -= on }
@@ -229,26 +234,31 @@ object Hub {
     fun put(tab: Int, cards: List<Card>, save: Boolean = true) = lay(tab, if (cards.isEmpty()) emptyList() else listOf(Row("only", "", cards)), if (save) "row$tab.json" else null)
 
     fun lay(tab: Int, rows: List<Row>, save: String?) {
-        if (tab in SILOS) {
-            val same = plain[tab] == rows
-            plain[tab] = rows
-            dress()
-            if (!same && save != null) keep(save, rows)
-            return
-        }
         if (shelves[tab] == rows) return
         shelves[tab] = rows
         changed()
         if (save != null) keep(save, rows)
     }
 
-    /** Puts the ways into the whole library on Silo's rows, and then says what is leaving, as that has its own place among them. They're the same rows as before unless something has changed. */
-    fun dress() {
-        var any = false
-        for (tab in SILOS) leaving.onto(tab, if (tab == LIBRARY) silo.onto(plain[tab]) else plain[tab], plain[CARRY_ON]).let { if (shelves[tab] != it) { shelves[tab] = it; any = true } }
-        if (any) changed()
+    /** What they're part way through is different, and nothing else is. */
+    fun carry(rows: List<Row>) = lay(rows, library)
+
+    /** Silo's rows: what they're part way through, and everything else. [files] is where to keep each for next time. */
+    fun lay(carry: List<Row>, library: List<Row>, files: Pair<String, String>? = null) {
+        val (a, b) = this.carry to this.library
+        this.carry = carry
+        this.library = library
+        dress()
+        if (files == null) return
+        if (a != carry) keep(files.first, carry)
+        if (b != library) keep(files.second, library)
     }
-    private val SILOS = intArrayOf(CARRY_ON, LIBRARY)
+
+    /**
+     * Puts what they're part way through above the rest of Silo's rows, and the ways into the whole library on those, and then says what is leaving, as that has its
+     * own place among them. They're the same rows as before unless something has changed.
+     */
+    fun dress() = lay(LIBRARY, leaving.onto(carry.map { it.copy(title = "Carry on") }, silo.onto(library)), save = null)
 
     /** For next time, to show straight away. */
     fun keep(file: String, rows: List<Row>) = io.execute { runCatching { File(app.filesDir, file).writeText(Row.json(rows)) } }

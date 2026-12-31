@@ -558,13 +558,13 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     }
 
     private fun top(c: Canvas, s: Sheet) {
-        val logo = if (Kit.skin.light) null else pictures.lettering(s.wears)
+        val logo = pictures.lettering(s.wears)
         val wait = 350 - (SystemClock.uptimeMillis() - openedAt)
         if (logo != null) {
             place.set(96f, NAME - logo.height, 96f + logo.width, NAME)
             smooth.alpha = 255
             c.drawBitmap(logo, null, place, smooth)
-        } else if (!Kit.skin.light && pictures.coming(s.wears) && wait > 0) postInvalidateDelayed(wait)
+        } else if (pictures.coming(s.wears) && wait > 0) postInvalidateDelayed(wait)
         else {
             title.textSize = s.size
             s.name.asReversed().forEachIndexed { up, it -> c.drawText(it, 92f, NAME - up * s.size * 1.02f, title) }
@@ -637,7 +637,7 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     /** What it is, small and out of the way, for as long as they're further down. */
     private fun corner(c: Canvas, s: Sheet, d: Float) {
         val all = if (d < 1f) c.saveLayerAlpha(0f, 40f, 1920f, 140f, (255 * d).toInt()) else c.save()
-        val logo = if (Kit.skin.light) null else pictures.lettering(s.wears)
+        val logo = pictures.lettering(s.wears)
         var x = 96f
         if (logo != null) {
             val k = minOf(320f / logo.width, 60f / logo.height)

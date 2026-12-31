@@ -78,7 +78,7 @@ class LiveBehindTest {
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").commit()
         Live.on = true
         Live.starts.clear()
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
     }
 
     @After fun stop() {

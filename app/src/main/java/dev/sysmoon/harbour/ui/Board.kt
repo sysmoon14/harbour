@@ -33,20 +33,16 @@ import dev.sysmoon.harbour.ui.Pen.write
 class Desk(
     val tabs: List<String>, val gone: Set<Int>, val tab: Int, val focus: Focus,
     val rows: List<Row>, val shelf: Int, val at: Int,
-    /** Which card has the board's largest tile, and whether the highlight is on that. */
-    val first: Int, val hero: Boolean,
     /** What the highlight is on or was last or, with nothing there, what's said in its place. */
     val card: Card,
     val who: Profile?, val weather: Weather?, val news: Boolean, val kept: Boolean,
     /** What the room is called, or null if it has nothing to show. */
     val room: String?, val chips: List<Chip>, val note: String,
-    /** A few channels, for beside the rest. */
-    val channels: List<Card>,
     val tune: MusicLink.Showing?, val waiting: Tune?,
     /** A channel is carrying on in a corner. */
     val corner: Boolean,
-    /** An app is being moved along its row. */
-    val moving: Boolean,
+    /** An app is being moved along its row, or up and down as well where there are [lines] of them. */
+    val moving: Boolean, val lines: Boolean,
 ) {
     val row: Row? get() = rows.getOrNull(shelf)
     val cards: List<Card> get() = row?.cards.orEmpty()
@@ -162,6 +158,23 @@ abstract class Board(context: Context, protected val pictures: Pictures) : Layer
 
     override fun dress() { arrivals.clear(); desk = null; wraps.clear(); invalidate() }
 
+    /**
+     * Where the cards go on a tab that's folded: its rows one under another, in lines of [across], each [high] and [gap] from the next, with [head]
+     * above every row but the first for what it's called.
+     */
+    protected class Lines(private val rows: List<Row>, private val across: Int, private val high: Float, private val gap: Float, private val head: Float) {
+        private val tops = FloatArray(rows.size).also { var y = 0f; rows.forEachIndexed { i, r -> if (i > 0) y += head; it[i] = y; y += (r.cards.size + across - 1) / across * (high + gap) } }
+        fun y(row: Int, at: Int) = tops[row] + at / across * (high + gap)
+        /** How far down to have gone for that one to be seen, with [room] for it, if it's as far as [now] already. */
+        fun down(now: Float, row: Int, at: Int, room: Float): Float {
+            if (row !in rows.indices) return 0f
+            val y = y(row, at)
+            // The first line brings what its row is called.
+            val from = if (row > 0 && at < across) y - head else y
+            return if (from < now) from else if (y + high > now + room) y + high - room else now
+        }
+    }
+
     // What they all draw with.
 
     protected val box = RectF()
@@ -215,7 +228,7 @@ abstract class Board(context: Context, protected val pictures: Pictures) : Layer
     }
 
     /** What else there is to know about it, without the buttons: when it goes, or what's next. */
-    protected fun note(d: Desk) = if (d.moving) "[Left][Right] Move   [OK] Done" else d.card.does.let { if (d.told) it else Prompt.bare(it) }
+    protected fun note(d: Desk) = if (d.moving) (if (d.lines) "[Left][Right][Up][Down] Move   [OK] Done" else "[Left][Right] Move   [OK] Done") else d.card.does.let { if (d.told) it else Prompt.bare(it) }
 
     /** As a channel says it: what's on comes first. */
     protected fun aired(card: Card) = LiveCards.onAir(card)
@@ -272,7 +285,7 @@ abstract class Board(context: Context, protected val pictures: Pictures) : Layer
         /** Off at once, and settling as it arrives. */
         val MOVE = PathInterpolator(.2f, .8f, .2f, 1f)
         /** The tabs, in Hub's order. */
-        val SIGNS = listOf("play", "tv", "film", "note", "pad", "apps")
+        val SIGNS = listOf("film", "tv", "note", "pad", "apps")
         fun fall(top: Float, foot: Float, vararg stops: Pair<Float, Int>) = Paint(Paint.DITHER_FLAG).apply {
             shader = LinearGradient(0f, top, 0f, foot, IntArray(stops.size) { stops[it].second }, FloatArray(stops.size) { stops[it].first }, Shader.TileMode.CLAMP)
         }

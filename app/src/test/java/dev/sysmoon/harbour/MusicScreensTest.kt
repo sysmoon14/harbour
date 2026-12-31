@@ -113,7 +113,7 @@ class MusicScreensTest {
                 else -> Answer(404)
             }
         }
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", web.url).putString("silo.refresh", "r").putString("silo.access", "a").putString("silo.profile", "ben").putString("music.key", PretendMusic.KEY).commit()
         reset()
         Hub.silo.loadProfiles()
@@ -136,7 +136,7 @@ class MusicScreensTest {
         music.restart(); music.sleep(); looper.idleFor(Duration.ofSeconds(2))
         web.close(); ma.close()
         reset()
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
     }
 
     private fun until(what: String, ok: () -> Boolean) {
@@ -636,32 +636,28 @@ class MusicScreensTest {
     private fun tab(skin: Skin) {
         c = Robolectric.buildActivity(HomeActivity::class.java).setup(); looper.idleFor(Duration.ofSeconds(1))
         val nav = of<HomeNav>(a, "nav")
-        // Focus has them along the top, Gallery down the side and Today along the bottom.
-        val (there, next, into) = when (skin) { Skin.GALLERY -> Triple(left, down, right); Skin.TODAY -> Triple(down, right, up); else -> Triple(up, right, down) }
+        // Focus has them along the top, and Gallery down the side.
+        val (there, next, into) = if (skin === Skin.GALLERY) Triple(left, down, right) else Triple(up, right, down)
         repeat(12) { if (nav.focus.zone != Zone.TABS) key(there) }; assertEquals(Zone.TABS, nav.focus.zone)
         repeat(6) { if (nav.tab != Hub.MUSIC) key(next) }; assertEquals(Hub.MUSIC, nav.tab)
         key(into); assertEquals(Zone.RAIL, nav.focus.zone)
     }
     /** Each layout has a home screen of its own under the song, but it's the same page over it, and it's left the same way. */
     private fun anywhere(skin: Skin, name: String) {
-        Skin.dark = { name == "tonight" }; Skin.chosen = skin
-        try {
-            fun behind() = of<Any>(a, "director").let { d -> d.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(d) as String? }?.substringAfterLast("/imageproxy/")?.substringBefore('?')
-            fun moved() = of<Long>(of(the<Backdrop>(), "still"), "held") == 0L
-            ma.scenic = true; ma.scenes = listOf(20, 22)
-            tab(skin); key(play); begun(); shot("music-$name-home"); sing(); val page = the<NowPage>(); val list = the<Chooser>()
-            until("them") { behind() in listOf("20", "22") }; assertTrue(page.bare); assertTrue(moved()); wait(600); shot("music-$name")
-            val was = behind(); looper.idleFor(Duration.ofSeconds(20)); until("another") { behind() != was && behind() in listOf("20", "22") }
-            leave(); assertFalse(resting()); assertTrue(page.open && page.alone && page.bare); shot("music-$name-alone")
-            key(up); assertTrue(page.listing); assertFalse(page.alone); assertFalse(moved()); wait(400); shot("music-$name-next"); key(back); assertTrue(moved())
-            leave(); assertTrue(page.alone); key(back); until("asked") { list.open && list.kind == "who" }; assertFalse(page.open); assertFalse(moved())
-            key(ok); until("theirs") { !list.open }; wait(400); shot("music-$name-back"); leave(); assertTrue("it's the screensaver from the home screen", resting())
-        } finally { Skin.dark = { false } }
+        Skin.chosen = skin
+        fun behind() = of<Any>(a, "director").let { d -> d.javaClass.getDeclaredField("up").apply { isAccessible = true }.get(d) as String? }?.substringAfterLast("/imageproxy/")?.substringBefore('?')
+        fun moved() = of<Long>(of(the<Backdrop>(), "still"), "held") == 0L
+        ma.scenic = true; ma.scenes = listOf(20, 22)
+        tab(skin); key(play); begun(); shot("music-$name-home"); sing(); val page = the<NowPage>(); val list = the<Chooser>()
+        until("them") { behind() in listOf("20", "22") }; assertTrue(page.bare); assertTrue(moved()); wait(600); shot("music-$name")
+        val was = behind(); looper.idleFor(Duration.ofSeconds(20)); until("another") { behind() != was && behind() in listOf("20", "22") }
+        leave(); assertFalse(resting()); assertTrue(page.open && page.alone && page.bare); shot("music-$name-alone")
+        key(up); assertTrue(page.listing); assertFalse(page.alone); assertFalse(moved()); wait(400); shot("music-$name-next"); key(back); assertTrue(moved())
+        leave(); assertTrue(page.alone); key(back); until("asked") { list.open && list.kind == "who" }; assertFalse(page.open); assertFalse(moved())
+        key(ok); until("theirs") { !list.open }; wait(400); shot("music-$name-back"); leave(); assertTrue("it's the screensaver from the home screen", resting())
     }
     @Test fun `a song's page stays up in Focus`() = anywhere(Skin.FOCUS, "focus")
     @Test fun `a song's page stays up in Gallery`() = anywhere(Skin.GALLERY, "gallery")
-    @Test fun `a song's page stays up in Today`() = anywhere(Skin.TODAY, "today")
-    @Test fun `a song's page stays up in the evening`() = anywhere(Skin.TODAY, "tonight")
 
     // Two people on one profile.
 

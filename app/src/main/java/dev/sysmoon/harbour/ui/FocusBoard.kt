@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.House
@@ -26,7 +27,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.sign
 
-/** One large picture, those either side of it, and the light it throws on the wall. */
+/** One large picture, those either side of it, and the light it throws on the wall. Apps are only signs, so they're small, and all there at once. */
 class FocusBoard(context: Context, pictures: Pictures) : Board(context, pictures) {
     override val stage = RectF(X, Y, X + W, Y + H)
     override val stageRound get() = ROUND
@@ -49,6 +50,11 @@ class FocusBoard(context: Context, pictures: Pictures) : Board(context, pictures
     private val tabAt = Glide(this, 0f, 380)
     private val heat = Glide(this, 0f, 160)
     private val sheen = Glide(this, 0f, 160)
+    /** How far down the apps have gone, and how far the one with the highlight has come forward. Whichever had it before is going back. */
+    private var gone = 0f
+    private val lines = Glide(this, 0f, 380)
+    private val lift = Glide(this, 1f, 180)
+    private var behind = ""
 
     /** The row that's on its way out, and which way that is. */
     private var old: Desk? = null
@@ -60,7 +66,9 @@ class FocusBoard(context: Context, pictures: Pictures) : Board(context, pictures
     private var shone: Shot? = null
 
     override fun turn(d: Desk, was: Desk?, jump: Boolean) {
-        val same = was != null && was.tab == d.tab && was.row?.id == d.row?.id
+        val same = was != null && was.tab == d.tab && (grid(d) || was.row?.id == d.row?.id)
+        if (was != null && was.card.id != d.card.id) { behind = was.card.id; lift.snap(0f); lift.to(1f) }
+        if (jump) lift.snap(1f)
         if (jump || was == null) { along.snap(d.at.toFloat()); change.snap(1f); old = null; tabAt.snap(d.tab.toFloat()) }
         else if (same) along.to(d.at.toFloat(), ease = MOVE)
         else {
@@ -76,6 +84,7 @@ class FocusBoard(context: Context, pictures: Pictures) : Board(context, pictures
     }
 
     override fun ahead(d: Desk) {
+        if (grid(d)) return d.rows.forEach { r -> r.cards.take(MOST).forEach { pictures.shot(it, Cut.SMALL) } }
         for (i in d.at - 2..d.at + 2) d.cards.getOrNull(i)?.let { pictures.shot(it, Cut.WIDE) }
         d.rows.getOrNull(d.shelf + 1)?.cards?.firstOrNull()?.let { pictures.shot(it, Cut.WIDE) }
     }
@@ -94,8 +103,8 @@ class FocusBoard(context: Context, pictures: Pictures) : Board(context, pictures
         val all = if (gone > 0f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * (1f - gone)).toInt()) else c.save()
         val t = change.step()
         if (t >= 1f) old = null
-        old?.let { cards(c, it, oldAlong, if (up != 0) 0f else -aside * 220f * t, -up * 940f * t, if (up != 0) (1f - t * 1.3f).coerceAtLeast(0f) else (1f - t * 2f).coerceAtLeast(0f), 0f) }
-        cards(c, d, along.step(), if (up != 0) 0f else aside * 220f * (1f - t), up * 940f * (1f - t), if (old == null) 1f else (t * 1.3f).coerceAtMost(1f), gap)
+        old?.let { page(c, it, oldAlong, if (up != 0) 0f else -aside * 220f * t, -up * 940f * t, if (up != 0) (1f - t * 1.3f).coerceAtLeast(0f) else (1f - t * 2f).coerceAtLeast(0f), 0f) }
+        page(c, d, along.step(), if (up != 0) 0f else aside * 220f * (1f - t), up * 940f * (1f - t), if (old == null) 1f else (t * 1.3f).coerceAtMost(1f), gap)
         top(c, d)
         foot(c, d)
         c.restoreToCount(all)
@@ -104,13 +113,66 @@ class FocusBoard(context: Context, pictures: Pictures) : Board(context, pictures
 
     /** The colours of the picture, on the wall behind it. They're a moment behind it too. */
     private fun glow(c: Canvas, d: Desk) {
-        val next = pictures.shot(d.card, Cut.WIDE)
+        val next = pictures.shot(d.card, if (grid(d)) Cut.SMALL else Cut.WIDE)
         if (next !== shining) { if (shining == null) light.snap(0f) else { shone = shining; light.snap(0f) }; shining = next; light.to(1f) }
         val t = light.step()
         if (t >= 1f) shone = null
         box.set(-70f, -90f, 1990f, 1150f)
         shone?.shine(c, box, .62f * (1f - t))
         shining?.shine(c, box, .62f * t)
+    }
+
+    private fun page(c: Canvas, d: Desk, at: Float, dx: Float, dy: Float, seen: Float, gap: Float) { if (grid(d)) apps(c, d, dx, dy, seen) else cards(c, d, at, dx, dy, seen, gap) }
+
+    private fun grid(d: Desk) = d.tab == Hub.APPS && d.rows.isNotEmpty()
+    private fun apps(c: Canvas, d: Desk, dx: Float, dy: Float, seen: Float) {
+        if (seen <= 0f) return
+        val across = (1920f - APPS * WIDE - (APPS - 1) * GAP) / 2f
+        val high = WIDE * 9f / 16f
+        val all = Lines(d.rows, APPS, high, UNDER, NAMED)
+        // A channel in the corner has the end of the first line.
+        val from = if (d.corner) Nook.HOME.at.bottom + 40f else LINES
+        if (d === desk) { gone = all.down(gone, d.shelf, d.at, FOOT - from); lines.to(gone, ease = MOVE) }
+        val down = lines.step()
+        val lit = sheen.step()
+        // The one that's forward is over its neighbours.
+        for (main in listOf(false, true)) for ((r, row) in d.rows.withIndex()) {
+            val name = from + all.y(r, 0) - down - 28f
+            if (!main && r > 0 && name > from) write(c, row.title, across + dx, name + dy, bold, part(0xBDFFFFFF.toInt(), seen * ((FOOT - name) / 60f).coerceIn(0f, 1f)))
+            for ((i, card) in row.cards.withIndex()) {
+                if ((r == d.shelf && i == d.at) != main) continue
+                val y = all.y(r, i) - down
+                // Those there's no room for are only just to be seen, so that it's plain there are more.
+                val there = seen * if (y < 0f) 1f + y / 90f else 1f - (from + y + high - FOOT) / 150f
+                if (there <= 0f) continue
+                val up = if (main) lift.step() * lit else if (card.id == behind) (1f - lift.step()) * lit else 0f
+                c.save()
+                c.translate(across + dx + i % APPS * (WIDE + GAP) + WIDE / 2f, from + y + dy + high / 2f)
+                c.scale(1f + .1f * up, 1f + .1f * up)
+                c.translate(-WIDE / 2f, -high / 2f)
+                app(c, card, high, there.coerceAtMost(1f), up)
+                c.restore()
+            }
+        }
+    }
+
+    /** One of them, from its corner, and [up] is how far it has come forward. What it's called is only said then, as nearly all of them say so themselves. */
+    private fun app(c: Canvas, card: Card, high: Float, seen: Float, up: Float) {
+        val shot = pictures.shot(card, Cut.SMALL)
+        val here = landed(card.id + card.scene, shot != null)
+        box.set(0f, 0f, WIDE, high)
+        if (here < 1f) {
+            fill(c, 0f, 0f, WIDE, high, SMALL, part(if (card.kind == CardKind.APP) card.colour else Kit.skin.tile, seen))
+            if (card.kind == CardKind.APP) wrap(card.big.ifEmpty { card.title }, bold, WIDE - 48f, 2).let { l -> l.forEachIndexed { i, s -> write(c, s, 24f, high - 26f - (l.lastIndex - i) * 34f, bold, part(WHITE, seen)) } }
+            else icon(c, picture(card), WIDE / 2f - 32f, high / 2f - 32f, 64f, part(0xBDFFFFFF.toInt(), seen), 1.6f)
+        }
+        shot?.draw(c, box, SMALL, seen * here)
+        if (up <= 0f) return
+        edge(c, -7f, -7f, WIDE + 7f, high + 7f, SMALL + 7f, part(WHITE, seen * up), 4.5f)
+        // One with no picture has it written on already.
+        if (here < 1f && card.kind == CardKind.APP) return
+        val s = Kit.cut(card.title, small, WIDE + GAP)
+        write(c, s, (WIDE - small.measureText(s)) / 2f, high + 38f, small, part(WHITE, seen * up))
     }
 
     private fun cards(c: Canvas, d: Desk, at: Float, dx: Float, dy: Float, seen: Float, gap: Float) {
@@ -283,8 +345,10 @@ class FocusBoard(context: Context, pictures: Pictures) : Board(context, pictures
         val next = d.rows.getOrNull(d.shelf + 1)
         val note = note(d)
         var y = 936f
-        val here = d.row?.title.orEmpty().ifEmpty { if (next != null) d.tabs[d.tab] else "" }
-        if (d.rows.size > 1) {
+        // The apps say which row is which themselves.
+        val apart = !grid(d)
+        val here = if (!apart) "" else d.row?.title.orEmpty().ifEmpty { if (next != null) d.tabs[d.tab] else "" }
+        if (apart && d.rows.size > 1) {
             val below = next?.title.orEmpty()
             val w = bold.measureText(here) + if (below.isEmpty()) 0f else 76f + small.measureText(below)
             var x = 960f - w / 2f
@@ -325,6 +389,18 @@ class FocusBoard(context: Context, pictures: Pictures) : Board(context, pictures
         const val Y = 152f
         const val ROUND = 48f
         private const val MID = 76f
+        /** The apps: how many there are side by side and how many of a row's have their pictures ready, and how large they are. */
+        const val APPS = 5
+        private const val MOST = 32
+        private const val WIDE = 312f
+        private const val GAP = 36f
+        /** Under each line there's room for what the app is called, and over another row for its own name. */
+        private const val UNDER = 66f
+        private const val NAMED = 40f
+        private const val SMALL = 26f
+        /** Where they start, and where they have to stop for what's at the foot of the screen. */
+        private const val LINES = 172f
+        private const val FOOT = 866f
         /** How far a name can go before it's over a record's cover. */
         private const val COVER = 610f
         private const val MOVES = 550

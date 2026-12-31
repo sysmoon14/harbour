@@ -1,5 +1,26 @@
 # Changes
 
+## 0.28.0: Carry on joins Films & shows, and what's on has its picture
+
+**Carry on**
+
+- **Carry on** is now the first row of **Films & shows**, in every skin, and no longer a tab of its own. Press down for the rest.
+- With nothing to carry on with, the first of Silo's rows takes its place.
+
+**Pictures in the guide**
+
+- Focus and Gallery show a picture from each programme whether or not you use **Sky numbers**. Before, you'd only have seen the channel's logo.
+- Your own guide's pictures come first. Where it hasn't got any, Sky's are used on UK channels, for today and the two days after.
+- They arrive soon after the update. Before, a TV that already had its guide could wait a day for them.
+- The Harbour channels container puts them in the guide it gives Silo too, and your provider's own go through its VPN when that's on. Update the container for this.
+
+**Skins**
+
+- **Focus**: apps are in a grid, five across, so you can see them all at once.
+- **Gallery**: whatever you're on has a bright ring and a glow round it.
+- **Gallery**: a card opens out from the picture it already had. Before, it changed from a poster to another picture as it opened.
+- **Today** has gone. A TV that was using it goes back to **Harbour**.
+
 ## 0.27.0: Live TV through a VPN, and nothing else
 
 - Live TV can go through your VPN while the rest of the TV carries on as normal. The VPN is in the Harbour channels container on your server, so there's no VPN app on the TV to get in the way of Silo, your PC or Home Assistant. It works with PIA.

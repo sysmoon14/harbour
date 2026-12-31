@@ -418,10 +418,10 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             y -= if (young) 60f else 56f
         }
         if (!going) {
-            val logo = if (Kit.skin.light) null else pictures.lettering(it)
+            val logo = pictures.lettering(it)
             // Lettering already on this TV is here within a few frames, so don't flash the words first.
             val wait = 350 - (SystemClock.uptimeMillis() - s.since)
-            val hold = logo == null && !Kit.skin.light && (it.kind == CardKind.TITLE || it.kind == CardKind.GAME) && pictures.coming(it) && wait > 0
+            val hold = logo == null && (it.kind == CardKind.TITLE || it.kind == CardKind.GAME) && pictures.coming(it) && wait > 0
             if (hold) postInvalidateDelayed(wait)
             // What comes later than the rest has a fade of its own.
             if (s.drawn && (logo != null && s.logo == null || logo == null && !hold && !s.named)) { s.name.snap(0f); s.name.to(1f) }
@@ -575,14 +575,60 @@ interface Pictures {
 /** How a picture is cut for a skin that draws them large: the shape of a TV, a poster or a record's cover, or small beside some words. */
 enum class Cut(val w: Int, val h: Int) { WIDE(1296, 729), TALL(424, 636), SQUARE(480, 480), SMALL(384, 216) }
 
-/** One of those, with its [glow]: a small one of its colours, softened, to light what's behind it. [named] when what it's called is in the picture. */
-class Shot(val bitmap: Bitmap, val glow: Bitmap, val named: Boolean, internal val from: String = "", internal val sharp: Boolean = true) {
+/**
+ * One of those, with its [glow]: a small one of its colours, softened, to light what's behind it. [named] when what it's called is in the picture.
+ * [eye] is the middle of what there is to see in it, from 0 at the left to 1, which is where a tall one was cut from. A [sign] isn't a picture, but
+ * something with nothing round it to go in the middle of a plate.
+ */
+class Shot(val bitmap: Bitmap, val glow: Bitmap, val named: Boolean, internal val from: String = "", internal val sharp: Boolean = true, val eye: Float = .5f, internal val sign: Sign? = null) {
+    /** The colours of its plate, and how large it's drawn next to one of the same on the first skin's cards. */
+    class Sign(val top: Int, val foot: Int, val size: Float)
+
     private val picture by lazy { Pane(bitmap) }
     /** Fills [box], cut to its shape. [slip] moves the picture along inside it, and [near] is how much larger it is than it need be. */
-    fun draw(c: Canvas, box: RectF, r: Float, seen: Float = 1f, slip: Float = 0f, near: Float = 1f, high: Float = .5f) = picture.draw(c, box, r, seen, slip, near, high)
+    fun draw(c: Canvas, box: RectF, r: Float, seen: Float = 1f, slip: Float = 0f, near: Float = 1f) { plate(c, box, r, seen); picture.draw(c, box, r, seen, slip, near) }
+
+    /**
+     * Fills a [box] that opens out from the tall shape to the wide one. It's the one picture all along, and stays as large as it is: there's only
+     * more of it to be seen. A tall one does for as long as the wide one isn't here, and nobody can tell when that comes.
+     */
+    fun open(c: Canvas, box: RectF, r: Float, seen: Float) {
+        if (seen <= 0f || box.isEmpty) return
+        val high = box.height()
+        val shut = high * Cut.TALL.w / Cut.TALL.h
+        val whole = high * Cut.WIDE.w / Cut.WIDE.h
+        val o = ((box.width() - shut) / (whole - shut)).coerceIn(0f, 1f)
+        if (sign != null) {
+            plate(c, box, r, seen)
+            val s = (SHUT + (OPEN - SHUT) * o) * high / 600f / sign.size
+            return picture.put(c, box, r, seen, s, box.centerX() - bitmap.width * s / 2f, box.centerY() - bitmap.height * s / 2f)
+        }
+        val s = high / bitmap.height
+        // Where the left of the whole picture is, and the slice's place along that.
+        val left = (eye * whole - shut / 2f).coerceIn(0f, whole - shut)
+        val at = box.left - left * (1f - o)
+        if (bitmap.width * s > shut * 1.2f) picture.put(c, box, r, seen, s, at, box.top)
+        else { slice.set(maxOf(box.left, at + left), box.top, minOf(box.right, at + left + shut), box.bottom); picture.put(c, slice, r, seen, s, at + left, box.top) }
+    }
+    private val slice = RectF()
+
+    private fun plate(c: Canvas, box: RectF, r: Float, seen: Float) {
+        val s = sign ?: return
+        if (shade == null || top != box.top || foot != box.bottom) { top = box.top; foot = box.bottom; shade = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, top, 0f, foot, s.top, s.foot, Shader.TileMode.CLAMP) } }
+        shade?.let { it.alpha = (255 * seen).toInt(); c.drawRoundRect(box, r, r, it) }
+    }
+    private var shade: Paint? = null
+    private var top = 0f
+    private var foot = 0f
+
     fun shine(c: Canvas, box: RectF, seen: Float) { if (seen > 0f) c.drawBitmap(glow, null, box, LIGHT.apply { alpha = (255 * seen).toInt() }) }
 
-    private companion object { val LIGHT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG) }
+    private companion object {
+        val LIGHT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        /** How large a sign is on something six hundred high, shut and open. */
+        const val SHUT = 1.12f
+        const val OPEN = 2.5f
+    }
 }
 
 /** A picture that fills a box with round corners, whatever shape either is. */
@@ -590,11 +636,15 @@ class Pane(private val b: Bitmap) {
     private val fit = Matrix()
     private val shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).also { it.shader = shader }
-    fun draw(c: Canvas, box: RectF, r: Float, seen: Float = 1f, slip: Float = 0f, near: Float = 1f, high: Float = .5f) {
-        if (seen <= 0f || box.isEmpty) return
+    fun draw(c: Canvas, box: RectF, r: Float, seen: Float = 1f, slip: Float = 0f, near: Float = 1f) {
         val s = maxOf(box.width() / b.width, box.height() / b.height) * near
+        put(c, box, r, seen, s, box.left + (box.width() - b.width * s) / 2f + slip, box.top + (box.height() - b.height * s) / 2f)
+    }
+    /** As much of it as there is in [box], with its corner at [x] and [y]. */
+    fun put(c: Canvas, box: RectF, r: Float, seen: Float, s: Float, x: Float, y: Float) {
+        if (seen <= 0f || box.isEmpty) return
         fit.setScale(s, s)
-        fit.postTranslate(box.left + (box.width() - b.width * s) / 2f + slip, box.top + (box.height() - b.height * s) * high)
+        fit.postTranslate(x, y)
         shader.setLocalMatrix(fit)
         paint.alpha = (255 * seen).toInt()
         if (r <= 0f) c.drawRect(box, paint) else c.drawRoundRect(box, r, r, paint)
@@ -748,7 +798,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         picture(card, look)
         val seen = seen(look)
         if (seen < 1f) {
-            plate.color = Kit.skin.plate(card.colour)
+            plate.color = Kit.tone(card.colour)
             c.slab(look.shape.box, R, R, plate)
         }
         if (seen > 0f) {
@@ -828,7 +878,7 @@ class CardArt(private val view: View, private val pictures: Pictures) {
         val seen = seen(look)
         val r = ROUND - RIM
         if (seen < 1f) {
-            plate.color = Kit.skin.plate(card.colour)
+            plate.color = Kit.tone(card.colour)
             c.slab(look.shape.inner, r, r, plate)
         }
         if (seen > 0f) {
@@ -1057,12 +1107,7 @@ class Rest(context: Context) : Layer(context) {
     /** Whether there's a picture behind it, or only what the skin has. */
     var pictured = false
         set(v) { if (field != v) { field = v; invalidate() } }
-    /** Words over a photograph are pale, even in a skin where they're dark everywhere else: there's nothing in front of it to write on. */
-    private val pale get() = Kit.skin.light && pictured
-    private fun inks() {
-        for ((p, key) in listOf(clock to Kit.TEXT, date to Kit.TEXT, where to Kit.TEXT, who to Kit.MUTED, hour to Kit.TEXT, today to 0xFFE3E8EF.toInt(), song to Kit.TEXT, by to 0xFFD5DDE6.toInt())) p.color = if (pale) key else Kit.tone(key)
-    }
-    private val glow get() = if (Kit.skin.light) 0 else Kit.tone(0xB304080F.toInt())
+    private val glow get() = Kit.tone(0xB304080F.toInt())
     private val hour by Fitted { Kit.text(Kit.display, 116f, Kit.TEXT, -2f).apply { fontFeatureSettings = "tnum"; textAlign = Paint.Align.RIGHT; setShadowLayer(18f, 0f, 2f, glow) } }
     private val today by Fitted { Kit.text(Kit.body, 30f, 0xFFE3E8EF.toInt()).apply { textAlign = Paint.Align.RIGHT; setShadowLayer(14f, 0f, 2f, glow) } }
     private val song by Fitted { Kit.text(Kit.strong, 32f, Kit.TEXT).apply { setShadowLayer(14f, 0f, 2f, glow) } }
@@ -1070,7 +1115,6 @@ class Rest(context: Context) : Layer(context) {
 
     /** With music on: the record in one corner and the time in the other, and the picture has the rest. */
     private fun playing(c: Canvas, t: MusicLink.Showing) {
-        val foot = if (pale) dusk else foot
         foot.alpha = 255
         c.drawRect(0f, 620f, 1920f, 1080f, foot)
         val x = 96f + drift * 14f
@@ -1130,12 +1174,9 @@ class Rest(context: Context) : Layer(context) {
     private val where = Kit.text(Kit.strong, 26f, Kit.TEXT)
     private val who = Kit.text(Kit.body, 24f, Kit.MUTED)
     private val whoAlpha = who.alpha
-    private val dusk by lazy { Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, 0x0004080F, 0xB804080F.toInt(), Shader.TileMode.CLAMP) } }
     private val foot by Fitted { Paint().apply { shader = LinearGradient(0f, 620f, 0f, 1080f, Kit.tone(0x0004080F), Kit.tone(0xB804080F.toInt()), Shader.TileMode.CLAMP) } }
 
     override fun paint(c: Canvas) {
-        if (Kit.skin.light) inks()
-        val foot = if (pale) dusk else foot
         tune?.takeIf { words.frame == null }?.let { return playing(c, it) }
         foot.alpha = (255 * dark.step()).toInt()
         c.drawRect(0f, 620f, 1920f, 1080f, foot)

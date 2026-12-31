@@ -52,13 +52,10 @@ A TV can be the one that tries new versions: turn on **Get new versions early on
 | | |
 |---|---|
 | **Harbour** | The one it comes with: words over a picture that fills the screen, and a row of cards |
-| **Focus** | One large picture at a time on black, lit by its own colours |
-| **Gallery** | Tall posters in rows. The one you're on opens out, and the tabs are down the left |
-| **Today** | A board of tiles: something to carry on with, what's on now, and the room. It's pale by day and dark after sunset |
+| **Focus** | One large picture at a time on black, lit by its own colours. Apps are in a grid |
+| **Gallery** | Tall pictures in rows. The one you're on opens out with a bright ring round it, and the tabs are down the left |
 
-The home screen, the TV guide, a title's page and the room's controls are laid out afresh in each. Other pages stay where they were, and change their colours and lettering. In the three newer ones, a channel you stop on plays inside its own picture.
-
-Today works out sunset from the date and the TV's time zone, as if you lived about as far north as London. Films are always played in the dark one.
+The home screen, the TV guide, a title's page and the room's controls are laid out afresh in each. Other pages stay where they were, and change their colours and lettering. In Focus and Gallery, a channel you stop on plays inside its own picture.
 
 Each TV has its own skin. A child's profile has its own look and keeps it.
 
@@ -89,8 +86,10 @@ If Silo can't be reached, nobody's PIN can be checked. The settings open without
 
 ## Silo's rows
 
-* **Carry on** is what each person is part way through.
-* **Films & shows** has the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. If Silo doesn't put your collections there, Harbour adds a row of them, second.
+They're all under **Films & shows**.
+
+* **Carry on**, the first row, is what each person is part way through. It's only there when there's something in it.
+* Under that are the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. If Silo doesn't put your collections there, Harbour adds a row of them after the first.
 * **See all**, at the end of a row, has the rest of it, where Silo has more than it shows there.
 * OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row. For a show it waits until Silo says which episode is next, and never guesses.
 * Hold OK on one for the quick things: resume, from the start, shuffle, mark as watched, your watchlist, your favourites and Carry on. **Not interested** has Silo suggest less like it.
@@ -140,7 +139,7 @@ It needs a Silo recent enough to answer these questions. If it isn't, or it's of
 If [Scryer](https://github.com/scryer-media/scryer) clears old films and shows out of your library, Harbour can say what's about to go while there's time to keep it. Connect it on the phone page, under **Leaving soon**, with Scryer's address and an API key. Make the key in Scryer under Settings, Profile, and choose Never for when it expires, or it stops working after 90 days. It has to be made by someone who can change Scryer's settings, so treat it like a password.
 
 * A row in Films & shows has what's going, soonest first, with the days left on each. The same days show wherever else that title appears.
-* That's the last row, out of the way, until something nobody has kept is within three days of going. Then it's the second.
+* That's the last row, out of the way, until something nobody has kept is within three days of going. Then it moves up, under the first of Silo's rows.
 * Hold OK on one and choose **Keep it**. It's also a button on the title's page. This gives the title the tag `keep` in Scryer, so your deletion rules there need to leave alone anything with that tag.
 * **Go through them all**, at the start of the row, shows everything at once. OK keeps one, and OK again lets it go.
 * Three days before anything goes, a note at the top of the screen says so, once for each day that has something leaving.
@@ -341,7 +340,7 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 * The guide shows one group at a time, with what you're watching in its corner. Hold OK on a programme to be reminded, of that one or of every episode. A note comes up two minutes before, whatever is on, and holding Home tunes in. If a programme moves by up to three hours, its reminder goes with it.
 * Channels that are there more than once share a row, which plays the best stream that works. Hold OK on the channel to choose one yourself. **As your provider lists them** has your provider's own lists, with nothing joined or renamed.
 * With **Sky numbers** the guide has Sky's channels, numbers and sections for your region.
-* In every skin but the first, the guide and the channels' cards have a picture from each programme. Your own guide's are used if it has any. If it hasn't, and **Sky numbers** is on, Sky's are, for today and tomorrow. Sky doesn't offer them as a service, so they could stop.
+* In every skin but the first, the guide and the channels' cards have a picture from each programme. Your own guide's are used if it has any. Where it hasn't, Sky's are, for UK channels, today and the two days after. You don't need **Sky numbers** for that. Sky doesn't offer them as a service, so they could stop.
 * **Football** has matches by competition, with scores and who's showing them. Choose **My teams** and Harbour can remind you of all their matches five minutes before kick-off, and say when there's a goal.
 * The guide is downloaded and sorted by two low-priority threads, and only while nothing is playing on the TV and nobody is pressing buttons.
 
@@ -650,7 +649,7 @@ Backgrounds use at most 700 MB, or a tenth of the free space if that is less.
 
 The aerials are fine on your own TVs. Check their terms before giving this app to anyone else.
 
-Fonts: Outfit and Inter, and Fredoka and Nunito on a child's screen. The other skins have Manrope, Hanken Grotesk and Onest. All are under the SIL Open Font License (`app/src/main/assets/FONTS-OFL.txt`), which also says what was changed in them.
+Fonts: Outfit and Inter, and Fredoka and Nunito on a child's screen. The other skins have Manrope and Hanken Grotesk. All are under the SIL Open Font License (`app/src/main/assets/FONTS-OFL.txt`), which also says what was changed in them.
 
 ## Build
 

@@ -213,7 +213,7 @@ abstract class GamesCase {
         GameActivity.PAUSE = 20; GamesLink.PAUSE = 20
         Hub.askWho = false
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").commit()
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
         den = Den(app)
         den.forget()
         den.look = GameLook(); den.tv = null; den.listed = false; den.calm = TvLook.AI; den.owe(true, false); den.owe(false, false)
@@ -290,8 +290,8 @@ class GamesTest : GamesCase() {
         assertFalse(Hub.GAMES in Hub.gone)
         until("the boxes are here") { Hub.cards(Hub.GAMES).count { it.art.isNotEmpty() } == 2 }
         assertEquals("played last comes first", listOf("It Takes Two", "Desktop", "Hades II", "Overcooked! All You Can Eat", "Apollo"), Hub.cards(Hub.GAMES).map { it.title })
-        // From the tabs, along past Live TV and Films & shows.
-        key(above, above, down, right, right, right, down)
+        // From the tabs, along past Live TV.
+        key(above, above, down, right, right, down)
         looper.idleFor(Duration.ofSeconds(1)); shot("games")
         key(KeyEvent.KEYCODE_BUTTON_A, pad = 12)
         val i = sent()!!
@@ -308,7 +308,7 @@ class GamesTest : GamesCase() {
         pc.running = 4
         home()
         until("it's first") { Hub.cards(Hub.GAMES).first().title == "Overcooked! All You Can Eat" }
-        key(above, above, down, right, right, right, down)
+        key(above, above, down, right, right, down)
         key(ok, holdMs = 700)
         assertEquals("game", list.kind); shot("games-running")
         choose("close")
@@ -323,7 +323,7 @@ class GamesTest : GamesCase() {
         assertEquals(5, Hub.cards(Hub.GAMES).size)
         assertEquals("[OK] Wake and play", Hub.cards(Hub.GAMES).first().hint)
         assertTrue(woken.isEmpty())
-        key(above, above, down, right, right, right, down, right, right, right, right, ok)
+        key(above, above, down, right, right, down, right, right, right, right, ok)
         assertEquals(GameSettings.TOP, list.kind); shot("games-pc")
         // It's slow to. Asked again meanwhile, it's still the first time of asking.
         val by = java.util.concurrent.ConcurrentHashMap.newKeySet<Thread>(); Dial.wake = { woken += it.name; by += Thread.currentThread() }
@@ -385,7 +385,7 @@ class GamesTest : GamesCase() {
         fun apps() = android.provider.Settings.System.getString(app.contentResolver, "allm_enable_apps")
         until("only while there's a game") { apps() == "com.limelight.noir" }; key(back, back, back); assertFalse(list.open); looper.idleFor(Duration.ofSeconds(1))
         while (sent() != null) Unit
-        key(above, above, down, right, right, right, down); looper.idleFor(Duration.ofSeconds(1)); key(ok); until("there it goes") { sent() != null }; assertEquals("com.limelight.noir,dev.sysmoon.harbour", apps())
+        key(above, above, down, right, right, down); looper.idleFor(Duration.ofSeconds(1)); key(ok); until("there it goes") { sent() != null }; assertEquals("com.limelight.noir,dev.sysmoon.harbour", apps())
         // Something went wrong with that game, and it never took itself off.
         at!!.pause().resume(); until("so it's done here") { apps() == "com.limelight.noir" }
         // And if the TV has stopped listening, the game still opens.
@@ -420,7 +420,7 @@ class GamesTest : GamesCase() {
             names.take(6).mapIndexed { i, n -> PcGame(100 + i, n, uuid = "g$i", from = "steam:${1000 + i}") }
     }
     private fun library() { shelf(); home(); until("Steam's games are here") { Hub.games.games.size == 25 } }
-    private fun toGames() { key(above, above, down, right, right, right, down); looper.idleFor(Duration.ofSeconds(1)) }
+    private fun toGames() { key(above, above, down, right, right, down); looper.idleFor(Duration.ofSeconds(1)) }
     private fun land(what: String) = until(what) { a.window.decorView.draw(Canvas(Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888))); Hub.art.lettered(Hub.games.all.first { it.title == "Dota 2" }) != null }
 
     @Test fun `with the plugin on the PC there's everything in Steam, but nothing it hides`() {

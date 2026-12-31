@@ -49,15 +49,14 @@ class SkinTest {
         Later.start(looper)
         Hub.askWho = false
         // Whatever time the tests are run.
-        Skin.dark = { false }
         Hub.prefs.edit().putString("bg.mode", "PLAIN").commit()
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
         Hub.house.heard(emptyList<Chip>(), emptySet())
         Glass.behind(null)
     }
 
     /** The next test, in this class or any other, starts in the first one. */
-    @After fun undressed() { Skin.dark = { false }; Hub.prefs.edit().remove(Skin.KEY).commit(); Kit.dress(false) }
+    @After fun undressed() { Hub.prefs.edit().remove(Skin.KEY).commit(); Kit.dress(false) }
 
     private fun <T : View> find(v: View, type: Class<T>): T = seek(v, type)!!
     private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
@@ -86,7 +85,7 @@ class SkinTest {
     }
 
     private fun fill() {
-        Hub.put(Hub.CARRY_ON, listOf(
+        onward(listOf(
             Card("movie:1", CardKind.TITLE, "The Lighthouse Keepers", "Silo", "2018 \u00b7 1 h 6 min left", "[OK] Resume", progress = .23f, target = "movie:1", position = 1199.4, colour = 0xFF7A3B2E.toInt()),
             Card("ep:1", CardKind.TITLE, "Low Water", "Silo", "Series 3, episode 22 \u00b7 The Pilot Boat", "[OK] Resume", progress = .6f, target = "ep:1", colour = 0xFF2E6B62.toInt()),
             Card("ep:2", CardKind.TITLE, "North by the Marsh", "Silo", "Series 1, episode 1", target = "ep:2", colour = 0xFF5B4A86.toInt()),
@@ -113,7 +112,7 @@ class SkinTest {
             assertEquals(skin.label, list.picked!!.note); assertSame(skin, Kit.skin); assertSame(skin, Skin.chosen)
             assertTrue("and the list stays open", list.open)
         }
-        a.key(KeyEvent.KEYCODE_DPAD_LEFT); assertEquals("Gallery", list.picked!!.note)
+        a.key(KeyEvent.KEYCODE_DPAD_LEFT); assertEquals("Focus", list.picked!!.note)
         a.key(KeyEvent.KEYCODE_BACK)
         assertFalse("it looks different", first.sameAs(drawn(root)))
         a.key(KeyEvent.KEYCODE_MENU)

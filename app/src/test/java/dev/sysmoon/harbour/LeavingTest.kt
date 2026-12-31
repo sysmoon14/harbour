@@ -140,7 +140,7 @@ class LeavingTest {
     private fun home(connected: Boolean = true) {
         if (connected) Hub.prefs.edit().putString("scryer.url", scryer.url).putString("scryer.key", "ska_good").commit()
         c = Robolectric.buildActivity(HomeActivity::class.java).setup()
-        until("rows") { Hub.shelves[Hub.LIBRARY].isNotEmpty() && Hub.shelves[Hub.CARRY_ON].isNotEmpty() }
+        until("rows") { beyond().isNotEmpty() && onward().isNotEmpty() }
         if (connected) until("what's leaving") { (row?.cards?.size ?: 0) == titles.count { it.listed } }
         looper.idleFor(Duration.ofSeconds(1))
     }
@@ -153,7 +153,7 @@ class LeavingTest {
         silo.close(); scryer.close()
         for ((name, v) in listOf("profiles" to emptyList<Profile>(), "profile" to null, "at" to 0L)) Hub.silo.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(Hub.silo, v)
         (Hub.silo.javaClass.getDeclaredField("all").apply { isAccessible = true }.get(Hub.silo) as MutableMap<*, *>).clear()
-        for (tab in intArrayOf(Hub.CARRY_ON, Hub.LIBRARY)) Hub.lay(tab, emptyList(), save = null)
+        Hub.lay(emptyList(), emptyList())
     }
 
     private fun until(what: String, ok: () -> Boolean) {
@@ -186,7 +186,8 @@ class LeavingTest {
     private val row get() = Hub.shelves[Hub.LIBRARY].firstOrNull { it.id == Leaving.ROW }
     private fun card(name: String): Card = row!!.cards.first { it.title == name }
     private val day get() = Leaving.date(LocalDate.now().plusDays(8))
-    private fun onto(tab: Int, steps: Int = 0) { key(up); repeat(4) { key(left) }; repeat(tab) { key(right) }; key(down); repeat(steps) { key(right) } }
+    /** So many along [row] of Films & shows, from the top. */
+    private fun onto(row: Int, steps: Int = 0) { key(back, back); repeat(row) { key(down) }; repeat(steps) { key(right) } }
 
     private fun shot(name: String) {
         val view = a.window.decorView
@@ -208,12 +209,12 @@ class LeavingTest {
     private fun wrong(url: String, key: String) = phone("/api/scryer", JSONObject().put("url", url).put("key", key)).exceptionOrNull()?.message.orEmpty()
 
     @Test fun `a row of its own, and OK held on one keeps it`() {
-        home(); onto(Hub.LIBRARY)
-        assertEquals(listOf("Recently added", "Drama", "Leaving soon"), Hub.shelves[Hub.LIBRARY].map { it.title })
+        home(); onto(NEW)
+        assertEquals(listOf("Carry on", "Recently added", "Drama", "Leaving soon"), Hub.shelves[Hub.LIBRARY].map { it.title })
         assertEquals("the one Silo hasn't got isn't a card", listOf("Choose what to keep") + names, row!!.cards.map { it.title })
         assertEquals("but it is counted", "13 titles", row!!.cards[0].now)
-        assertEquals("on other rows too", listOf(null, "8 days"), Hub.shelves[Hub.LIBRARY][0].cards.drop(1).map { it.leaves?.pill })
-        assertEquals("and an episode goes with its show", listOf("8 days", null), Hub.cards(Hub.CARRY_ON).map { it.leaves?.pill })
+        assertEquals("on other rows too", listOf(null, "8 days"), beyond()[0].cards.drop(1).map { it.leaves?.pill })
+        assertEquals("and an episode goes with its show", listOf("8 days", null), onward().map { it.leaves?.pill })
         assertEquals("a show opens where they've got to", "ep-4", card("Harbour Lights").target); assertTrue(card("Harbour Lights").progress > 0)
         key(down, down); rest(); shot("leaving-row")
 
@@ -224,7 +225,7 @@ class LeavingTest {
         assertTrue("shown as done at once", card("The Quiet Shore").leaves!!.kept); assertTrue("before Scryer has said so", titles[0].tags.isEmpty())
         until("Scryer has it") { "keep" in titles[0].tags }; until("and it says so") { told == "The Quiet Shore will be kept" }; slow = 0
         assertEquals("one tag on one title", """{"titleIds":["t-0"],"add":["keep"]}""".let { JSONObject(it).toString() }, asked.last { "titleIds" in it })
-        assertTrue("on its other row as well", Hub.shelves[Hub.LIBRARY][1].cards[0].leaves!!.kept)
+        assertTrue("on its other row as well", beyond()[1].cards[0].leaves!!.kept)
         rest(); shot("leaving-kept")
 
         // Scryer stops listing it, but it stays for now, so it can be undone.
@@ -237,7 +238,7 @@ class LeavingTest {
     }
 
     @Test fun `it isn't kept if Scryer doesn't say so`() {
-        home(); onto(Hub.LIBRARY); key(down, down)
+        home(); onto(NEW); key(down, down)
         // It takes a moment to refuse, or on a busy machine the tick has gone again before anyone looks.
         slow = 700; dead = true; hold(); key(ok); assertTrue(card("The Quiet Shore").leaves!!.kept)
         until("the tick comes off") { !card("The Quiet Shore").leaves!!.kept }; slow = 0
@@ -247,7 +248,7 @@ class LeavingTest {
     }
 
     @Test fun `going through them all`() {
-        home(); onto(Hub.LIBRARY); key(down, down, left)
+        home(); onto(NEW); key(down, down, left)
         rest(); shot("leaving-first"); key(ok)
         assertEquals("leaving", chooser.kind); assertEquals(names + "Only in Scryer", choices.map { it.label }); assertEquals("[OK] Keep   0 kept, 13 leaving", hint)
         slow = 300
@@ -268,9 +269,9 @@ class LeavingTest {
 
     @Test fun `a child sees none of it`() {
         home(); assertNotNull(row)
-        Hub.silo.choose("nell"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.LIBRARY].isNotEmpty() }; rest(3_000)
+        Hub.silo.choose("nell"); until("theirs") { Hub.silo.young && beyond().isNotEmpty() }; rest(3_000)
         assertNull(row); assertTrue(Hub.TABS.indices.flatMap(Hub::cards).none { it.leaves != null })
-        assertTrue(Hub.leaving.going().isEmpty()); onto(Hub.LIBRARY); hold(); assertFalse(choices.any { it.id == "keep" }); rest(); shot("leaving-child"); key(back)
+        assertTrue(Hub.leaving.going().isEmpty()); onto(NEW); hold(); assertFalse(choices.any { it.id == "keep" }); rest(); shot("leaving-child"); key(back)
         assertNull("not that they'd be told", note)
         FrontDoor.follow(a, Leaving.OPENS); c.newIntent(Intent().putExtra(HomeActivity.LEAVING, true)); rest(); assertFalse(chooser.open)
         var said: Boolean? = null; Hub.leaving.keep("t-0", true) { said = it }; assertEquals(false, said); assertTrue(titles[0].tags.isEmpty())
@@ -303,8 +304,8 @@ class LeavingTest {
     @Test fun `the row is last until something is close, and never moves while they're on it`() {
         titles = titles.map { Title(it.id, it.name, if (it.days == 8L) 3 else it.days, it.source, it.number, it.show) }
         val order = { Hub.shelves[Hub.LIBRARY].map { it.title } }; val nav = { its<dev.sysmoon.harbour.core.HomeNav>(a, "nav") }; val on = { its<Array<List<dev.sysmoon.harbour.core.Row>>>(a, "shown")[Hub.LIBRARY][nav().shelf].title }
-        val near = listOf("Recently added", "Leaving soon", "Drama"); val far = listOf("Recently added", "Drama", "Leaving soon")
-        home(); assertEquals(near, order()); onto(Hub.LIBRARY); key(down); assertEquals("Leaving soon", on())
+        val near = listOf("Carry on", "Recently added", "Leaving soon", "Drama"); val far = listOf("Carry on", "Recently added", "Drama", "Leaving soon")
+        home(); assertEquals(near, order()); onto(NEW); key(down); assertEquals("Leaving soon", on())
         titles.filter { it.days == 3L }.forEach { Hub.leaving.keep(it.id, true) {} }
         until("they're all kept") { titles.count { "keep" in it.tags } == 9 }; rest(65_000); assertEquals("not from under them", near, order())
         // It's put right the moment they've left it. The screen waits until they've stopped pressing.
@@ -316,10 +317,10 @@ class LeavingTest {
 
     @Test fun `it goes before their collections when something is close, and after everything when not`() {
         shelved = true; val order = { Hub.shelves[Hub.LIBRARY].map { it.title } }
-        home(); until("last, with a row of collections") { order() == listOf("Recently added", "Collections", "Drama", "Leaving soon") }
+        home(); until("last, with a row of collections") { order() == listOf("Carry on", "Recently added", "Collections", "Drama", "Leaving soon") }
         titles = titles.map { Title(it.id, it.name, if (it.days == 8L) 3 else it.days, it.source, it.number, it.show) }
-        rest(20 * 60_000); until("second") { order() == listOf("Recently added", "Leaving soon", "Collections", "Drama") }
-        assertEquals("the way into everything is still at the front", dev.sysmoon.harbour.core.Library.DOOR, Hub.shelves[Hub.LIBRARY][0].cards[0].id)
+        rest(20 * 60_000); until("under what's new") { order() == listOf("Carry on", "Recently added", "Leaving soon", "Collections", "Drama") }
+        assertEquals("the way into everything is still at the front", dev.sysmoon.harbour.core.Library.DOOR, beyond()[0].cards[0].id)
     }
 
     @Test fun `in search, and on its own page`() {
@@ -334,10 +335,10 @@ class LeavingTest {
         slow = 700; dead = true; key(ok); assertTrue(page.now!!.buttons.any { it.label == "Kept" }); until("put back") { page.now!!.buttons.any { it.label == "Keep it" } }; dead = false; slow = 0
         key(back, back, back); rest()
         // Part way through, with a trailer: as many buttons as there ever are.
-        onto(Hub.LIBRARY); key(down, down, right, right, right, right, right); key(ok); until("the lot") { page.now?.buttons?.size == 6 }
+        onto(NEW); key(down, down, right, right, right, right, right); key(ok); until("the lot") { page.now?.buttons?.size == 6 }
         assertEquals(listOf("play", "start", "keep", "trailer", "want", "seen"), page.now!!.buttons.map { it.id }); shot("leaving-page-full"); key(back); rest(); key(up, up)
         // Nothing for something that's staying.
-        onto(Hub.CARRY_ON, 1); key(ok); until("its page") { page.now?.told == true }; assertTrue(page.now!!.buttons.none { it.id == "keep" }); key(back); rest(); hold(); assertTrue(chooser.open); assertFalse(page.open); assertTrue(choices.none { it.id == "keep" }); key(back)
+        onto(ONWARD, 1); key(ok); until("its page") { page.now?.told == true }; assertTrue(page.now!!.buttons.none { it.id == "keep" }); key(back); rest(); hold(); assertTrue(chooser.open); assertFalse(page.open); assertTrue(choices.none { it.id == "keep" }); key(back)
     }
 
     @Test fun `setting it up from a phone`() {
@@ -367,9 +368,12 @@ class LeavingTest {
         // It's saved as soon as Scryer has said what's going, and again once Silo has said what those are.
         until("saved") { runCatching { JSONObject(File(Hub.app.filesDir, "leaving.json").readText()).getJSONObject("who").getJSONObject("dad").length() >= names.size }.getOrDefault(false) }
         val again = ScryerLink(Hub.silo); again.restore(); until("read back") { again.going().size == 13 }
-        assertEquals(names, again.onto(Hub.LIBRARY, Hub.shelves[Hub.LIBRARY], emptyList()).first { it.id == Leaving.ROW }.cards.drop(1).map { it.title })
+        assertEquals(names, again.onto(emptyList(), beyond()).first { it.id == Leaving.ROW }.cards.drop(1).map { it.title })
         // Scryer stops answering: what was known still stands.
         rest(11 * 60_000); assertEquals(13, row!!.cards.size); dead = false; titles[0].listed = false; rest(11 * 60_000); until("it's asked again") { row!!.cards.size == 12 }
         assertTrue("nothing here is only for show", row!!.cards.drop(1).all { it.kind == CardKind.TITLE })
     }
+
+    /** The rows on Films & shows. */
+    private companion object { const val ONWARD = 0; const val NEW = 1 }
 }

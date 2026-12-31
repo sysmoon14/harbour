@@ -90,7 +90,7 @@ ${daily.joinToString("") { """<programme start="${xml(began + it * hour)}" stop=
         Hub.app.deleteDatabase("tv.db")
         OwnTv.asleep = false
         Hub.prefs.edit().clear().commit()
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
     }
 
     @After fun stop() {

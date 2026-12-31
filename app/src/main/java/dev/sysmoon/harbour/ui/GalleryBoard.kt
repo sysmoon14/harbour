@@ -1,10 +1,11 @@
 package dev.sysmoon.harbour.ui
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.SystemClock
+import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Focus
@@ -25,7 +26,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 
-/** Posters in rows. The highlighted one opens out into its picture, and where you can go is down the side. */
+/** Tall pictures in rows. The highlighted one opens out until all of it can be seen, and where you can go is down the side. */
 class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictures) {
     private val place = RectF()
     override val stage: RectF get() {
@@ -58,9 +59,12 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
     private val bar = Glide(this, 0f, 260)
     /** A channel in the corner has some of the room there was for the rest. */
     private val nook = Glide(this, 0f, 380)
+    /** When there was last a new lot of cards, whose names are then still on their way. */
+    private var began = 0L
 
     override fun turn(d: Desk, was: Desk?, jump: Boolean) {
         val other = was != null && was.tab != d.tab
+        if (jump || other) began = SystemClock.uptimeMillis()
         if (jump || other) along.clear()
         if (jump) change.snap(1f) else if (other) { change.snap(0f); change.to(1f, ease = MOVE) }
         if (jump || other) down.snap(d.shelf.toFloat()) else down.to(d.shelf.toFloat(), ease = MOVE)
@@ -72,7 +76,7 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
     }
 
     override fun ahead(d: Desk) {
-        if (grid(d)) return d.cards.drop(line * APPS).take(4 * APPS).forEach { pictures.shot(it, Cut.WIDE) }
+        if (grid(d)) return d.rows.forEach { r -> r.cards.take(MOST).forEach { pictures.shot(it, Cut.SMALL) } }
         for (i in d.at - 1..d.at + 4) d.cards.getOrNull(i)?.let { pictures.shot(it, cut(it)) }
         for (i in intArrayOf(d.at, d.at + 1, d.at - 1)) d.cards.getOrNull(i)?.takeIf(::opens)?.let { pictures.shot(it, Cut.WIDE) }
         d.rows.getOrNull(d.shelf + 1)?.cards?.take(7)?.forEach { pictures.shot(it, cut(it)) }
@@ -84,7 +88,7 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
 
     // How large things are. A row is as tall as the tallest thing in it.
     private fun opens(card: Card) = when (card.kind) { CardKind.LINK, CardKind.INPUT, CardKind.APP, CardKind.MUSIC -> false; else -> true }
-    private fun cut(card: Card) = when (card.kind) { CardKind.MUSIC -> Cut.SQUARE; CardKind.APP, CardKind.LINK, CardKind.INPUT -> Cut.WIDE; else -> Cut.TALL }
+    private fun cut(card: Card) = when (card.kind) { CardKind.MUSIC -> Cut.SQUARE; CardKind.APP, CardKind.LINK, CardKind.INPUT -> Cut.SMALL; else -> Cut.TALL }
     private fun tall(row: Row?) = when {
         row == null || row.cards.any(::opens) -> TALL
         row.cards.any { it.kind == CardKind.MUSIC } -> SLIM
@@ -154,7 +158,7 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
     private fun top(rows: List<Row>, i: Int, now: Int): Float = when {
         i == now -> HEAD
         i < now -> HEAD - 200f - (i until now).fold(0f) { h, n -> h + tall(rows[n]) }
-        else -> TOP + tall(rows[now]) + 114f + (now + 1 until i).fold(0f) { h, n -> h + 80f + tall(rows[n]) * LESS + 92f }
+        else -> TOP + tall(rows[now]) + 122f + (now + 1 until i).fold(0f) { h, n -> h + 80f + tall(rows[n]) * LESS + 92f }
     }
 
     private fun row(c: Canvas, d: Desk, row: Row, i: Int, y: Float, k: Float, seen: Float) {
@@ -170,17 +174,20 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
         c.save()
         c.translate(X, y + mix(TOP - HEAD, 80f, k))
         c.scale(s, s)
-        var x = -gone
-        row.cards.forEachIndexed { n, card ->
-            val o = if (opens(card)) (1f - abs(n - at)).coerceIn(0f, 1f) * (1f - k) else 0f
-            val w = mix(step - GAP, WIDE, o)
-            // What has gone past fades as it goes behind the list.
-            val left = if (x < 0f) (1f + x / 150f).coerceIn(0f, 1f) else 1f
-            if (left > 0f && X + x * s < 1920f) card(c, d, card, x, w, high, o, seen * left, i == d.shelf && n == d.at)
-            x += w + GAP
+        // The highlighted one is last, as its light falls on those either side.
+        for (main in listOf(false, true)) {
+            var x = -gone
+            row.cards.forEachIndexed { n, card ->
+                val o = if (opens(card)) (1f - abs(n - at)).coerceIn(0f, 1f) * (1f - k) else 0f
+                val w = mix(step - GAP, WIDE, o)
+                // What has gone past fades as it goes behind the list.
+                val left = if (x < 0f) (1f + x / 150f).coerceIn(0f, 1f) else 1f
+                if ((i == d.shelf && n == d.at) == main && left > 0f && X + x * s < 1920f) card(c, d, card, x, w, high, o, seen * left, main)
+                x += w + GAP
+            }
         }
         c.restore()
-        if (k < .5f && i == d.shelf) line(c, d, y + TOP - HEAD + high * s + 44f, X + s * (d.at * step - scroll(row.cards, d.at.toFloat(), s)), s * WIDE, seen * (1f - 2f * k))
+        if (k < .5f && i == d.shelf) line(c, d, y + TOP - HEAD + high * s + 58f, X + s * (d.at * step - scroll(row.cards, d.at.toFloat(), s)), s * WIDE, seen * (1f - 2f * k))
     }
 
     /** [o] is how far it has opened out, and [main] whether it's the highlighted one. */
@@ -190,31 +197,42 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
         c.translate(x, 0f)
         box.set(0f, 0f, w, high)
         val shut = pictures.shot(card, cut(card))
+        // It's the same picture, with all of it there.
         val wide = if (o > 0f) pictures.shot(card, Cut.WIDE) else null
-        val here = landed(card.id + card.scene, shut != null)
-        val out = if (wide == null) 0f else ((o - .15f) / .6f).coerceIn(0f, 1f) * landed(card.id + card.scene + "wide", true)
+        val here = landed(card.id + card.scene, shut != null || wide != null)
         if (gap < 1f) {
-            if (here < 1f) plain(c, card, w, high, seen * (1f - gap) * (1f - out))
-            if (out < 1f) shut?.draw(c, box, R, seen * here * (1f - gap), high = .3f)
-            wide?.draw(c, box, R, seen * out * (1f - gap))
+            val whole = if (o <= 0f) 0f else landed(card.id + card.scene + "wide", wide != null)
+            if (here < 1f || o > 0f && whole < 1f) plain(c, card, w, high, seen * (1f - gap), blank = here > 0f)
+            if (!opens(card)) shut?.draw(c, box, R, seen * here * (1f - gap))
+            else {
+                if (whole < 1f) shut?.open(c, box, R, seen * here * (1f - gap))
+                wide?.open(c, box, R, seen * whole * (1f - gap))
+            }
         }
         val said = shut?.named == true && here > 0f
         if (opens(card)) {
-            val dark = maxOf(if (said) 0f else 1f, out)
+            val dark = maxOf(if (said) 0f else 1f, o)
             within(c, 0f, 0f, w, high, R) { shade.alpha = (255 * seen * dark).toInt(); c.drawRect(0f, 0f, w, high, shade) }
-            if (!said && o < 1f) called(c, card, high, seen * (1f - o * 2f).coerceAtLeast(0f))
-            if (o > .5f) words(c, card, high, seen * (o - .5f) * 2f)
+            words(c, card, high, o, seen, said)
             if (gap > 0f) { val white = part(0xE0FFFFFF.toInt(), gap * seen); icon(c, "mute", 40f, 36f, 34f, white, 2f); write(c, "Muted preview", 86f, 62f, small, white) }
         }
         sign(card)?.let { disc(c, w - 50f, 50f, 26f, part(0xB30F1714.toInt(), seen)); icon(c, it, w - 65f, 35f, 30f, part(INK, seen), 2.4f) }
             ?: card.leaves?.let { val t = small.measureText(it.pill) + 36f; fill(c, w - 24f - t, 24f, w - 24f, 72f, 24f, part(0xB30F1714.toInt(), seen)); write(c, it.pill, w - 6f - t, 57f, small, part(INK, seen)) }
-        if (o < .5f && opens(card) && card.progress > 0f && !main) bar(c, 24f, high - 22f, w - 24f, 6f, card.progress, part(0x4DEEF2EE, seen), part(INK, seen))
-        if (main && d.focus.zone == Zone.RAIL && !opens(card)) edge(c, -6f, -6f, w + 6f, high + 6f, R + 6f, part(INK, seen), 4f)
+        if (o < .5f && opens(card) && card.progress > 0f) (seen * (1f - o * 2f)).let { bar(c, 24f, high - 22f, w - 24f, 6f, card.progress, part(0x4DEEF2EE, it), part(INK, it)) }
+        if (main && d.focus.zone == Zone.RAIL) ring(c, w, high, seen)
         c.restoreToCount(at)
     }
 
-    private fun grid(d: Desk) = d.tab == dev.sysmoon.harbour.Hub.APPS && d.rows.size == 1
-    private var line = 0
+    /** Round whatever has the highlight, clear of its picture, with a little light coming off it. */
+    private fun ring(c: Canvas, w: Float, high: Float, seen: Float) {
+        // Each part of it reaches a little further than the last, so it fades with nothing to show where one stops.
+        for (n in 1..HALO) { val off = 10f + n * 1.4f; edge(c, -off, -off, w + off, high + off, R + off, part(LEAF, seen * .034f), n * 2.8f) }
+        edge(c, -8f, -8f, w + 8f, high + 8f, R + 8f, part(INK, seen), 5f)
+    }
+
+    private fun grid(d: Desk) = d.tab == Hub.APPS && d.rows.isNotEmpty()
+    /** How far down it has gone. */
+    private var gone = 0f
     private val lines = Glide(this, 0f, 380)
     /** The apps, which are signs and not pictures, all together. */
     private fun apps(c: Canvas, d: Desk, seen: Float) {
@@ -222,58 +240,74 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
         write(c, d.tabs[d.tab], X, HEAD + 54f, heading, part(INK, seen))
         val x = X + heading.measureText(d.tabs[d.tab]) + 32f
         if (d.focus.zone == Zone.RAIL) Pen.tell(c, if (d.told) note(d) else Kit.cut(d.card.title, soft, 700f), x, HEAD + 52f, soft, part(DIM, seen))
-        line = dev.sysmoon.harbour.core.railStart(line, d.at / APPS, 3)
-        lines.to(line.toFloat(), ease = MOVE)
-        val gone = lines.step()
         val w = (1856f - X - (APPS - 1) * GAP) / APPS
         val high = w * 9f / 16f
-        for ((i, card) in d.cards.withIndex()) {
-            val y = (i / APPS - gone) * (high + GAP)
-            if (y > 1080f || y < -high) continue
-            c.save()
-            c.translate(0f, TOP + y + (Nook.HOME.at.bottom + GAP - TOP) * nook.value)
-            card(c, d, card, X + (i % APPS) * (w + GAP), w, high, 0f, seen * if (y < 0f) (1f + y / 90f).coerceAtLeast(0f) else 1f, i == d.at)
-            c.restore()
+        val all = Lines(d.rows, APPS, high, GAP, NAMED)
+        val from = TOP + (Nook.HOME.at.bottom + GAP - TOP) * nook.value
+        gone = all.down(gone, d.shelf, d.at, 1040f - from)
+        lines.to(gone, ease = MOVE)
+        val down = lines.step()
+        for (main in listOf(false, true)) for ((r, row) in d.rows.withIndex()) {
+            if (r > 0 && !main) (from + all.y(r, 0) - down).let { heading.textSize = 36f; write(c, row.title, X, it - 26f, heading, part(DIM, seen * if (it < TOP + 60f) 0f else 1f)) }
+            for ((i, card) in row.cards.withIndex()) {
+                val y = all.y(r, i) - down
+                if ((r == d.shelf && i == d.at) != main || from + y > 1080f || y < -high) continue
+                c.save()
+                c.translate(0f, from + y)
+                card(c, d, card, X + (i % APPS) * (w + GAP), w, high, 0f, seen * if (y < 0f) (1f + y / 90f).coerceAtLeast(0f) else 1f, main)
+                c.restore()
+            }
         }
     }
 
-    private fun plain(c: Canvas, card: Card, w: Float, high: Float, seen: Float) {
+    /** What's there without a picture, or [blank] for only what's behind one. */
+    private fun plain(c: Canvas, card: Card, w: Float, high: Float, seen: Float, blank: Boolean = false) {
         fill(c, 0f, 0f, w, high, R, part(if (card.kind == CardKind.APP) card.colour else Kit.skin.tile, seen))
+        if (blank) return
         if (opens(card)) return icon(c, picture(card), w / 2f - 40f, high * .4f - 40f, 80f, part(DIM, seen * .6f), 1.3f)
         if (card.kind != CardKind.APP) icon(c, picture(card), 34f, 34f, 56f, part(LEAF, seen), 1.7f)
         wrap(card.big.ifEmpty { card.title }, slim, w - 68f, 3).let { l -> l.forEachIndexed { i, s -> write(c, s, 34f, high - 36f - (l.lastIndex - i) * 44f, slim, part(INK, seen)) } }
     }
 
-    /** One that's shut and doesn't say what it is. */
-    private fun called(c: Canvas, card: Card, high: Float, seen: Float) {
-        if (seen <= 0f) return
-        val on = aired(card)
-        val under = if (card.kind == CardKind.CHANNEL && on.title != card.title) card.title else ""
-        var y = high - if (card.progress > 0f) 50f else 32f
-        if (under.isNotEmpty()) { write(c, Kit.cut(under, small, SLIM - 56f), 28f, y, small, part(0xCCEEF2EE.toInt(), seen)); y -= 38f }
-        wrap(on.title, slim, SLIM - 56f, 3).let { l -> l.forEachIndexed { i, s -> write(c, s, 28f, y - (l.lastIndex - i) * 43f, slim, part(INK, seen)) } }
-    }
-
-    /** What it says once it's open. The rest is under it. */
-    private fun words(c: Canvas, from: Card, high: Float, seen: Float) {
+    /**
+     * What it's called, at the foot of its picture. A name in its own lettering grows as the picture opens out, [o] of the way there, and one that's
+     * written out gives way to a larger one. A picture that has [said] it needn't be told again until there's more of it.
+     */
+    private fun words(c: Canvas, from: Card, high: Float, o: Float, all: Float, said: Boolean) {
         val card = aired(from)
-        var y = high - 46f
-        val ink = part(INK, seen)
-        when (val logo = lettering(card)) {
-            HOLD -> return
-            is Bitmap -> {
-                val s = minOf(500f / logo.width, 150f / logo.height, 1f)
-                box.set(46f, y - logo.height * s, 46f + logo.width * s, y)
-                art.alpha = (255 * seen).toInt()
-                c.drawBitmap(logo, null, box, art)
-                y = box.top - 24f
+        val seen = all * if (said) o else 1f
+        if (seen <= 0f) return
+        val other = from.kind == CardKind.CHANNEL && card.title != from.title
+        val logo = pictures.lettering(card)
+        val y: Float
+        if (logo != null) {
+            val here = seen * landed("$NAME ${card.id}", true)
+            val s = mix(minOf((SLIM - 72f) / logo.width, 116f / logo.height, 1f), minOf(500f / logo.width, 150f / logo.height, 1f), o)
+            val l = mix(36f, 46f, o)
+            val foot = high - mix(if (card.progress > 0f) 58f else 40f, 46f, o)
+            box.set(l, foot - logo.height * s, l + logo.width * s, foot)
+            art.alpha = (255 * here).toInt()
+            c.drawBitmap(logo, null, box, art)
+            y = box.top - 24f
+        } else {
+            // It's nearly here, and writing the name first would only flash.
+            val wait = 1200 - (SystemClock.uptimeMillis() - began)
+            if ((card.kind == CardKind.TITLE || card.kind == CardKind.GAME) && pictures.coming(card) && wait > 0) { landed("$NAME ${card.id}", false); postInvalidateDelayed(wait); return }
+            if (o < .5f) {
+                val part = seen * (1f - o * 2f)
+                var foot = high - if (card.progress > 0f) 50f else 32f
+                if (other) { write(c, Kit.cut(from.title, small, SLIM - 56f), 28f, foot, small, part(0xCCEEF2EE.toInt(), part)); foot -= 38f }
+                wrap(card.title, slim, SLIM - 56f, 3).let { l -> l.forEachIndexed { i, s -> write(c, s, 28f, foot - (l.lastIndex - i) * 43f, slim, part(INK, part)) } }
+                return
             }
-            else -> wrap(card.title, name, WIDE - 160f, 2).let { l -> l.forEachIndexed { i, s -> write(c, s, 44f, y - (l.lastIndex - i) * 66f, name, ink) }; y -= l.size * 66f - 2f }
+            val part = part(INK, seen * (o - .5f) * 2f)
+            y = wrap(card.title, name, WIDE - 160f, 2).let { l -> l.forEachIndexed { i, s -> write(c, s, 44f, high - 46f - (l.lastIndex - i) * 66f, name, part) }; high - 44f - l.size * 66f }
         }
-        val tag = if (from.kind == CardKind.CHANNEL && card.title != from.title) card.source else card.tag
-        if (tag.isEmpty()) return
-        disc(c, 53f, y - 9f, 7f, part(if (from.kind == CardKind.CHANNEL) RED else LEAF, seen))
-        write(c, tag, 72f, y, small, ink)
+        val tag = if (other) card.source else card.tag
+        val part = seen * ((o - .5f) * 2f).coerceIn(0f, 1f)
+        if (tag.isEmpty() || part <= 0f) return
+        disc(c, 53f, y - 9f, 7f, part(if (from.kind == CardKind.CHANNEL) RED else LEAF, part))
+        write(c, tag, 72f, y, small, part(INK, part))
     }
 
     /** What there is to know about the highlighted one, under it. */
@@ -333,6 +367,7 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
         TopBar.WHO -> d.who?.name ?: "Set up"; TopBar.FIND -> "Search"; TopBar.SETTINGS -> "Settings"; TopBar.REST -> "Screensaver"; else -> d.room.orEmpty().ifEmpty { "Home" } }
 
     companion object {
+        private const val NAME = "name"
         private const val X = 176f
         private const val HEAD = 48f
         private const val TOP = 152f
@@ -344,15 +379,20 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
         private const val GAP = 28f
         private const val STEP = SLIM + GAP
         private const val MORE = 1.22f
-        /** How many apps there are side by side. */
+        /** How many apps there are side by side, and how many of a row's have their pictures ready. */
         const val APPS = 4
+        private const val MOST = 32
+        /** What the name of another row of them has above it. */
+        private const val NAMED = 62f
         private const val R = 24f
+        /** How many parts there are to the light off the ring. */
+        private const val HALO = 11
         /** How large the rows further down are. */
         private const val LESS = .65f
         private const val LEFT = 40f
         private const val SIZE = 72f
         private const val PACE = 84f
-        private const val RAIL = 136f
+        private const val RAIL = 122f
         private const val NAV = 380f
         private const val PUSH = 230f
         /** How far everything gives way to the room's controls. */

@@ -86,11 +86,9 @@ internal abstract class Fitting(protected val view: View) {
     }
 
     companion object {
-        fun of(plan: Plan, view: View): Fitting? = when (plan) { Plan.HARBOUR -> null; Plan.FOCUS -> Sliders(view); Plan.GALLERY -> Drawer(view); Plan.TODAY -> Tiles(view) }
+        fun of(plan: Plan, view: View): Fitting? = when (plan) { Plan.HARBOUR -> null; Plan.FOCUS -> Sliders(view); Plan.GALLERY -> Drawer(view) }
         /** It gives off heat, rather than light. */
         fun warm(chip: Chip) = chip.entity.startsWith("climate.") || chip.entity.startsWith("water_heater.")
-        /** What says that it's doing so on a tile, whatever colour the tile is. */
-        val glowing get() = if (Kit.skin.light) 0xFFB2420C.toInt() else 0xFFFF9E5C.toInt()
     }
 }
 
@@ -293,109 +291,5 @@ internal class Drawer(view: View) : Fitting(view) {
         const val DIM = 0xFFA3B0A8.toInt()
         const val LEAF = 0xFFC5E8CF.toInt()
         const val TRACK = 0xFF33413A.toInt()
-    }
-}
-
-/** A board of its own: each control on a tile, with what it's at written large. */
-internal class Tiles(view: View) : Fitting(view) {
-    override val columns = 3
-    override val choices = 3
-    private val huge = Kit.text(Kit.display, 100f, Kit.TEXT, -3f)
-    private val big = Kit.text(Kit.display, 50f, Kit.TEXT, -1f)
-
-    override fun draw(c: Canvas, f: Room, p: Float) {
-        c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * p).toInt())
-        val s = .97f + .03f * p
-        c.scale(s, s, 960f, 540f)
-        val ink = Kit.tone(Kit.TEXT)
-        val dim = Kit.tone(Kit.MUTED)
-        write(c, f.title, L, 92f, title, ink)
-        if (f.bare) { write(c, f.note, L + title.measureText(f.title) + 30f, 90f, value, dim); return c.restore() }
-        tell(c, Prompts.cut(f.help, help, R - L - title.measureText(f.title) - 60f), R - Prompts.width(Prompts.cut(f.help, help, R - L - title.measureText(f.title) - 60f), help), 90f, help, if (f.loud) ink else dim)
-        var y = 128f
-        if (f.tune != null && !f.menu) { music(c, f.tune, f.on, y, ink, dim); y += 124f + G }
-        val eyes = f.cameras.isNotEmpty() && !f.menu
-        val foot = 1048f - if (eyes) 230f + G else 0f
-        val high = ((foot - y + G) / f.lines.size.coerceAtLeast(1) - G).coerceAtMost(if (f.menu) 260f else 448f)
-        var i = 0
-        for (line in f.lines) {
-            // What's in a short line has more room.
-            val w = if (f.menu) (R - L - 2 * G) / 3f else (R - L - (line.size - 1) * G) / line.size
-            line.forEachIndexed { n, chip -> tile(c, f, chip, L + n * (w + G), y, w, high, i++ == f.at, ink, dim) }
-            y += high + G
-        }
-        if (eyes) cameras(c, f, 1048f - 230f, ink, dim)
-        c.restore()
-    }
-
-    private fun ring(c: Canvas, l: Float, t: Float, r: Float, b: Float, round: Float, ink: Int) {
-        edge(c, l - 2.5f, t - 2.5f, r + 2.5f, b + 2.5f, round + 2.5f, Kit.skin.page, 5f)
-        edge(c, l - 7.5f, t - 7.5f, r + 7.5f, b + 7.5f, round + 7.5f, ink, 5f)
-    }
-
-    private fun tile(c: Canvas, f: Room, chip: Chip, x: Float, y: Float, w: Float, h: Float, main: Boolean, ink: Int, dim: Int) {
-        val hot = warm(chip) && chip.lit
-        // Something open isn't on, and says so for itself.
-        val yellow = chip.lit && !hot && !chip.entity.startsWith("cover.")
-        fill(c, x, y, x + w, y + h, ROUND, if (yellow) LIT else Kit.skin.tile)
-        val words = if (yellow) OVER else if (hot) glowing else ink
-        val soft = if (yellow) part(OVER, .8f) else if (hot) words else dim
-        val low = y + h - 40f - if (chip.dial != null && h >= 200f) 44f else 0f
-        val said = much(chip)
-        // How warm it is, beside how warm it's meant to be.
-        val more = if (chip.big.isNotEmpty() && chip.value.isNotEmpty()) "${chip.label} \u00b7 ${chip.value.substringBefore(" \u00b7 ")}" else chip.label
-        if (h < 200f) {
-            icon(c, chip.icon, x + 34f, y + h / 2f - 24f, 48f, words, 1.7f)
-            val v = Kit.cut(said, big, w * .5f)
-            write(c, v, x + w - 34f - big.measureText(v), y + h / 2f + 17f, big, words)
-            val room = w - 170f - big.measureText(v)
-            write(c, Kit.cut(if (label.measureText(more) <= room) more else chip.label, label, room), x + 106f, y + h / 2f + 10f, label, words)
-            if (chip.dial != null) bar(c, x + 106f, y + h - 26f, x + w - 34f, 8f, level(chip), part(words, .18f), words)
-        } else {
-            icon(c, chip.icon, x + 38f, y + 36f, 54f, words, 1.6f)
-            val p = if (h >= 330f && huge.measureText(said) <= w - 80f) huge else big
-            val v = Kit.cut(said, p, w - 80f)
-            write(c, v, x + 38f, low, p, words)
-            write(c, Kit.cut(more, value, w - 80f), x + 40f, low - p.textSize * .82f - 20f, value, soft)
-            if (chip.dial != null) bar(c, x + 40f, y + h - 54f, x + w - 40f, 14f, level(chip), part(words, .18f), words)
-        }
-        if (main) ring(c, x, y, x + w, y + h, ROUND, if (f.turning == chip.entity) words else ink)
-    }
-
-    private fun music(c: Canvas, m: MusicLink.Showing, on: Int, y: Float, ink: Int, dim: Int) {
-        fill(c, L, y, R, y + 124f, ROUND, Kit.skin.tile)
-        cover.draw(c, m.song.art, L + 18f, y + 18f, 88f, 24f / Kit.skin.round)
-        var r = R - 28f
-        val says = says(m)
-        for (i in says.indices.reversed()) {
-            val w = label.measureText(says[i]) + 72f
-            fill(c, r - w, y + 28f, r, y + 96f, 34f, if (i == on) ink else Kit.skin.well)
-            write(c, says[i], r - w + 36f, y + 72f, label, if (i == on) Kit.skin.page else ink)
-            r -= w + 16f
-        }
-        write(c, Kit.cut(m.song.title, label, r - L - 150f), L + 130f, y + 56f, label, ink)
-        write(c, Kit.cut(by(m), value, r - L - 150f), L + 130f, y + 92f, value, dim)
-    }
-
-    private fun cameras(c: Canvas, f: Room, y: Float, ink: Int, dim: Int) {
-        val n = f.cameras.size
-        val w = if (n <= 4) (R - L - (n - 1) * G) / n else 409f
-        val step = w + G
-        val x0 = L - (f.camera.coerceAtLeast(0) * step - 2 * step).coerceIn(0f, maxOf(0f, n * step - G - (R - L)))
-        f.cameras.forEachIndexed { i, cam ->
-            val x = x0 + i * step
-            if (x > 1920f || x + w < 0f) return@forEachIndexed
-            camera(c, cam, x, y, x + w, y + 230f, ROUND, Kit.skin.tile, dim)
-            if (i == f.camera) ring(c, x, y, x + w, y + 230f, ROUND, ink)
-        }
-    }
-
-    private companion object {
-        const val L = 64f
-        const val R = 1856f
-        const val G = 24f
-        const val ROUND = 40f
-        const val LIT = 0xFFFFD76A.toInt()
-        const val OVER = 0xFF3B2A00.toInt()
     }
 }

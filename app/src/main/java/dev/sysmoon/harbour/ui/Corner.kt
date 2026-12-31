@@ -51,10 +51,10 @@ class Nook(val at: RectF) {
         val GUIDE = Nook(RectF(1344f, 60f, 1824f, 330f))
         /** At home, clear of the weather and the time, and of whatever else is there in each layout. */
         private val PLACES = mapOf(Plan.HARBOUR to Nook(RectF(1344f, 150f, 1824f, 420f)), Plan.FOCUS to Nook(RectF(1616f, 124f, 1880f, 272.5f)),
-            Plan.GALLERY to Nook(RectF(1496f, 40f, 1880f, 256f)), Plan.TODAY to Nook(RectF(1292f, 152f, 1832f, 455.75f)))
+            Plan.GALLERY to Nook(RectF(1496f, 40f, 1880f, 256f)))
         val HOME get() = PLACES.getValue(Kit.skin.plan)
         /** In the TV guide. The football is laid out the same in all of them, and so has the first. */
-        internal val GUIDES = mapOf(Plan.HARBOUR to GUIDE, Plan.FOCUS to Nook(RectF(976f, 112f, 1696f, 517f)), Plan.GALLERY to Nook(RectF(1496f, 40f, 1880f, 256f)), Plan.TODAY to Nook(RectF(64f, 696f, 676f, 1040.25f)))
+        internal val GUIDES = mapOf(Plan.HARBOUR to GUIDE, Plan.FOCUS to Nook(RectF(976f, 112f, 1696f, 517f)), Plan.GALLERY to Nook(RectF(1496f, 40f, 1880f, 256f)))
     }
 }
 

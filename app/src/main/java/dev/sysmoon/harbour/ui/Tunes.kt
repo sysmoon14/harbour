@@ -368,8 +368,6 @@ class NowPage(context: Context) : Layer(context) {
         val s = now ?: return
         val t = turn.step()
         if (t < 1f) { shade.draw(c); lid.draw(c) }
-        // Most of these pictures are of a dark stage, so a dark clock needs more behind it than a pale one does.
-        if (t < 1f && Kit.skin.light) lid.draw(c)
         if (t > 0f) {
             val all = if (t < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * t).toInt()) else -1
             Glass.screen(c)

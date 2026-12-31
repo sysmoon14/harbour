@@ -52,6 +52,8 @@ In Silo's admin settings for Live, under **Sources**:
 
 Children's profiles see no live TV until you give them a channel collection in Silo.
 
+The guide has pictures of the programmes in it. They're your own guide's or, where it hasn't got any, Sky's.
+
 Silo reads the list every 6 hours and the guide every 12, unless you change that on the source. To see a change sooner, choose **Refresh now** on the source. A channel keeps its place in Silo, with its favourites, when your provider renames it.
 
 ## The VPN
@@ -62,7 +64,7 @@ It has a VPN of its own inside it, for [PIA](https://www.privateinternetaccess.c
 2. That's all for Silo. If it's playing something already, it changes over with the next channel.
 3. For each TV with Harbour: open **Set up from your phone** in its Settings, and on that page, under **Live TV** and **VPN**, enter the container's address and PIN. The TV keeps its own channels, guide and favourites, and only its live TV goes through the container. The container's page lists the TVs, and can remove one.
 
-What goes through it: your provider's channel list, guide, channels and catch-up, and the channels' pictures. What doesn't: BBC iPlayer, which turns VPNs away, Sky's guide, football scores, and any playlist on your own network.
+What goes through it: your provider's channel list, guide, channels and catch-up, and the pictures of its channels and programmes. What doesn't: BBC iPlayer, which turns VPNs away, Sky's guide and its pictures, football scores, and any playlist on your own network.
 
 * **If the VPN drops, live TV stops** until it's back, and says why. Nothing goes to your provider without it. It connects again by itself, and tries another of PIA's servers in the same place if one doesn't answer. Not even the name of your provider's server is looked up outside it.
 * The video now passes through your server, so it's your server that downloads each channel, and passes it on over your network. When it was tested, the tunnel itself took about 3% of one processor core for an HD channel at 8 Mbit/s.

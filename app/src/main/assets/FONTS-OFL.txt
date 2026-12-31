@@ -393,6 +393,3 @@ Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manro
 
 Hanken Grotesk
 Copyright 2021 The Hanken Grotesk Project Authors (https://github.com/marcologous/hanken-grotesk)
-
-Onest
-Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest)

@@ -284,10 +284,11 @@ class ConnectionsTest {
         assertEquals("ABCD-1234", page("/api/silo", JSONObject().put("url", silo())).second.getJSONObject("silo").getString("code"))
         approved = true
         until("signed in") { Hub.silo.ready && Hub.silo.profiles.size == 2 }
-        until("rows") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p1" && Hub.cards(Hub.LIBRARY).map { it.title } == listOf("Browse everything", "New film") }
+        until("rows") { onward().singleOrNull()?.title == "For p1" && beyond().flatMap { it.cards }.map { it.title } == listOf("Browse everything", "New film") }
         goodToken = "expired"
         page("/api/profile", JSONObject().put("id", "p2"))
-        until("the other profile's rows, after renewing") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p2" }
+        until("the other profile's rows, after renewing") { onward().singleOrNull()?.title == "For p2" }
+        assertEquals("one tab, with what they're part way through first", listOf("Carry on" to "For p2"), Hub.shelves[Hub.LIBRARY].take(1).map { it.title to it.cards.single().title })
         assertEquals("the refresh token is used once", 1, calls.count { it.startsWith("POST /api/v2/auth/refresh") })
         val shown = page("/api/state").second.toString()
         assertFalse("access-" in shown || "refresh-" in shown)
@@ -324,7 +325,7 @@ class ConnectionsTest {
     @Test fun `another Silo is told nothing until somebody has signed in there`() {
         unlock()
         val home = silo(); approved = true
-        page("/api/silo", JSONObject().put("url", home)); until("signed in at home") { Hub.silo.ready && Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p1" }
+        page("/api/silo", JSONObject().put("url", home)); until("signed in at home") { Hub.silo.ready && onward().singleOrNull()?.title == "For p1" }
         until("it knows what this one can do") { Hub.prefs.getLong("silo.can.p1.at", 0) > 0 }
         Hub.prefs.edit().putStringSet("silo.can.p1", setOf("ratings")).commit()
         var yes = false
@@ -357,22 +358,22 @@ class ConnectionsTest {
     @Test fun `somebody's rows from last time don't wait for Silo`() {
         unlock(); approved = true
         page("/api/silo", JSONObject().put("url", silo())); until("signed in") { Hub.silo.ready && Hub.silo.profiles.size == 2 }
-        fun saved() = Hub.app.filesDir.listFiles()!!.filter { it.name.startsWith("silo-") && it.name.endsWith("-${Hub.CARRY_ON}.json") }.map { it.readText() }
+        fun saved() = Hub.app.filesDir.listFiles()!!.filter { it.name.startsWith("silo-") && it.name.endsWith("-0.json") }.map { it.readText() }
         // The first of them is gone again before anything has come for them.
         val held = java.util.concurrent.CountDownLatch(1)
         repeat(2) { Hub.io.execute { held.await() } }
         Hub.silo.choose("p1"); Hub.silo.choose("p2"); held.countDown()
-        until("p2's rows") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p2" }
+        until("p2's rows") { onward().singleOrNull()?.title == "For p2" }
         until("both of theirs are kept") { saved().let { all -> listOf("p1", "p2").all { who -> all.any { "For $who" in it } } } }
-        Hub.silo.choose("p1"); until("p1's rows") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p1" }
+        Hub.silo.choose("p1"); until("p1's rows") { onward().singleOrNull()?.title == "For p1" }
         // As after a restart, with Silo keeping everyone waiting.
         (Hub.silo.javaClass.getDeclaredField("kept").apply { isAccessible = true }.get(Hub.silo) as HashMap<*, *>).clear()
         val silo = java.util.concurrent.CountDownLatch(1)
         try {
             repeat(2) { Hub.io.execute { silo.await() } }
             Hub.silo.choose("p2")
-            assertTrue("nothing of anybody else's", Hub.cards(Hub.CARRY_ON).isEmpty())
-            until("last time's") { Hub.cards(Hub.CARRY_ON).singleOrNull()?.title == "For p2" }
+            assertTrue("nothing of anybody else's", onward().isEmpty())
+            until("last time's") { onward().singleOrNull()?.title == "For p2" }
         } finally { silo.countDown() }
     }
 

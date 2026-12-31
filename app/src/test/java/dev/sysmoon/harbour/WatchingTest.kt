@@ -153,7 +153,7 @@ class WatchingTest {
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").commit()
         Hub.live.pretend = telly
         Live.on = true
-        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
+        bare()
     }
 
     @After fun stop() {

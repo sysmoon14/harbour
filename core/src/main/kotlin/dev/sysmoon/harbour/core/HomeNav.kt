@@ -1,7 +1,7 @@
 package dev.sysmoon.harbour.core
 
-/** From the top of the screen to the bottom. The corner is where a channel carries on, if one is. The last two are only on a [Way.BOARD]: a few channels, and the way in to the room. */
-enum class Zone { CORNER, TOP, TABS, RAIL, ROOM, NOW, DEN }
+/** From the top of the screen to the bottom. The corner is where a channel carries on, if one is. */
+enum class Zone { CORNER, TOP, TABS, RAIL, ROOM }
 
 /** How the home screen is laid out, as far as the arrows are concerned. */
 enum class Way {
@@ -11,8 +11,6 @@ enum class Way {
     BAR,
     /** The buttons and the tabs are one list down the left. The room is one of them, as its controls open beside it. */
     SIDE,
-    /** Tiles. The first card of the first row has the largest, with the rest of its row under it, a few channels beside it and the tabs along the foot. */
-    BOARD,
 }
 enum class Dir { LEFT, RIGHT, UP, DOWN }
 data class Focus(val zone: Zone, val index: Int)
@@ -31,7 +29,6 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         set(v) {
             if (field == v) return
             field = v
-            if (focus.zone == Zone.NOW || focus.zone == Zone.DEN) focus = enter(Zone.TABS)
             settle()
         }
     var tab = 0
@@ -60,22 +57,11 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
     /** How many buttons there are along the top. */
     private val tops get() = topCount + if (room) 1 else 0
 
-    /** How many places there are among the channels on a [Way.BOARD]. */
-    private var channels = 0
-    /** Those and the room's own tile are only on the first tab. */
-    private val now get() = if (way == Way.BOARD && tab == 0) channels else 0
-    private val den get() = way == Way.BOARD && tab == 0 && room
-
-    /** Whether the highlight is on the board's largest tile, which has the first card of the first row to itself. */
-    val hero: Boolean get() = way == Way.BOARD && focus.zone == Zone.RAIL && shelf == 0 && focus.index == row?.start
-    /** Which card that is. */
-    val first: Int get() = rows[tab].firstOrNull()?.start ?: 0
-    /** A tab whose only row is folded into lines of so many cards. Only on a [Way.SIDE], where there's room for it. */
+    /** Has a tab's rows folded into lines of so many cards, or not with none. Not on a [Way.STACK], which has no room for it. */
     fun fold(tab: Int, columns: Int) { folds[tab] = columns }
     private val folds = IntArray(tabCount)
-    private val fold get() = if (rows[tab].size == 1) folds[tab] else 0
-    /** Where the highlight was in the rest of that row, on each tab. */
-    private val strip = IntArray(tabCount) { -1 }
+    /** How many cards there are to a line on this tab, or none if each row is all one line. */
+    val fold: Int get() = folds[tab]
 
     /** Which of the tab's shelves is showing. */
     val shelf: Int get() = onRow[tab]
@@ -138,17 +124,10 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         if (!there && focus.zone == Zone.CORNER) focus = if (way == Way.STACK) Focus(Zone.TOP, 0) else enter(if (row != null) Zone.RAIL else Zone.TABS)
     }
 
-    /** How many places there are among the channels on a [Way.BOARD]: one for each, and one for the guide. */
-    fun setNow(count: Int) {
-        channels = count
-        if (focus.zone == Zone.NOW) settle()
-    }
-
     /** Out of the room's controls, by the way they came. */
     fun leaveRoom() {
         focus = when {
             way == Way.SIDE -> Focus(Zone.TOP, topCount)
-            den -> Focus(Zone.DEN, 0)
             row != null -> Focus(Zone.RAIL, card)
             else -> Focus(Zone.TABS, tab)
         }
@@ -195,7 +174,6 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
             }
             Way.BAR -> bar(dir)
             Way.SIDE -> side(dir)
-            Way.BOARD -> board(dir)
         }
         return focus != before || tab != beforeTab || shelf != beforeRow
     }
@@ -208,10 +186,9 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         touched = false
         held = ""
         tab = 0
-        strip.fill(-1)
         lastCard.forEach { it.clear() }
         onRow.fill(0)
-        focus = if (rows[0].isNotEmpty()) Focus(Zone.RAIL, 0) else Focus(Zone.TABS, 0)
+        focus = if (rows[0].isNotEmpty()) Focus(Zone.RAIL, card) else Focus(Zone.TABS, 0)
         return focus != before || tab != beforeTab || moved
     }
 
@@ -256,7 +233,7 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
                 Dir.UP -> focus = Focus(Zone.TOP, 0)
                 Dir.DOWN -> cards()
             }
-            else -> if (dir == Dir.LEFT) step(-1) else if (dir == Dir.RIGHT) step(1) else climb(if (dir == Dir.UP) -1 else 1)
+            else -> if (dir == Dir.LEFT) step(-1) else if (dir == Dir.RIGHT) step(1) else if (!line(dir)) climb(if (dir == Dir.UP) -1 else 1)
         }
     }
 
@@ -279,25 +256,35 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
                 }
             }
             Zone.CORNER -> if (dir == Dir.DOWN) cards() else if (dir == Dir.LEFT) focus = Focus(Zone.TABS, tab)
-            Zone.RAIL -> if (fold > 0 && dir != Dir.RIGHT) folded(dir) else when (dir) {
-                Dir.LEFT -> if (focus.index > 0) step(-1) else focus = Focus(Zone.TABS, tab)
+            Zone.RAIL -> when (dir) {
+                // Where any line starts is beside the list.
+                Dir.LEFT -> if (focus.index > 0 && (fold == 0 || focus.index % fold > 0)) step(-1) else focus = Focus(Zone.TABS, tab)
                 Dir.RIGHT -> step(1)
-                Dir.UP -> if (shelf > 0) climb(-1) else if (corner) focus = Focus(Zone.CORNER, 0)
-                Dir.DOWN -> if (shelf < rows[tab].lastIndex) climb(1)
+                Dir.UP -> if (!line(dir)) { if (shelf > 0) climb(-1) else if (corner) focus = Focus(Zone.CORNER, 0) }
+                Dir.DOWN -> if (!line(dir) && shelf < rows[tab].lastIndex) climb(1)
             }
             else -> if (dir == Dir.UP || dir == Dir.LEFT) leaveRoom()
         }
     }
 
-    private fun folded(dir: Dir) {
+    /** Up or down among the lines of a tab that's folded, from one row's to the next's as well. False with nowhere left to go that way. */
+    private fun line(dir: Dir): Boolean {
+        if (focus.zone != Zone.RAIL || fold == 0) return false
         val at = focus.index
-        val last = (row?.count ?: return) - 1
-        when (dir) {
-            Dir.LEFT -> if (at % fold > 0) step(-1) else focus = Focus(Zone.TABS, tab)
-            Dir.UP -> if (at >= fold) card(0, at - fold) else if (corner) focus = Focus(Zone.CORNER, 0)
+        val across = at % fold
+        val last = (row?.count ?: return false) - 1
+        val all = rows[tab]
+        if (dir == Dir.UP) when {
+            at >= fold -> card(shelf, at - fold)
+            shelf > 0 -> all[shelf - 1].count.let { card(shelf - 1, minOf((it - 1) / fold * fold + across, it - 1)) }
+            else -> return false
+        } else when {
             // A shorter line takes its last.
-            else -> if (at / fold < last / fold) card(0, minOf(at + fold, last))
+            at / fold < last / fold -> card(shelf, minOf(at + fold, last))
+            shelf < all.lastIndex -> card(shelf + 1, minOf(across, all[shelf + 1].count - 1))
+            else -> return false
         }
+        return true
     }
 
     /** The cards, or what's nearest if there aren't any. */
@@ -306,69 +293,6 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         onRow[tab] = shelf
         row?.let { lastCard[tab][it.id] = at }
         focus = Focus(Zone.RAIL, at)
-    }
-
-    /** The rest of the first row, or the row after it if there isn't any. False if there's neither. */
-    private fun below(): Boolean {
-        val r = rows[tab].firstOrNull() ?: return false
-        if (r.count > 1) card(0, listOf(lastCard[tab][r.id] ?: -1, strip[tab]).firstOrNull { it in 0 until r.count && it != r.start } ?: if (r.start + 1 < r.count) r.start + 1 else 0)
-        else if (rows[tab].size > 1) { onRow[tab] = 1; focus = Focus(Zone.RAIL, card) }
-        else return false
-        return true
-    }
-
-    private fun board(dir: Dir) {
-        val r = row
-        when (focus.zone) {
-            Zone.TOP -> when (dir) {
-                Dir.LEFT, Dir.RIGHT -> { val i = (if (dir == Dir.LEFT) focus.index - 1 downTo 0 else focus.index + 1 until tops).firstOrNull { it !in without }; if (i != null) focus = Focus(Zone.TOP, i) }
-                Dir.UP -> Unit
-                Dir.DOWN -> focus = if (r != null) Focus(Zone.RAIL, card) else Focus(Zone.TABS, tab)
-            }
-            Zone.CORNER, Zone.NOW -> when (dir) {
-                Dir.LEFT -> if (r != null) card(0, first)
-                Dir.RIGHT -> Unit
-                Dir.UP -> focus = if (focus.zone == Zone.NOW && focus.index > 0) Focus(Zone.NOW, focus.index - 1) else if (focus.zone == Zone.NOW && corner) Focus(Zone.CORNER, 0) else Focus(Zone.TOP, 0)
-                Dir.DOWN -> {
-                    val next = if (focus.zone == Zone.CORNER) 0 else focus.index + 1
-                    if (next < now) focus = Focus(Zone.NOW, next) else if (den) focus = Focus(Zone.DEN, 0) else if (r == null || !below()) focus = Focus(Zone.TABS, tab)
-                }
-            }
-            Zone.DEN -> when (dir) {
-                Dir.LEFT -> if (r != null && !below()) card(0, first)
-                Dir.RIGHT -> Unit
-                Dir.UP -> if (now > 0) focus = Focus(Zone.NOW, now - 1) else if (corner) focus = Focus(Zone.CORNER, 0) else if (r != null) card(0, first) else focus = Focus(Zone.TOP, 0)
-                Dir.DOWN -> focus = Focus(Zone.TABS, tab)
-            }
-            Zone.TABS -> when (dir) {
-                Dir.LEFT -> step(-1)
-                Dir.RIGHT -> step(1)
-                Dir.UP -> if (r != null) { if (shelf > 0 || !below()) focus = Focus(Zone.RAIL, card) } else focus = if (den) Focus(Zone.DEN, 0) else Focus(Zone.TOP, 0)
-                Dir.DOWN -> Unit
-            }
-            Zone.RAIL -> if (r != null) when {
-                hero -> when (dir) {
-                    Dir.LEFT -> Unit
-                    Dir.RIGHT -> if (corner) focus = Focus(Zone.CORNER, 0) else if (now > 0) focus = Focus(Zone.NOW, 0) else below()
-                    Dir.UP -> focus = Focus(Zone.TOP, 0)
-                    Dir.DOWN -> if (!below()) focus = Focus(Zone.TABS, tab)
-                }
-                shelf == 0 -> when (dir) {
-                    // The one that has the largest tile isn't here as well.
-                    Dir.LEFT -> (focus.index - 1).let { if (it == r.start) it - 1 else it }.let { if (it >= 0) card(0, it) }
-                    Dir.RIGHT -> (focus.index + 1).let { if (it == r.start) it + 1 else it }.let { if (it < r.count) card(0, it) else if (den) focus = Focus(Zone.DEN, 0) }
-                    Dir.UP -> { strip[tab] = focus.index; card(0, r.start) }
-                    Dir.DOWN -> if (rows[tab].size > 1) { strip[tab] = focus.index; card(0, r.start); onRow[tab] = 1; focus = Focus(Zone.RAIL, card) } else focus = Focus(Zone.TABS, tab)
-                }
-                else -> when (dir) {
-                    Dir.LEFT -> step(-1)
-                    Dir.RIGHT -> if (focus.index + 1 < r.count) step(1) else if (den) focus = Focus(Zone.DEN, 0)
-                    Dir.UP -> if (shelf > 1) { onRow[tab]--; focus = Focus(Zone.RAIL, card) } else { onRow[tab] = 0; if (rows[tab][0].count > 1) below() else card(0, first) }
-                    Dir.DOWN -> if (shelf < rows[tab].lastIndex) { onRow[tab]++; focus = Focus(Zone.RAIL, card) } else focus = Focus(Zone.TABS, tab)
-                }
-            }
-            Zone.ROOM -> if (dir == Dir.UP) leaveRoom()
-        }
     }
 
     private fun climb(by: Int) {
@@ -392,7 +316,7 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         Zone.CORNER, Zone.TOP -> Focus(zone, 0)
         Zone.TABS -> Focus(zone, tab)
         Zone.RAIL -> Focus(zone, card)
-        Zone.ROOM, Zone.NOW, Zone.DEN -> Focus(zone, 0)
+        Zone.ROOM -> Focus(zone, 0)
     }
 
     private fun size(zone: Zone) = when (zone) {
@@ -401,8 +325,6 @@ class HomeNav(private val tabCount: Int, private val topCount: Int) {
         Zone.TABS -> tabCount
         Zone.RAIL -> row?.count ?: 0
         Zone.ROOM -> if (room) 1 else 0
-        Zone.NOW -> now
-        Zone.DEN -> if (den) 1 else 0
     }
 
     /** Rows can shrink under the highlight when fresh data lands. */

@@ -100,7 +100,7 @@ class Posters(private val view: View, private val pictures: Pictures) {
         val seen = if (face.bitmap == null) 0f else ((System.nanoTime() / 1_000_000 - face.bornAt) / 160f).coerceIn(0f, 1f)
         if (seen > 0f && seen < 1f) view.postInvalidateOnAnimation()
         if (seen < 1f) {
-            plate.color = Kit.skin.plate(card.colour)
+            plate.color = Kit.tone(card.colour)
             c.slab(box, R, R, plate)
             (face.name ?: Kit.wrap(card.title, name, W - 36f, 6).also { face.name = it }).forEachIndexed { i, s -> c.drawText(s, 18f, 48f + i * 34f, name) }
         }

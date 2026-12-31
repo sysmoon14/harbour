@@ -111,18 +111,16 @@ object Glass {
 
     /** The whole screen frosted over, for choosing something. A little of the picture shows in the other dark skins too. */
     fun screen(c: Canvas) {
-        if (stamp != null && !plain) c.drawRect(0f, 0f, 1920f, 1080f, frost) else c.drawColor(bare)
+        if (stamp != null) c.drawRect(0f, 0f, 1920f, 1080f, frost) else c.drawColor(bare)
         c.drawColor(over)
     }
 
     /** Only [piece] of the same, with [dim] over it, so that it can't be told from the rest. */
     fun screen(c: Canvas, piece: Path, dim: Int) {
-        if (stamp != null && !plain) c.drawPath(piece, frost) else c.drawPath(piece, wash.apply { color = bare })
+        if (stamp != null) c.drawPath(piece, frost) else c.drawPath(piece, wash.apply { color = bare })
         c.drawPath(piece, wash.apply { color = over })
         c.drawPath(piece, wash.apply { color = Kit.tone(dim) })
     }
-    /** On something pale the frost only looks dirty. */
-    private val plain get() = Kit.skin.light
     private val bare get() = Kit.tone(if (Kit.young) Kit.NAVY else 0xFF0B1626.toInt())
     /** The frost is made for the first skin, so in the others there's less of it to be seen. */
     private val over get() = Kit.tone(if (Kit.young) 0xA6061454.toInt() else if (Kit.skin.frosted) 0x6B080F1A else 0xD6080F1A.toInt())

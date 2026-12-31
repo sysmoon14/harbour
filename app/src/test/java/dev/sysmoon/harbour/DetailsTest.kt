@@ -158,7 +158,7 @@ class DetailsTest {
         Hub.silo.loadProfiles()
         until("signed in") { Hub.silo.profiles.size == 2 }
         c = Robolectric.buildActivity(HomeActivity::class.java).setup()
-        until("rows") { Hub.shelves[Hub.LIBRARY].isNotEmpty() && Hub.shelves[Hub.CARRY_ON].isNotEmpty() }
+        until("rows") { beyond().isNotEmpty() && onward().isNotEmpty() }
         looper.idleFor(Duration.ofSeconds(1))
         started()
     }
@@ -214,17 +214,16 @@ class DetailsTest {
     }
 
     /** Onto the first row, and [steps] along it. */
-    private fun onto(tab: Int, steps: Int = 0) {
-        key(up); repeat(4) { key(left) }; repeat(tab) { key(right) }; key(down); repeat(steps) { key(right) }
-    }
+    /** So many along [row] of Films & shows, from the top. */
+    private fun onto(row: Int, steps: Int = 0) { key(back, back); repeat(row) { key(down) }; repeat(steps) { key(right) } }
     private fun told() = until("told all about it") { page.now?.about != null && page.now!!.buttons.size > 2 }
-    private fun filmPage() { onto(Hub.CARRY_ON); key(ok); told(); until("and what's like it") { page.now!!.alike.isNotEmpty() || !more } }
-    private fun showPage() { onto(Hub.CARRY_ON, 1); key(ok); told(); until("episodes") { page.now!!.episodes?.size == 8 && page.now!!.play != null } }
+    private fun filmPage() { onto(ONWARD); key(ok); told(); until("and what's like it") { page.now!!.alike.isNotEmpty() || !more } }
+    private fun showPage() { onto(ONWARD, 1); key(ok); told(); until("episodes") { page.now!!.episodes?.size == 8 && page.now!!.play != null } }
     private fun row(kind: Kind) { repeat(12) { if (page.now!!.focus == kind) return; key(down) }; assertEquals(kind, page.now!!.focus) }
 
     @Test fun `a film says what it is before it plays, and OK again carries on`() {
         slow = 700
-        onto(Hub.CARRY_ON); key(ok)
+        onto(ONWARD); key(ok)
         assertTrue(page.open); nothing("OK is only to look")
         assertEquals("up at once, with what the card knows", listOf("Resume", "From the start"), names)
         assertFalse(page.now!!.told)
@@ -394,7 +393,7 @@ class DetailsTest {
     }
 
     @Test fun `a show starts at the episode they're on`() {
-        onto(Hub.CARRY_ON, 1); key(ok); told()
+        onto(ONWARD, 1); key(ok); told()
         until("episodes") { page.now!!.episodes?.size == 8 }
         assertEquals("Resume episode 7", names.first()); assertEquals(listOf("From the start", "Shuffle", "Watchlist", "more"), names.drop(1))
         assertEquals("Harbour Lights", page.now!!.about!!.title)
@@ -415,7 +414,7 @@ class DetailsTest {
     }
 
     @Test fun `a show from the library, and one from another title's page`() {
-        onto(Hub.LIBRARY, 1); key(ok); told()
+        onto(NEW, 1); key(ok); told()
         until("which episode") { names.first() == "Resume episode 7" }
         until("its series") { page.now!!.season?.number == 2 && page.now!!.episodes?.size == 8 }
         key(down); assertEquals("s2e7", (page.pick as Pick.Watch).episode.id)
@@ -429,7 +428,7 @@ class DetailsTest {
     }
 
     @Test fun `one series, or one episode, plays what it says it is`() {
-        onto(Hub.LIBRARY, 2); key(ok); told()
+        onto(NEW, 2); key(ok); told()
         until("its own episodes") { page.now!!.episodes?.size == 8 }; rest(2_000)
         assertEquals("not where the rest of the show has got to", "Play episode 4", names.first()); assertEquals(3, page.now!!.season!!.number)
         key(ok); assertEquals("s3e4", films().single().getStringExtra("film"))
@@ -447,7 +446,7 @@ class DetailsTest {
     }
 
     @Test fun `asked twice at once, an answer that comes late doesn't put back the one they've watched`() {
-        onto(Hub.LIBRARY, 3); key(ok); told(); until("episodes") { page.now!!.episodes?.size == 8 }; rest(2_000)
+        onto(NEW, 3); key(ok); told(); until("episodes") { page.now!!.episodes?.size == 8 }; rest(2_000)
         assertEquals("Play episode 2", names.first())
         fun of(id: String) = asked.count { it.path.endsWith("/catalog/items/$id") }
         fun wait(ms: Int, ok: () -> Boolean) { var n = 0; while (!ok() && n < ms) { Thread.sleep(10); n += 10 } }
@@ -466,7 +465,7 @@ class DetailsTest {
     }
 
     @Test fun `a show with nothing in it says so`() {
-        onto(Hub.LIBRARY, 4); key(ok); until("nothing there") { page.now!!.episodes?.isEmpty() == true && page.now!!.told }; rest()
+        onto(NEW, 4); key(ok); until("nothing there") { page.now!!.episodes?.isEmpty() == true && page.now!!.told }; rest()
         assertEquals("nothing to play", listOf("Watchlist"), names); assertTrue(page.now!!.note.isNotEmpty()); shot("details-bare")
     }
 
@@ -489,7 +488,7 @@ class DetailsTest {
     @Test fun `taking a show off Carry on goes by where it is now`() {
         showPage(); c.pause(); next = 8; c.resume(); until("on to the next") { names.first() == "Resume episode 8" }
         Hub.silo.javaClass.getDeclaredField("at").apply { isAccessible = true }.set(Hub.silo, 0L); Hub.silo.refresh()
-        until("the row too") { Hub.shelves[Hub.CARRY_ON].single().cards.any { it.silo?.id == "s2e8" } }; rest(1_000)
+        until("the row too") { onward().any { it.silo?.id == "s2e8" } }; rest(1_000)
         key(up); along("more"); key(ok); assertTrue(chooser.open); repeat(6) { key(down) }; assertEquals("drop", chooser.picked!!.id); key(ok)
         until("told Silo") { asked.any { "s2e8" in it.path + it.query + it.body && it.method != "GET" } }
         assertFalse(asked.any { "s2e7" in it.path + it.query + it.body && it.method != "GET" })
@@ -551,11 +550,11 @@ class DetailsTest {
     }
 
     @Test fun `a child has favourites, and no ratings`() {
-        able("ratings", "not-interested"); nell(); onto(Hub.CARRY_ON); key(ok); told(); assertTrue("Favourite" in names); assertFalse("Rate it" in names); shot("child-favourite")
+        able("ratings", "not-interested"); nell(); onto(ONWARD); key(ok); told(); assertTrue("Favourite" in names); assertFalse("Rate it" in names); shot("child-favourite")
     }
 
     @Test fun `not interested, from holding OK`() {
-        able("not-interested"); onto(Hub.LIBRARY); key(ok, holdMs = 700); assertEquals(listOf("Play", "Mark as watched", "Add to your watchlist", "Add to your favourites", "Not interested"), offered); shot("hold-not-interested")
+        able("not-interested"); onto(NEW); key(ok, holdMs = 700); assertEquals(listOf("Play", "Mark as watched", "Add to your watchlist", "Add to your favourites", "Not interested"), offered); shot("hold-not-interested")
         onto("spurn"); key(ok); until("told Silo") { asked.any { it.method == "PUT" && it.path == "/api/v2/not-interested/snow" } }
     }
 
@@ -579,12 +578,12 @@ class DetailsTest {
         key(up, up); assertEquals("Resume The Long Winter, episode 7", names.first()); shot("details-named-other")
         key(ok); assertTrue(films().single().getStringExtra("line")!!.startsWith("The Long Winter, episode 7"))
         c.pause().resume(); rest(); key(back, back); rest(1_000)
-        until("and on Carry on, once it's known") { Hub.silo.freshen(); Hub.cards(Hub.CARRY_ON).any { it.meta.startsWith("The Long Winter, episode 7") } }
+        until("and on Carry on, once it's known") { Hub.silo.freshen(); onward().any { it.meta.startsWith("The Long Winter, episode 7") } }
     }
 
     @Test fun `when Silo doesn't answer, it can still be played`() {
         silent = true
-        onto(Hub.CARRY_ON); key(ok); until("given up") { page.now!!.told }; rest()
+        onto(ONWARD); key(ok); until("given up") { page.now!!.told }; rest()
         assertEquals(listOf("Resume", "From the start"), names); shot("details-silent")
         key(down); assertNull("nothing down there", page.now!!.focus)
         key(ok); assertEquals("lantern", films().single().getStringExtra("film"))
@@ -594,7 +593,7 @@ class DetailsTest {
     }
 
     @Test fun `holding OK on a film or a show has what's wanted most`() {
-        onto(Hub.CARRY_ON); shot("hold-home"); key(ok, holdMs = 700); assertFalse(page.open); assertEquals("title", chooser.kind)
+        onto(ONWARD); shot("hold-home"); key(ok, holdMs = 700); assertFalse(page.open); assertEquals("title", chooser.kind)
         assertEquals("a film", listOf("Resume", "From the start", "Mark as watched", "Add to your watchlist", "Add to your favourites"), offered); shot("hold-film")
         key(down, ok); films().single().let { assertEquals("lantern", it.getStringExtra("film")) }; until("from the start") { asked.any { it.path.endsWith("/playback/start") } }
         assertEquals(0.0, JSONObject(asked.last { it.path.endsWith("/playback/start") }.body).getDouble("start_position"), 0.0)
@@ -602,7 +601,7 @@ class DetailsTest {
         assertEquals("an episode, which stands for its show", listOf("Resume", "From the start", "Shuffle", "Mark episode 7 as watched", "Remove from Carry on"), offered); shot("hold-show")
         key(down, down, down, ok); until("told Silo") { asked.any { it.method == "POST" && it.path == "/api/v2/watched/s2e7" } }
         // From the library it's the show itself.
-        onto(Hub.LIBRARY, 1); key(ok, holdMs = 700); assertEquals(listOf("Play the next episode", "Shuffle", "Mark as watched", "Add to your watchlist", "Add to your favourites"), offered)
+        onto(NEW, 1); key(ok, holdMs = 700); assertEquals(listOf("Play the next episode", "Shuffle", "Mark as watched", "Add to your watchlist", "Add to your favourites"), offered)
         // All of it, which it asks about first.
         key(down, down, ok); assertEquals(listOf("Leave it as it is", "Mark every episode as watched"), offered); key(ok); assertFalse(chooser.open); rest(500); assertTrue(asked.none { it.path == "/api/v2/watched/harbour" })
         key(ok, holdMs = 700); key(down, down, ok, down, ok); assertFalse(chooser.open); until("told Silo that") { asked.any { it.method == "POST" && it.path == "/api/v2/watched/harbour" } }; rest(1_000)
@@ -655,12 +654,12 @@ class DetailsTest {
         key(ok); onto("unseen harbour"); key(ok, down, ok); assertTrue(page.now!!.seasons.all { it.seen == 0 }); until("told Silo that too") { told("DELETE") == 1 }
     }
 
-    private fun nell() { Hub.silo.choose("nell"); until("theirs") { Hub.silo.young && Hub.shelves[Hub.CARRY_ON].isNotEmpty() }; rest(); started() }
+    private fun nell() { Hub.silo.choose("nell"); until("theirs") { Hub.silo.young && onward().isNotEmpty() }; rest(); started() }
     private val offered get() = Chooser::class.java.getDeclaredField("choices").apply { isAccessible = true }.get(chooser).let { l -> (l as List<*>).map { (it as dev.sysmoon.harbour.ui.Choice).label } }
 
     @Test fun `a child looks at a film first too, and nothing on its page leads out of here`() {
         nell()
-        onto(Hub.CARRY_ON); key(ok); assertTrue(page.open); nothing("OK is only to look")
+        onto(ONWARD); key(ok); assertTrue(page.open); nothing("OK is only to look")
         told(); until("and what's like it") { page.now!!.alike.isNotEmpty() }
         assertEquals(listOf("Resume", "From the start", "Trailer", "Watchlist"), names)
         shot("child-film")
@@ -670,7 +669,7 @@ class DetailsTest {
         // The file and its sizes are for whoever looks after the TV.
         repeat(14) { key(down) }; assertTrue(Kind.DETAILS !in seen()); shot("child-film-down")
         key(back, back); rest(); assertFalse(page.open)
-        onto(Hub.CARRY_ON); key(ok, holdMs = 700); assertTrue("holding OK on a film is the same page", page.open); assertFalse(chooser.open); told()
+        onto(ONWARD); key(ok, holdMs = 700); assertTrue("holding OK on a film is the same page", page.open); assertFalse(chooser.open); told()
         key(ok); films().single().let { assertEquals("lantern", it.getStringExtra("film")); assertEquals("nell", it.getStringExtra("person")) }
     }
 
@@ -684,7 +683,7 @@ class DetailsTest {
         assertEquals("nell", i.getStringExtra("person")); assertTrue(i.getStringExtra("film")!!.startsWith("s2e")); assertNotEquals("s2e$next", i.getStringExtra("film"))
         c.pause().resume(); rest()
         // One with nothing in it yet says so here, and doesn't go and look in Silo.
-        key(back, back); rest(); onto(Hub.LIBRARY); val bare = Hub.cards(Hub.LIBRARY).indexOfFirst { it.title == "Nothing Yet" }; repeat(bare) { key(right) }
+        key(back, back); rest(); onto(NEW); val bare = beyond()[0].cards.indexOfFirst { it.title == "Nothing Yet" }; repeat(bare) { key(right) }
         key(ok); until("its page") { page.open && page.now!!.card.title == "Nothing Yet" && page.now!!.told }; rest()
         key(ok); assertTrue(page.open); assertTrue("$names", started().isEmpty())
     }
@@ -713,7 +712,10 @@ class DetailsTest {
         assertFalse(page.open); assertFalse(bill.open); rest(2_000)
         filmPage(); assertNull("a new page, from the top", page.now!!.focus); assertFalse(page.aside)
         // Gone before the answers come.
-        slow = 500; key(back); rest(); onto(Hub.CARRY_ON, 1); key(ok); key(back); rest(3_000); assertFalse(page.open); slow = 0
+        slow = 500; key(back); rest(); onto(ONWARD, 1); key(ok); key(back); rest(3_000); assertFalse(page.open); slow = 0
         nothing("none of that played anything")
     }
+
+    /** The rows on Films & shows. */
+    private companion object { const val ONWARD = 0; const val NEW = 1 }
 }
