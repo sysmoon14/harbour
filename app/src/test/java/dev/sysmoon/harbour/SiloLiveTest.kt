@@ -325,8 +325,8 @@ class SiloLiveTest {
 
     @Test fun `a channel made from the library plays from where it has got to, and moves on by itself`() {
         decoders()
-        // Long enough for a slow machine to have its picture up before that's over.
-        var on = Triple("71", 2, 17)
+        // Long enough for a slow machine to have its picture up, and over before what little there is to play has run dry.
+        var on = Triple("71", 2, 12)
         silo.plan = { on }
         ours()
         assertEquals("in the guide with the rest", listOf("BBC One", "Film Night", "ITV1", "Sky News"), asked { t -> t.stations(Lists.ALL) }.map { it.name }.sorted())
