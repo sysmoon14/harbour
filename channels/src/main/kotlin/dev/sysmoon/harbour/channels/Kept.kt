@@ -19,7 +19,10 @@ data class Memory(
     val key: String = secret(32),
     /** Part of the addresses Silo uses. They lead to streams with the provider's login in them, so they can't be guessed. */
     val token: String = secret(24),
+    /** Empty until somebody opens the page of a new one and chooses. */
     val pin: String = "%06d".format(random.nextInt(1_000_000)),
+    /** Whether somebody chose that. One that was made up is in the log, or nobody would know it. */
+    val chosen: Boolean = false,
     /** Ask the provider whether a stream is free before one starts. */
     val ask: Boolean = true,
     val names: List<Lasting.Name> = emptyList(),
@@ -40,13 +43,27 @@ internal fun secret(length: Int) = String(CharArray(length) { LETTERS[random.nex
 private const val LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"
 
 /** [Memory], in a file. A power cut leaves the old one or the new one, never half of either, and the one before is kept beside it in case the disk had other ideas. */
-class Kept(private val file: File) {
+class Kept(private val file: File, given: String? = null) {
     private val last = File(file.path + ".last")
+    /** The PIN is one of the container's own settings, so this isn't where it's changed. */
+    val fixed = given != null
 
-    @Volatile var now: Memory = read() ?: Memory().also(::write)
+    /** Only where there's nothing at all yet can whoever comes first choose the PIN. If there's something to get at, there's one in the log. */
+    @Volatile var now: Memory = file.absoluteFile.parentFile.list().isNullOrEmpty().let { new -> read() ?: (if (new) Memory(pin = "") else Memory()).also(::write) }
         private set
+    init { if (given != null) change { it.copy(pin = given, chosen = true) } }
 
     @Synchronized fun change(how: (Memory) -> Memory) { val new = how(now); if (new != now) { write(new); now = new } }
+
+    /** A new PIN. Whoever is in already stays in. */
+    fun choose(pin: String) {
+        val p = pin.trim()
+        if (fixed) throw Said("The PIN is in the container\u2019s settings on your server. Change it there")
+        if (!PIN.matches(p)) throw Said("A PIN is 6 to 12 digits")
+        change { it.copy(pin = p, chosen = true) }
+    }
+    /** The first one, from somebody who has only just opened the page. False if somebody else got there first. */
+    @Synchronized fun claim(pin: String): Boolean = now.pin.isEmpty().also { if (it) choose(pin) }
 
     /** Lets a TV in, and gives what it has to say from now on. */
     fun welcome(name: String): String = secret(32).also { pass -> change { it.copy(tvs = it.tvs + Guest(hash(pass), name.trim().take(60).ifEmpty { "A TV" })) } }
@@ -80,5 +97,8 @@ class Kept(private val file: File) {
         runCatching { FileChannel.open(file.absoluteFile.parentFile.toPath(), StandardOpenOption.READ).use { it.force(true) } }
     }
 
-    private companion object { val json = Json { ignoreUnknownKeys = true; encodeDefaults = true } }
+    private companion object {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val PIN = Regex("[0-9]{6,12}")
+    }
 }

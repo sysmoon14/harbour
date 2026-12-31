@@ -119,23 +119,33 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
             if (path == "/way/leave") { if (x.requestMethod == "POST") kept.change { m -> m.copy(tvs = m.tvs - tv) }; return x.json(200, json()) }
             return x.json(200, vpn.standing.let { json("on" to vpn.on, "up" to (it.stage == Vpn.Stage.UP), "place" to it.place, "trouble" to it.trouble) })
         }
+        // What to ask of somebody who isn't in yet: to choose a PIN, or for the one there is, and where that might be found.
+        if (path == "/hello") return x.json(200, kept.now.let { json("new" to it.pin.isEmpty(), "logged" to !it.chosen) })
         val known = same(x.requestHeaders.getFirst("X-Key").orEmpty(), kept.now.key)
-        if (!known && path != "/unlock") return x.json(401, error("Enter the PIN"))
+        if (!known && path != "/unlock" && path != "/claim") return x.json(401, error("Enter the PIN"))
         // Only a backup is ever big.
         val most = if (known) MOST else 1024
         val body = x.requestBody.readNBytes(most + 1)
         if (body.size > most) return x.json(413, error("That\u2019s too big"))
         val (status, answer) = try {
             val o = if (body.isEmpty()) JsonObject(emptyMap()) else Json.parseToJsonElement(String(body)) as? JsonObject ?: throw Said("That couldn\u2019t be read")
-            if (path == "/unlock") unlock(o) else 200 to actions.route(path, o)
+            if (path == "/unlock") unlock(o) else if (path == "/claim") claim(x, o) else 200 to actions.route(path, o)
         } catch (e: Said) { 400 to error(e.message.orEmpty()) } catch (e: kotlinx.serialization.SerializationException) { 400 to error("That couldn\u2019t be read") }
         x.json(status, answer)
+    }
+
+    /** Choosing the first PIN. Another site's page can have a browser send things here, but not as JSON unless it's let, and nothing lets it. */
+    private fun claim(x: HttpExchange, o: JsonObject): Pair<Int, JsonObject> = when {
+        x.requestHeaders.getFirst("Content-Type").orEmpty().substringBefore(';').trim() != "application/json" -> 400 to error("That couldn\u2019t be read")
+        kept.claim(o.text("pin").orEmpty()) -> 200 to json("key" to kept.now.key)
+        else -> 401 to error("Somebody has chosen a PIN already. Reload, and enter it")
     }
 
     @Synchronized private fun unlock(o: JsonObject): Pair<Int, JsonObject> {
         val now = System.currentTimeMillis()
         if (now < lockedUntil) return 429 to error("Too many tries. Wait a minute.")
-        val pin = (o["pin"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+        if (kept.now.pin.isEmpty()) return 401 to error("Open the page of Harbour channels and choose a PIN first")
+        val pin = o.text("pin").orEmpty()
         if (same(pin, kept.now.pin)) { wrong = 0; return 200 to json("key" to kept.now.key) }
         if (++wrong >= 5) { wrong = 0; lockedUntil = now + 60_000 }
         return 401 to error("That isn\u2019t the PIN")

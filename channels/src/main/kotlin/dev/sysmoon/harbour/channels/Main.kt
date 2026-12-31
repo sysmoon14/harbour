@@ -13,7 +13,7 @@ import java.io.File
 
 /** All of it, and how to stop it. */
 class Channels(folder: File, port: Int, pin: String? = null, vpn: (Kept) -> Vpn = ::Vpn) {
-    val kept = Kept(folder.apply { mkdirs() }.resolve("channels.json")).apply { if (pin != null) change { it.copy(pin = pin) } }
+    val kept = Kept(folder.apply { mkdirs() }.resolve("channels.json"), pin)
     /** Nobody is watching this one, so nothing ever has to wait. */
     val vpn = vpn(kept)
     val tv = Tv(Context(folder), busy = flowOf(false), round = this.vpn::round)
@@ -34,5 +34,5 @@ fun main() {
     val it = Channels(folder, port, System.getenv("PIN")?.trim()?.ifEmpty { null })
     Runtime.getRuntime().addShutdownHook(Thread { it.stop() })
     it.start()
-    Logs.i("Channels", "Ready on port $port. The PIN for the page is ${it.kept.now.pin}")
+    Logs.i("Channels", "Ready on port $port." + it.kept.now.let { m -> if (m.pin.isEmpty()) " Open its page to choose a PIN" else if (m.chosen) "" else " The PIN for the page is ${m.pin}. You can choose your own there" })
 }

@@ -12,7 +12,8 @@
 <main>
 <h1>Channels</h1>
 <div id="gone" role="alert" hidden>The server isn&#8217;t answering, or the page needs its PIN again. Reload to go on.</div>
-<form id="lock" hidden><p>The PIN is in the container&#8217;s log, unless you set your own.</p><label>PIN<input id="pin" inputmode="numeric" autocomplete="off" required></label><button>Continue</button><p class="err" role="alert"></p></form>
+<form id="first" hidden><h2>Choose a PIN</h2><p>Other phones and computers need it to open this page, and so does a TV that&#8217;s to use the VPN here. This one stays signed in.</p><label>PIN, 6 to 12 digits<input id="first-pin" inputmode="numeric" pattern="[0-9]{6,12}" title="6 to 12 digits" autocomplete="off" required></label><button>Continue</button><p class="err" role="alert"></p></form>
+<form id="lock" hidden><p id="lost"></p><label>PIN<input id="pin" inputmode="numeric" autocomplete="off" required></label><button>Continue</button><p class="err" role="alert"></p></form>
 <div id="all" hidden>
 <p id="how"></p>
 
@@ -87,6 +88,10 @@
 <label class="pick"><input type="checkbox" id="merge"><span>One row for each channel</span></label>
 <p>If one of its streams won&#8217;t play, the others are tried. Changing this downloads your playlists again.</p></div></details>
 
+<details id="d-pin"><summary><h2>PIN</h2><span class="tag" id="t-pin"></span></summary><div>
+<p id="pin-note"></p>
+<form id="pin-new"><label>New PIN, 6 to 12 digits<input id="pin-in" inputmode="numeric" pattern="[0-9]{6,12}" title="6 to 12 digits" autocomplete="off" required></label><button>Save</button><p class="err" role="alert"></p></form></div></details>
+
 <details id="d-backup"><summary><h2>Backup</h2></summary><div>
 <h3>Bring your channels over from a TV</h3>
 <p>On the TV, open Set up from your phone in Settings. On its page, under Live TV, save a backup with your provider logins in it. Then choose that file here. It goes from this device to the server and nowhere else.</p>
@@ -132,6 +137,10 @@ function show(s) {
   if (drawn.vpn !== (drawn.vpn = [v.on, v.username, v.region].join())) { $('vpn-on').checked = v.on; $('vpn-user').value = v.username; drawVpn() }
   $('vpn-pass').placeholder = v.password ? 'Saved. Leave empty to keep it.' : '';
   fill('vpn-tvs', v.tvs, () => v.tvs.map(t => item(t.name, [small(t.at ? 'last here ' + when(t.at) : 'not since the server started')], button('Remove', 'Remove ' + t.name, async () => { if (confirm('Remove ' + t.name + '? Its live TV stops until it\u2019s let in again, or no longer uses the VPN.')) show(await call('/api/tv/remove', {id: t.id})) }))));
+
+  tag('t-pin', s.pin.chosen, 'Yours', 'Made up');
+  $('pin-new').hidden = s.pin.fixed;
+  $('pin-note').textContent = s.pin.fixed ? 'It\u2019s in the container\u2019s settings on your server. Change it there.' : 'Phones, computers and TVs that are new here need it once. Those already in stay in when you change it.' + (s.pin.chosen ? '' : ' The one there is now was made up, and is in the container\u2019s log.');
 
   const total = s.sources.reduce((a, x) => a + x.count, 0), wrong = s.sources.some(x => x.error || x.needs);
   tag('t-lists', !none && !wrong, many(s.sources.length, 'playlist'), none ? 'None yet' : 'Needs a look');
@@ -328,6 +337,13 @@ const once = {channels: async () => { await loadGroups(); await find() }, groups
 for (const [id, load] of Object.entries(once)) on('d-' + id, 'toggle', e => { if (e.target.open) load().catch(f => toast(why(f), true)) });
 
 edit(null);
-start('/api', async () => follow('/api', () => state?.busy || state?.vpn.stage === 'CONNECTING' ? 2000 : 8000));
+// A new one has no PIN until somebody chooses it.
+form('first', async () => { saved.set((await call('/api/claim', {pin: $('first-pin').value.trim()})).key); location.reload() });
+form('pin-new', async () => { show(await call('/api/pin', {pin: $('pin-in').value.trim()})); $('pin-in').value = ''; toast('Saved') });
+call('/api/hello').catch(() => ({})).then(h => {
+  if (h.new) { $('first').hidden = false; return $('first-pin').focus() }
+  $('lost').textContent = h.logged ? 'The PIN is in the container\u2019s log. Once you\u2019re in, you can choose your own.' : 'If you\u2019ve forgotten the PIN, put a new one in the container\u2019s settings on your server.';
+  start('/api', async () => follow('/api', () => state?.busy || state?.vpn.stage === 'CONNECTING' ? 2000 : 8000));
+});
 </script>
 </html>
