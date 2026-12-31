@@ -59,17 +59,22 @@ data class Learnt(
     val guides: List<String> = emptyList(),
     /** Since when it has come back about as short as it did last time, which was too short to believe. */
     val shortSince: Long = 0,
+    /** For Silo's channels, which of the guides that Harbour channels has had was read last, and for which of them. */
+    val guide: String = "",
 )
 
-class Settings(private val context: Context) {
+/** With [silo], the TV's channels come from there, and what was said about its own playlists is left just as it was for if it ever goes back to them. */
+class Settings(private val context: Context, silo: Boolean = false) {
     private val store get() = context.dataStore
 
-    private object Keys {
+    @Suppress("PropertyName") private val Keys = Names(if (silo) "silo_" else "")
+    /** [own] goes before the names of whatever is about the playlists, rather than about whoever is watching. */
+    private class Names(own: String) {
         val recents = stringPreferencesKey("recent_channels")
         val myTeams = stringSetPreferencesKey("my_teams")
         val competitions = stringSetPreferencesKey("competitions")
-        val footballPicks = stringPreferencesKey("football_picks")
-        val sportsGuides = booleanPreferencesKey("sports_guides")
+        val footballPicks = stringPreferencesKey(own + "football_picks")
+        val sportsGuides = booleanPreferencesKey(own + "sports_guides")
         val reminders = stringPreferencesKey("reminders")
         val mqtt = stringPreferencesKey("mqtt")
         val homeId = stringPreferencesKey("home_id")
@@ -77,25 +82,27 @@ class Settings(private val context: Context) {
         val goalAlerts = booleanPreferencesKey("goal_alerts")
         val recentSearches = stringPreferencesKey("recent_searches")
         val lastChannel = stringPreferencesKey("last_channel")
-        val hiddenGroups = stringSetPreferencesKey("hidden_groups")
-        val mergeDuplicates = booleanPreferencesKey("merge_duplicates")
-        val skyLayout = booleanPreferencesKey("sky_layout")
-        val skyRegion = intPreferencesKey("sky_region")
-        val skyExtraGroups = stringSetPreferencesKey("sky_extra_groups")
-        val skyOverrides = stringSetPreferencesKey("sky_overrides")
-        val pinnedStreams = stringSetPreferencesKey("pinned_streams")
-        val streamFailures = stringSetPreferencesKey("stream_failures")
-        val backupEpgUrls = stringPreferencesKey("backup_epg_urls")
+        val hiddenGroups = stringSetPreferencesKey(own + "hidden_groups")
+        val mergeDuplicates = booleanPreferencesKey(own + "merge_duplicates")
+        val skyLayout = booleanPreferencesKey(own + "sky_layout")
+        val skyRegion = intPreferencesKey(own + "sky_region")
+        val skyExtraGroups = stringSetPreferencesKey(own + "sky_extra_groups")
+        val skyOverrides = stringSetPreferencesKey(own + "sky_overrides")
+        val pinnedStreams = stringSetPreferencesKey(own + "pinned_streams")
+        val streamFailures = stringSetPreferencesKey(own + "stream_failures")
+        val backupEpgUrls = stringPreferencesKey(own + "backup_epg_urls")
         val resumeLastChannel = booleanPreferencesKey("resume_last_channel")
         val tunnelling = booleanPreferencesKey("tunnelling")
         val zoom = stringPreferencesKey("zoom")
         val idleStopHours = intPreferencesKey("idle_stop_hours")
-        val lastSection = stringPreferencesKey("last_section")
-        val lastGroup = stringPreferencesKey("last_group")
+        val lastSection = stringPreferencesKey(own + "last_section")
+        val lastGroup = stringPreferencesKey(own + "last_group")
         val children = stringPreferencesKey("children")
-        val learnt = stringPreferencesKey("learnt")
+        val learnt = stringPreferencesKey(own + "learnt")
         // Named afresh when it began to bring pictures for everybody, so a TV that's just been updated doesn't go a day without them.
-        val gapsFilled = longPreferencesKey("gaps_filled_pictures")
+        val gapsFilled = longPreferencesKey(own + "gaps_filled_pictures")
+        val stars = stringPreferencesKey("silo_stars")
+        val given = stringPreferencesKey("silo_children")
     }
 
     /** By the playlist's id. All of it can be learnt again, so it's in no backup. */
@@ -268,6 +275,13 @@ class Settings(private val context: Context) {
     suspend fun editChildren(change: (Map<String, Child>) -> Map<String, Child>) = store.edit { p -> p[Keys.children] = json.encodeToString(childMap, change(read(p[Keys.children]))) }
     private fun read(kept: String?): Map<String, Child> = kept?.let { runCatching { json.decodeFromString(childMap, it) }.getOrNull() } ?: emptyMap()
 
+    // For channels that come from Silo.
+    suspend fun stars(): Stars = store.data.first()[Keys.stars]?.let { runCatching { json.decodeFromString(Stars.serializer(), it) }.getOrNull() } ?: Stars()
+    suspend fun editStars(change: (Stars) -> Stars) = store.edit { p -> p[Keys.stars] = json.encodeToString(Stars.serializer(), change(p[Keys.stars]?.let { runCatching { json.decodeFromString(Stars.serializer(), it) }.getOrNull() } ?: Stars())) }
+    /** What Silo lets each child have, by its own names for the channels. One who isn't here hasn't been asked about yet. */
+    suspend fun given(): Map<String, Set<String>> = store.data.first()[Keys.given]?.let { runCatching { json.decodeFromString(givenMap, it) }.getOrNull() } ?: emptyMap()
+    suspend fun setGiven(given: Map<String, Set<String>>) = store.edit { it[Keys.given] = json.encodeToString(givenMap, given) }
+
     val mqtt: Flow<MqttConfig> = store.data.map { it[Keys.mqtt] }.distinctUntilChanged().map { kept -> kept?.let { runCatching { json.decodeFromString(MqttConfig.serializer(), it) }.getOrNull() } ?: MqttConfig() }
     suspend fun mqtt(): MqttConfig = mqtt.first()
     suspend fun setMqtt(m: MqttConfig) = store.edit { it[Keys.mqtt] = json.encodeToString(MqttConfig.serializer(), m) }
@@ -287,6 +301,7 @@ class Settings(private val context: Context) {
         private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         private val reminderList = kotlinx.serialization.builtins.ListSerializer(Reminder.serializer())
         private val childMap = kotlinx.serialization.builtins.MapSerializer(String.serializer(), Child.serializer())
+        private val givenMap = kotlinx.serialization.builtins.MapSerializer(String.serializer(), kotlinx.serialization.builtins.SetSerializer(String.serializer()))
         private val learntMap = kotlinx.serialization.builtins.MapSerializer(Long.serializer(), Learnt.serializer())
         private val picksSerializer = kotlinx.serialization.builtins.MapSerializer(
             String.serializer(),

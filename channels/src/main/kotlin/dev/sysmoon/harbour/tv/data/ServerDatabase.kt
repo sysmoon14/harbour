@@ -26,8 +26,8 @@ abstract class TvDatabase : RoomDatabase() {
         /** Goes up with the tables, along with a way there from the one before: see SchemaTest. */
         const val VERSION = 2
 
-        fun create(context: Context, @Suppress("UNUSED_PARAMETER") hiddenGroups: suspend () -> Set<String>): TvDatabase =
-            Room.databaseBuilder<TvDatabase>(File(context.filesDir, "tv.db").absolutePath)
+        fun create(context: Context, silo: Boolean = false, @Suppress("UNUSED_PARAMETER") hiddenGroups: suspend () -> Set<String>): TvDatabase =
+            Room.databaseBuilder<TvDatabase>(File(context.filesDir, if (silo) "silo.db" else "tv.db").absolutePath)
                 .addMigrations(PICTURES)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)

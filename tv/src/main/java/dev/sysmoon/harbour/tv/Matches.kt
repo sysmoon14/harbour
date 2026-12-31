@@ -4,9 +4,10 @@ import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.Competition
 import dev.sysmoon.harbour.tv.data.Fixture
 import dev.sysmoon.harbour.tv.data.FootballData
+import dev.sysmoon.harbour.tv.data.Lineup
 import dev.sysmoon.harbour.tv.data.ProgrammeEntity
 import dev.sysmoon.harbour.tv.data.StreamCandidate
-import dev.sysmoon.harbour.tv.data.epgKey
+import dev.sysmoon.harbour.tv.net.FarTv
 import dev.sysmoon.harbour.tv.play.NowPlaying
 import dev.sysmoon.harbour.tv.play.PlaybackState
 import kotlinx.coroutines.async
@@ -14,7 +15,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 /** What's followed: competitions, and teams by their numbers. [every]: there's a reminder for each match those teams have. */
@@ -42,7 +45,17 @@ suspend fun Tv.matches(some: List<Competition>, got: suspend (Competition, Footb
 }
 
 /** Channels that may have [f], best first, a little more of the list each time. [together] is how many of its competition's matches kick off then. */
-fun Tv.mayHave(f: Fixture, together: Int): Flow<List<StreamCandidate>> = matches.find(f, together)
+fun Tv.mayHave(f: Fixture, together: Int): Flow<List<StreamCandidate>> {
+    val far = given?.far?.takeIf { it.here } ?: return matches.find(f, together)
+    return flow {
+        // Silo's channels are only some of what the providers have, and a match is as likely to be on one of the rest.
+        val ours = db.channels().visible().mapNotNull { c -> Lineup.far(c)?.let { it to c } }.toMap()
+        try { far.match(f, together).collect { some -> emit(some.map { l -> l.candidate { ch -> ours[ch.row] ?: know(ch) } }) } } catch (e: FarTv.Away) {
+            Logs.w("Football", "${e.message}, so it's only looked for on Silo's channels")
+            emitAll(matches.find(f, together))
+        }
+    }
+}
 
 /** Someone is about to look for a match, so the channels' names are read. */
 suspend fun Tv.lookingForMatches(on: Boolean) = if (on) matches.warm() else matches.release()
@@ -70,10 +83,10 @@ internal suspend fun Tv.follow(on: OnScreen?) {
     if (on == null) { playing.value = NowPlaying(); return }
     val c: ChannelEntity = channel(on.id) ?: run { playing.value = NowPlaying(); return }
     val s = on.stream?.let { channel(it) } ?: c
-    val count = db.channels().streamsOf(c.primaryId ?: c.id).size.coerceAtLeast(1)
+    val count = if (given != null) c.streamCount else db.channels().streamsOf(c.primaryId ?: c.id).size.coerceAtLeast(1)
     while (true) {
         val now = System.currentTimeMillis()
-        val shown = if (on.tape != null) emptyList() else tidy(db.programmes().window(listOf(c.epgKey), now, now + 6 * 3_600_000L))
+        val shown = if (on.tape != null) emptyList() else tidy(window(listOf(c), now, now + 6 * 3_600_000L))
         val current = on.tape ?: shown.firstOrNull { now in it.start until it.stop }
         playing.value = NowPlaying(c, current, if (on.tape != null) null else shown.firstOrNull { it.start > now && it.start >= (current?.stop ?: now) - 60_000 }, on.state, catchup = on.tape != null, stream = s, streamCount = count)
         if (on.tape != null) return

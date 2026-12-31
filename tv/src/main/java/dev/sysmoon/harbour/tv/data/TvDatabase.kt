@@ -19,9 +19,9 @@ abstract class TvDatabase : RoomDatabase() {
     abstract fun programmes(): ProgrammeDao
 
     companion object {
-        /** [hiddenGroups] is read only when upgrading from v6 or older. */
-        fun create(context: Context, hiddenGroups: suspend () -> Set<String>): TvDatabase =
-            Room.databaseBuilder(context, TvDatabase::class.java, "tv.db")
+        /** [hiddenGroups] is read only when upgrading from v6 or older. With [silo] it's the one for Silo's channels, and the TV's own are left where they are. */
+        fun create(context: Context, silo: Boolean = false, hiddenGroups: suspend () -> Set<String>): TvDatabase =
+            Room.databaseBuilder(context, TvDatabase::class.java, if (silo) "silo.db" else "tv.db")
                 .addMigrations(*migrations { runCatching { runBlocking { hiddenGroups() } }.getOrDefault(emptySet()) })
                 // Lists stay readable while a refresh writes. Room's own choice is no write-ahead
                 // log on low-memory devices, which many TV boxes are.

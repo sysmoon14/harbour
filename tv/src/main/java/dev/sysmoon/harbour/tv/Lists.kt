@@ -2,6 +2,7 @@ package dev.sysmoon.harbour.tv
 
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.GroupSummary
+import dev.sysmoon.harbour.tv.data.Lineup
 import dev.sysmoon.harbour.tv.data.ProgrammeEntity
 import dev.sysmoon.harbour.tv.data.StreamQuality
 import dev.sysmoon.harbour.tv.data.epgKey
@@ -61,7 +62,7 @@ suspend fun Tv.shelves(most: Int, each: Int): List<Pair<Listed, List<ChannelEnti
     .map { l -> l to (Lists.named(l.id)?.let { db.channels().observeGroup(it, each).first() } ?: inList(l.id).take(each)) }.filter { it.second.isNotEmpty() }
 
 /** The providers' own categories, just as they send them. A way to a stream that none of the other lists has. */
-suspend fun Tv.categories(): List<Listed> = repository.providerList.categories().let { all ->
+suspend fun Tv.categories(): List<Listed> = if (given != null) far { groups() }.orEmpty() else repository.providerList.categories().let { all ->
     val several = all.distinctBy { it.sourceId }.size > 1
     all.map { Listed(Lists.source(it.sourceId, it.name), (it.name ?: "No category") + if (several) " (${it.source})" else "", it.count) }
 }
@@ -71,6 +72,7 @@ suspend fun Tv.inList(id: String): List<ChannelEntity> {
     val dao = db.channels()
     Lists.section(id)?.let { return dao.observeSkySection(it).first() }
     Lists.named(id)?.let { return dao.observeGroup(it, Lists.MOST).first() }
+    if (given != null && Lists.category(id) != null) return far { group(id) }.orEmpty().map(::know)
     Lists.category(id)?.let { (source, group) -> return repository.providerList.streams(source, group).map { it.channel } }
     return when (id) {
         Lists.MINE -> dao.favourites()
@@ -80,8 +82,13 @@ suspend fun Tv.inList(id: String): List<ChannelEntity> {
 }
 
 /** What some channels are showing between two times, by [ChannelEntity.epgKey]. Where guides overlap, the latest to start wins, as it does everywhere else. */
-suspend fun Tv.listings(keys: List<String>, from: Long, until: Long): Map<String, List<ProgrammeEntity>> =
-    keys.distinct().chunked(500).flatMap { db.programmes().window(it, from, until) }.groupBy { it.channelKey }.mapValues { (_, all) -> tidy(all) }
+suspend fun Tv.listings(keys: List<String>, from: Long, until: Long): Map<String, List<ProgrammeEntity>> {
+    val here = keys.distinct().chunked(500).flatMap { db.programmes().window(it, from, until) }.groupBy { it.channelKey }.mapValues { (_, all) -> tidy(all) }
+    if (given == null) return here
+    // The guide here is only for channels that are here.
+    val away = keys.distinct().filter { it !in here }.let { bare -> if (bare.isEmpty()) bare else db.channels().allEpgKeys().toHashSet().let { own -> bare.filter { it !in own } } }
+    return if (away.isEmpty()) here else here + far { listings(away, from, until) }.orEmpty()
+}
 
 /** In order, each over by the time the next one starts. */
 internal fun tidy(all: List<ProgrammeEntity>): List<ProgrammeEntity> {
@@ -108,6 +115,12 @@ suspend fun Tv.numbered(number: Int): ChannelEntity? = db.channels().byShownNumb
 
 suspend fun Tv.star(id: String, on: Boolean) {
     val c = channel(id) ?: return
+    if (given != null) {
+        // Only what Silo has can be one of its favourites. It's told as soon as it can be, and nothing here waits for that.
+        val silo = Lineup.silo(c) ?: return
+        given.silo.whose?.let { who -> settings.editStars { it.with(who, silo, on) } }
+        tell()
+    }
     db.channels().setFavourite(c.primaryId ?: c.id, on)
     afresh()
     // A new one goes to the end, rather than wherever it was when it was last one.
@@ -123,6 +136,7 @@ suspend fun Tv.hidden(): List<ChannelEntity> = db.channels().observeHiddenChanne
 /** What [id] can play, in the order it would be tried. */
 suspend fun Tv.feeds(id: String): List<Feed> {
     val c = channel(id) ?: return emptyList()
+    if (given != null) return Lineup.far(c)?.let { far -> far { streams(if (id.startsWith(Tv.EXACTLY)) id else far) } }.orEmpty()
     val picked = settings.pinnedStreams()[c.primaryId ?: c.id]
     val all = streams(c)
     val pinned = all.any { it.id == picked }
@@ -132,6 +146,11 @@ suspend fun Tv.feeds(id: String): List<Feed> {
 /** Has [id] start from [stream] from now on, or from whichever is best. */
 suspend fun Tv.pick(id: String, stream: String?) {
     val c = channel(id) ?: return
+    if (given != null) {
+        given.far.pick(requireNotNull(Lineup.far(c)) { "Harbour channels hasn\u2019t got that one" }, stream)
+        picked[c.id] = System.nanoTime() / 1_000_000 + 60_000
+        return
+    }
     settings.setPinnedStream(c.primaryId ?: c.id, stream)
     // Whatever went wrong with it before, it's been asked for.
     if (stream != null) settings.setStreamFailures(stream, emptyList(), keepAfter = 0)

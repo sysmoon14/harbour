@@ -3,6 +3,9 @@ package dev.sysmoon.harbour.tv.data
 import dev.sysmoon.harbour.tv.Logs
 import dev.sysmoon.harbour.tv.Patient
 import androidx.room.withTransaction
+import dev.sysmoon.harbour.tv.net.FarTv
+import dev.sysmoon.harbour.tv.net.No
+import dev.sysmoon.harbour.tv.net.SiloTv
 import dev.sysmoon.harbour.tv.parse.M3uEntry
 import dev.sysmoon.harbour.tv.parse.M3uParser
 import dev.sysmoon.harbour.tv.parse.XmltvParser
@@ -19,6 +22,12 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
+/** Silo's channels, and Harbour channels for what Silo can't say of them. [own] is what this TV had of its own before. */
+class Given(val silo: SiloTv, val far: FarTv, val own: suspend () -> Own) {
+    /** [stars] and [hidden] are the ids of favourites and of those hidden one at a time. */
+    class Own(val rows: List<ChannelEntity>, val stars: Set<String>, val hidden: Set<String>)
+}
+
 class ChannelRepository(
     private val db: TvDatabase,
     private val http: Call.Factory,
@@ -28,6 +37,8 @@ class ChannelRepository(
     private val cacheDir: java.io.File,
     /** The playlist's own order, saved on each refresh for the provider list. */
     val providerList: ProviderList = ProviderList(db, java.io.File(cacheDir, "provider")),
+    /** Where the channels come from, if it isn't from playlists. */
+    private val given: Given? = null,
 ) {
     private val refreshLock = Mutex()
     /** Held while a source's channel rows are worked out and written: seconds, not a whole refresh. */
@@ -471,6 +482,13 @@ class ChannelRepository(
             withContext(Patient) {
                 // Channels first: they take seconds, and a guide can take minutes.
                 val results = ids.associateWith { refreshChannels(it) }
+                // Everything Silo has is where it should be already, and its guide has had its gaps filled.
+                if (given != null) {
+                    // One of them can be there without the other.
+                    if (db.channels().countForSource(Lineup.SOURCE) > 0) (ids + guidesOnly).forEach { refreshGuide(it) }
+                    runCatching { dropOldListings() }.onFailure { Logs.w(TAG, "Couldn't clear old listings", it) }
+                    return@withContext
+                }
                 val newRows = results.values.any { it == true }
                 if (newRows) layOutSky()
                 val guides = ids.filter { results[it] != null } + (guidesOnly - ids)
@@ -508,6 +526,8 @@ class ChannelRepository(
                         .also { settings.learn(src.id) { it.copy(guides = guides.distinct()) } }
                 }
                 SourceType.BBC -> storeChannels(src, bbc.entries(bbcRegion(src)).asSequence())
+                // Nobody has shown who they are yet, and what's here is still right for the last who did.
+                SourceType.SILO -> checkNotNull(given).let { g -> storeGiven(g, g.silo.whose ?: return null) }
             }
             val now = System.currentTimeMillis()
             Logs.i(TAG, "${src.name}: ${stored.count} channels in ${now - started}ms")
@@ -531,6 +551,7 @@ class ChannelRepository(
         val changed = try {
             val writer = when (src.type) {
                 SourceType.BBC -> refreshBbcSchedules(src)
+                SourceType.SILO -> listGiven(src, checkNotNull(given))
                 else -> guides(src).takeIf { it.isNotEmpty() }?.let { refreshEpg(src, it) }
             }
             writer?.let { Logs.i(TAG, "${src.name}: guide for ${it.listed.size} channels, ${it.changes} changes") }
@@ -631,6 +652,122 @@ class ChannelRepository(
         return changed
     }
 
+    // ---- Channels that come from Silo
+
+    /** Silo's channels as [who] has them, and what Harbour channels has to say of each. */
+    private suspend fun storeGiven(g: Given, who: String): Stored {
+        // First, so that it's in what Silo says next.
+        tellStars()
+        since.clear()
+        val silo = g.silo.channels(who).filter { it.unplayable == null }
+        check(silo.isNotEmpty()) { if (g.silo.can(who).live) "Silo hasn\u2019t given you any channels" else "Live TV is turned off in Silo" }
+        val far = if (g.far.here) try { g.far.channels().channels } catch (e: FarTv.Away) { Logs.w(TAG, "Channels without Harbour channels: ${e.message}"); null } else emptyList()
+        val before = db.channels().forSource(Lineup.SOURCE)
+        val had = before.mapTo(HashSet()) { Lineup.silo(it) }
+        val new = who !in settings.stars().handed
+        val own = if (new || silo.any { it.id !in had }) g.own() else null
+        val rows = Lineup.rows(silo, far, before, own?.rows.orEmpty(), g.silo::address, System.currentTimeMillis())
+        val starred = silo.filter { it.favorite }.mapTo(HashSet()) { it.id }
+        // The first time, whatever were the favourites here are Silo's as well. None that it has are taken away.
+        if (new && own != null) settings.editStars { s -> rows.filter { it.id in own.stars && Lineup.silo(it) !in starred }.fold(s) { all, c -> all.with(who, Lineup.silo(c)!!, true) }.let { it.copy(handed = it.handed + who) } }
+        if (before.isEmpty() && own != null) seed(rows, own)
+        settings.setSky(true, settings.skyRegion(), Lineup.extras(rows))
+        children(g)
+        val stored = writeGiven(rows, who, starred)
+        tellStars()
+        return stored
+    }
+
+    /** What had been hidden here, and the order the favourites were in. */
+    private suspend fun seed(rows: List<ChannelEntity>, own: Given.Own) {
+        val were = own.rows.associateBy { it.id }
+        val choices = rows.mapNotNull { c -> ChannelChoice(c.sourceId, c.streamKey, c.id, hidden = if (c.id in own.hidden) true else null, sortOrder = were[c.id]?.sortOrder ?: Int.MAX_VALUE).takeIf { it.hidden != null || it.sortOrder != Int.MAX_VALUE } }
+        db.withTransaction { choices.chunked(CHUNK).forEach { db.channels().saveChoices(it) } }
+    }
+
+    /** Which of the channels each child has. One who can't be asked for now keeps those they had. */
+    private suspend fun children(g: Given) {
+        val before = settings.given()
+        val now = before + g.silo.children.mapNotNull { id ->
+            try { id to g.silo.channels(id).mapTo(HashSet()) { it.id } } catch (e: CancellationException) { throw e } catch (e: Exception) { Logs.w(TAG, "What a child has: ${reason(e)}"); null }
+        }
+        if (now != before) settings.setGiven(now)
+    }
+
+    private suspend fun writeGiven(rows: List<ChannelEntity>, who: String, starred: Set<String>): Stored = rowsLock.withLock {
+        val dao = db.channels()
+        var stored: Stored? = null
+        while (stored == null) {
+            val choices = dao.choices(Lineup.SOURCE)
+            val stars = settings.stars()
+            val by = choices.associateBy { it.channelId }
+            // Silo's word on what's a favourite, but for what it hasn't been told of yet.
+            val said = rows.mapNotNull { c ->
+                val on = Lineup.silo(c)!!.let { stars.of(who)[it] ?: since[who to it] ?: (it in starred) }
+                val was = by[c.id]
+                if (on == (was?.favourite ?: false)) null else (was ?: ChannelChoice(c.sourceId, c.streamKey, c.id)).copy(favourite = on)
+            }
+            val changed = said.mapTo(HashSet()) { it.channelId }
+            val applied = ChannelChoices.apply(rows, choices.filter { it.channelId !in changed } + said, settings.hiddenGroups(), merging = false)
+            stored = db.withTransaction {
+                check(db.sources().get(Lineup.SOURCE) != null) { "Live TV was set up differently meanwhile" }
+                if (dao.choices(Lineup.SOURCE) != choices || settings.stars() != stars) return@withTransaction null
+                dao.apply(ChannelChoices.Edit(said, emptyList()))
+                dao.apply(applied.edit)
+                Stored(rows.size, replaceRows(Lineup.SOURCE, applied.channels))
+            }
+        }
+        stored
+    }
+
+    private val telling = Mutex()
+    /** Tells Silo of the favourites it hasn't been told of. Any that it can't be told of now can wait. */
+    suspend fun tellStars() = telling.withLock {
+        val g = given ?: return@withLock
+        for ((who, some) in settings.stars().waiting) for ((channel, on) in some) {
+            try { g.silo.star(who, channel, on) } catch (e: No) {
+                // One that's gone is nobody's favourite. Anything else may be different later.
+                if (e.code != 404) { Logs.w(TAG, "A favourite: ${e.message}"); return@withLock }
+            } catch (e: java.io.IOException) { Logs.w(TAG, "A favourite: ${reason(e)}"); return@withLock }
+            since[who to channel] = on
+            settings.editStars { it.told(who, channel, on) }
+        }
+    }
+    /** What Silo has been told since it was last asked, as its answer may be from before that. */
+    private val since = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Boolean>()
+
+    /**
+     * What's on Silo's channels. Harbour channels has all of the guide, with what everything is about, and for as long as there are recordings. Silo has no more than
+     * two days of titles to give at a time, which is for channels that are only its own, or while the other isn't answering.
+     */
+    private suspend fun listGiven(src: SourceEntity, g: Given): ListingWriter? {
+        val rows = db.channels().forSource(src.id)
+        val (lone, theirs) = rows.map { it.epgKey }.toSet().partition { Lineup.listed(it) != null }
+        val now = System.currentTimeMillis()
+        var writer: ListingWriter? = null
+        var failed: Exception? = null
+        if (g.far.here && theirs.isNotEmpty()) try {
+            val stamp = "${g.far.channels().guide} ${theirs.sorted().hashCode()}"
+            // Reading all of it takes a while, so not when it's the same as last time.
+            if (settings.learnt(src.id).guide != stamp) {
+                writer = refreshEpg(src, listOf(""), theirs.toHashSet()) { g.far.guide() }
+                settings.learn(src.id) { it.copy(guide = stamp) }
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = e }
+        val covered = if (g.far.here && failed == null) emptySet() else db.programmes().coveredKeys(now, now + 6 * HOUR).toHashSet()
+        val wanted = (lone + if (g.far.here && failed == null) emptyList() else theirs.filter { it !in covered }).toHashSet()
+        val who = g.silo.whose
+        if (wanted.isNotEmpty() && who != null) {
+            val keys = rows.filter { it.epgKey in wanted }.associate { Lineup.silo(it)!! to it.epgKey }
+            val w = ListingWriter(db.programmes(), src.id)
+            g.silo.guide(who, now, now + 2 * DAY, keys.keys) { channel, start, stop, title -> keys[channel]?.let { w.add(ProgrammeEntity(it, start, stop, title, null, src.id)) } }
+            db.withTransaction { w.finish() }
+            if (writer == null) writer = w
+        }
+        failed?.let { throw it }
+        return writer
+    }
+
     private suspend fun refreshBbcSchedules(src: SourceEntity): ListingWriter {
         val schedules = bbc.schedules(bbcRegion(src), src.id)
         if (schedules.programmes.isEmpty()) error(schedules.error ?: "BBC iPlayer sent no schedules")
@@ -644,8 +781,8 @@ class ChannelRepository(
     private fun bbcRegion(src: SourceEntity) =
         src.url.takeIf { it in BbcIplayer.REGIONS } ?: BbcIplayer.DEFAULT_REGION
 
-    private suspend fun refreshEpg(src: SourceEntity, urls: List<String>): ListingWriter {
-        val keys = db.channels().epgKeys(src.id).toHashSet()
+    private suspend fun refreshEpg(src: SourceEntity, urls: List<String>, only: Set<String>? = null, open: (String) -> InputStream = ::open): ListingWriter {
+        val keys = only ?: db.channels().epgKeys(src.id).toHashSet()
         val now = System.currentTimeMillis()
         // Channels with catch-up keep their past programmes for the archive window (max 7 days).
         val archive = db.channels().catchupKeys().associate { it.epgKey to now - archiveMs(it.days) }
@@ -733,7 +870,7 @@ class ChannelRepository(
 
         fun resolveUrls(src: SourceEntity): Pair<String, String?> = when (src.type) {
             SourceType.M3U -> src.url to src.epgUrl?.takeIf { it.isNotBlank() }
-            SourceType.BBC -> "" to null
+            SourceType.BBC, SourceType.SILO -> "" to null
             SourceType.XTREAM -> {
                 val base = src.url.trimEnd('/')
                 val auth = "username=${enc(src.username)}&password=${enc(src.password)}"

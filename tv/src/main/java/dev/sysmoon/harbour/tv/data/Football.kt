@@ -373,6 +373,8 @@ class FootballPicks(
     /** What is playing on this TV. */
     private val playing: Flow<NowPlaying>,
     private val scope: CoroutineScope,
+    /** Who else wants to know which channels have shown a competition. */
+    private val showed: suspend (Competition, List<ChannelEntity>) -> Unit = { _, _ -> },
 ) {
     private var job: Job? = null
     @Volatile private var chosen: Pair<String, Set<String>>? = null
@@ -392,10 +394,11 @@ class FootballPicks(
                     // Buffering is part of watching; paused, stopped or somewhere else isn't.
                     val watching = s.state == PlaybackState.PLAYING || s.state == PlaybackState.BUFFERING
                     s.takeIf { watching && !it.catchup && (it.channel?.id in ids || it.stream?.id in ids) }
-                        ?.let { listOfNotNull(it.stream?.key(), it.channel?.key()).distinct() }
+                        ?.let { listOfNotNull(it.stream, it.channel).distinctBy { c -> c.key() } }
                 }
-                watchedFor(WATCH_MS, on) { keys ->
-                    settings.recordFootballPicks(f.competition.name, keys)
+                watchedFor(WATCH_MS, on) { those ->
+                    settings.recordFootballPicks(f.competition.name, those.map { it.key() })
+                    showed(f.competition, those)
                     dev.sysmoon.harbour.tv.Logs.i("Football", "Remembered the channel for ${f.competition.label} (${f.title})")
                 }
             }

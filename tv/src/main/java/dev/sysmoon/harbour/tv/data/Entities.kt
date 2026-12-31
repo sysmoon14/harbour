@@ -5,7 +5,8 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-enum class SourceType { M3U, XTREAM, BBC }
+/** [SILO] is never set up by hand: it's all that a TV has when its channels come from there. */
+enum class SourceType { M3U, XTREAM, BBC, SILO }
 
 @Entity(tableName = "sources")
 data class SourceEntity(

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 /** What somebody typed for a playlist, put right, or why it won't do. */
 fun tidy(s: SourceEntity): SourceEntity {
     require(s.name.isNotBlank()) { "it needs a name" }
+    require(s.type != SourceType.SILO) { "Silo isn\u2019t a playlist" }
     if (s.type == SourceType.BBC) return s.copy(name = s.name.trim(), url = s.url.trim().takeIf { it in BbcIplayer.REGIONS } ?: BbcIplayer.DEFAULT_REGION, username = null, password = null, epgUrl = null)
     fun link(url: String) = url.trim().let { if (it.isEmpty() || "://" in it) it else "http://$it" }
     val url = link(s.url)

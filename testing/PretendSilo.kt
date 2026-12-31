@@ -1,0 +1,137 @@
+package dev.sysmoon.harbour
+
+import java.io.Closeable
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URLDecoder
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+/**
+ * Silo's live TV, as far as a TV asks anything of it, answering just as the real one does. [other] is for whatever isn't about live TV: a path to a code and what to say.
+ */
+class PretendSilo(private val other: (method: String, path: String, body: String) -> Pair<Int, String>? = { _, _, _ -> null }) : Closeable {
+    class Channel(val id: String, val name: String, val number: String? = null, val group: String? = null, val logo: Boolean = true)
+    @Volatile var channels = emptyList<Channel>()
+    /** Who may have what. Anybody who isn't in here has all of it. */
+    val only = ConcurrentHashMap<String, Set<String>>()
+    val favourites = ConcurrentHashMap<String, MutableSet<String>>()
+    /** What's on every channel, an hour each, or nothing. */
+    @Volatile var title: String? = "On Silo"
+    /** Live TV is switched on. */
+    @Volatile var live = true
+    /** Says no to a channel: a code, what kind of no it is and, if there's one, what in particular. */
+    val no = ConcurrentHashMap<String, Triple<Int, String, String?>>()
+    /** How many times a new seat has to be asked after before it's ready. */
+    @Volatile var slow = 0
+    /** Only ever hands out what it has made itself, as for a TV that can't play a channel as it comes. */
+    @Volatile var plain = false
+    /** Sends a channel's picture. */
+    @Volatile var plays: (channel: String, out: OutputStream) -> Unit = { _, _ -> }
+    @Volatile var home = "home-1"
+    /** The most channels in one answer, whatever is asked for. */
+    @Volatile var most = 500
+
+    /** Everything that has been asked for, and by whom. */
+    val asked = CopyOnWriteArrayList<String>()
+    class Seat(val id: String, val who: String, val channel: String, val player: String, val direct: Boolean) { @Volatile var looks = 0; @Volatile var beats = 0; @Volatile var over = false }
+    val seats = CopyOnWriteArrayList<Seat>()
+    /** Those being watched now. */
+    val taken get() = seats.filter { !it.over }
+    private val count = AtomicInteger()
+
+    private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    val url get() = "http://127.0.0.1:${socket.localPort}"
+    private val lines = CopyOnWriteArrayList<Socket>()
+    /** It's there, but it never answers. */
+    @Volatile var asleep = false
+
+    init { thread(isDaemon = true) { while (true) { val c = runCatching { socket.accept() }.getOrNull() ?: break; lines += c; thread(isDaemon = true) { runCatching { c.use(::serve) }; lines -= c } } } }
+
+    private fun serve(c: Socket) {
+        val from = c.getInputStream()
+        val head = StringBuilder()
+        while (!head.endsWith("\r\n\r\n")) { val b = from.read(); if (b < 0) return; head.append(b.toChar()) }
+        if (asleep) { Thread.sleep(60_000); return }
+        val (method, path) = head.lines()[0].split(' ')
+        val headers = head.lines().drop(1).filter { ':' in it }.associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
+        val body = String(from.readNBytes(headers["content-length"]?.toInt() ?: 0))
+        val who = headers["x-profile-id"].orEmpty()
+        Regex("/api/v2/tv/live/s/([^/]+)/(stream\\.ts|master\\.m3u8)").matchEntire(path)?.let { m ->
+            val s = taken.firstOrNull { it.id == m.groupValues[1] } ?: return c.getOutputStream().write("HTTP/1.1 410 Gone\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
+            c.getOutputStream().write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: ${if (s.direct) "video/mp2t" else "application/vnd.apple.mpegurl"}\r\n\r\n".toByteArray())
+            return plays(s.channel, c.getOutputStream())
+        }
+        val (code, text) = if (path.startsWith("/api/v2/tv/") || path.startsWith("/api/v2/playback/capabilities")) { asked += "$method ${path.removePrefix("/api/v2")} as $who"; answer(method, path.removePrefix("/api/v2"), body, who) } else other(method, path, body) ?: (404 to "{}")
+        val bytes = text.toByteArray()
+        c.getOutputStream().write("HTTP/1.1 $code X\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray() + bytes)
+    }
+
+    private fun refused(code: Int, kind: String, why: String? = null) = code to """{"type":"https://siloserver.org/docs/api/v2/problems/$kind","title":"No","status":$code${if (why != null) ""","errors":[{"location":"live","code":"$why","detail":"No"}]""" else ""}}"""
+    private fun has(who: String) = channels.filter { c -> only[who]?.let { c.id in it } != false }
+
+    private fun answer(method: String, path: String, body: String, who: String): Pair<Int, String> {
+        val q = path.substringAfter('?', "").split('&').filter { '=' in it }.associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+        val bits = path.substringBefore('?').trim('/').split('/')
+        if (who.isEmpty()) return refused(400, "malformed_request")
+        return when {
+            bits[0] == "playback" -> 200 to """{"state":"available","allowed":true,"revision":"r","installation_id":"$home","features":[],"deliveries":[],"protocol_versions":[2]}"""
+            bits[1] == "capabilities" -> 200 to """{"state":"${if (live) "available" else "disabled"}","allowed":${live && has(who).isNotEmpty()},"supported_modes":["scheduled","live"],"live_direct":true,"timeshift_window_seconds":1800}"""
+            !live -> refused(403, "capability_disabled")
+            bits[1] == "channels" && bits.size == 2 -> {
+                val all = has(who)
+                val at = q["cursor"]?.toIntOrNull() ?: 0
+                val some = all.drop(at).take(minOf(most, q["limit"]?.toInt() ?: 50))
+                val more = at + some.size < all.size
+                200 to """{"items":[${some.joinToString(",") { c -> """{"id":"${c.id}","name":${said(c.name)},"mode":"live","tags":[],"favorite":${c.id in favourites[who].orEmpty()},"listed":true${c.number?.let { """,
+"number":"$it"""" }.orEmpty()}${c.group?.let { ""","group":${said(it)}""" }.orEmpty()}${if (c.logo) ""","logo_url":"/api/v2/tv/channel-logos/${c.id}/a1?exp=${System.currentTimeMillis() / 1000 + 86_400}&sig=${count.incrementAndGet()}"""" else ""}}""" }}],"page":{"has_more":$more${if (more) ""","next_cursor":"${at + some.size}"""" else ""}},"lineup_revision":"r","position":{"offset":$at,"total":${all.size}}}"""
+            }
+            bits[1] == "guide" -> {
+                val from = Instant.parse(q.getValue("start")).toEpochMilli()
+                // As the real one does when there's too much to say at once: not all of what was asked for.
+                val until = minOf(Instant.parse(q.getValue("end")).toEpochMilli(), from + 3 * HOUR)
+                200 to """{"items":[${has(who).filter { q["channel_id"] in listOf(null, it.id) }.joinToString(",") { c ->
+                    val hours = generateSequence(from / HOUR * HOUR) { it + HOUR }.takeWhile { it < until }
+                    """{"channel":{"id":"${c.id}","name":${said(c.name)},"mode":"live","tags":[],"favorite":false,"listed":true},"cells":[${hours.joinToString(",") { h -> title?.let { """{"start_at":"${Instant.ofEpochMilli(maxOf(h, from))}","end_at":"${Instant.ofEpochMilli(minOf(h + HOUR, until))}","status":"program","program":{"id":"${c.id}-$h","channel_id":"${c.id}","start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","title":${said(it)},"categories":[],"is_live":false,"is_new":false}}""" } ?: """{"start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","status":"unavailable","reason":"no_program"}""" }}]}"""
+                }}],"page":{"has_more":false},"start":"${Instant.ofEpochMilli(from)}","end":"${Instant.ofEpochMilli(until)}","server_time":"${Instant.now()}","timezone":"UTC","utc_offsets":[],"lineup_revision":"r","position":{"offset":0,"total":1}}"""
+            }
+            bits[1] == "favorites" -> if (has(who).none { it.id == bits[2] }) refused(404, "not_found") else { favourites.getOrPut(who) { ConcurrentHashMap.newKeySet() }.let { if (method == "PUT") it += bits[2] else it -= bits[2] }; 204 to "" }
+            bits[1] == "channels" && bits.last() == "session" -> {
+                fun of(key: String) = Regex("\"$key\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1)
+                no[bits[2]]?.let { (code, kind, why) -> return refused(code, kind, why) }
+                if (has(who).none { it.id == bits[2] }) return refused(404, "not_found")
+                if (of("installation_id") != home) return refused(409, "playback_installation_changed")
+                if ("\"h264\"" in body.substringBefore("\"direct\"")) return refused(422, "validation_failed", "invalid_enum")
+                // Whatever else that player had is over with.
+                taken.filter { it.player == of("player_instance_id") }.forEach { it.over = true }
+                val s = Seat("s${count.incrementAndGet()}", who, bits[2], of("player_instance_id")!!, direct = "\"direct\"" in body && !plain)
+                seats += s
+                201 to session(s)
+            }
+            bits[1] == "sessions" -> {
+                val s = seats.firstOrNull { it.id == bits[2] && it.who == who } ?: return refused(404, "not_found")
+                if (method == "DELETE") { s.over = true; return 204 to "" }
+                if (bits.last() == "heartbeat") { if (s.over) return refused(410, "tv_session_ended"); s.beats++; return 200 to session(s) }
+                s.looks++
+                200 to session(s)
+            }
+            else -> refused(404, "not_found")
+        }
+    }
+
+    private fun session(s: Seat): String {
+        val ready = s.looks >= slow
+        val state = if (s.over) "ended" else if (ready) "ready" else "starting"
+        return """{"id":"${s.id}","channel_id":"${s.channel}","mode":"live","state":"$state","expires_at":"${Instant.now().plusSeconds(45)}","heartbeat_interval_seconds":15,"master_url":"${if (ready && !s.direct) "/api/v2/tv/live/s/${s.id}/master.m3u8" else ""}"${if (ready) ""","delivery":"${if (s.direct) "direct" else "hls"}"""" else ""}${if (ready && s.direct) ""","stream_url":"/api/v2/tv/live/s/${s.id}/stream.ts"""" else ""}${if (s.over) ""","end_reason":"stopped"""" else ""},"timeshift_window_seconds":1800,"inventory":{"captions":[]}}"""
+    }
+    private fun said(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+    override fun close() { socket.close(); lines.forEach { runCatching { it.close() } } }
+
+    private companion object { const val HOUR = 3_600_000L }
+}

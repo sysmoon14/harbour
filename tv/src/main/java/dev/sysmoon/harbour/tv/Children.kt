@@ -49,6 +49,8 @@ internal class View(
     val child: Child, val fence: Fence,
     /** Their favourites, and those chosen one at a time, as they're listed. */
     val stars: List<ChannelEntity>, val yes: List<ChannelEntity>, val no: List<ChannelEntity>,
+    /** Those that aren't Silo's to give them. */
+    val barred: List<ChannelEntity> = emptyList(),
 ) {
     /** Everything that's theirs, once it has been asked for. */
     @Volatile var all: List<ChannelEntity>? = null
@@ -73,7 +75,7 @@ class Theirs internal constructor(private val tv: Tv, val id: String) {
 
     suspend fun lists(): List<Listed> {
         val v = view()
-        val rest = v.fence.lists(tv.lists(), v.yes, v.no)
+        val rest = v.fence.lists(tv.lists(), v.yes, v.no + v.barred)
         val recents = recents().size
         val all = everything().size
         return listOfNotNull(
@@ -155,7 +157,7 @@ class Theirs internal constructor(private val tv: Tv, val id: String) {
     }
 
     /** Whether [row] is theirs, and whether that was said of this very one. */
-    suspend fun has(row: ChannelEntity): Pair<Boolean, Boolean> = view().let { v -> v.fence.lets(row) to (row.id in v.fence.yes || row.id in v.fence.no) }
+    suspend fun has(row: ChannelEntity): Pair<Boolean, Boolean> = view().let { v -> v.fence.lets(row) to (v.yes + v.no).any { it.id == row.id } }
     /** Those chosen one at a time. */
     suspend fun byHand(): List<ChannelEntity> = view().let { it.yes + it.no }
     suspend fun lets(): Set<String>? = view().child.lists
@@ -200,7 +202,9 @@ private suspend fun Tv.streamed(key: String): ChannelEntity? {
 internal suspend fun Tv.mend() {
     val now = settings.children().values.flatMap { it.stars.orEmpty() + it.yes + it.no }.distinct().let { all -> found(all).mapValues { (_, row) -> marked(row) } }
     if (now.all { (was, new) -> was == new }) return
-    fun List<Marked>.mended() = map { now[it] ?: it }
+    // The TV's own channels may be wanted again one day, so Silo's don't take the place of what those were known by.
+    fun kept(was: Marked, new: Marked) = if (given == null) new else if (new.ids.any { it in was.ids }) was else Marked((new.ids + was.ids).distinct(), (new.streams + was.streams).distinct())
+    fun List<Marked>.mended() = map { m -> now[m]?.let { kept(m, it) } ?: m }
     settings.editChildren { all -> all.mapValues { (_, c) -> c.copy(stars = c.stars?.mended(), yes = c.yes.mended(), no = c.no.mended()) } }
     afresh()
 }

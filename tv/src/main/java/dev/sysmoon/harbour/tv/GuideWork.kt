@@ -148,5 +148,5 @@ class GuideWork(
 val SourceEntity.needsLogin: Boolean get() = when (type) {
     SourceType.M3U -> url.isBlank()
     SourceType.XTREAM -> url.isBlank() || username.isNullOrBlank()
-    SourceType.BBC -> false
+    SourceType.BBC, SourceType.SILO -> false
 }

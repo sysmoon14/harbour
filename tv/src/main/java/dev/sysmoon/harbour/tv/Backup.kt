@@ -263,7 +263,7 @@ object Backup {
     private fun withoutLogin(e: LiveSetup, src: ExportSource) = !e.includesPasswords || when (src.type) {
         SourceType.M3U -> src.url.isBlank()
         SourceType.XTREAM -> src.url.isBlank() || src.username.isNullOrBlank()
-        SourceType.BBC -> false
+        SourceType.BBC, SourceType.SILO -> false
     }
 
     /** A file without logins says nothing about this one's link, or says the same. */
