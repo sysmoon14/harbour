@@ -85,8 +85,10 @@ class FocusBoard(context: Context, pictures: Pictures) : Board(context, pictures
 
     override fun ahead(d: Desk) {
         if (grid(d)) return d.rows.forEach { r -> r.cards.take(MOST).forEach { pictures.shot(it, Cut.SMALL) } }
-        for (i in d.at - 2..d.at + 2) d.cards.getOrNull(i)?.let { pictures.shot(it, Cut.WIDE) }
-        d.rows.getOrNull(d.shelf + 1)?.cards?.firstOrNull()?.let { pictures.shot(it, Cut.WIDE) }
+        // If nothing else is being fetched, whatever is asked for first has somebody on it at once.
+        d.cards.getOrNull(d.at)?.let { pictures.soon(it, Cut.WIDE) }
+        for (by in intArrayOf(-1, 1)) d.beyond(by)?.let { pictures.soon(it, Cut.WIDE) }
+        for (i in intArrayOf(-2, 2, -1, 1, 0)) d.cards.getOrNull(d.at + i)?.let { pictures.soon(it, Cut.WIDE) }
     }
 
     override fun dress() { super.dress(); shining = null; shone = null; old = null }

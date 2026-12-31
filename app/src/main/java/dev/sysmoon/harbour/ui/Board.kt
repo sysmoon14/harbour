@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 import android.text.TextPaint
+import android.view.View
 import android.view.animation.PathInterpolator
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Card
@@ -43,12 +44,32 @@ class Desk(
     val corner: Boolean,
     /** An app is being moved along its row, or up and down as well where there are [lines] of them. */
     val moving: Boolean, val lines: Boolean,
+    /** Which card the highlight would come to on each of the [rows]. */
+    val places: List<Int>,
 ) {
     val row: Row? get() = rows.getOrNull(shelf)
     val cards: List<Card> get() = row?.cards.orEmpty()
+    /** The card there would be with the highlight so many rows further down, or up. */
+    fun beyond(by: Int): Card? = rows.getOrNull(shelf + by)?.cards?.getOrNull(places.getOrElse(shelf + by) { 0 })
     /** The buttons are only said when something needs doing. The rest of the time the screen is kept clear. */
     val told get() = moving || card.id == "none"
     fun on(zone: Zone, index: Int) = focus.zone == zone && focus.index == index
+}
+
+/** Pictures that were missed when they were first drawn fade in as they land, and those that weren't are there already. Each has a key. */
+internal class Arrivals(private val view: View, private val ms: Int = 240) {
+    private val since = HashMap<String, Long>()
+    /** How much of it there is to be seen. Call it each time it's drawn, whether or not it's [there]. */
+    fun seen(key: String, there: Boolean): Float {
+        if (since.size > 300) since.clear()
+        val now = SystemClock.uptimeMillis()
+        if (!there) { since[key] = -1L; return 0f }
+        if (since.getOrPut(key) { 0L } == -1L) since[key] = now
+        val seen = ((now - since.getValue(key)) / ms.toFloat()).coerceIn(0f, 1f)
+        if (seen < 1f) view.postInvalidateOnAnimation()
+        return seen
+    }
+    fun clear() = since.clear()
 }
 
 /** What the skins with layouts of their own draw with. The colours are used as they are: these know which skin they're for. Main thread. */
@@ -141,7 +162,7 @@ abstract class Board(context: Context, protected val pictures: Pictures) : Layer
         invalidate()
     }
     protected abstract fun turn(d: Desk, was: Desk?, jump: Boolean)
-    /** The pictures that somebody may be about to want, for the cards round the highlight and the start of the next row. */
+    /** The pictures that somebody may be about to want, round the highlight and where an arrow would take it. The last to be asked for is the first to be fetched. */
     open fun ahead(d: Desk) = Unit
     protected abstract fun board(c: Canvas, d: Desk)
 
@@ -188,18 +209,8 @@ abstract class Board(context: Context, protected val pictures: Pictures) : Layer
         if (who == null) icon(c, "me", x - r * .54f, y - r * .54f, r * 1.08f, colour) else faces.draw(c, who, pictures.face(who), x, y, r)
     }
 
-    /** Pictures that were missed when they were first drawn fade in as they land, and those that weren't are there already. */
-    private val arrivals = HashMap<String, Long>()
-    protected fun landed(key: String, there: Boolean): Float {
-        if (arrivals.size > 300) arrivals.clear()
-        val now = SystemClock.uptimeMillis()
-        if (!there) { arrivals[key] = -1L; return 0f }
-        val at = arrivals.getOrPut(key) { 0L }
-        if (at == -1L) arrivals[key] = now
-        val seen = ((now - (arrivals[key] ?: 0L)) / 240f).coerceIn(0f, 1f)
-        if (seen < 1f) postInvalidateOnAnimation()
-        return seen
-    }
+    private val arrivals = Arrivals(this)
+    protected fun landed(key: String, there: Boolean) = arrivals.seen(key, there)
 
     /** When the highlight came to where it is. */
     protected var since = 0L
