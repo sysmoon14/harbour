@@ -60,7 +60,7 @@ private val NOTHING_KNOWN = Regex("^ (?:no|tba|tbc|to be|unknown|programme|progr
  */
 internal fun mayBeWatching(f: Fixture, on: NowPlaying): Boolean {
     val channel = on.channel ?: return false
-    val sides = TeamNames.Sides(TeamNames.aliases(f.home), TeamNames.aliases(f.away))
+    val sides = TeamNames.sides(f)
     val names = listOfNotNull(channel, on.stream).map { TeamNames.normalise(it.name) }
     if (names.any { sides.named(it) { true } != TeamNames.Sides.NONE }) return true
     val shown = listOfNotNull(channel, on.stream)

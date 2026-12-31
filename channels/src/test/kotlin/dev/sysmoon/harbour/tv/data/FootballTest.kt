@@ -224,7 +224,7 @@ class FootballTest {
 
     @Test fun listingsAreScoredByWhatTheySay() {
         val f = event("""{"state":"pre"}""").copy(competition = Competition.SERIE_A, home = team("Internazionale", "Inter"), away = team("AC Milan", "Milan"))
-        val sides = TeamNames.Sides(TeamNames.aliases(f.home), TeamNames.aliases(f.away))
+        val sides = TeamNames.sides(f)
         fun score(title: String, description: String? = null, only: Boolean = true, startsMin: Int = -15, minutes: Int = 135): Int {
             val start = f.kickoff + startsMin * 60_000L
             val p = ProgrammeEntity(channelKey = "k", start = start, stop = start + minutes * 60_000L, title = title, description = description, sourceId = 1)

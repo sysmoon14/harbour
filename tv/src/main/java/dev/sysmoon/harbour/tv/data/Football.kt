@@ -75,13 +75,15 @@ data class Fixture(
     val goals: List<Scored> = emptyList(),
     /** Which part of something bigger it is: a round, a tournament, a grand prix. */
     val note: String? = null,
+    /** When it starts is known, and not only the day. */
+    val timed: Boolean = true,
 ) {
     /** Two sides are playing each other. A race or a golf tournament is all its [home]. */
     val versus: Boolean get() = away.name.isNotEmpty()
     val title: String get() = if (versus) "${home.short} v ${away.short}" else home.short
 
     /** On now or still to come, and going ahead: what "next match" and reminders go by. */
-    fun isAhead(now: Long): Boolean = state == MatchState.LIVE || (state == MatchState.UPCOMING && kickoff + 2 * 3_600_000L > now)
+    fun isAhead(now: Long): Boolean = state == MatchState.LIVE || (state == MatchState.UPCOMING && kickoff + (if (timed) 2 else 12) * 3_600_000L > now)
 
     /** A word for a list: "FT", "AET", "Pens", "Off". */
     val badge: String get() = when (state) {
@@ -92,6 +94,8 @@ data class Fixture(
     /** What happened, in full, for the match's own page. */
     val outcome: String get() = when {
         state == MatchState.OFF -> detail
+        // Cricket says who won, and by what.
+        !versus || homeScore == null || competition.sport == Sport.CRICKET -> detail.ifEmpty { "Finished" }
         finish == Finish.PENALTIES && homePens != null -> "$homeScore – $awayScore, then $homePens – $awayPens on penalties"
         finish == Finish.PENALTIES -> "$homeScore – $awayScore, settled on penalties"
         finish == Finish.EXTRA_TIME -> "After extra time $homeScore – $awayScore"
@@ -105,7 +109,7 @@ data class Fixture(
  */
 fun nextScoresIn(fixtures: List<Fixture>, now: Long): Long {
     val near = fixtures.any {
-        it.state == MatchState.LIVE || it.state == MatchState.UPCOMING && now in (it.kickoff - 10 * 60_000L)..(it.kickoff + 3 * 3_600_000L)
+        it.state == MatchState.LIVE || it.state == MatchState.UPCOMING && now in (it.kickoff - 10 * 60_000L)..(it.kickoff + maxOf(180, it.competition.sport.minutes) * 60_000L)
     }
     if (near) return 60_000L
     val next = fixtures.filter { it.state == MatchState.UPCOMING && it.kickoff > now }.minOfOrNull { it.kickoff - 10 * 60_000L - now }

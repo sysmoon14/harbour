@@ -1,5 +1,24 @@
 package dev.sysmoon.harbour.tv.data
 
+/** What's being played. [words] are what a guide has for it, which would be another sport's for any other. [minutes] is about how long one lasts. */
+enum class Sport(val label: String, val espn: String, val minutes: Int, val words: Set<String>, /** Where it's mostly played, it's still yesterday when it starts. */ val late: Boolean = false) {
+    FOOTBALL("Football", "soccer", 115, setOf("football", "soccer")),
+    RUGBY("Rugby", "rugby", 100, setOf("rugby")),
+    RUGBY_LEAGUE("Rugby league", "rugby-league", 105, setOf("rugby", "super league", "rhinos")),
+    RACING("Formula 1", "racing", 120, setOf("f1", "formula", "grand prix")),
+    CRICKET("Cricket", "cricket", 480, setOf("cricket", "t20")),
+    TENNIS("Tennis", "tennis", 480, setOf("tennis", "atp", "wta")),
+    GOLF("Golf", "golf", 600, setOf("golf", "pga", "lpga")),
+    DARTS("Darts", "darts", 240, setOf("darts", "pdc")),
+    NFL("American football", "football", 195, setOf("nfl", "football"), late = true),
+    NBA("Basketball", "basketball", 150, setOf("nba", "basketball", "basket"), late = true),
+    FIGHTS("UFC", "mma", 300, setOf("ufc"), late = true);
+
+    // Ready to look for in thousands of normalised texts.
+    internal val said = words.map { " $it " }
+    fun isSaid(text: String) = said.any { text.contains(it) }
+}
+
 /**
  * The competitions Sports can show. [espn] is the scores service's name for it.
  *
@@ -23,6 +42,7 @@ enum class Competition(
     val default: Boolean = false,
     /** Never on the BBC, ITV or anything else that comes without a subscription. */
     val payTv: Boolean = false,
+    val sport: Sport = Sport.FOOTBALL,
 ) {
     PREMIER_LEAGUE("eng.1", "Premier League", "PL", Area.ENGLAND, listOf("premier league", "english premier", "epl"),
         listOf("premier league", "premier football", "hub premier", "optus sport", "epl"), default = true, payTv = true),
@@ -80,11 +100,35 @@ enum class Competition(
     WORLD_CUP("fifa.world", "World Cup", "WC", Area.INTERNATIONAL, listOf("fifa world cup"), vague = listOf("world cup"), not = "qualif\\w*|club|beach", international = true),
     EUROS("uefa.euro", "European Championship", "EURO", Area.INTERNATIONAL, listOf("uefa euro", "euro 2028"), vague = listOf("european championship"), not = "qualif\\w*", international = true),
     FRIENDLIES("fifa.friendly", "International friendlies", "INTL", Area.INTERNATIONAL, listOf("international friendly", "international football", "landerspiel"), vague = listOf("friendly"), international = true),
+
+    SIX_NATIONS("180659", "Six Nations", "6N", Area.RUGBY, listOf("six nations"), not = "u20|under 20|women s", international = true, sport = Sport.RUGBY),
+    RUGBY_INTERNATIONALS("289234", "Rugby internationals", "Tests", Area.RUGBY, listOf("rugby international", "autumn nations", "nations championship", "international rugby"), vague = listOf("international test", "autumn internationals", "rugby union"), international = true, sport = Sport.RUGBY),
+    RUGBY_CHAMPIONSHIP("244293", "The Rugby Championship", "TRC", Area.RUGBY, listOf("rugby championship"), international = true, sport = Sport.RUGBY),
+    RUGBY_WORLD_CUP("164205", "Rugby World Cup", "RWC", Area.RUGBY, listOf("rugby world cup"), vague = listOf("world cup"), international = true, sport = Sport.RUGBY),
+    PREMIERSHIP_RUGBY("267979", "Premiership Rugby", "PREM", Area.RUGBY, listOf("premiership rugby", "gallagher premiership", "gallagher prem", "prem rugby"), vague = listOf("premiership", "rugby union"), not = "scottish", sport = Sport.RUGBY),
+    UNITED_RUGBY("270557", "United Rugby Championship", "URC", Area.RUGBY, listOf("united rugby championship", "urc", "bkt urc"), vague = listOf("rugby union"), sport = Sport.RUGBY),
+    TOP_14("270559", "Top 14", "T14", Area.RUGBY, listOf("top 14"), vague = listOf("rugby"), sport = Sport.RUGBY),
+    RUGBY_CHAMPIONS_CUP("271937", "Rugby Champions Cup", "RCC", Area.RUGBY, listOf("investec champions cup", "rugby champions cup", "heineken champions cup"), vague = listOf("champions cup", "rugby union"), not = "concacaf", sport = Sport.RUGBY),
+    RUGBY_CHALLENGE_CUP("272073", "Rugby Challenge Cup", "ECC", Area.RUGBY, listOf("epcr challenge cup", "european challenge cup"), vague = listOf("challenge cup", "rugby union"), sport = Sport.RUGBY),
+    SUPER_LEAGUE("super-league", "Super League", "SL", Area.RUGBY, listOf("betfred super league", "rugby super league", "rugby league"), vague = listOf("super league"), not = "women s", sport = Sport.RUGBY_LEAGUE),
+
+    FORMULA_1("f1", "Formula 1", "F1", Area.MORE, listOf("formula 1", "formula one", "f1"), listOf("sky sports f1", "f1 tv"), not = "f1 academy", sport = Sport.RACING),
+    CRICKET_INTERNATIONALS("international", "Cricket internationals", "Cricket", Area.MORE, listOf("test cricket", "international cricket", "cricket world cup", "t20 international", "one day international", "the ashes"), listOf("sky sports cricket"), vague = listOf("cricket", "odi", "t20i", "t20"), international = true, sport = Sport.CRICKET),
+    CRICKET_LEAGUES("leagues", "Cricket leagues", "T20", Area.MORE, listOf("the hundred", "indian premier league", "ipl", "big bash", "bbl", "t20 blast", "vitality blast", "sa20", "county championship", "psl", "caribbean premier league"), listOf("sky sports cricket"), vague = listOf("cricket", "t20"), sport = Sport.CRICKET),
+    ATP("atp", "Tennis: men", "ATP", Area.MORE, listOf("atp", "atp tour", "atp tennis"), listOf("sky sports tennis", "atp tour"), vague = listOf("tennis"), sport = Sport.TENNIS),
+    WTA("wta", "Tennis: women", "WTA", Area.MORE, listOf("wta", "wta tour", "wta tennis"), listOf("sky sports tennis", "wta tour"), vague = listOf("tennis"), women = true, sport = Sport.TENNIS),
+    PGA_TOUR("pga", "Golf: PGA Tour", "PGA", Area.MORE, listOf("pga tour", "pga golf"), listOf("sky sports golf", "golf channel"), vague = listOf("golf"), sport = Sport.GOLF),
+    DP_WORLD_TOUR("eur", "Golf: DP World Tour", "DPWT", Area.MORE, listOf("dp world tour", "european tour golf"), listOf("sky sports golf"), vague = listOf("golf"), sport = Sport.GOLF),
+    DARTS("darts", "Darts", "Darts", Area.MORE, listOf("darts", "pdc"), listOf("sky sports darts"), sport = Sport.DARTS),
+    NFL("nfl", "NFL", "NFL", Area.MORE, listOf("nfl"), listOf("sky sports nfl", "nfl network"), vague = listOf("american football"), sport = Sport.NFL),
+    NBA("nba", "NBA", "NBA", Area.MORE, listOf("nba"), listOf("nba tv"), vague = listOf("basketball"), sport = Sport.NBA),
+    UFC("ufc", "UFC", "UFC", Area.MORE, listOf("ufc"), sport = Sport.FIGHTS),
     ;
 
     enum class Area(val label: String) {
         ENGLAND("England"), SCOTLAND("Scotland"), EUROPE("European cups"),
         LEAGUES("Leagues abroad"), CUPS("Cups abroad"), INTERNATIONAL("International"),
+        RUGBY("Rugby"), MORE("Other sports"),
     }
 
     // Ready to look for in thousands of normalised texts.

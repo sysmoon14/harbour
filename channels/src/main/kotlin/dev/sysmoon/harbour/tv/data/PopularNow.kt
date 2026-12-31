@@ -46,7 +46,7 @@ object PopularNow {
 
     /** A channel for each match being played whose own listing names both teams. [on] is what each channel is showing. */
     fun matches(rows: List<ChannelEntity>, on: Map<String, ProgrammeEntity>, live: List<Fixture>): List<Pick> = live.mapNotNull { f ->
-        val sides = TeamNames.Sides(TeamNames.aliases(f.home), TeamNames.aliases(f.away))
+        val sides = TeamNames.sides(f)
         rows.filter { c -> on[c.id]?.let { Evidence.listingScore(f, it, sides, onlyGame = false) } == Evidence.BOTH_TEAMS }.minWithOrNull(BEST)?.let { Pick(it, f) }
     }
 

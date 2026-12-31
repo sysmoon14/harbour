@@ -56,7 +56,12 @@ class FootballData(http: OkHttpClient, private val cacheDir: File) : Scores {
 
     /** The matches from last time, straight from disk however old. Null when there are none saved. */
     override suspend fun saved(c: Competition, from: LocalDate, days: Int): List<Fixture>? = withContext(Dispatchers.IO) {
-        (0..days).mapNotNull { readDay(c, from.plusDays(it.toLong())) }.takeIf { it.isNotEmpty() }?.flatMap { it.fixtures }?.distinctBy { it.id }
+        ((if (c.sport == Sport.FOOTBALL) 0 else -1)..days).mapNotNull { readDay(c, from.plusDays(it.toLong())) }.takeIf { it.isNotEmpty() }?.flatMap { it.fixtures }?.let { within(c, it, from, days) }
+    }
+
+    private fun parse(body: String, c: Competition, date: LocalDate) = if (c.sport == Sport.FOOTBALL) parseScoreboard(body, c) else OtherSports.parse(body, c, date)
+    private fun within(c: Competition, all: List<Fixture>, from: LocalDate, days: Int) = all.distinctBy { it.id }.let { l ->
+        if (c.sport == Sport.FOOTBALL) l else l.filter { f -> Instant.ofEpochMilli(f.kickoff).atZone(LONDON).toLocalDate() in from..from.plusDays(days.toLong()) }.sortedBy { it.kickoff }
     }
 
     /**
@@ -66,16 +71,17 @@ class FootballData(http: OkHttpClient, private val cacheDir: File) : Scores {
      */
     override suspend fun refresh(c: Competition, from: LocalDate, days: Int, scoresMaxAge: Long): Scores.Answer = coroutineScope {
         val today = Scores.today()
-        val results = (0..days).map { i ->
+        // ESPN's day is New York's, and what starts late over there is after midnight here. Each match goes on the day it's on here.
+        val results = ((if (c.sport == Sport.FOOTBALL) 0 else -1)..days).map { i ->
             val date = from.plusDays(i.toLong())
             async(Dispatchers.IO) {
                 val maxAge = if (!date.isBefore(today.minusDays(1)) && !date.isAfter(today)) scoresMaxAge else 3 * 3_600_000L
                 val saved = readDay(c, date)
                 if (saved != null && System.currentTimeMillis() - saved.savedAt in 0 until maxAge) return@async saved to null
                 try {
-                    val body = fetch("$api/${c.espn}/scoreboard?dates=${date.format(DateTimeFormatter.BASIC_ISO_DATE)}")
+                    val body = fetch(if (c.sport == Sport.FOOTBALL) "$api/${c.espn}/scoreboard?dates=${date.format(DateTimeFormatter.BASIC_ISO_DATE)}" else OtherSports.address(api.removeSuffix("/soccer"), c, date))
                     // Read before it's kept: a hotel's sign-in page isn't a scoreboard.
-                    val list = parseScoreboard(body, c)
+                    val list = parse(body, c, date)
                     val day = Day(keep(dayFile(c, date), body), list)
                     read[dayFile(c, date)] = day
                     day to null
@@ -87,20 +93,23 @@ class FootballData(http: OkHttpClient, private val cacheDir: File) : Scores {
             }
         }.awaitAll()
         Scores.Answer(
-            results.flatMap { it.first?.fixtures.orEmpty() }.distinctBy { it.id },
+            within(c, results.flatMap { it.first?.fixtures.orEmpty() }, from, days),
             results.firstNotNullOfOrNull { it.second },
             known = results.any { it.first != null },
         )
     }
 
     override suspend fun teams(c: Competition): List<Team> = withContext(Dispatchers.IO) {
+        // Nobody follows the one side of a race. For the rest there's no list, but for whoever is about to play.
+        if (c.sport != Sport.FOOTBALL && c.sport !in setOf(Sport.RUGBY, Sport.NFL, Sport.NBA)) return@withContext saved(c, Scores.today().minusDays(1), Scores.DAYS_AHEAD).orEmpty().filter { it.versus && c.sport != Sport.DARTS }.flatMap { listOf(it.home, it.away) }.filter { it.name !in setOf("TBA", "TBC") }.distinctBy { it.id }.sortedBy { it.name }
+        fun parseTeams(body: String) = Companion.parseTeams(body).let { all -> if (c.sport == Sport.FOOTBALL) all else all.map { OtherSports.of(c, it) } }
         val name = "football_${c.espn}_teams.json"
         val file = File(cacheDir, name)
         if (file.exists() && System.currentTimeMillis() - file.lastModified() in 0 until 3 * 86_400_000L) {
             runCatching { parseTeams(file.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
         }
         try {
-            val body = fetch("$api/${c.espn}/teams")
+            val body = fetch((if (c.sport == Sport.FOOTBALL) api else api.removeSuffix("/soccer") + "/" + c.sport.espn) + "/${c.espn}/teams")
             parseTeams(body).also { if (it.isNotEmpty()) keep(name, body) }
         } catch (e: CancellationException) {
             throw e
@@ -117,7 +126,7 @@ class FootballData(http: OkHttpClient, private val cacheDir: File) : Scores {
         val savedAt = file.lastModified()
         if (savedAt == 0L) { read.remove(name); return null }
         read[name]?.takeIf { it.savedAt == savedAt }?.let { return it }
-        return runCatching { Day(savedAt, parseScoreboard(file.readText(), c)) }.getOrNull()?.also { read[name] = it }
+        return runCatching { Day(savedAt, parse(file.readText(), c, date)) }.getOrNull()?.also { read[name] = it }
     }
 
     private suspend fun fetch(url: String): String {
@@ -127,7 +136,7 @@ class FootballData(http: OkHttpClient, private val cacheDir: File) : Scores {
             // so don't wait a turn at a time to find that out again.
             if (failedAt > asked && answeredAt < asked) throw IOException("the scores service isn't answering")
             try {
-                http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                http.newCall(Request.Builder().url(url).header("User-Agent", Rows.USER_AGENT).build()).execute().use { r ->
                     answeredAt = System.nanoTime()
                     check(r.isSuccessful) { "HTTP ${r.code}" }
                     r.body!!.string()
@@ -158,6 +167,7 @@ class FootballData(http: OkHttpClient, private val cacheDir: File) : Scores {
     }
 
     companion object {
+        private val LONDON: ZoneId = ZoneId.of("Europe/London")
         /** Where the scores come from. Only tests change it. */
         @Volatile var api = "https://site.api.espn.com/apis/site/v2/sports/soccer"
         /** ESPN's scoreboard abbreviations → the channel names playlists use. */

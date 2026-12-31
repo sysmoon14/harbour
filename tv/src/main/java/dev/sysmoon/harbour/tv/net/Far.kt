@@ -70,10 +70,10 @@ object Far {
     }
     /** A match, as far as finding it goes. [together] is how many of its competition's kick off then. */
     @Serializable
-    data class Match(val id: String, val competition: String, val kickoff: Long, val home: Side, val away: Side, val on: List<String> = emptyList(), val together: Int = 1) {
+    data class Match(val id: String, val competition: String, val kickoff: Long, val home: Side, val away: Side, val on: List<String> = emptyList(), val together: Int = 1, val note: String? = null) {
         /** Null for a competition that this end has never heard of. */
-        fun fixture(): Fixture? = Competition.entries.firstOrNull { it.name == competition }?.let { Fixture(id, it, kickoff, home.team(), away.team(), MatchState.UPCOMING, "", null, null, on, Finish.FULL_TIME) }
-        companion object { fun of(f: Fixture, together: Int) = Match(f.id, f.competition.name, f.kickoff, Side.of(f.home), Side.of(f.away), f.broadcasts, together) }
+        fun fixture(): Fixture? = Competition.entries.firstOrNull { it.name == competition }?.let { Fixture(id, it, kickoff, home.team(), away.team(), MatchState.UPCOMING, "", null, null, on, Finish.FULL_TIME, note = note) }
+        companion object { fun of(f: Fixture, together: Int) = Match(f.id, f.competition.name, f.kickoff, Side.of(f.home), Side.of(f.away), f.broadcasts, together, f.note) }
     }
     /** Somewhere that may have it. */
     @Serializable
@@ -91,11 +91,11 @@ object Far {
     /** A match as it stands. [state] and [finish] are what [MatchState] and [Finish] call them. */
     @Serializable
     data class Game(val id: String, val kickoff: Long, val home: Side, val away: Side, val state: String, val detail: String = "", val homeScore: String? = null, val awayScore: String? = null,
-        val on: List<String> = emptyList(), val finish: String = "FULL_TIME", val homePens: String? = null, val awayPens: String? = null, val goals: List<Goal> = emptyList(), val note: String? = null) {
+        val on: List<String> = emptyList(), val finish: String = "FULL_TIME", val homePens: String? = null, val awayPens: String? = null, val goals: List<Goal> = emptyList(), val note: String? = null, val timed: Boolean = true) {
         fun fixture(c: Competition): Fixture = Fixture(id, c, kickoff, home.team(), away.team(), MatchState.entries.firstOrNull { it.name == state } ?: MatchState.UPCOMING, detail, homeScore, awayScore, on,
-            Finish.entries.firstOrNull { it.name == finish } ?: Finish.FULL_TIME, homePens, awayPens, goals.map { Scored(it.team, it.by, it.at, it.own, it.pen) }, note)
+            Finish.entries.firstOrNull { it.name == finish } ?: Finish.FULL_TIME, homePens, awayPens, goals.map { Scored(it.team, it.by, it.at, it.own, it.pen) }, note, timed)
         companion object {
-            fun of(f: Fixture) = Game(f.id, f.kickoff, Side.of(f.home), Side.of(f.away), f.state.name, f.detail, f.homeScore, f.awayScore, f.broadcasts, f.finish.name, f.homePens, f.awayPens, f.goals.map { Goal(it.teamId, it.scorer, it.minute, it.own, it.penalty) }, f.note)
+            fun of(f: Fixture) = Game(f.id, f.kickoff, Side.of(f.home), Side.of(f.away), f.state.name, f.detail, f.homeScore, f.awayScore, f.broadcasts, f.finish.name, f.homePens, f.awayPens, f.goals.map { Goal(it.teamId, it.scorer, it.minute, it.own, it.penalty) }, f.note, f.timed)
         }
     }
     /** What's known of one competition's matches, and what was the matter when some of it couldn't be asked for. */

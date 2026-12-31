@@ -387,7 +387,7 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
 
     /** The channels here whose own listings say that they have [f]. */
     private suspend fun listed(f: Fixture, together: Int): List<StreamCandidate> {
-        val sides = TeamNames.Sides(TeamNames.aliases(f.home), TeamNames.aliases(f.away))
+        val sides = TeamNames.sides(f)
         val rows = db.channels().visible().groupBy { it.epgKey }
         return db.programmes().spanning(f.kickoff + 20 * 60_000L, f.kickoff + 30 * 60_000L, f.kickoff + 6 * Rows.HOUR).flatMap { p ->
             val channels = rows[p.channelKey] ?: return@flatMap emptyList()

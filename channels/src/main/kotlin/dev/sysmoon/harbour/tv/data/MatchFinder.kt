@@ -64,7 +64,7 @@ class MatchFinder(
             var why = reason
             when {
                 FootballPicks.known(ch, theirs) -> { boosted += 12; why += " · showed ${f.competition.short} before" }
-                FootballPicks.known(ch, any) -> { boosted += 5; why += " · showed football before" }
+                FootballPicks.known(ch, any) -> { boosted += 5; why += " · showed sport before" }
             }
             val prev = byId[ch.id]
             if (prev == null || prev.score < boosted) byId[ch.id] =
@@ -95,7 +95,7 @@ class MatchFinder(
         val t0 = System.currentTimeMillis()
         val rows = rows()
         val tRows = System.currentTimeMillis() - t0
-        val sides = TeamNames.Sides(TeamNames.aliases(f.home), TeamNames.aliases(f.away))
+        val sides = TeamNames.sides(f)
         val found = Found(f, picks.picks(f.competition), picks.allPicks())
 
         namesPass(f, rows, sides, sameSlot, found)
@@ -139,7 +139,7 @@ class MatchFinder(
         val list = rows.list
         val c = f.competition
         val koDate = java.time.Instant.ofEpochMilli(f.kickoff).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-        for (i in rows.having(sides.words)) {
+        for (i in rows.having(if (f.versus) sides.words else Evidence.names(f))) {
             nameScore(f, list[i], rows.name(i), sides, koDate)?.let { (score, reason) -> found.add(list[i], score, reason) }
         }
         currentCoroutineContext().ensureActive()
@@ -193,7 +193,7 @@ class MatchFinder(
             val label = "Guide: ${p.title} (${time.format(Date(p.start))})"
             for (ch in channels) {
                 // Another club's own channel (MUTV, LFC TV) shows its own club, whatever its guide says.
-                if (score != Evidence.BOTH_TEAMS && score != Evidence.BOTH_TEAMS_SHOW && TeamNames.isOtherClubChannel(ch, sides)) continue
+                if (score != Evidence.BOTH_TEAMS && score != Evidence.BOTH_TEAMS_SHOW && score != Evidence.SEVERAL && TeamNames.isOtherClubChannel(ch, sides)) continue
                 if (score == Evidence.COMPETITION_ONLY && (competitionOnly++ >= 25 || !TeamNames.isSportsChannel(ch))) continue
                 found.add(ch, score, label)
             }
@@ -243,7 +243,7 @@ class MatchFinder(
      */
     private suspend fun rows(): Rows = rowsLock.withLock {
         rowsCache?.takeIf { System.currentTimeMillis() - it.at < ROWS_CACHE_MS } ?: withContext(Dispatchers.IO) {
-            val list = db.channels().allPrimaries()
+            val list = db.channels().allPrimaries().filterNot(TeamNames::isRadio)
             Rows(System.currentTimeMillis(), list).also { rowsCache = it }
         }
     }
@@ -300,6 +300,7 @@ class MatchFinder(
                     Evidence.BOTH_TEAMS -> 96
                     // "Matchday Live" on a club channel names both teams but is the studio show.
                     Evidence.BOTH_TEAMS_SHOW -> Evidence.BOTH_TEAMS_SHOW
+                    Evidence.SEVERAL -> Evidence.SEVERAL
                     Evidence.ONE_TEAM -> 74
                     else -> continue
                 }
@@ -342,6 +343,11 @@ class MatchFinder(
          */
         fun nameScore(f: Fixture, ch: ChannelEntity, text: String, sides: TeamNames.Sides, day: java.time.LocalDate): Pair<Int, String>? {
             val c = f.competition
+            if (!f.versus) {
+                val dated = TeamNames.dateIn(ch.name, day.year)
+                if (dated != null && dated != day || TeamNames.isReplay(ch)) return null
+                return when (Evidence.event(f, text)) { Evidence.BOTH_TEAMS -> 100 to "Channel name: ${ch.name}"; Evidence.ONE_TEAM -> 66 to "Event channel: ${ch.name}"; else -> null }
+            }
             val who = sides.named(text) { c.isNamed(text) }
             if (who == TeamNames.Sides.NONE) return null
             val group = TeamNames.normalise(ch.groupTitle.orEmpty())

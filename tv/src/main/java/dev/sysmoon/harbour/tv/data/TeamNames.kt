@@ -234,6 +234,21 @@ object TeamNames {
     }
     private val WOMENS_SIDE = Regex(" (women|ladies|wfc|w)$")
 
+    /** Last words that many clubs share, or a city with more than one club in it. On their own they'd name the wrong one. */
+    private val SHARED = setOf("united", "city", "town", "county", "albion", "rovers", "wanderers", "athletic", "rangers", "hotspur", "wednesday", "forest", "sporting", "club", "real", "atletico", "olympique", "dynamo", "dinamo",
+        "women", "ladies", "villa", "palace", "park", "argyle", "orient", "wells", "north", "south", "east", "west", "state", "international", "academy", "team", "football", "rugby", "cricket")
+    /** What a guide calls a club it has another first word for: "CSU Craiova" is "Universitatea Craiova". It's no more than a hint without something beside it. */
+    private fun last(t: Team): Set<String> = normalise(t.name).trim().substringAfterLast(' ', "").let { w -> if (w.length >= 4 && w !in SHARED && w.none(Char::isDigit)) setOf(w) else emptySet() }
+
+    /** And in the other sports a side is as often only where it's from: "Cardiff" for "Cardiff Blues", "Detroit" for "Detroit Pistons". */
+    private fun place(t: Team): Set<String> = normalise(t.name).trim().substringBeforeLast(' ', "").let { if (it.length >= 4) setOf(it) else emptySet() }
+
+    /** The two sides of [f], by every name there is for them. */
+    fun sides(f: Fixture): Sides {
+        fun hints(t: Team) = if (f.competition.sport == Sport.FOOTBALL || f.competition.international) last(t) else last(t) + place(t)
+        return Sides(aliases(f.home), aliases(f.away), hints(f.home), hints(f.away))
+    }
+
     /** Whole-word match; generic one-word names ("Inter", "City") only count as part of longer names elsewhere. */
     fun mentions(normalisedText: String, aliases: Set<String>): Boolean =
         aliases.any { a -> a !in AMBIGUOUS && normalisedText.contains(" $a ") }
@@ -243,10 +258,10 @@ object TeamNames {
      * things too ("Inter", "Milan", "Sporting", "Palace") only counts when something else in the
      * text says it's football: the other team, or the competition.
      */
-    class Sides(home: Set<String>, away: Set<String>) {
-        private class Side(aliases: Set<String>) {
+    class Sides(home: Set<String>, away: Set<String>, homeLast: Set<String> = emptySet(), awayLast: Set<String> = emptySet()) {
+        private class Side(aliases: Set<String>, last: Set<String>) {
             val sure = aliases.filter { it !in AMBIGUOUS }.map { " $it " }
-            val loose = aliases.filter { it in AMBIGUOUS }.map { " $it " }
+            val loose = (aliases.filter { it in AMBIGUOUS } + (last - aliases)).map { " $it " }
             private val others = aliases.flatMap { LONGER[it].orEmpty() }.filter { it !in aliases }.distinct().map { " $it " }
 
             /** Named outright, and not as part of a longer name that is someone else's. */
@@ -257,8 +272,8 @@ object TeamNames {
                 return sure.any { rest.contains(it) }
             }
         }
-        private val home = Side(home)
-        private val away = Side(away)
+        private val home = Side(home, homeLast)
+        private val away = Side(away, awayLast)
         /** A text with none of these names neither side. */
         val words: List<String> = this.home.run { sure + loose } + this.away.run { sure + loose }
 
@@ -308,9 +323,16 @@ object TeamNames {
         // The big clubs have teams at these too, in leagues of the same name.
         """|handball|balonmano|handbal|pallamano|ehf|basket|baloncesto|basquete?|basquetbol|koszykowka|pallacanestro|euroleague|euroliga|eurocup|acb|endesa|volleyball|volley|voleibol|voleybol|volleybal|pallavolo|siatkowka|cev|water polo|waterpolo|badminton|cycling|padel)\b""")
     fun otherSport(name: String) = OTHER_SPORTS.containsMatchIn(normalise(name))
+    private val FOOTBALL = Regex("""\b(football|soccer|futbol|fussball|calcio)\b""")
     /** Another sport altogether. [c]'s own name doesn't count against it: only rugby's "Super League" is rugby. */
-    fun otherSportNorm(normalisedName: String, c: Competition? = null): Boolean = OTHER_SPORTS.findAll(normalisedName)
-        .any { it.value != "super league" || c == null || c.keywords.none { k -> k.endsWith("super league") && normalisedName.contains(" $k ") } }
+    fun otherSportNorm(normalisedName: String, c: Competition? = null): Boolean = c != null && c.sport != Sport.FOOTBALL && (FOOTBALL.findAll(normalisedName).any { it.value !in c.sport.words } || MISTAKEN[c.sport]?.containsMatchIn(normalisedName) == true) ||
+        OTHER_SPORTS.findAll(normalisedName).any { if (c != null && it.value in c.sport.words) false else it.value != "super league" || c == null || c.keywords.none { k -> k.endsWith("super league") && normalisedName.contains(" $k ") } }
+
+    /** What shares a word with a sport and isn't it. */
+    private val MISTAKEN = mapOf(
+        Sport.RUGBY to Regex("""\b(rugby league|league tag|rugby sevens|rugby 7s)\b"""), Sport.RUGBY_LEAGUE to Regex("""\b(rugby union|premiership rugby|six nations|united rugby)\b"""),
+        Sport.RACING to Regex("""\b(formula [2-4e]|f[2-4]|porsche|superbikes?|moto ?gp|moto ?[23]|indycar|speedway|powerboat)\b"""), Sport.TENNIS to Regex("""\btable tennis\b"""),
+        Sport.NFL to Regex("""\b(ncaa|college|cfl|ufl)\b"""), Sport.NBA to Regex("""\b(ncaa|college|wnba|g league)\b"""), Sport.GOLF to Regex("""\b(mini golf|liv)\b"""))
 
     /** Other "Premier Leagues" and "premierships" that share a name with the English one. */
     private val OTHER_LEAGUE = Regex("""\b(canadian|scottish|irish|welsh|northern irish|indian|russian|ukrainian|hong kong|saudi|egyptian|nigerian|kenyan|ghana|south african|australian|malaysian|singapore|cypriot|israeli|belarus|kazakh|azerbaijan|armenian|georgian|icelandic|maltese|bangladesh|caribbean|lanka|zambian|ugandan|tanzanian?|jamaican?|bahraini?|iraqi?|kuwaiti?|lebanese|ethiopian|rwandan) (premier|super|pro) ?(league|ship)?\b""")
@@ -358,9 +380,13 @@ object TeamNames {
     private val SHOW_WORDS = Regex("""\b(preview|review|highlights|show|news|classic|classics|rewind|magazine|magazyn|talk|tonight|extra|goals|gameday|matchday live|reaction|countdown|build up|jej wysokosc|studio|resumen|resumo|zusammenfassung|le mag|podsumowanie|skrot|skroty|analisis|debate|el chiringuito)\b""")
     fun isMagazineShow(normalisedTitle: String) = SHOW_WORDS.containsMatchIn(normalisedTitle)
 
-    private val REPLAY = Regex("""\b(replay|replays|vod|24 7|highlights|classic|classics|rewind)\b""")
+    private val REPLAY = Regex("""\b(replay|replays|vod|24 7|highlights|classic|classics|rewind|ended)\b""")
     /** Replay / VOD / 24-7 loops: never the live match. */
     fun isReplay(ch: ChannelEntity) = REPLAY.containsMatchIn(normalise(ch.name + " " + ch.groupTitle.orEmpty()))
+
+    private val RADIO = Regex("""\b(radio|talksport)\b""")
+    /** There's nothing to see on it. */
+    fun isRadio(ch: ChannelEntity) = RADIO.containsMatchIn(normalise(ch.name + " " + ch.groupTitle.orEmpty()))
 
     private val FEED_NUMBER = Regex(""" (\d{1,2}) (?:uhd |fhd |hd |sd |4k |1080p |720p |50fps )*$""")
     /** The feed number in "optus sport 8 fhd", "hub premier 10", "peacock event 3". */

@@ -14,7 +14,7 @@ class MatchLookupTest {
 
     private fun score(f: Fixture, title: String, description: String? = null): Int {
         val p = ProgrammeEntity(channelKey = "k", start = kickoff - 15 * 60_000L, stop = kickoff + 120 * 60_000L, title = title, description = description, sourceId = 1)
-        val sides = TeamNames.Sides(TeamNames.aliases(f.home), TeamNames.aliases(f.away))
+        val sides = TeamNames.sides(f)
         return Evidence.listingScore(f, p, sides, onlyGame = true)
     }
 
@@ -76,7 +76,7 @@ class MatchLookupTest {
     private val day = java.time.LocalDate.of(2026, 12, 26)
     private fun name(f: Fixture, name: String, group: String = "UK | Live Events"): Int {
         val ch = ChannelEntity(id = "c", sourceId = 1, name = name, tvgId = null, logo = null, groupTitle = group, streamUrl = "http://tv.example/1", position = 0, number = null)
-        val sides = TeamNames.Sides(TeamNames.aliases(f.home), TeamNames.aliases(f.away))
+        val sides = TeamNames.sides(f)
         return MatchFinder.nameScore(f, ch, TeamNames.normalise(name), sides, day)?.first ?: 0
     }
 

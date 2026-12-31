@@ -133,7 +133,7 @@ class Football(private val tv: Tv, private val kept: Kept) {
     /** Puts the teams in a title that leaves them to the description ("Live UEFA Champions League"). Silo searches titles, and its lists have nothing else. */
     class Titles(fixtures: List<Fixture>) {
         private class Match(val f: Fixture) {
-            val sides = TeamNames.Sides(TeamNames.aliases(f.home), TeamNames.aliases(f.away))
+            val sides = TeamNames.sides(f)
             val under = f.kickoff + 20 * 60_000L
         }
         private val matches = fixtures.filter { it.state != MatchState.OFF }.map(::Match)
