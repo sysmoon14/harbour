@@ -65,10 +65,11 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
     override fun turn(d: Desk, was: Desk?, jump: Boolean) {
         val other = was != null && was.tab != d.tab
         if (jump || other) began = SystemClock.uptimeMillis()
-        if (jump || other) along.clear()
+        if (jump || other) { along.clear(); ready.clear() }
         if (jump) change.snap(1f) else if (other) { change.snap(0f); change.to(1f, ease = MOVE) }
         if (jump || other) down.snap(d.shelf.toFloat()) else down.to(d.shelf.toFloat(), ease = MOVE)
-        d.row?.let { r -> along.getOrPut(r.id) { Glide(this, d.at.toFloat(), MOVES) }.to(d.at.toFloat(), ease = MOVE) }
+        // Each of them is where it will be when the highlight comes to it, so that none has to jump there.
+        d.rows.forEachIndexed { i, r -> (if (i == d.shelf) d.at else d.places.getOrElse(i) { 0 }).toFloat().let { at -> along.getOrPut(r.id) { Glide(this, at, MOVES) }.to(at, ease = MOVE) } }
         open.to(if (aside(d)) 1f else 0f, ease = MOVE)
         (if (d.corner) 1f else 0f).let { if (jump) nook.snap(it) else nook.to(it, ease = MOVE) }
         val spot = spot(d)
@@ -77,12 +78,22 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
 
     override fun ahead(d: Desk) {
         if (grid(d)) return d.rows.forEach { r -> r.cards.take(MOST).forEach { pictures.shot(it, Cut.SMALL) } }
-        for (i in d.at - 1..d.at + 4) d.cards.getOrNull(i)?.let { pictures.shot(it, cut(it)) }
-        for (i in intArrayOf(d.at, d.at + 1, d.at - 1)) d.cards.getOrNull(i)?.takeIf(::opens)?.let { pictures.shot(it, Cut.WIDE) }
-        d.rows.getOrNull(d.shelf + 1)?.cards?.take(7)?.forEach { pictures.shot(it, cut(it)) }
+        fun whole(card: Card?) { if (card != null && opens(card)) pictures.soon(card, Cut.WIDE) }
+        fun shut(shelf: Int, from: Int, vararg by: Int) { val l = d.rows.getOrNull(shelf)?.cards ?: return; for (i in by) l.getOrNull(from + i)?.let { pictures.soon(it, cut(it)) } }
+        // If nothing else is being fetched, whatever is asked for first has somebody on it at once.
+        whole(d.cards.getOrNull(d.at))
+        shut(d.shelf - 1, d.places.getOrElse(d.shelf - 1) { 0 }, 6, 5, 4, 3, 2, 1, 0)
+        whole(d.beyond(-1))
+        // One down from here, this is the row that comes in at the foot.
+        shut(d.shelf + 2, d.places.getOrElse(d.shelf + 2) { 0 }, 6, 5, 4, 3, 2, 1, 0)
+        shut(d.shelf + 1, d.places.getOrElse(d.shelf + 1) { 0 }, 6, 5, 4, 3, 2, 1, 0)
+        whole(d.beyond(1))
+        for (i in intArrayOf(-1, 1)) whole(d.cards.getOrNull(d.at + i))
+        shut(d.shelf, d.at, 6, 5, 4, 3, 2, -1, 1, 0)
+        whole(d.cards.getOrNull(d.at))
     }
 
-    override fun dress() { super.dress(); along.clear(); bar.snap(0f) }
+    override fun dress() { super.dress(); along.clear(); ready.clear(); bar.snap(0f) }
 
     private fun aside(d: Desk) = d.focus.zone == Zone.TABS || d.focus.zone == Zone.TOP
 
@@ -178,7 +189,7 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
         for (main in listOf(false, true)) {
             var x = -gone
             row.cards.forEachIndexed { n, card ->
-                val o = if (opens(card)) (1f - abs(n - at)).coerceIn(0f, 1f) * (1f - k) else 0f
+                val o = if (opens(card)) opened(row, card, (1f - abs(n - at)).coerceIn(0f, 1f) * (1f - k)) else 0f
                 val w = mix(step - GAP, WIDE, o)
                 // What has gone past fades as it goes behind the list.
                 val left = if (x < 0f) (1f + x / 150f).coerceIn(0f, 1f) else 1f
@@ -190,6 +201,21 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
         if (k < .5f && i == d.shelf) line(c, d, y + TOP - HEAD + high * s + 58f, X + s * (d.at * step - scroll(row.cards, d.at.toFloat(), s)), s * WIDE, seen * (1f - 2f * k))
     }
 
+    /** Those that are opening out, or would be but for their pictures. */
+    private val ready = HashMap<String, Glide>()
+    /**
+     * How far one has opened out, when it's [o] of the way to being the highlighted one. It stays shut until all of its picture is here, or there
+     * would be a slice of it in the middle of an empty box. That's nearly always here first, and then it opens as the highlight comes.
+     */
+    private fun opened(row: Row, card: Card, o: Float): Float {
+        val key = "${row.id} ${card.id}"
+        if (o <= 0f) { ready.remove(key); return 0f }
+        val here = pictures.shot(card, Cut.WIDE) != null || air.value > 0f || pictures.lacks(card, Cut.WIDE) && pictures.shot(card, cut(card)) == null
+        val far = ready.getOrPut(key) { Glide(this, if (here) 1f else 0f, OPENS) }
+        if (here) far.to(1f, ease = MOVE)
+        return o * far.step()
+    }
+
     /** [o] is how far it has opened out, and [main] whether it's the highlighted one. */
     private fun card(c: Canvas, d: Desk, card: Card, x: Float, w: Float, high: Float, o: Float, seen: Float, main: Boolean) {
         val gap = if (main) air.value * o else 0f
@@ -199,15 +225,12 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
         val shut = pictures.shot(card, cut(card))
         // It's the same picture, with all of it there.
         val wide = if (o > 0f) pictures.shot(card, Cut.WIDE) else null
-        val here = landed(card.id + card.scene, shut != null || wide != null)
+        val here = landed(card.id + card.scene, wide != null || shut != null && o <= 0f)
         if (gap < 1f) {
-            val whole = if (o <= 0f) 0f else landed(card.id + card.scene + "wide", wide != null)
-            if (here < 1f || o > 0f && whole < 1f) plain(c, card, w, high, seen * (1f - gap), blank = here > 0f)
+            if (here < 1f || o > 0f && wide == null) plain(c, card, w, high, seen * (1f - gap), blank = here > 0f)
             if (!opens(card)) shut?.draw(c, box, R, seen * here * (1f - gap))
-            else {
-                if (whole < 1f) shut?.open(c, box, R, seen * here * (1f - gap))
-                wide?.open(c, box, R, seen * whole * (1f - gap))
-            }
+            // The next programme's picture can still be on its way, with the box open for the last one's. A slice of it is no good there.
+            else (wide ?: shut.takeIf { o <= 0f })?.open(c, box, R, seen * here * (1f - gap))
         }
         val said = shut?.named == true && here > 0f
         if (opens(card)) {
@@ -398,6 +421,8 @@ class GalleryBoard(context: Context, pictures: Pictures) : Board(context, pictur
         /** How far everything gives way to the room's controls. */
         const val ROOM = 556f
         private const val MOVES = 520
+        /** For one whose picture came after the highlight did. */
+        private const val OPENS = 380
         private const val INK = 0xFFEEF2EE.toInt()
         private const val DIM = 0xFFA3B0A8.toInt()
         private const val LEAF = 0xFFC5E8CF.toInt()

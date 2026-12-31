@@ -62,6 +62,7 @@ import dev.sysmoon.harbour.ui.Choice
 import dev.sysmoon.harbour.ui.Curtain
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.OK
+import dev.sysmoon.harbour.ui.Skin
 import dev.sysmoon.harbour.ui.Toast
 import dev.sysmoon.harbour.ui.direction
 import java.io.File
@@ -142,6 +143,7 @@ class GameActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        Skin.told(intent)
         Kit.load(this)
         Kit.dress(intent.getBooleanExtra(CHILD, false))
         den = Den(applicationContext)
@@ -185,6 +187,7 @@ class GameActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        Skin.told(intent)
         Kit.dress(intent.getBooleanExtra(CHILD, false))
         asked(intent)
     }
@@ -843,6 +846,6 @@ class GameActivity : Activity() {
 
         /** [behind] is a picture to have up meanwhile, [logo] its own lettering, and [pad] is the controller that chose it, or -1. */
         fun of(context: Context, game: Int, title: String, behind: String, pad: Int, child: Boolean, logo: String = ""): Intent =
-            Intent(context, GameActivity::class.java).putExtra(GAME, game).putExtra(TITLE, title).putExtra(BEHIND, behind).putExtra(PAD, pad).putExtra(CHILD, child).putExtra(LOGO, logo)
+            Intent(context, GameActivity::class.java).putExtra(GAME, game).putExtra(TITLE, title).putExtra(BEHIND, behind).putExtra(PAD, pad).putExtra(CHILD, child).putExtra(LOGO, logo).putExtra(Skin.KEY, Skin.chosen.id)
     }
 }

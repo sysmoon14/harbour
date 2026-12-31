@@ -70,6 +70,8 @@ object Hub {
 
     lateinit var app: Context private set
     lateinit var prefs: SharedPreferences private set
+    /** Whether any of this is here at all. A film, a trailer and a game each run apart from it, and have to be told whatever they need. */
+    val here get() = ::prefs.isInitialized
     lateinit var silo: SiloLink private set
     lateinit var live: LiveLink private set
     lateinit var wishes: WishLink private set
@@ -148,6 +150,8 @@ object Hub {
     val pictures: ExecutorService = pool(3, "pictures", Process.THREAD_PRIORITY_DEFAULT + 4, object : LinkedBlockingDeque<Runnable>() {
         override fun offer(e: Runnable) = offerFirst(e)
     })
+    /** One of those goes to the front, unless it has been started on already. */
+    fun sooner(picture: Runnable) = (pictures as ThreadPoolExecutor).queue.let { if (it.remove(picture)) it.offer(picture) }
     /** Light switches and the like, so a press never waits behind a row of films. */
     val hands: ExecutorService = pool(3, "house", Process.THREAD_PRIORITY_DEFAULT)
     /** What someone is waiting to know about live TV: what to play for a channel they've stopped on, or what's on later. It can take a while, and no light switch should wait for that. */

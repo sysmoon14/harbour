@@ -64,8 +64,8 @@ internal abstract class GuideLook(protected val view: Layer, protected val pictu
     /** [cell] is null for a channel without any listings, once that's [known], and there's nothing in it before then. [now] is how far along the time is, or less than nought if it's not on. */
     abstract fun cell(c: Canvas, box: RectF, cell: Cell?, now: Float, past: Boolean, known: Boolean)
     abstract fun spot(c: Canvas, box: RectF, cell: Cell?, known: Boolean)
-    /** What's about to be wanted. */
-    open fun ahead(cells: List<Cell>) = Unit
+    /** Channels with a programme each, whose pictures are about to be wanted. */
+    open fun ahead(cards: List<Card>) = Unit
 
     protected val box = RectF()
     private var since = 0L
@@ -316,7 +316,8 @@ internal class Wall(view: Layer, pictures: Pictures) : GuideLook(view, pictures)
         name.forEachIndexed { i, l -> write(c, l, X, at + 52f + i * 31f, title, if (chosen) INK else SOFT) }
     }
 
-    override fun ahead(cells: List<Cell>) = cells.forEach { it.card?.let { k -> pictures.shot(k, Cut.SMALL) } }
+    override fun ahead(cards: List<Card>) = cards.forEach { pictures.soon(it, Cut.SMALL) }
+    private val arrivals = Arrivals(view, 360)
 
     override fun cell(c: Canvas, box: RectF, cell: Cell?, now: Float, past: Boolean, known: Boolean) {
         val (l, t, r, b) = arrayOf(box.left, box.top, box.right, box.bottom)
@@ -324,18 +325,19 @@ internal class Wall(view: Layer, pictures: Pictures) : GuideLook(view, pictures)
         fill(c, l, t, r, b, ROUND, part(if (now >= 0f) Kit.skin.well else Kit.skin.tile, if (past) .6f else 1f))
         if (cell == null) return if (known) write(c, "No listings", l + 24f, t + 88f, title, DIM) else Unit
         val shot = cell.card?.let { pictures.shot(it, Cut.SMALL) }
+        val here = if (cell.card == null) 0f else seen * arrivals.seen(cell.card.id + cell.card.scene, shot != null)
         val short = r - l <= SHORT
         if (cell.card != null && short) {
             within(c, l, t, r, b, ROUND) {
                 this.box.set(l, t, r, b)
-                shot?.draw(c, this.box, 0f, seen)
-                if (shot != null && cell.text.isNotEmpty()) { c.save(); c.translate(0f, b - 100f); shade.alpha = (255 * seen).toInt(); c.drawRect(l, 0f, r, 100f, shade); c.restore() }
+                shot?.draw(c, this.box, 0f, here)
+                if (here > 0f && cell.text.isNotEmpty()) { c.save(); c.translate(0f, b - 100f); shade.alpha = (255 * here).toInt(); c.drawRect(l, 0f, r, 100f, shade); c.restore() }
             }
             cell.text.firstOrNull()?.let { write(c, it, l + 20f, b - 20f, title, part(WHITE, if (past) .6f else 1f)) }
         } else {
             var x = l + 24f
             if (cell.card != null) {
-                within(c, l, t, r, b, ROUND) { this.box.set(l, t, l + SHOWN, b); shot?.draw(c, this.box, 0f, seen) }
+                within(c, l, t, r, b, ROUND) { this.box.set(l, t, l + SHOWN, b); shot?.draw(c, this.box, 0f, here) }
                 x = l + SHOWN + 24f
             }
             val y = (t + b) / 2f - (cell.text.size * 32f + 30f) / 2f + 24f

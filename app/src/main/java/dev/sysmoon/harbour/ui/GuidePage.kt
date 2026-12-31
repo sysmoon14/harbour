@@ -88,7 +88,7 @@ class GuidePage(context: Context, private val desk: Listings, private val pictur
             next[i] = if (had != null && had.station == s && had.shows === shows && had.at == nav.from) had else line(s, shows)
         }
         lines = next
-        look?.ahead(next.values.flatMap { l -> l.cells.filter { it.to > minutes(nav.from) && it.from < minutes(nav.from) + WINDOW } })
+        look?.let(::fetch)
         say()
         val l = minutes(nav.from)
         val r = l + WINDOW
@@ -99,6 +99,16 @@ class GuidePage(context: Context, private val desk: Listings, private val pictur
         if (jump) { left.snap(l); down.snap(nav.top.toFloat()); start.snap(from); stop.snap(to); line.snap(nav.row.toFloat()) }
         else { left.to(l); down.to(nav.top.toFloat()); start.to(from); stop.to(to); line.to(nav.row.toFloat()) }
         invalidate()
+    }
+
+    /** The pictures there are to see, and before anybody goes there those a few rows and half an hour further on. The last to be asked for is the first to be fetched. */
+    private fun fetch(look: GuideLook) {
+        val near = nav.top until nav.top + nav.fits
+        for (i in (nav.top - FAR until nav.top + nav.fits + FAR).sortedByDescending { if (it < near.first) near.first - it else maxOf(0, it - near.last) }) {
+            val s = nav.rows.getOrNull(i) ?: continue
+            val until = nav.from + GuideNav.WINDOW
+            look.ahead(nav.row(s).filter { it.picture.isNotEmpty() && it.stop > nav.from && it.start < until + GuideNav.SLOT }.sortedByDescending { it.start }.map { pictured(s, it) })
+        }
     }
 
     private fun line(s: Station, shows: List<Show>): Line {
@@ -295,6 +305,8 @@ class GuidePage(context: Context, private val desk: Listings, private val pictur
         private const val LEFT = 416f
         private const val RIGHT = 1812f
         private const val WINDOW = GuideNav.WINDOW / 60_000f
+        /** How many rows further on have their pictures fetched. */
+        private const val FAR = 3
         private val GRID = Grid(LEFT, right = 1808f, TOP, STEP, TALL, rows = GuideNav.PAGE, hours = 508f, gap = 6f)
         private val SPACES = Regex("\\s+")
     }

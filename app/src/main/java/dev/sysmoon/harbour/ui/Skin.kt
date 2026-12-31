@@ -1,5 +1,6 @@
 package dev.sysmoon.harbour.ui
 
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -109,9 +110,14 @@ class Skin private constructor(
 
         /** The one that has been chosen on this TV. A child's screen has its own look, and never wears it. */
         var chosen: Skin
-            get() = Hub.prefs.getString(KEY, null).let { id -> ALL.firstOrNull { it.id == id } } ?: HARBOUR
+            get() = if (Hub.here) of(Hub.prefs.getString(KEY, null)) else told
             set(v) = Hub.prefs.edit().putString(KEY, v.id).apply()
         const val KEY = "skin"
+
+        /** A film, a trailer and a game each run apart from the home screen, with no settings to look in. What opens one says which it is. */
+        fun told(by: Intent) { told = of(by.getStringExtra(KEY)) }
+        private var told = HARBOUR
+        private fun of(id: String?) = ALL.firstOrNull { it.id == id } ?: HARBOUR
     }
 }
 

@@ -1,5 +1,31 @@
 # Changes
 
+## 0.28.1: Films, trailers and games open again
+
+**Films, trailers and games**
+
+- They open again, in every skin. Since 0.26.0, each one closed as soon as it started.
+
+**Gallery**
+
+- Going up or down to another row, the card you land on opens with its whole picture. Before, there was a slice of it in an empty box for a moment, until the rest came.
+- The rows above and below have their pictures fetched before you get to them, and so does the one after that. What you're on always comes first.
+- If a picture is slow to come, its card stays tall until it's here, and then opens.
+
+**Focus**
+
+- The row above and the one below have their pictures ready too, for the card you'd come to in each.
+
+**The TV guide**
+
+- In Gallery, each programme's picture fades in as it comes. They used to wait for the next button you pressed, or the next minute, and then all appear together.
+- The next few channels down and the next half an hour are fetched early, so there's less to wait for as you move.
+- In Focus, the large picture no longer waits for another press either.
+
+**Films & shows**
+
+- If you open one series of a show, its page stays on that series and plays that one. If Silo's answers came in the wrong order, it could move to whichever series you were part way through.
+
 ## 0.28.0: Carry on joins Films & shows, trailers in Harbour, and a VPN that looks after itself
 
 **Films & shows**

@@ -1022,8 +1022,8 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     fun forget() { Hub.live.asked = null; Hub.live.signal = { null }; for (r in arrayOf(landing, seen, facts, commit, still, gone, warn, night, stay, suiting)) Hub.main.removeCallbacks(r); desk.changed = {}; fixtures.changed = {}; fixtures.close() }
 
-    /** A picture has come that may be one of these. */
-    fun arrived() { if (ball && page.open) page.invalidate() }
+    /** A picture has come that may be one of the football's, or the guide's in a skin that has them there. */
+    fun arrived() { if (page.open) page.invalidate() }
 
     companion object {
         const val LAST = "live.last"

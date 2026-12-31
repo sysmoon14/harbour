@@ -28,6 +28,7 @@ import dev.sysmoon.harbour.ui.Curtain
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.OK
 import dev.sysmoon.harbour.ui.Pace
+import dev.sysmoon.harbour.ui.Skin
 import dev.sysmoon.harbour.ui.direction
 import java.io.File
 
@@ -54,6 +55,7 @@ class TrailerActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        Skin.told(intent)
         Kit.load(this)
         Kit.dress(child = false)
         curtain = Curtain(this)
@@ -85,6 +87,8 @@ class TrailerActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        Skin.told(intent)
+        Kit.dress(child = false)
         begin()
     }
 
@@ -308,7 +312,7 @@ class TrailerActivity : Activity() {
 
         /** [names] are what YouTube calls it, and then any others to try if that won't play. */
         fun of(context: Context, names: List<String>, title: String, line: String, behind: List<File>): Intent = Intent(context, TrailerActivity::class.java)
-            .putExtra(NAMES, names.toTypedArray()).putExtra(TITLE, title).putExtra(LINE, line).putExtra(BEHIND, behind.map { it.path }.toTypedArray())
+            .putExtra(NAMES, names.toTypedArray()).putExtra(TITLE, title).putExtra(LINE, line).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(Skin.KEY, Skin.chosen.id)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }

@@ -2,6 +2,7 @@ package dev.sysmoon.harbour
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
@@ -9,6 +10,7 @@ import android.view.ViewGroup
 import dev.sysmoon.harbour.core.About
 import dev.sysmoon.harbour.core.Actor
 import dev.sysmoon.harbour.core.Camera
+import dev.sysmoon.harbour.core.Card
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Chip
 import dev.sysmoon.harbour.core.Copy
@@ -28,22 +30,28 @@ import dev.sysmoon.harbour.core.Weather
 import dev.sysmoon.harbour.core.Zone
 import dev.sysmoon.harbour.link.Listings
 import dev.sysmoon.harbour.link.MusicLink
+import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.ui.Board
 import dev.sysmoon.harbour.ui.Chooser
+import dev.sysmoon.harbour.ui.Cut
 import dev.sysmoon.harbour.ui.Desk
 import dev.sysmoon.harbour.ui.DetailsPage
 import dev.sysmoon.harbour.ui.Dock
+import dev.sysmoon.harbour.ui.Drawn
 import dev.sysmoon.harbour.ui.Fitting
 import dev.sysmoon.harbour.ui.FocusBoard
 import dev.sysmoon.harbour.ui.GalleryBoard
 import dev.sysmoon.harbour.ui.Glass
 import dev.sysmoon.harbour.ui.GuidePage
 import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Pictures
 import dev.sysmoon.harbour.ui.Room
+import dev.sysmoon.harbour.ui.Shot
 import dev.sysmoon.harbour.ui.Skin
 import dev.sysmoon.harbour.ui.TopBar
 import java.io.File
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ThreadPoolExecutor
 import org.json.JSONObject
 import org.junit.After
@@ -240,7 +248,7 @@ class LayoutsTest {
         val song = MusicLink.Showing("den", Song("1", "u", "The Long Way Round the Harbour", "The Pilots", Shown.painted("tune9", 500, 500, 0xFF6B2E5B.toInt()), 240), true, false, listOf("den"), "Den", null, false, 0, 80.0, android.os.SystemClock.uptimeMillis())
         fun show(tab: Int, focus: Focus, shelf: Int = 0, at: Int = 0, corner: Boolean = false, tune: MusicLink.Showing? = song) {
             val rows = Shown.rows(tab)
-            board.show(Desk(Hub.TABS, emptySet(), tab, focus, rows, shelf, at, rows[shelf].cards[at], null, Weather("rain", "9\u00b0"), true, false, "Den", emptyList(), "", tune, null, corner, moving = false, lines = tab == Hub.APPS), jump = true)
+            board.show(Desk(Hub.TABS, emptySet(), tab, focus, rows, shelf, at, rows[shelf].cards[at], null, Weather("rain", "9\u00b0"), true, false, "Den", emptyList(), "", tune, null, corner, moving = false, lines = tab == Hub.APPS, places = rows.map { 0 }), jump = true)
         }
         show(Hub.MUSIC, Focus(Zone.RAIL, 1), at = 1); shot(board, "$name-tab-music")
         show(Hub.MUSIC, Focus(Zone.CORNER, 0)); shot(board, "$name-tab-song")
@@ -324,5 +332,143 @@ class LayoutsTest {
             b.eraseColor(0); root.draw(Canvas(b)); File("build/screens/gallery-opening-$i.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
             looper.idleFor(Duration.ofMillis(90))
         }
+    }
+
+    /** Nothing more is fetched while this goes on. */
+    private fun held(act: () -> Unit) {
+        val go = CountDownLatch(1)
+        repeat((Hub.pictures as ThreadPoolExecutor).corePoolSize) { Hub.pictures.execute { go.await() } }
+        try { act() } finally { go.countDown() }
+    }
+
+    /** Whichever way an arrow goes, what it comes to was fetched before it was pressed. */
+    private fun waiting(skin: Skin) = inside(skin) { a, root ->
+        val nav = HomeActivity::class.java.getDeclaredField("nav").apply { isAccessible = true }.get(a) as HomeNav
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        var frame = 0
+        // The tabs are first, and the library is where there's more than one row.
+        for (i in 0 until 9) if (nav.focus.zone != Zone.RAIL || nav.tab != Hub.LIBRARY) a.key(if (nav.focus.zone != Zone.TABS) KeyEvent.KEYCODE_BACK else if (nav.tab == Hub.LIBRARY) (if (skin === Skin.GALLERY) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN) else if (skin === Skin.GALLERY) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(Hub.LIBRARY, nav.tab); assertEquals(Zone.RAIL, nav.focus.zone); assertEquals(0, nav.shelf)
+        // Every row has somewhere it was left.
+        for (code in listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT)) {
+            drawn(root)
+            assertTrue("${skin.label} has all it wants", quiet())
+            val was = nav.shelf to nav.card
+            held {
+                a.key(code)
+                assertFalse("It went somewhere", was == nav.shelf to nav.card)
+                val card = Hub.shelves[Hub.LIBRARY][nav.shelf].cards[nav.card]
+                val at = "${skin.label}, row ${nav.shelf}, card ${nav.card}"
+                assertTrue("$at: all of ${card.title} is here", Hub.art.shot(card, Cut.WIDE) != null)
+                if (skin === Skin.GALLERY) Hub.shelves[Hub.LIBRARY].getOrNull(nav.shelf + 1)?.cards?.take(5)?.forEach { assertTrue("$at: so is ${it.title}, further down", Hub.art.shot(it, Cut.TALL) != null) }
+                for (i in 0..6) {
+                    b.eraseColor(0); root.draw(Canvas(b))
+                    if (code == KeyEvent.KEYCODE_DPAD_DOWN) File("build/screens/${skin.id}-rows-${frame++}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    looper.idleFor(Duration.ofMillis(90))
+                }
+            }
+        }
+    }
+    @Test fun `up and down the rows in Gallery`() = waiting(Skin.GALLERY)
+    @Test fun `up and down the rows in Focus`() = waiting(Skin.FOCUS)
+
+    /** Each card in a colour of its own, tall in one and whole in another, but for those that aren't here yet. */
+    private class Painted : Pictures {
+        val late = HashSet<String>()
+        private val made = HashMap<String, Shot>()
+        override fun card(card: Card): Drawn? = null
+        override fun lettering(card: Card): Bitmap? = null
+        override fun coming(card: Card) = false
+        override fun face(profile: Profile): Bitmap? = null
+        override fun shot(card: Card, cut: Cut): Shot? = if ("$cut ${card.id}" in late) null else made.getOrPut("$cut ${card.id}") {
+            fun plain(w: Int, h: Int) = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(colour(card, cut)) }
+            Shot(plain(cut.w, cut.h), plain(96, 54), named = true)
+        }
+        companion object { fun colour(card: Card, cut: Cut) = if (cut == Cut.TALL) Color.BLUE else if (cut == Cut.WIDE) Color.GREEN else Color.RED }
+    }
+
+    @Test fun `a card in Gallery stays shut until all of its picture is here`() {
+        Hub.prefs.edit().putString(Skin.KEY, Skin.GALLERY.id).commit()
+        Kit.load(Hub.app); Kit.dress(false)
+        val pictures = Painted()
+        val board = GalleryBoard(Hub.app, pictures).also { it.dress(); it.time = "20:54" }
+        val rows = Shown.rows(Hub.LIBRARY)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        fun go(shelf: Int, at: Int = 0) = board.show(Desk(Hub.TABS, emptySet(), Hub.LIBRARY, Focus(Zone.RAIL, at), rows, shelf, at, rows[shelf].cards[at], null, null, false, false, null, emptyList(), "", null, null, false, moving = false, lines = false, places = rows.map { 0 }))
+        fun look() { b.eraseColor(0); board.draw(Canvas(b)) }
+        fun pass(ms: Long) = repeat((ms / 30).toInt()) { look(); looper.idleFor(Duration.ofMillis(30)) }
+        // Half way up it, near its left, a little further than a shut one goes, and near its right when it's open.
+        fun across(): List<Int> { look(); val s = board.stage; return listOf(.06f, .5f, .9f).map { b.getPixel((s.left + s.width() * it).toInt(), (s.top + s.height() * .35f).toInt()) } }
+        board.layout(0, 0, 1920, 1080)
+        go(0); pass(900)
+        assertEquals("open, with all of it", List(3) { Color.GREEN }, across())
+        val next = rows[1].cards[0]
+        pictures.late += "${Cut.WIDE} ${next.id}"
+        go(1)
+        // All the way there, and for as long as it takes.
+        repeat(40) { look(); looper.idleFor(Duration.ofMillis(30)) }
+        assertEquals("shut, with the ones after it where they were", List(3) { Color.BLUE }, across())
+        File("build/screens/gallery-late-shut.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        pictures.late.clear(); board.invalidate()
+        looper.idleFor(Duration.ofMillis(30)); look(); looper.idleFor(Duration.ofMillis(90))
+        assertEquals("it's the whole of it that opens", Color.GREEN, across().first())
+        File("build/screens/gallery-late-opening.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        pass(600)
+        assertEquals("open", List(3) { Color.GREEN }, across())
+        // Back to one that was here all along: it opens as the highlight comes, and not after.
+        go(0); pass(540)
+        assertEquals("no waiting", List(3) { Color.GREEN }, across())
+    }
+
+    @Test fun `the guide's pictures fade in as each of them comes`() {
+        Hub.prefs.edit().putString(Skin.KEY, Skin.GALLERY.id).commit()
+        Kit.load(Hub.app); Kit.dress(false)
+        val pictures = Painted()
+        val desk = Listings({ error("Nobody asked") }, { quarter })
+        // Two whose programmes at a quarter past eight have a picture.
+        val all = Shown.guide(evening).let { listOf(it[1], it[5]) }
+        val page = GuidePage(Hub.app, desk, pictures) { quarter }
+        all.forEach { (s, _) -> pictures.late += "${Cut.SMALL} ${desk.card(s).id}" }
+        desk.nav.setLists(listOf(Group("all", "All channels", all.size)))
+        desk.nav.setRows(all.map { it.first })
+        desk.nav.setShows(all.associate { it.first.key to it.second }, all = true)
+        page.show(); page.layout(0, 0, 1920, 1080)
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        fun red(row: Int): Int { b.eraseColor(0); page.draw(Canvas(b)); return Color.red(b.getPixel(640, 372 + row * 174 + 30)) }
+        repeat(20) { red(0); looper.idleFor(Duration.ofMillis(60)) }
+        val bare = red(0)
+        // One of them comes, and the others don't wait for it or make it wait.
+        pictures.late -= "${Cut.SMALL} ${desk.card(all[0].first).id}"
+        red(0); looper.idleFor(Duration.ofMillis(150))
+        val half = red(0)
+        assertTrue("part of the way: $bare, $half", half in bare + 30..225)
+        assertEquals("the next isn't here", bare, red(1))
+        looper.idleFor(Duration.ofMillis(400))
+        assertTrue("all of it", red(0) > 250)
+    }
+
+    /** If there weren't room for all that's asked for, each one that came would push out another, and they'd be fetched for ever. */
+    @Test fun `there's room for every picture Gallery wants at once`() {
+        Hub.prefs.edit().putString(Skin.KEY, Skin.GALLERY.id).commit()
+        Kit.load(Hub.app); Kit.dress(false)
+        val board = GalleryBoard(Hub.app, Hub.art).also { it.dress(); it.layout(0, 0, 1920, 1080) }
+        val rows = (0 until 5).map { r -> Row("r$r", "Row $r", (0 until 9).map { n -> Card("movie:$r-$n", CardKind.TITLE, "Film $n", "Silo", "", "", Shown.painted("many$r-$n", 1280, 720, 0xFF203040.toInt() + r * 0x180000 + n * 0x1800)) }) }
+        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        fun go(shelf: Int) = board.show(Desk(Hub.TABS, emptySet(), Hub.LIBRARY, Focus(Zone.RAIL, 1), rows, shelf, 1, rows[shelf].cards[1], null, null, false, false, null, emptyList(), "", null, null, false, moving = false, lines = false, places = rows.map { 1 }))
+        var shelf = 0
+        val heard = { go(shelf) }
+        Hub.listen(heard)
+        try {
+            for (s in listOf(0, 1, 2, 3, 2, 1)) {
+                shelf = s; go(s)
+                var still = 0
+                for (i in 0 until 200) { board.draw(Canvas(b)); Thread.sleep(20); looper.idleFor(Duration.ofMillis(60)); if (quiet()) still++ else still = 0; if (still > 3) break }
+                assertTrue("row $s settles", still > 3)
+                // And nothing it wants has gone again.
+                val had = (Hub.pictures as ThreadPoolExecutor).taskCount
+                repeat(3) { go(s); board.draw(Canvas(b)); looper.idleFor(Duration.ofMillis(60)) }
+                assertEquals("row $s has all it wants", had, (Hub.pictures as ThreadPoolExecutor).taskCount)
+            }
+        } finally { Hub.forget(heard) }
     }
 }

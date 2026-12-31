@@ -96,6 +96,7 @@ import dev.sysmoon.harbour.ui.Choice
 import dev.sysmoon.harbour.ui.Curtain
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.OK
+import dev.sysmoon.harbour.ui.Skin
 import dev.sysmoon.harbour.ui.Toast
 import dev.sysmoon.harbour.ui.direction
 import java.io.File
@@ -226,6 +227,7 @@ class PlayerActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         counter = Counter(applicationContext)
+        Skin.told(intent)
         Kit.load(this)
         Kit.dress(intent.getBooleanExtra(CHILD, false))
         video = SurfaceView(this)
@@ -292,6 +294,7 @@ class PlayerActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        Skin.told(intent)
         Kit.dress(intent.getBooleanExtra(CHILD, false))
         end()
         untouched = 0
@@ -1723,7 +1726,7 @@ class PlayerActivity : Activity() {
         private const val END = "At the end of this"
 
         fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, logo: String, rewind: Int, lead: Int, behind: List<File>, server: String, faces: String = "", known: Boolean = false): Intent = Intent(context, PlayerActivity::class.java)
-            .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(CHILD, who.child)
+            .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(CHILD, who.child).putExtra(Skin.KEY, Skin.chosen.id)
             .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(LEAD, lead).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(SERVER, server).putExtra(FACES, faces).putExtra(KNOWN, known).putExtra(PRESSED, SystemClock.elapsedRealtime())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
