@@ -19,6 +19,7 @@ import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Episode
 import dev.sysmoon.harbour.core.Extra
+import dev.sysmoon.harbour.core.Recaps
 import dev.sysmoon.harbour.core.Series
 import dev.sysmoon.harbour.core.railStart
 import dev.sysmoon.harbour.core.Tastes
@@ -87,6 +88,13 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
         var stars: Int? = null
         /** What plays from the top. Null while that isn't known, or if nothing does. */
         var play: Card? = null
+        /** The episode that is, once there's more of it than its card. */
+        var next: Episode? = null
+        /** What there is to go over before that, and which it was when Silo was last asked. */
+        var recaps: Recaps? = null
+        var recalls = ""
+        /** Silo has answered, or has had long enough to. */
+        var recalled = false
         /** The copy that's to play, and whether they've chosen it. */
         var file = ""
         var took = false

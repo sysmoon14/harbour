@@ -50,7 +50,8 @@ class StoryTest {
         assertEquals("the oldest first", listOf("Episode 1", "Episode 2", "Episode 3", "So far in this episode"), s.map { it.name })
         assertEquals("some are only called by their number", listOf("The Pilot Boat", "Moorings", "", "Slack Tide"), s.map { it.title })
         assertEquals(listOf("The Constance comes in empty. The log is torn."), s[0].said)
-        assertEquals("each thing in this one is by itself", listOf("Isla shows Mara the page.", "Tom signs."), s[3].said); assertTrue(s[3].now); assertFalse(s.any { it.writing })
+        assertEquals("each thing in this one is by itself", listOf("Isla shows Mara the page.", "Tom signs."), s[3].said); assertTrue(s[3].now); assertFalse(s.any { it.writing }); assertEquals("", s[3].upTo)
+        assertEquals(listOf(false, false, false, true), s.map { it.dots })
         assertEquals("Series 2, episode 4" to "Slack Tide \u00b7 21 minutes in", c.about(here))
         assertEquals("a series with a name", "The Long Winter, episode 4" to "Slack Tide", c.about(here.copy(at = 0.0, called = mapOf(2 to "The Long Winter"))))
     }
@@ -65,6 +66,12 @@ class StoryTest {
         assertEquals(listOf("s2e0", "s2e1", "s2e2", "s2e3", "s2e5"), s.map { it.id })
         assertEquals("what the recap says comes first", listOf("Tom owns up."), s[2].said); assertEquals(listOf("First. Second."), s[4].said)
         assertTrue(s[0].said.single().let { it.length <= 220 && it.startsWith("One thing happens. Then") && it.endsWith("goes on.") })
+    }
+
+    @Test fun `a lot about one episode is set out one thing at a time`() {
+        val c = Catching().apply { saw(read(section("ready", ""","bullets":[${(1..5).joinToString(",") { bullet(1, "Thing $it.") }}]"""))) }
+        c.stops(Here.of(part(2), 0.0)).single().let { assertEquals((1..5).map { n -> "Thing $n." }, it.said); assertTrue(it.dots); assertFalse(it.now) }
+        assertEquals("one that's only called by its number has no name", Here("", 2, 2, 5.0), Here.of(part(2), 5.0)); assertEquals("The Pilot Boat", Here.of(part(1), 0.0).title)
     }
 
     @Test fun `each is asked for once, and looked at until it's there`() {
@@ -93,6 +100,9 @@ class StoryTest {
         assertFalse(d.waiting); assertEquals(emptyList<Recap>(), d.due()); assertEquals(Story.NONE, d.note); assertEquals(Story.NONE, d.why); assertEquals(emptyList<Stop>(), d.stops(here))
         // Silo tried, and couldn't.
         val e = Catching(); e.saw(read(section("failed", ""","retry_after_seconds":840"""))); assertEquals("it says when it will try again", emptyList<Recap>(), e.due()); assertEquals(Story.NONE, e.why)
+        // It had said one was on its way, and then that it had no such thing.
+        val g = Catching(); g.saw(read(section("preparing"))); assertTrue(g.waiting); g.over(); assertFalse(g.waiting); assertEquals(Story.NONE, g.why); assertEquals(emptyList<Stop>(), g.stops(here))
+        assertTrue("turned on" in Catching().apply { over() }.why)
         // It turned out to have to go by the French.
         val f = Catching(); f.saw(read(section("not_started"))); f.due().forEach(f::begun); f.saw(read("""{"state":"not_started","language":"fr"}""")); assertTrue(f.waiting); assertEquals(1, f.due().size)
     }
@@ -110,7 +120,7 @@ class StoryTest {
     @Test fun `an earlier one does until the one they asked for is written`() {
         val c = Catching(); c.saw(read(soFar = """{"state":"not_started","language":"en","up_to_seconds":900,"exact":false,"events":[${event("Isla shows Mara the page.")}]}"""))
         assertEquals(1, c.due().size); assertTrue(c.waiting); assertEquals(Story.WRITING, c.note)
-        c.stops(here).single().let { assertEquals("up to 15:00", it.title); assertFalse(it.writing); assertEquals(1, it.said.size) }
+        c.stops(here).single().let { assertEquals("Slack Tide", it.title); assertEquals("up to 15:00", it.upTo); assertFalse(it.writing); assertEquals(1, it.said.size) }
     }
 
     @Test fun `before a new series, how the last one ended`() {
@@ -129,7 +139,7 @@ class StoryTest {
     @Test fun `a film is only ever itself`() {
         val film = Here("North by the Marsh", at = 4_324.0)
         val c = Catching(); c.saw(read(section("empty", ""","reason":"not_an_episode""""), section("empty", ""","reason":"not_an_episode""""), """{"state":"ready","up_to_seconds":4320,"exact":true,"events":[${event("Edie comes back.")}]}"""))
-        c.stops(film).single().let { assertEquals("So far", it.name); assertEquals("up to 1:12:00", it.title); assertTrue(it.now) }
+        c.stops(film).single().let { assertEquals("So far", it.name); assertEquals("", it.title); assertEquals("up to 1:12:00", it.upTo); assertTrue(it.now) }
         assertEquals("2018 \u00b7 Drama" to "1 hour 12 minutes in", c.about(film, "2018 \u00b7 Drama"))
         assertEquals(listOf("1 minute in", "1 hour in", "2 hours 1 minute in"), listOf(65.0, 3_600.0, 7_299.0).map(Story::into))
     }

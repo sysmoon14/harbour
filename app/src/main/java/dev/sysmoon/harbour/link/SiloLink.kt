@@ -16,6 +16,7 @@ import dev.sysmoon.harbour.core.Library
 import dev.sysmoon.harbour.core.Lists
 import dev.sysmoon.harbour.core.Order
 import dev.sysmoon.harbour.core.Ratings
+import dev.sysmoon.harbour.core.Recaps
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.SeasonNames
 import dev.sysmoon.harbour.core.Series
@@ -24,6 +25,7 @@ import dev.sysmoon.harbour.core.SiloCards
 import dev.sysmoon.harbour.core.SiloLibrary
 import dev.sysmoon.harbour.core.Source
 import dev.sysmoon.harbour.core.Stock
+import dev.sysmoon.harbour.core.Story
 import dev.sysmoon.harbour.core.Tastes
 import dev.sysmoon.harbour.core.Titles
 import dev.sysmoon.harbour.core.Wing
@@ -94,7 +96,7 @@ class SiloLink(context: Context) {
 
     // What this Silo knows how to do that an older one doesn't, and lets each person do. Anything it can't isn't shown.
 
-    /** One of [ABLE], "remote", "people", or "shuffle " and one of the things it can. */
+    /** One of [ABLE], "remote", "people", "shuffle " and one of the things it can, or what it can tell of a [Story]. */
     fun can(what: String, who: String? = profile?.id) = what in able(who)
     private fun able(who: String?): Set<String> = prefs.getStringSet("silo.can.$who", null).orEmpty()
 
@@ -102,7 +104,7 @@ class SiloLink(context: Context) {
     private fun learn(who: Profile) {
         val now = System.currentTimeMillis()
         // A new version of Harbour may have more to ask about.
-        if (now - prefs.getLong("silo.can.${who.id}.at", 0L) in 0..12 * 60 * 60_000L && prefs.getInt("silo.can.${who.id}.of", 0) == ASKS) return
+        if (now - prefs.getLong("silo.can.${who.id}.at", 0L) in 0..12 * 60 * 60_000L && prefs.getInt("silo.can.${who.id}.of", 0) == ASKS) return stories(who)
         fun told(path: String): JSONObject? = try { call(path, who.id, null).takeIf { it.optString("state") == "available" } } catch (e: HttpFailure) { if (e.code in 400..499 && e.code != 401) null else throw e }
         fun said(path: String): JSONObject? = told(path)?.takeIf { it.optBoolean("allowed") }
         fun words(o: JSONObject?, key: String) = o?.optJSONArray(key).let { a -> List(a?.length() ?: 0) { a!!.optString(it) } }
@@ -111,9 +113,25 @@ class SiloLink(context: Context) {
         if ("remote_devices_v1" in words(said("/playback/capabilities"), "features")) found += "remote"
         // An older one would name people from films that whoever is watching isn't allowed.
         if (told("/catalog/search/capabilities")?.optBoolean("people_media_scope") == true) found += "people"
+        told(Story.CAN)?.let { found += Story.can(it) }
         prefs.edit().putStringSet("silo.can.${who.id}", found).putLong("silo.can.${who.id}.at", now).putInt("silo.can.${who.id}.of", ASKS).apply()
+        storied[who.id] = SystemClock.elapsedRealtime()
         Hub.main.post { Hub.changed() }
     }
+
+    /** On a worker. Whoever looks after the Silo has to turn this one on, and then they come and see. So it's asked about every few minutes while there's somebody here. */
+    private fun stories(who: Profile) {
+        val now = SystemClock.elapsedRealtime()
+        if (storied[who.id]?.let { now - it < 5 * 60_000 } == true) return
+        val can = try { Story.can(call(Story.CAN, who.id, null)) } catch (e: HttpFailure) { if (e.code in 400..499 && e.code != 401) emptySet() else throw e }
+        storied[who.id] = now
+        val had = able(who.id)
+        val new = had - Story.ALL + can
+        if (new == had) return
+        prefs.edit().putStringSet("silo.can.${who.id}", new).apply()
+        Hub.main.post { Hub.changed() }
+    }
+    private val storied = ConcurrentHashMap<String, Long>()
 
     // How each person likes things, from what they've told any of Silo's apps.
 
@@ -396,7 +414,12 @@ class SiloLink(context: Context) {
     fun box(id: String, got: (Row?) -> Unit) = tell("/catalog/items/${Uri.encode(id)}/box-set?backdrop_width=${Frames.WIDE}&poster_width=${Frames.WIDE}&logo_width=${Art.LOGO_W}", got) { o ->
         o.optJSONObject("box_set")?.let { b -> Row(b.optString("id"), b.optString("title"), SiloCards.titles(b.optJSONArray("items") ?: JSONArray(), base)) }?.takeIf { r -> r.cards.any { it.silo?.id != id } }
     }
-    fun episodes(show: String, series: Int, got: (List<Episode>?) -> Unit) = tell("/catalog/series/${Uri.encode(show)}/seasons/$series/episodes?still_width=${Frames.WIDE}", got) { Episode.list(it, base) }
+    /** [large]: their pictures are for most of the screen, and not for a row. */
+    fun episodes(show: String, series: Int, large: Boolean = false, got: (List<Episode>?) -> Unit) = tell("/catalog/series/${Uri.encode(show)}/seasons/$series/episodes?still_width=${if (large) Art.WIDE else Frames.WIDE}", got) { Episode.list(it, base) }
+    /** How the recaps stand of what comes before [id], which has to be the very thing Play would begin. Asking doesn't have anything written. */
+    fun recaps(id: String, got: (Recaps?) -> Unit) = tell(Story.recaps(id), got) { Recaps.of(it) }
+    /** For catching up whoever is watching now: see [CatchUp]. */
+    fun story(who: Profile): (String, JSONObject?) -> JSONObject = { path, body -> call(path, who.id, body) }
     fun alike(id: String, got: (List<Card>?) -> Unit) = tell("/recommendations/similar/${Uri.encode(id)}?limit=20&backdrop_width=${Frames.WIDE}&poster_width=${Frames.WIDE}&logo_width=${Art.LOGO_W}", got) { o ->
         SiloCards.titles(o.optJSONArray("items") ?: JSONArray(), base).filter { it.silo?.id != id }.distinctBy { it.id }
     }
@@ -606,7 +629,7 @@ class SiloLink(context: Context) {
         /** Silo's names for what it may be able to do, each with an answer of its own about that. */
         private val ABLE = listOf("unavailable-episodes", "ratings", "not-interested")
         /** Goes up with each more there is to ask about, so that a new version asks at once and not half a day later. */
-        private const val ASKS = 1
+        private const val ASKS = 2
         private const val MIX = "shuffle "
         /** Times in a row that Silo hasn't answered. Once or twice is only the TV waking up before its network. */
         private const val GONE = 3

@@ -12,6 +12,7 @@ object Story {
     const val SAID = "just-said"
     const val RECAPS = "recaps"
     const val ASK = "ask"
+    val ALL = setOf(SAID, RECAPS, ASK)
     /** Where Silo says which of them it does. */
     const val CAN = "/capabilities/watch-companion"
 
@@ -120,10 +121,20 @@ class Recaps(val all: List<Recap>, val id: String = "", val file: String = "", v
 /** What somebody is being caught up on: a film, or one episode of a show, and how far into it they are. [called] is what its series are called, those that have names. */
 data class Here(val title: String, val series: Int = -1, val number: Int = -1, val at: Double = 0.0, val called: Map<Int, String> = emptyMap()) {
     val film get() = number < 0
+
+    companion object {
+        fun of(e: Episode, at: Double, called: Map<Int, String> = emptyMap()) = Here(Recap.titled(e.title, e.number), e.series, e.number, at, called)
+    }
 }
 
-/** One stop on the way to where they are: an episode, and what happened in it. [now] is the one they're in the middle of, and then each thing in it is by itself. */
-data class Stop(val id: String, val name: String, val title: String = "", val said: List<String> = emptyList(), val now: Boolean = false, val writing: Boolean = false, val series: Int = -1, val number: Int = -1)
+/**
+ * One stop on the way to where they are: an episode, and what happened in it. [now] is the one they're in the middle of, and [upTo] how
+ * far into it this goes, if that needs saying. Each thing in [said] is by itself, though two short ones about an earlier episode are put together.
+ */
+data class Stop(val id: String, val name: String, val title: String = "", val said: List<String> = emptyList(), val now: Boolean = false, val writing: Boolean = false, val series: Int = -1, val number: Int = -1, val upTo: String = "") {
+    /** They're set out one under another, and not as something to read through. */
+    val dots get() = now || said.size > 1
+}
 
 /**
  * Somebody being caught up, from when they ask until there's nothing left to wait for. It's told what Silo says, and says in turn
@@ -150,8 +161,11 @@ class Catching {
     fun due(): List<Recap> = recaps?.all.orEmpty().filter { it.due && asked.add(key(it)) }
     fun begun(r: Recap) { begun += key(r) }
     fun refused(r: Recap) { lost += key(r) }
+    /** Silo won't say any more, so there's nothing to wait for. */
+    fun over() { over = true }
+    private var over = false
 
-    private fun waits(r: Recap) = r.busy || r.due && key(r) !in lost
+    private fun waits(r: Recap) = !over && (r.busy || r.due && key(r) !in lost)
     /** Whether there's more to come, so it's worth looking again. */
     val waiting get() = recaps?.all.orEmpty().any(::waits)
     private fun failed(r: Recap) = r.worth && !waits(r) && r.bits.isEmpty()
@@ -165,12 +179,12 @@ class Catching {
 
     /** Why there's nothing at all to go over, or nothing if there is something or there may be yet. */
     val why: String get() {
-        val all = recaps?.all ?: return ""
+        val all = recaps?.all ?: return if (over) OFF else ""
         return when {
             all.any { it.bits.isNotEmpty() || waits(it) } -> ""
             all.any(::failed) -> Story.NONE
             all.any { it.why == "no_subtitles" } -> "Silo has no subtitles it can read for this, so there\u2019s nothing to go by."
-            all.any { it.state == Recap.State.OFF } -> "Recaps aren\u2019t turned on for this in Silo."
+            all.any { it.state == Recap.State.OFF } -> OFF
             else -> "There\u2019s nothing to catch up on yet."
         }
     }
@@ -194,13 +208,17 @@ class Catching {
         }
         val all = LinkedHashMap<String, Stop>()
         for (c in covered) all[c.id] = c
-        for ((id, bits) in r.bits.filter { it.number >= 0 }.groupBy { it.id }) bits[0].let { b -> all[id] = Stop(id, "Episode ${b.number}", b.title, listOf(bits.joinToString(" ") { it.text }), series = b.series, number = b.number) }
+        for ((id, bits) in r.bits.filter { it.number >= 0 }.groupBy { it.id }) bits[0].let { b ->
+            val said = bits.map { it.text }
+            all[id] = Stop(id, "Episode ${b.number}", b.title, if (said.size > FEW) said else listOf(said.joinToString(" ")), series = b.series, number = b.number)
+        }
         return all.values.filter { it.said.isNotEmpty() }.sortedWith(compareBy({ it.series }, { it.number }))
     }
 
     private fun now(r: Recap, here: Here): Stop {
         val upTo = if (r.upTo > 0) "up to " + Skip.clock(r.upTo.toDouble()) else ""
-        return Stop("", if (here.film) "So far" else "So far in this episode", if (here.film || r.bits.isNotEmpty() && !r.exact) upTo else here.title, r.bits.map { it.text }, now = true, writing = r.bits.isEmpty(), series = here.series, number = here.number)
+        return Stop("", if (here.film) "So far" else "So far in this episode", if (here.film) "" else here.title, r.bits.map { it.text }, now = true, writing = r.bits.isEmpty(), series = here.series, number = here.number,
+            upTo = if (here.film || r.bits.isNotEmpty() && !r.exact) upTo else "")
     }
 
     private fun ended(r: Recap, here: Here) = "How ${Seasons.inside(r.series, here.called[r.series].orEmpty())} ended"
@@ -216,11 +234,12 @@ class Catching {
     }
 
     companion object {
+        private const val OFF = "Recaps aren\u2019t turned on for this in Silo."
         /** How long before looking again, while it's being written. */
         const val AGAIN = 3_000L
         /** As many as "previously" goes back. */
         private const val BEFORE = 6
-        /** As much as there's room to say of an episode that a recap doesn't mention. */
+        /** As many things as can be put together and still be read through, and as many as there are of an episode that a recap doesn't mention. */
         private const val FEW = 2
         private const val LONG = 220
 

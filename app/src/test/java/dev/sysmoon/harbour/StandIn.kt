@@ -36,8 +36,11 @@ const val PATIENCE = 1_500
 
 class Asked(val method: String, val path: String, val query: String, val headers: Map<String, String>, val body: String, val bytes: ByteArray)
 
-/** What a stand-in answers: text, a file, somewhere else to go, or a stream that stays open. When that's over it hangs up, or the line [breaks]: half way through, if it's a file. */
-class Answer(val code: Int, val text: String = "", val file: ByteArray? = null, val location: String? = null, val stream: ((OutputStream) -> Unit)? = null, val talk: ((Talk) -> Unit)? = null, val breaks: Boolean = false)
+/**
+ * What a stand-in answers: text, a file, somewhere else to go, or a stream that stays open. When that's over it hangs up, or the line [breaks]: half way through, if it's a file.
+ * [again] is how many seconds it would like to be left alone for.
+ */
+class Answer(val code: Int, val text: String = "", val file: ByteArray? = null, val location: String? = null, val stream: ((OutputStream) -> Unit)? = null, val talk: ((Talk) -> Unit)? = null, val breaks: Boolean = false, val again: Int = 0)
 
 /** A very small HTTP server for tests. */
 class StandIn(port: Int = 0, host: String = "127.0.0.1", private val on: (Asked) -> Answer) : Closeable {
@@ -68,7 +71,7 @@ class StandIn(port: Int = 0, host: String = "127.0.0.1", private val on: (Asked)
                                 return@runCatching
                             }
                             val bytes = a.file ?: a.text.toByteArray()
-                            out.write("HTTP/1.1 ${a.code} X\r\nConnection: close\r\n${a.location?.let { "Location: $it\r\n" }.orEmpty()}${if (a.stream == null) "Content-Length: ${bytes.size}\r\n" else ""}\r\n".toByteArray())
+                            out.write("HTTP/1.1 ${a.code} X\r\nConnection: close\r\n${a.location?.let { "Location: $it\r\n" }.orEmpty()}${if (a.again > 0) "Retry-After: ${a.again}\r\n" else ""}${if (a.stream == null) "Content-Length: ${bytes.size}\r\n" else ""}\r\n".toByteArray())
                             out.write(bytes, 0, if (a.breaks) bytes.size / 2 else bytes.size)
                             out.flush()
                             a.stream?.invoke(out)

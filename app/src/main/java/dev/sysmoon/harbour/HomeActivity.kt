@@ -241,6 +241,7 @@ class HomeActivity : Activity() {
         stacks.covering = { cover(shelving = it) }
         details = Details(this, looking)
         details.page.covering = { cover(telling = it) }
+        details.recap.covering = { cover(recalling = it) }
         page = WishPage(this)
         page.covering = { cover(paging = it) }
         // A new version has all its drawing to work out again. The first time, home stays there behind the question while it does.
@@ -262,7 +263,7 @@ class HomeActivity : Activity() {
         curtain = Curtain(this)
         corner = Corner(this)
         val on = Viewer.Views(Banner(this, Hub.art) { time.format(Date(it)) }, Others(this, Hub.art), Panel(this), Lines(this), Typed(this), GuidePage(this, Hub.live.guide, Hub.art), FootballPage(this, Hub.live.matches, Hub.art), corner)
-        listOf(backdrop, on.lines, on.banner, on.others, on.panel, menu, corner, on.football, on.guide, on.typed, stacks, browse, details.page, details.bill, page, record, song, chooser, speakers, question, curtain, rest, murmur, toast).forEach(root::addView)
+        listOf(backdrop, on.lines, on.banner, on.others, on.panel, menu, corner, on.football, on.guide, on.typed, stacks, browse, details.page, details.bill, details.recap, page, record, song, chooser, speakers, question, curtain, rest, murmur, toast).forEach(root::addView)
         val k = resources.displayMetrics.widthPixels / 1920f
         root.addView(doorstep, FrameLayout.LayoutParams((Doorstep.W * k).toInt(), (Doorstep.H * k).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         root.isFocusable = true
@@ -481,7 +482,8 @@ class HomeActivity : Activity() {
     private var underLibrary = false
     private var underSong = false
     private var underRecord = false
-    private fun cover(browsing: Boolean = underBrowse, choosing: Boolean = underChooser, paging: Boolean = underPage, guiding: Boolean = underGuide, telling: Boolean = underDetails, shelving: Boolean = underLibrary, singing: Boolean = underSong, reading: Boolean = underRecord) {
+    private var underRecap = false
+    private fun cover(browsing: Boolean = underBrowse, choosing: Boolean = underChooser, paging: Boolean = underPage, guiding: Boolean = underGuide, telling: Boolean = underDetails, shelving: Boolean = underLibrary, singing: Boolean = underSong, reading: Boolean = underRecord, recalling: Boolean = underRecap) {
         // What was behind those has nothing to do with what's under them.
         if (underSong && !singing || underRecord && !reading) Hub.main.post { if (!isDestroyed) { draw(); left() } }
         underBrowse = browsing
@@ -492,11 +494,12 @@ class HomeActivity : Activity() {
         underLibrary = shelving
         underSong = singing
         underRecord = reading
+        underRecap = recalling
         // While a channel is on they stay away, whatever closes behind it.
         menu.visibility = if (browsing || shelving || choosing || guiding || telling || singing || reading || away && menu.alpha == 0f) View.INVISIBLE else View.VISIBLE
         browse.alpha = if (choosing || paging || telling || singing || reading) 0f else 1f
         stacks.alpha = if (browsing || choosing || paging || telling || singing || reading) 0f else 1f
-        for (v in arrayOf(details.page, details.bill)) v.alpha = if (choosing || paging || singing || reading) 0f else 1f
+        for (v in arrayOf(details.page, details.bill, details.recap)) v.alpha = if (choosing || paging || singing || reading || recalling && v !== details.recap) 0f else 1f
         record.alpha = if (choosing || singing) 0f else 1f
         if (browsing || shelving || telling || reading && !singing) director.hush() else if (!choosing) director.again()
     }
@@ -1879,7 +1882,7 @@ class HomeActivity : Activity() {
         curtain.who = who
         curtain.face = who?.let(Hub.art::face)
         curtain.show(files, ready)
-        for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
+        for (v in arrayOf(menu, browse, stacks, details.page, details.bill, details.recap, chooser)) v.animate().alpha(0f).setStartDelay(0).setDuration(140)
     }
 
     /** A game. It takes a moment to start, and longer if the PC is asleep, so its name is up meanwhile. */
@@ -1911,7 +1914,7 @@ class HomeActivity : Activity() {
 
     private fun uncover() {
         curtain.away()
-        for (v in arrayOf(menu, browse, stacks, details.page, details.bill, chooser)) { v.animate().cancel(); v.alpha = 1f }
+        for (v in arrayOf(menu, browse, stacks, details.page, details.bill, details.recap, chooser)) { v.animate().cancel(); v.alpha = 1f }
         cover()
     }
 
@@ -1979,7 +1982,7 @@ class HomeActivity : Activity() {
         dressed = child
         wearing = Kit.skin
         lay()
-        for (layer in listOf(top, headline, tabs, rail, dock, browse, stacks, details.page, details.bill, page, chooser, curtain, rest, toast, corner, tune, song, record, speakers)) layer.dress()
+        for (layer in listOf(top, headline, tabs, rail, dock, browse, stacks, details.page, details.bill, details.recap, page, chooser, curtain, rest, toast, corner, tune, song, record, speakers)) layer.dress()
         if (skin) { for (layer in listOf(scrim, veil, question, murmur)) layer.dress(); doorstep.invalidate(); viewer.dress(); backdrop.dress() }
         director.young = child
     }
@@ -2080,7 +2083,7 @@ class HomeActivity : Activity() {
         if (curtain.up && curtain.hold) playing?.let(Hub.art::lettering)?.let { curtain.logo = it; curtain.hold = false }
         if (chooser.open) chooser.invalidate()
         if (browse.open) browse.invalidate()
-        if (details.open) details.page.invalidate()
+        if (details.open) { details.page.invalidate(); if (details.recap.open) details.recap.invalidate() }
         controls()
         dock.next = if (f.zone == Zone.RAIL || f.zone == Zone.TABS) below(rows.drop(nav.shelf + 1)) else ""
         if (dock.up != (f.zone == Zone.ROOM)) {

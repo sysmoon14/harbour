@@ -8,8 +8,8 @@ import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** [said] is what came with it, when that was asked for. */
-class HttpFailure(val code: Int, message: String, val said: String = "") : IOException(message)
+/** [said] is what came with it, when that was asked for. [again] is how many seconds they'd like to be left alone for, if they said. */
+class HttpFailure(val code: Int, message: String, val said: String = "", val again: Int = 0) : IOException(message)
 
 /** The few HTTP calls the app makes, on the platform's own client. Never call from the main thread. */
 object Net {
@@ -34,7 +34,7 @@ object Net {
                 c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
             }
-            if (c.responseCode !in 200..299) throw HttpFailure(c.responseCode, "${c.url.host} answered ${c.responseCode}", if (why) c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty() else "")
+            if (c.responseCode !in 200..299) throw HttpFailure(c.responseCode, "${c.url.host} answered ${c.responseCode}", if (why) c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty() else "", c.getHeaderFieldInt("Retry-After", 0))
             return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
         } finally {
             c.disconnect()
