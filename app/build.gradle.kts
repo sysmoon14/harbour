@@ -13,8 +13,8 @@ android {
         applicationId = "dev.sysmoon.harbour"
         minSdk = 28
         targetSdk = 35
-        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 69
-        versionName = System.getenv("HARBOUR_VERSION") ?: "0.29.0"
+        versionCode = System.getenv("HARBOUR_VERSION_CODE")?.toIntOrNull() ?: 70
+        versionName = System.getenv("HARBOUR_VERSION") ?: "0.29.1"
     }
 
     // One fixed key, so every build installs over the last. It isn't in the repository: without it, builds use your own debug key.
@@ -72,6 +72,8 @@ dependencies {
     // And live TV by way of the VPN in Harbour channels, which Android's own connections can't be sent through one at a time.
     implementation("androidx.media3:media3-datasource-okhttp:1.8.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // To have YouTube's player send trailers in a form a TV can keep up with.
+    implementation("androidx.webkit:webkit:1.12.1")
     // The line to Silo's phone app is kept private with a key and no certificate, which Android's own TLS can't do.
     implementation("org.bouncycastle:bctls-jdk18on:1.87")
     testImplementation("junit:junit:4.13.2")
