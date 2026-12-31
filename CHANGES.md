@@ -1,26 +1,58 @@
 # Changes
 
-## 0.30.0: Channels from Silo
+## 0.30.0: Channels from Silo, and quicker music searches
 
 If Silo has your live TV, Harbour can now have its channels from there instead of from playlists of its own. Then there's one list to look after, and the TV no longer downloads thousands of channels and sorts them itself. Nothing changes until you ask for it: on the phone page, under **Live TV**, open **Where channels come from**.
 
 - The channels, their numbers and their order are Silo's, and each person's favourites are the same here as in Silo. The ones on this TV are handed to Silo the first time.
+- The guide is Silo's too, up to two weeks ahead, with its pictures for the next two days. What a programme is about appears a moment after you stop on it.
 - Channels play through Silo, just as your provider sends them if the TV can play that. In tests the next channel was ready in under half a second. Two TVs on the same channel only use one of your provider's streams.
 - A child has the channels that Silo gives their profile, and none until it does. The page says which children that is before you switch.
 - Your playlists stay on the TV, and **Go back to playlists** has them back as they were.
 
 **With Harbour channels as well**
 
-Enter the address and PIN of the [Harbour channels](channels/README.md) container in the same place, and it does what Silo can't: programmes you missed, a channel's other streams, BBC iPlayer, a guide that goes back a week and says what programmes are about, who's showing a match, and everything else your provider has. It needs updating first. It doesn't have to have its VPN turned on, but if a TV already goes through that, it still never goes without.
+Enter the address and PIN of the [Harbour channels](channels/README.md) container in the same place, and it does what Silo can't: programmes you missed, a channel's other streams, BBC iPlayer, what's on where Silo's guide has a gap, who's showing a match, and everything else your provider has. It needs updating first. It doesn't have to have its VPN turned on, but if a TV already goes through that, it still never goes without.
 
 **Harbour channels itself**
 
 - Coming straight back to a channel no longer counts against the stream it was on, if the TV had it playing.
 
+**Other live TV**
+
+- A channel that Silo is slow to get says it's still waiting, and you don't sit through the same wait twice.
+- A playlist set to download every hour does. It used to be up to half an hour late.
+
+**Behind the menus**
+
+- The picture is never one left over from another film.
+
 **Trailers**
 
 - Trailers from YouTube should play smoothly. YouTube was sending them in a form many TVs can't keep up with, so Harbour now asks for one that every TV is built to play, at up to 720p.
 - They no longer come with YouTube's automatic subtitles.
+
+**Searching for music**
+
+- Songs, artists and albums come up as soon as they're found. They used to wait for playlists, which Spotify can take four seconds or more over.
+- Playlists have a row of their own, under your films. They're looked for about a second after you stop typing, so a long name no longer has several searches queueing up.
+- Everything in your Music Assistant library that matches is there almost at once. It used to be only the last 40 things you'd played, and 40 each of your playlists and albums.
+- While anything is still being looked for, the screen says **Still searching**, and which part of it that is. If nothing is found, or Music Assistant isn't answering, it says that instead.
+- Each row of music has its place from the start, so nothing moves under the highlight when the rest arrives.
+- Saying "play" and the exact name of a song, artist or album no longer waits for playlists either.
+
+**Opening a playlist**
+
+- A long one that isn't yours has up to a minute to load, and says it's still loading. It used to give up after 12 to 15 seconds with **Music Assistant isn't answering**.
+- If you go back before it's here and open it again, it isn't asked for twice.
+
+**Two people on one profile**
+
+- Looking for the second person's music no longer holds up a film's page.
+
+**Artists**
+
+- One from your library is looked up once when you open it, instead of twice.
 
 ## 0.29.0: Catch me up, what was just said, and answers about the story
 

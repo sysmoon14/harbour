@@ -30,7 +30,10 @@ data class Tune(
         .put("artist", artist?.toJson()).put("album", album?.toJson())
 
     companion object {
-        val KINDS = listOf("artist", "album", "track", "playlist", "radio")
+        /** What a search has an answer about quickly, and what it can take seconds over. */
+        val SONGS = listOf("artist", "album", "track")
+        val LISTS = listOf("playlist", "radio")
+        val KINDS = SONGS + LISTS
         /** Where something is from, when it hasn't said: that it's in the library is no answer. */
         val UNSAID = setOf("", "library")
 
@@ -82,6 +85,18 @@ data class Tune(
             val mixed = (0 until (kinds.maxOfOrNull { it.size } ?: 0)).flatMap { i -> kinds.mapNotNull { it.getOrNull(i) } }.distinctBy { it.uri }
             return rank(said, mixed)
         }
+
+        /** All of [all], best first. */
+        fun best(words: String, all: List<Tune>): List<Tune> = rank(plain(words), all.distinctBy { it.uri })
+
+        /**
+         * What a search finds, in two rows of up to [most]. First is everything of [theirs], with the [songs], artists and albums there are. Playlists can
+         * take seconds to come, so they have a row to themselves: see [lists]. What's in either [already] stays where it is, for somebody going along it.
+         */
+        fun songs(words: String, theirs: List<Tune>, songs: List<Tune>, already: List<Tune>, most: Int): List<Tune> = (theirs + songs).let { all -> already + among(words, all) + all }.distinctBy { it.uri }.take(most)
+        /** The second: whatever playlists of [theirs] there wasn't room for in the [first], and then the ones that were [found]. */
+        fun lists(words: String, theirs: List<Tune>, found: List<Tune>, first: List<Tune>, already: List<Tune>, most: Int): List<Tune> =
+            (already + among(words, theirs.filter { it.kind in LISTS }) + best(words, found)).distinctBy { it.uri }.filter { t -> first.none { it.uri == t.uri } }.take(most)
 
         /** What of [all] answers to [words], best first. */
         fun among(words: String, all: List<Tune>): List<Tune> = plain(words).let { said -> if (said.isEmpty()) emptyList() else rank(said, all.filter { t -> said.split(' ').all { w -> "${plain(t.title)} ${plain(t.by)}".split(' ').any { it.startsWith(w) } } }.distinctBy { it.uri }) }

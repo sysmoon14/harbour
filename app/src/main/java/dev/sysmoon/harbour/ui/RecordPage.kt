@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
+import android.os.SystemClock
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Prompt
@@ -46,6 +47,8 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
         /** How many seconds of songs there are. */
         var long = 0
             private set
+        /** When what's in it was asked for. */
+        var since = 0L
         /** What more there was to say of it than its card did. */
         var more: Tune? = null
         /** Still to be answered. */
@@ -178,6 +181,8 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
         if (had != null) { l.far = had.far; l.whole = had.whole; l.fill(had.songs, had.albums); had.more?.let { said(l, t, it) } }
         if (!old) return
         l.asking = if (t.kind == "artist") 2 else 1
+        l.since = SystemClock.uptimeMillis()
+        Hub.main.postDelayed({ if (open && l === pile.lastOrNull()) invalidate() }, MOMENT_MS)
         Hub.music.inside(t, many = maxOf(MusicLink.LOT, l.far)) { got, wrong ->
             l.asking--
             if (got != null) { l.far = got.far; l.whole = got.whole; changed(l, songs = got.songs) } else { l.missed = true; l.wrong = wrong.orEmpty() }
@@ -334,8 +339,11 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
         return Side(t, songs, all, if (l.at >= 0) -1 else l.button.coerceIn(0, all.sumOf { it.size } - 1),
             // Said before anything is pressed, as it may be somebody's phone.
             Hub.music.pick(t)?.let { p -> p.busy?.let { "${p.name} is playing ${it.where}" } }.orEmpty(), what,
-            if (l.rows.isNotEmpty()) "" else if (l.asking > 0) "One moment" else l.wrong.ifEmpty { "Nothing in it" }, art, cover.look(art), worn, Glass.turn)
+            if (l.rows.isNotEmpty()) "" else if (l.asking > 0) waiting(l) else l.wrong.ifEmpty { "Nothing in it" }, art, cover.look(art), worn, Glass.turn)
     }
+
+    /** Most are here in a moment. For one that isn't, it's said that it's still on its way. */
+    private fun waiting(l: Leaf) = if (SystemClock.uptimeMillis() - l.since < MOMENT_MS) "One moment" else if (l.tune.kind == "playlist") "Still loading. A long playlist can take a minute the first time" else "Still loading"
 
     private fun about(c: Canvas, s: Side) {
         Glass.screen(c)
@@ -441,6 +449,8 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
         const val HEAD = 44f
         /** How many rows past those on the screen are got ready. */
         const val AHEAD = 8
+        /** After this it's more than a moment. */
+        const val MOMENT_MS = 3_000L
         const val SUB = 0xFFB9CBD8.toInt()
     }
 }

@@ -927,14 +927,15 @@ class HomeActivity : Activity() {
     }
 
     /** Nothing has been found. */
-    private fun blank() { here = emptyList(); library = emptyList(); people = emptyList(); records = emptyList(); missing = emptyList(); aired = emptyList(); earlier = emptyList(); stations = emptyList() }
+    private fun blank() { here = emptyList(); library = emptyList(); people = emptyList(); unsung(); missing = emptyList(); aired = emptyList(); earlier = emptyList(); stations = emptyList() }
 
     private fun seek() {
         val text = browse.text.trim()
         if (browse.open && browse.kind == Browse.Kind.ICONS) return icons(text)
         if (!browse.open || browse.kind != Browse.Kind.SEARCH || text.isEmpty()) return
         val mine = ++asked
-        val still = { mine == asked && browse.open }
+        // It goes on while they're looking inside something they found, for when they come back.
+        val still = { mine == asked && (browse.open || browse.aside) }
         // Channels and apps are on this TV, so they're there at once, whatever Silo is doing.
         val gone = Hub.gone
         val channels = if (Hub.LIVE in gone) emptyList() else Hub.cards(Hub.LIVE).filter { it.kind == CardKind.CHANNEL }.distinctBy { it.id to it.title }
@@ -945,7 +946,16 @@ class HomeActivity : Activity() {
         here = Finding.here(text, channels + apps + if (Hub.APPS in gone) emptyList() else Hub.apps.inputs) + Finding.here(text, games)
         // Their own music is here too, and the rest of it comes when it comes.
         val sings = Hub.MUSIC !in gone
-        records = if (sings) (Hub.music.mine(text) + records.filter { Finding.still(it.title, text) }).distinctBy { it.uri }.take(TUNES) else emptyList()
+        val shelved = if (sings) Hub.music.mine(text) else emptyList()
+        if (sings) {
+            theirs = (shelved + theirs.filter { Finding.still(it.title, text) }).distinctBy { it.uri }
+            tunes = tunes.filter { Finding.still(it.title, text) }
+            mixes = mixes.filter { Finding.still(it.title, text) }
+            arrange(text, afresh = true)
+        } else unsung()
+        val asks = sings && text.length > 1 && Hub.music.up
+        singing = if (asks) SEEKING else null
+        listing = singing
         if (text.length < 2) return browse.show(here, "Keep typing", over = records.map(Hub.music::card))
         // What was found anywhere else for fewer letters does until there's an answer for these.
         library = library.filter { Finding.still(it.title, text) }
@@ -961,32 +971,50 @@ class HomeActivity : Activity() {
         showFound(keep = false)
         // What's on TV goes under what Silo has. So it gives Silo a moment, rather than be there first and pushed down the screen.
         var ready = false
-        Hub.main.postDelayed({ if (still() && !ready) { ready = true; showFound(keep = true) } }, MOMENT_MS)
-        if (sings) Hub.music.find(text) { found ->
-            if (!still() || found.isNullOrEmpty()) return@find
-            records = (records.filter { r -> found.none { it.uri == r.uri } } + found).let { all -> Tune.among(text, all) + all }.distinctBy { it.uri }.take(TUNES)
-            if (ready) showFound(keep = true)
-        }
-        if (who) Hub.silo.people(text) { found ->
-            if (!still()) return@people
-            people = found.orEmpty()
-            if (ready) showFound(keep = true)
-        }
+        val held = ArrayList<() -> Unit>()
+        fun put(what: () -> Unit) { if (ready) { what(); showFound(keep = true) } else held += what }
+        fun go() { ready = true; held.forEach { it() }; held.clear(); showFound(keep = true) }
+        Hub.main.postDelayed({ if (still() && !ready) go() }, MOMENT_MS)
+        if (asks) sing(text, shelved, still)
+        if (who) Hub.silo.people(text) { found -> if (still()) put { people = found.orEmpty() } }
         Hub.live.find(text, still) { found ->
-            stations = Finding.here(text, found.channels)
-            aired = found.coming
-            found.past?.let { earlier = it }
-            if (ready) showFound(keep = true)
+            put {
+                stations = Finding.here(text, found.channels)
+                aired = found.coming
+                found.past?.let { earlier = it }
+            }
         }
         Hub.silo.find(text, still) { found ->
             if (!still()) return@find
-            ready = true
             said = found != null
             if (found != null) library = found
-            showFound(keep = true)
+            go()
             if (Hub.wishes.on) Hub.main.postDelayed(further, if (text.length < 3) 1_200 else 400)
         }
     }
+
+    /**
+     * Music has its place from the start, so none of it waits for Silo and it moves nothing when it comes. What's in their libraries is there almost at once, and songs,
+     * artists and albums soon after. Playlists can take Spotify seconds, and only so many people may ask it for them at once: that's left until the typing has stopped.
+     */
+    private fun sing(text: String, shelved: List<Tune>, still: () -> Boolean) {
+        fun heard(what: () -> Unit) { if (!still()) return; what(); arrange(text, afresh = false); showFound(keep = true) }
+        fun over(found: List<Tune>?, wrong: String?, none: String) = Browse.Place(false, if (found == null) wrong ?: MusicLink.NOBODY else none)
+        Hub.music.theirs(text, still) { found -> heard { theirs = (shelved + found).distinctBy { it.uri } } }
+        Hub.music.find(text, Tune.SONGS, still) { found, wrong -> heard { if (found != null) tunes = found; singing = over(found, wrong, "No songs, artists or albums found") } }
+        Hub.main.postDelayed({
+            if (still()) Hub.music.find(text, Tune.LISTS, still) { found, wrong -> heard { if (found != null) mixes = found; listing = over(found, wrong, "No playlists found") } }
+        }, LISTS_MS)
+    }
+
+    /** Lays out what there is of music. Once somebody is going along it, what's there stays where it is. */
+    private fun arrange(text: String, afresh: Boolean) {
+        val going = !afresh && !browse.typing
+        records = Tune.songs(text, theirs, tunes, if (going) records else emptyList(), Browse.TUNES)
+        playlists = Tune.lists(text, theirs, mixes, records, if (going) playlists else emptyList(), Browse.TUNES)
+    }
+
+    private fun unsung() { theirs = emptyList(); tunes = emptyList(); mixes = emptyList(); records = emptyList(); playlists = emptyList(); singing = null; listing = null }
 
     /** Whether people can be looked for. A child's collections aren't pages of their own, and what somebody is in would be one. */
     private val peopled get() = !Hub.silo.young && Hub.silo.can("people")
@@ -1002,9 +1030,16 @@ class HomeActivity : Activity() {
     /** What was on in the last few days, and any channel that isn't among the cards. */
     private var earlier = emptyList<LiveCards.Found>()
     private var stations = emptyList<Card>()
+    /** Music that's in their own libraries, then what else there is of songs, artists and albums, and of playlists. */
+    private var theirs = emptyList<Tune>()
+    private var tunes = emptyList<Tune>()
+    private var mixes = emptyList<Tune>()
+    /** The two rows of it: everything of theirs with the songs, artists and albums, and the playlists there are besides. */
     private var records = emptyList<Tune>()
-    /** Music goes above the rest, unless it came after they'd started going through what was there. */
-    private var above = true
+    private var playlists = emptyList<Tune>()
+    /** How the looking is going for each of those. Null when there's nobody to ask. */
+    private var singing: Browse.Place? = null
+    private var listing: Browse.Place? = null
     /** Whether Silo could say what it has. Null until it has done one or the other. */
     private var said: Boolean? = null
 
@@ -1020,17 +1055,18 @@ class HomeActivity : Activity() {
         val tv = stations.filter { it.id !in have } + aired.filter { it.stop > now }.map { it.card(now, zone) }
         val past = earlier.map { it.card(now, zone) }
         val music = records.map(Hub.music::card)
-        val n = own.size + people.size + tv.size + past.size + music.size
+        val lists = playlists.map(Hub.music::card)
+        val n = own.size + people.size + tv.size + past.size + music.size + lists.size
         val much = if (n == 0) "" else if (n == 1) "1 result" else "$n results"
-        val note = when (said) {
-            null -> "Searching\u2026"
-            true -> much.ifEmpty { "Nothing called \u201c${browse.text.trim()}\u201d" }
-            false -> if (n == 0) SILENT else "$much \u00b7 $SILENT"
-        }
+        val more = if (singing?.busy == true) "Still searching for music\u2026" else if (listing?.busy == true) "Still searching for playlists\u2026" else ""
+        // There's no row to say it in when nobody was there to ask in the first place.
+        val quiet = if (singing == null && Hub.MUSIC !in Hub.gone) Hub.music.note.ifEmpty { MusicLink.NOBODY } else ""
+        val note = if (said == null) "Searching\u2026" else listOf(much.ifEmpty { if (said == true && more.isEmpty()) "Nothing called \u201c${browse.text.trim()}\u201d" else "" }, more, quiet, if (said == false) SILENT else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
         val (called, rest) = Hub.leaving.mark(own).partition { people.isEmpty() || it.kind != CardKind.TITLE || Finding.named(it.title, sought) }
-        if (!keep || browse.typing) above = music.isNotEmpty()
-        browse.show(called, note, keep, over = if (above) music else emptyList(),
-            under = listOf("People" to people, "Also in your library" to rest, "Music" to if (above) emptyList() else music, "On TV" to tv, "Watch again" to past, "Not in your library" to Hub.wishes.cards(missing)))
+        val listed = if (playlists.any { it.kind == "radio" }) "Playlists and radio" else "Playlists"
+        browse.show(called, note, keep, over = music,
+            under = listOf("People" to people, "Also in your library" to rest, listed to lists, "On TV" to tv, "Watch again" to past, "Not in your library" to Hub.wishes.cards(missing)),
+            places = listOfNotNull(singing?.let { Browse.MUSIC to it }, listing?.let { listed to it }).toMap(), busy = said == null || more.isNotEmpty())
     }
 
     /** OK on something that's to come on TV, or has been: sets a reminder for it, or plays it. False when it's some other card. */
@@ -2289,8 +2325,9 @@ class HomeActivity : Activity() {
         const val SILENT = "Silo isn't answering"
         /** How long Silo has before what's on TV is shown without it. */
         private const val MOMENT_MS = 600L
-        /** Records that a search shows: a row of them. */
-        private const val TUNES = 5
+        /** On top of the wait before anything is looked for: about a second after the last letter. */
+        private const val LISTS_MS = 800L
+        private val SEEKING = Browse.Place(busy = true)
         val DRIFT = AccelerateDecelerateInterpolator()
         const val PHONE = "phone"
         const val ALL = "all"

@@ -83,6 +83,20 @@ class MusicTest {
         assertEquals(emptyList<Tune>(), Tune.among("  ", mine))
     }
 
+    @Test fun `what a search finds is in two rows, and somebody going along them has nothing taken from under them`() {
+        val theirs = listOf(Tune("a", "playlist", "Wedding Pizza Party"), Tune("b", "playlist", "Wedding"), Tune("c", "playlist", "The Wedding 2.0"), Tune("d", "album", "Wedding Songs"))
+        val songs = listOf(Tune("e", "track", "Wedding"), Tune("f", "artist", "Weddings"), Tune("g", "track", "White Dress"))
+        fun uris(l: List<Tune>) = l.joinToString("") { it.uri }
+        assertEquals("theirs, before anybody else has said anything", "badc", uris(Tune.songs("wedding", theirs, emptyList(), emptyList(), 5)))
+        val first = Tune.songs("wedding", theirs, songs, emptyList(), 5); assertEquals("beadf", uris(first))
+        assertEquals("what was there stays, and there's more after it", "badce", uris(Tune.songs("wedding", theirs, songs, theirs.let { Tune.songs("wedding", it, emptyList(), emptyList(), 5) }, 5)))
+        // The playlist of theirs that there wasn't room for comes before anybody else's, and none is there twice.
+        val found = listOf(Tune("h", "playlist", "Big Wedding"), Tune("b", "playlist", "Wedding"), Tune("i", "playlist", "Wedding"))
+        assertEquals("c", uris(Tune.lists("wedding", theirs, emptyList(), first, emptyList(), 5))); val lists = Tune.lists("wedding", theirs, found, first, emptyList(), 5); assertEquals("cih", uris(lists))
+        assertEquals("cihj", uris(Tune.lists("wedding", theirs, listOf(Tune("j", "playlist", "Wedding")) + found, first, lists, 5))); assertEquals("ci", uris(Tune.lists("wedding", theirs, found, first, emptyList(), 2)))
+        assertEquals("ei", uris(Tune.best("wedding", songs + found).filter { it.uri in "ei" })); assertEquals(Tune.KINDS, Tune.SONGS + Tune.LISTS)
+    }
+
     @Test fun `what's on here, how far it has got, and whose it is`() {
         begin(listOf(player("tv", "Snug TV", state = "playing"), player("k", "Kitchen Hub")), listOf(queue("tv")))
         val p = music.on("tv")!!

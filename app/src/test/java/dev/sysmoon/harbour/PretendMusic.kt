@@ -18,12 +18,17 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
     val bedroom = Player("bedroom", "Bedroom Portal", "Facebook"); val lounge = Player("lounge", "Living Room Speaker", "Google", near = false, provider = "chromecast--1")
     val players = listOf(tv, kitchen, hall, bedroom, lounge)
     val asked = CopyOnWriteArrayList<String>()
+    /** Who asked without a line of their own, and what. */
+    val asker = CopyOnWriteArrayList<String>()
     @Volatile var slow = 0L
+    /** How long Spotify takes over playlists, whoever is asking: looking for them, and what's in one the first time. Nothing else waits for it, as with the real one. */
+    @Volatile var late = 0L
+    private fun late(what: String, a: JSONObject) = late > 0 && (what == "music/playlists/playlist_tracks" || what == "music/search" && !a.has("providers") && "playlist" in a.optString("media_types"))
     /** What it says no to, and why. */
     val no = HashMap<String, String>()
     @Volatile private var talks = CopyOnWriteArrayList<Talk>()
 
-    class Record(val kind: String, val id: Int, val title: String, val by: String = "", @Volatile var songs: List<String> = emptyList()) { val uri get() = "spotify://$kind/$id" }
+    class Record(val kind: String, val id: Int, val title: String, val by: String = "", @Volatile var songs: List<String> = emptyList(), val at: String = "spotify") { val uri get() = "$at://$kind/$id" }
     private val songs = listOf("Paper Lanterns", "Slack Water", "Everything the Lighthouse Knew About Us", "Low Sun", "Harbour Lights", "The Long Way Home", "Weather Station", "Salt", "Small Hours")
     val liked = Record("playlist", 1, "Liked Songs", "", songs); val barbecue = Record("playlist", 2, "Summer BBQ", "", songs.reversed()); val slowWeather = Record("album", 3, "Slow Weather", "The Low Tide", songs)
     val all = listOf(liked, barbecue, slowWeather, Record("album", 4, "Tidelands", "Marsh & Fen", songs), Record("playlist", 5, "Low Tide, Late", "", songs), Record("artist", 6, "The Low Tide", "", songs), Record("album", 7, "Night Ferry", "Anna Quill", songs),
@@ -33,6 +38,10 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
     private val lots = (all + hers).distinctBy { it.uri }
     private fun of(who: String) = if (empty) emptyList() else if (who == "alex") hers else all
     @Volatile var empty = false
+    /** In everybody's library, and not among what they've played or had out lately. */
+    @Volatile var deep = emptyList<Record>()
+    /** On Spotify for anybody to find, and in nobody's library. */
+    val public = listOf(Record("playlist", 31, "Low Light", "", songs.take(6)), Record("playlist", 32, "Slow Sunday", "", songs.take(4)))
     /** Everybody can see everybody's Spotify, and it may be that nobody has said whose is whose. */
     @Volatile var shared = false; @Volatile var owned = true
     /** A song takes this long to get going when it's gone to, and one that's asked for meanwhile waits its turn, as the real one's do. */
@@ -65,7 +74,7 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
             // The same questions one at a time, from anybody, without a line of their own.
             x.path == "/api" -> {
                 val who = x.headers["authorization"].orEmpty().removePrefix("Bearer t-"); val m = JSONObject(x.body); val what = m.getString("command"); val args = m.getJSONObject("args")
-                if (who == gone) Answer(401, "{}") else { asked += "$what $args"; no[what]?.let { Answer(500, JSONObject().put("message_id", "h").put("error_code", 1).put("details", it).toString()) } ?: runCatching { Answer(200, (answer(what, args, who) ?: JSONObject.NULL).toString()) }.getOrElse { Answer(500, JSONObject().put("message_id", "h").put("error_code", 1).put("details", it.message).toString()) } }
+                if (who == gone) Answer(401, "{}") else { asked += "$what $args"; asker += "$who $what"; if (late(what, args)) Thread.sleep(late); no[what]?.let { Answer(500, JSONObject().put("message_id", "h").put("error_code", 1).put("details", it).toString()) } ?: runCatching { Answer(200, (answer(what, args, who) ?: JSONObject.NULL).toString()) }.getOrElse { Answer(500, JSONObject().put("message_id", "h").put("error_code", 1).put("details", it.message).toString()) } }
             }
             else -> Answer(404)
         }
@@ -91,6 +100,7 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
             }
             if (what != "players/all" && what != "player_queues/all" && what != "players/cmd/volume_set") asked += "$what $args"
             if (slow > 0) Thread.sleep(slow)
+            if (late(what, args)) { Thread { runCatching { Thread.sleep(late); reply(answer(what, args, who)) } }.start(); continue }
             no[what]?.let { t.say(JSONObject().put("message_id", id).put("error_code", 1).put("details", it)); null } ?: if (what in no) Unit else runCatching { answer(what, args, who) }.let { r -> r.exceptionOrNull()?.let { t.say(JSONObject().put("message_id", id).put("error_code", 1).put("details", it.message)) } ?: reply(r.getOrNull()) }
         }
     }
@@ -112,15 +122,17 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
             }
             "providers" -> return JSONArray().put(JSONObject().put("domain", "builtin").put("instance_id", "builtin").put("name", "Music Assistant")).also { l -> for (n in if (shared) listOf("ben", "alex") else listOf(who)) l.put(JSONObject().put("domain", "spotify").put("instance_id", "spotify--$n").put("name", "Spotify [$n]")) }
             "config/providers" -> return JSONArray(listOf("ben", "ana", "alex").map { n -> JSONObject().put("domain", "spotify").put("instance_id", "spotify--$n").put("name", JSONObject.NULL).put("access", if (owned) JSONObject().put("owner", "u-$n") else JSONObject().put("owner", JSONObject.NULL)) })
-            "music/item_by_uri" -> return lots.firstOrNull { it.uri == a.getString("uri") }?.let { record(it).put("year", 2021) }
+            "music/item_by_uri" -> return (lots + public + deep).firstOrNull { it.uri == a.getString("uri") }?.let { record(it).put("year", 2021) }
             "music/artists/get" -> return record(lots.first { it.kind == "artist" }).put("metadata", JSONObject().put("images", JSONArray((listOf("thumb" to 6) + if (scenic) listOf("landscape" to 21) + scenes.map { "fanart" to it } else emptyList()).map { (k, n) -> JSONObject().put("type", k).put("path", "x").put("proxy_id", "$n") })))
-            "music/albums/album_tracks", "music/playlists/playlist_tracks" -> if ("playlist" in what && !sees(who, a.getInt("item_id"))) throw Hidden() else return JSONArray(lots.first { it.id == a.getInt("item_id") }.songs.let { s -> if ("playlist" in what) (if (long) List(250) { i -> s[i % s.size] } else s).drop(a.optInt("offset")).take(a.optInt("limit", 500)) else s }.map { track(songs.indexOf(it), it) })
+            "music/albums/album_tracks", "music/playlists/playlist_tracks" -> if ("playlist" in what && !sees(who, a.getInt("item_id"))) throw Hidden() else return JSONArray((lots + public).first { it.id == a.getInt("item_id") }.songs.let { s -> if ("playlist" in what) (if (long) List(250) { i -> s[i % s.size] } else s).drop(a.optInt("offset")).take(a.optInt("limit", 500)) else s }.map { track(songs.indexOf(it), it) })
             "music/artists/top_tracks" -> return JSONArray(songs.take(5).mapIndexed { i, s -> track(i, s) })
             "music/artists/artist_albums" -> return list(lots.filter { it.kind == "album" }).also { l -> for (i in 0 until l.length()) l.getJSONObject(i).put("year", 2024 - i) }
             "music/search" -> a.getString("search_query").lowercase().let { q ->
-                fun of(kind: String) = list(lots.filter { it.kind == kind && (q in it.title.lowercase() || q in it.by.lowercase()) })
-                return JSONObject().put("artists", of("artist")).put("albums", of("album")).put("playlists", of("playlist")).put("radio", JSONArray())
-                    .put("tracks", JSONArray(songs.withIndex().filter { q in it.value.lowercase() }.map { (i, s) -> track(i, s) }))
+                // Only what was asked for. Its own library is what each of them has, and in deep there's more than is on any shelf.
+                val kinds = a.getJSONArray("media_types").let { l -> List(l.length()) { l.getString(it) } }; val own = a.has("providers")
+                fun some(kind: String) = if (kind !in kinds) JSONArray() else list((if (own) of(who) + deep else lots + public).filter { it.kind == kind && (q in it.title.lowercase() || q in it.by.lowercase()) }.take(a.optInt("limit", 25)))
+                return JSONObject().put("artists", some("artist")).put("albums", some("album")).put("playlists", some("playlist")).put("radio", JSONArray())
+                    .put("tracks", if ("track" !in kinds || own) JSONArray() else JSONArray(songs.withIndex().filter { q in it.value.lowercase() }.map { (i, s) -> track(i, s) }))
             }
             "player_queues/play_media" -> {
                 a.optString("media").takeIf { it.startsWith("spotify://playlist/") }?.let { if (!sees(who, it.substringAfterLast('/').toInt())) throw Hidden() }
