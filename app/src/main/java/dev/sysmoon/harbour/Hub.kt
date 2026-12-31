@@ -70,6 +70,8 @@ object Hub {
 
     lateinit var app: Context private set
     lateinit var prefs: SharedPreferences private set
+    /** Whether any of this is here at all. A film, a trailer and a game each run apart from it, and have to be told whatever they need. */
+    val here get() = ::prefs.isInitialized
     lateinit var silo: SiloLink private set
     lateinit var live: LiveLink private set
     lateinit var wishes: WishLink private set
