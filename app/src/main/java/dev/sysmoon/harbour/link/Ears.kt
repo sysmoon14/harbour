@@ -3,19 +3,21 @@ package dev.sysmoon.harbour.link
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
-import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Heard
 
 /**
  * Listens for something to look for, with whatever the TV has for turning speech into words. Only from when it's asked
- * to until they've finished speaking. All of it on the main thread.
+ * to until they've finished speaking. All of it on the main thread. [free] is for a question, which can be anything at all
+ * and is wanted just as it was said.
  */
-class Ears(private val context: Context, private val screen: Screen) {
+class Ears(private val context: Context, private val screen: Screen, private val free: Boolean = false) {
     interface Screen {
         /** It can hear them now. Speaking any sooner is wasted breath. */
         fun ready()
@@ -30,6 +32,7 @@ class Ears(private val context: Context, private val screen: Screen) {
     /** Whether this TV has anything to listen with. */
     val can get() = SpeechRecognizer.isRecognitionAvailable(context)
     val on get() = ear != null
+    private val main = Handler(Looper.getMainLooper())
     private var ear: SpeechRecognizer? = null
     private var text = ""
     private var began = 0L
@@ -44,9 +47,9 @@ class Ears(private val context: Context, private val screen: Screen) {
         val e = SpeechRecognizer.createSpeechRecognizer(context)
         ear = e
         e.setRecognitionListener(Listener(e, again))
-        val how = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+        val how = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, if (free) RecognizerIntent.LANGUAGE_MODEL_FREE_FORM else RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        Hub.main.postDelayed(late, PATIENCE)
+        main.postDelayed(late, PATIENCE)
         runCatching { e.startListening(how) }.onFailure { Log.w("Harbour", "Listening: ${it.message}"); stop(Heard.BROKEN) }
     }
 
@@ -55,7 +58,7 @@ class Ears(private val context: Context, private val screen: Screen) {
 
     /** Stops at once, and nothing more is heard of it. */
     fun hush() {
-        Hub.main.removeCallbacks(late)
+        main.removeCallbacks(late)
         ear?.run { ear = null; runCatching { cancel() }; runCatching { destroy() } }
     }
 
@@ -67,8 +70,8 @@ class Ears(private val context: Context, private val screen: Screen) {
         override fun onReadyForSpeech(b: Bundle?) {
             if (!live) return
             Log.i("Harbour", "Listening after ${SystemClock.elapsedRealtime() - began} ms")
-            Hub.main.removeCallbacks(late)
-            Hub.main.postDelayed(late, LONGEST)
+            main.removeCallbacks(late)
+            main.postDelayed(late, LONGEST)
             screen.ready()
         }
 
@@ -85,7 +88,7 @@ class Ears(private val context: Context, private val screen: Screen) {
             if (!live) return
             Log.w("Harbour", "Listening: error $code after ${SystemClock.elapsedRealtime() - began} ms")
             // Whatever listened last hasn't quite let go of it.
-            if (code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && again) { Hub.main.postDelayed({ if (live) listen(again = false) }, 400); return }
+            if (code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && again) { main.postDelayed({ if (live) listen(again = false) }, 400); return }
             stop(if (text.isEmpty()) Heard.why(code) else null)
         }
 
@@ -98,7 +101,7 @@ class Ears(private val context: Context, private val screen: Screen) {
     private fun heard(b: Bundle?) {
         fun first(key: String) = b?.getStringArrayList(key)?.firstOrNull().orEmpty()
         // Google gives what it's sure of, and apart from that, what it isn't yet.
-        val now = Heard.plain(first(SpeechRecognizer.RESULTS_RECOGNITION) + first("android.speech.extra.UNSTABLE_TEXT"))
+        val now = (first(SpeechRecognizer.RESULTS_RECOGNITION) + first("android.speech.extra.UNSTABLE_TEXT")).let { if (free) it.trim() else Heard.plain(it) }
         if (now.isEmpty() || now == text) return
         text = now
         screen.words(now)

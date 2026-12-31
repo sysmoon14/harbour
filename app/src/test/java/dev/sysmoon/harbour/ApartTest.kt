@@ -16,8 +16,10 @@ import dev.sysmoon.harbour.play.PlayerActivity
 import dev.sysmoon.harbour.play.TrailerActivity
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Skin
+import java.io.DataInputStream
 import java.lang.reflect.Modifier
 import java.time.Duration
+import java.util.TreeSet
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -95,6 +97,43 @@ class ApartTest {
         c = Robolectric.buildActivity(type, by().apply { removeExtra(Skin.KEY) }).setup(); rest(); assertSame(Skin.HARBOUR, Kit.skin); c.pause().stop().destroy(); rest(); assertTrue("$died", died.isEmpty())
     }
 
+    /** What [name] was built from says every other of Harbour's own that it knows of. */
+    private fun knows(name: String): Set<String> = DataInputStream(javaClass.classLoader!!.getResourceAsStream("$name.class")!!.buffered()).use { c ->
+        c.skipBytes(8)
+        val words = HashMap<Int, String>()
+        val names = ArrayList<Int>()
+        val n = c.readUnsignedShort()
+        var i = 1
+        while (i < n) {
+            when (val kind = c.readUnsignedByte()) {
+                1 -> words[i] = c.readUTF()
+                7 -> names += c.readUnsignedShort()
+                8, 16, 19, 20 -> c.skipBytes(2)
+                15 -> c.skipBytes(3)
+                3, 4, 9, 10, 11, 12, 17, 18 -> c.skipBytes(4)
+                5, 6 -> { c.skipBytes(8); i++ }
+                else -> throw AssertionError("$kind in $name")
+            }
+            i++
+        }
+        names.mapNotNull(words::get).filterTo(TreeSet()) { it.startsWith("dev/sysmoon/harbour/") && !it.startsWith("dev/sysmoon/harbour/core/") }
+    }
+
+    @Test fun `nothing that they're made of goes looking for what only the home screen has`() {
+        val from = HashMap<String, String>()
+        val to = ArrayDeque(listOf(PlayerActivity::class, TrailerActivity::class, GameActivity::class).map { it.java.name.replace('.', '/') }.onEach { from[it] = "" })
+        val asks = ArrayList<String>()
+        while (to.isNotEmpty()) {
+            val one = to.removeFirst()
+            for (other in knows(one)) {
+                if (other == "dev/sysmoon/harbour/Hub") { if (one !in MAY) asks += generateSequence(one) { from[it]?.ifEmpty { null } }.joinToString(" < ") { it.substringAfterLast('/') } }
+                else if (other !in AT_HOME && from.putIfAbsent(other, one) == null) to += other
+            }
+        }
+        assertTrue("it went through them all: ${from.size}", from.size > 60)
+        assertEquals("", asks.joinToString("\n"))
+    }
+
     private fun film(child: Boolean = false) = PlayerActivity.of(app, "asked", "e4", Profile("p1", "Nell", false, child = child), "Low Water", "Series 2, episode 4", "", 0, 0, emptyList(), "http://127.0.0.1:9")
 
     @Test fun `a film opens by itself, in the skin it's told of`() = opens(PlayerActivity::class.java, ::film)
@@ -106,5 +145,12 @@ class ApartTest {
         assertTrue(Kit.young); assertSame(Skin.HARBOUR, Kit.skin); assertEquals(Kit.SUN, Kit.gold)
         c.newIntent(film().putExtra(Skin.KEY, Skin.FOCUS.id)); rest(); assertFalse(Kit.young); assertSame(Skin.FOCUS, Kit.skin)
         c.pause().stop().destroy(); rest(); assertTrue("$died", died.isEmpty())
+    }
+
+    private companion object {
+        /** The home screen itself, its ends of the lines to it, and its pictures. All that's borrowed of those is how to open a file. */
+        val AT_HOME = setOf("HomeActivity", "play/Booth", "game/Line", "link/Art").map { "dev/sysmoon/harbour/$it" }
+        /** Looks first whether it's there. */
+        val MAY = setOf("dev/sysmoon/harbour/ui/Skin\$Companion")
     }
 }

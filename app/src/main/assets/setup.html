@@ -22,6 +22,7 @@
 <label id="lead-l" hidden>Wait for the sound system<select id="lead"></select></label>
 <p id="lead-h" hidden>For a soundbar or amplifier that misses the first words.</p>
 <label id="rewind-l" hidden>Rewind after a pause<select id="rewind"></select></label>
+<label class="pick" id="said-l" hidden><input type="checkbox" id="said"><span>Show what was just said on the pause screen</span></label>
 <form id="silo"><label>Server address<input id="silo-url" type="url" placeholder="http://192.168.1.10:8096" required></label><button>Sign in</button><p class="err" role="alert"></p></form>
 <div id="approve" hidden><p>Approve this code in Silo on your phone:</p><div class="code" id="code"></div><p><a id="link" target="_blank" rel="noopener">Open the approval page</a></p></div>
 <p id="last"></p>
@@ -156,7 +157,7 @@ function show(s) {
   $('who').hidden = !s.silo.profiles.length;
   options($('profile'), s.silo.profiles.map(p => [p.id, p.name + (p.pin ? ' (has a PIN)' : '')]), s.silo.profile);
   $('last').textContent = s.silo.last;
-  $('rewind-l').hidden = $('lead-l').hidden = $('lead-h').hidden = $('tmdb').hidden = !s.silo.ready; $('tm-key').placeholder = s.silo.tmdb ? 'Saved. Leave empty to keep it.' : ''; $('tm-none').hidden = !s.silo.tmdb; options($('rewind'), listed(s.silo.rewinds), s.silo.rewind); options($('lead'), listed(s.silo.leads), s.silo.lead);
+  $('rewind-l').hidden = $('lead-l').hidden = $('lead-h').hidden = $('tmdb').hidden = !s.silo.ready; $('tm-key').placeholder = s.silo.tmdb ? 'Saved. Leave empty to keep it.' : ''; $('tm-none').hidden = !s.silo.tmdb; options($('rewind'), listed(s.silo.rewinds), s.silo.rewind); options($('lead'), listed(s.silo.leads), s.silo.lead); $('said-l').hidden = s.silo.said == null; $('said').checked = !!s.silo.said;
   $('ask-l').hidden = s.silo.profiles.length < 2; $('ask').checked = s.silo.ask;
   $('only-l').hidden = !s.silo.profiles.some(p => p.child); $('only').checked = s.silo.only;
   const bare = s.silo.profiles.filter(p => !p.child && !p.pin).map(p => p.name);
@@ -362,6 +363,7 @@ form('photos', async () => show(await call('/api/photos', {picks: [...$('picks')
 saves('keep', '/api/keep', e => ({on: e.checked}));
 saves('rewind', '/api/direct', e => ({rewind: +e.value}));
 saves('lead', '/api/direct', e => ({lead: +e.value}));
+saves('said', '/api/direct', e => ({said: e.checked}));
 saves('ask', '/api/people', e => ({ask: e.checked}));
 saves('only', '/api/people', e => ({only: e.checked}));
 saves('early', '/api/updates', e => ({early: e.checked}));

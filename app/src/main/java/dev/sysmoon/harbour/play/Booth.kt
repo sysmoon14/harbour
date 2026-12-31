@@ -34,8 +34,8 @@ class Booth : ContentProvider() {
             "begin" -> out.putString("body", player.begin(arg.orEmpty(), said("person"), if (x.containsKey("at")) x.getDouble("at") else null, x.getString("proof"), said("file"), x.getBoolean("show")))
             "look" -> player.look(arg.orEmpty(), said("logo")).let { (logo, face) -> out.putString("logo", logo?.path); out.putString("face", face?.path) }
             "ask" -> try {
-                out.putString("body", player.ask(arg.orEmpty(), said("method"), body(), said("person"), x.getString("proof"), x.getBoolean("able")).toString())
-            } catch (e: HttpFailure) { out.putInt("code", e.code) } catch (e: Exception) { out.putInt("code", -1) }
+                out.putString("body", player.ask(arg.orEmpty(), said("method"), body(), said("person"), x.getString("proof"), x.getBoolean("able"), x.getInt("patience")).toString())
+            } catch (e: HttpFailure) { out.putInt("code", e.code); out.putInt("again", e.again) } catch (e: Exception) { out.putInt("code", -1) }
             "faces" -> out.putString("body", runCatching { Cast.json(player.faces(arg.orEmpty(), said("person"), x.getString("proof"))) }.onFailure { Log.w("Harbour", "Who's in it: ${it.message}") }.getOrNull())
             "others" -> out.putString("body", runCatching { Card.json(player.others(arg.orEmpty(), said("person"), x.getString("proof"))) }.onFailure { Log.w("Harbour", "What else they're in: ${it.message}") }.getOrNull())
             "known" -> out.putString("body", runCatching { player.known(arg.orEmpty(), said("name"), said("film"), said("show"), said("person"), x.getString("proof")).toJson().toString() }.onFailure { Log.w("Harbour", "What they're known for: ${it.message}") }.getOrNull())
@@ -75,9 +75,9 @@ class Counter(private val context: Context) {
     @Synchronized private fun open() = client ?: context.contentResolver.acquireUnstableContentProviderClient(AUTHORITY).also { client = it }
     @Synchronized fun close() { client?.close(); client = null }
 
-    /** Several can wait at once: saying a film is over mustn't queue behind asking for one. */
-    private fun call(method: String, arg: String?, extras: Bundle? = null): Bundle? {
-        repeat(2) {
+    /** Several can wait at once: saying a film is over mustn't queue behind asking for one. If the home screen goes away half way through, it may have been heard, so what's only to be said [once] isn't said again. */
+    private fun call(method: String, arg: String?, extras: Bundle? = null, once: Boolean = false): Bundle? {
+        repeat(if (once) 1 else 2) {
             val c = open() ?: return null
             try { return c.call(method, arg, extras) } catch (e: DeadObjectException) { close() }
         }
@@ -93,10 +93,10 @@ class Counter(private val context: Context) {
     /** Where to find the film's lettering, and the face of whoever is watching. Null for whichever there isn't. */
     fun look(person: String, logo: String): Pair<String?, String?> = call("look", person, Bundle().apply { putString("logo", logo) }).let { it?.getString("logo") to it?.getString("face") }
 
-    /** Throws [HttpFailure] with what Silo said, or -1 if it said nothing. */
-    fun ask(path: String, method: String, body: JSONObject?, person: String, proof: String?, able: Boolean = false): JSONObject {
-        val b = call("ask", path, Bundle().apply { putString("method", method); putString("body", body?.toString()); putString("person", person); putString("proof", proof); putBoolean("able", able) }) ?: throw HttpFailure(-1, "Harbour isn't answering")
-        return JSONObject(b.getString("body") ?: throw HttpFailure(b.getInt("code"), "Silo answered ${b.getInt("code")}"))
+    /** Throws [HttpFailure] with what Silo said, or -1 if it said nothing. [patience] is for what takes it a while, in milliseconds, and is only asked once. */
+    fun ask(path: String, method: String, body: JSONObject?, person: String, proof: String?, able: Boolean = false, patience: Int = 0): JSONObject {
+        val b = call("ask", path, who(person, proof).apply { putString("method", method); putString("body", body?.toString()); putBoolean("able", able); putInt("patience", patience) }, once = patience > 0) ?: throw HttpFailure(-1, "Harbour isn't answering")
+        return JSONObject(b.getString("body") ?: throw HttpFailure(b.getInt("code"), "Silo answered ${b.getInt("code")}", again = b.getInt("again")))
     }
 
     private fun who(person: String, proof: String?) = Bundle().apply { putString("person", person); putString("proof", proof) }

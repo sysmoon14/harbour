@@ -114,6 +114,7 @@ class SetupActions(private val closed: () -> Boolean) {
             "/api/direct" -> {
                 o.optInt("rewind", -1).takeIf { it in Rewind.ALL }?.let { Hub.silo.player.rewind = it }
                 o.optInt("lead", -1).takeIf { it in HeadStart.ALL }?.let { Hub.silo.player.lead = it }
+                if (o.has("said")) Hub.silo.player.said = o.getBoolean("said")
             }
             "/api/profile" -> o.getString("id").let { id -> Hub.main.post { Hub.silo.choose(id) } }
             "/api/backgrounds" -> Hub.prefs.edit().putString("bg.mode", Mode.valueOf(o.getString("mode")).name).putBoolean("bg.slow", false).apply().also { Hub.backdrops.askAgain(); Hub.main.post(Hub::changed) }
@@ -244,7 +245,7 @@ class SetupActions(private val closed: () -> Boolean) {
                 .put("cameras", JSONArray(Hub.house.cameras)).put("mostCameras", House.MAX_CAMERAS).put("callers", JSONArray(Hub.house.callers.map { it.json() }))
                 .put("plain", JSONArray(Hub.house.plain)).put("weather", Hub.prefs.getString("ha.weather", "")).put("told", Hub.house.told).put("deaf", Hub.house.deaf).put("action", Hub.house.action).put("trouble", Hub.house.trouble))
             .put("silo", JSONObject().put("url", c?.at ?: Hub.silo.base).put("ready", Hub.silo.ready).put("code", c?.shown).put("link", c?.link).put("last", Hub.prefs.getString("silo.last", "")).put("tmdb", Hub.silo.player.tmdb.isNotEmpty())
-                .put("rewind", Hub.silo.player.rewind).put("rewinds", choices(Rewind.ALL.map { it to Rewind.said(it) })).put("lead", Hub.silo.player.lead).put("leads", choices(HeadStart.ALL.map { it to HeadStart.said(it) }))
+                .put("rewind", Hub.silo.player.rewind).put("rewinds", choices(Rewind.ALL.map { it to Rewind.said(it) })).put("lead", Hub.silo.player.lead).put("leads", choices(HeadStart.ALL.map { it to HeadStart.said(it) })).put("said", if (Hub.silo.player.says) Hub.silo.player.said else null)
                 .put("ask", Hub.prefs.getBoolean("who.ask", true)).put("only", Hub.prefs.getBoolean("child.only", false)).put("rows", JSONArray(Hub.shelves[Hub.LIBRARY].filter { it.id != Hub.CARRY_ON }.map { "${it.title} (${it.cards.size})" })).put("carry", Hub.carry.sumOf { it.cards.size })
                 .put("profile", Hub.silo.profile?.id).put("profiles", JSONArray().apply { Hub.silo.profiles.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("pin", it.pin).put("child", it.child)) } }))
             .put("cards", JSONObject().put("on", Hub.tags.on).put("who", Hub.tags.who?.id).put("unless", Hub.tags.unless).put("reader", Hub.tags.reader).put("wait", Hub.tags.wait).put("waits", choices(Dawn.ALL.map { it to Dawn.said(it) }))

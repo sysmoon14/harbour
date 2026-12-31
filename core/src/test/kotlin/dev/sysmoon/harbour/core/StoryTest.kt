@@ -38,8 +38,8 @@ class StoryTest {
         Story.write(Recap.Kind.SO_FAR, "42", "a1", 1_267.8).let { assertEquals("so_far", it.getString("kind")); assertEquals("42", it.getString("file_id")); assertEquals("a1", it.getString("playback_attempt_id")); assertEquals(1_267, it.getInt("at_seconds")) }
         assertFalse("only that one is up to anywhere", Story.write(Recap.Kind.BEFORE, "42", "a1", 1_267.8).has("at_seconds"))
         assertEquals("/watch/e4/companion/earlier?file_id=42&recapped=true&app_language=en-GB", Story.covered("e4", "42"))
-        assertEquals("/watch/e4/dialogue/lines?file_id=42&at=1267", JustSaid.path("e4", "42", 1_267.8))
-        assertEquals("/watch/e4/dialogue/lines?file_id=42&at=0&language=fr", JustSaid.path("e4", "42", -1.0, "fr"))
+        assertEquals("a moment later, for what they were in the middle of", "/watch/e4/dialogue/lines?file_id=42&at=1269", JustSaid.path("e4", "42", 1_267.8))
+        assertEquals("/watch/e4/dialogue/lines?file_id=42&at=2", JustSaid.path("e4", "42", -1.0))
     }
 
     @Test fun `a stop for each episode, and this one up to where they are`() {
@@ -144,6 +144,17 @@ class StoryTest {
         assertEquals(listOf("1 minute in", "1 hour in", "2 hours 1 minute in"), listOf(65.0, 3_600.0, 7_299.0).map(Story::into))
     }
 
+    @Test fun `beside the film, what's on comes first`() {
+        val c = Catching().apply { saw(read(told, soFar = far)) }
+        val other = Stop("s2e2x", "Episode 5", "Undertow", listOf("They search the bay."), series = 2, number = 5)
+        assertEquals(listOf("So far in this episode", "Episode 5", "Episode 3", "Episode 2", "Episode 1"), c.beside(here, listOf(other)).map { it.name })
+        c.beside(here)[0].let { assertTrue(it.now); assertEquals("they can see what it's called", "", it.title); assertEquals("up to 21:00", it.upTo); assertEquals(listOf("Isla shows Mara the page.", "Tom signs."), it.said) }
+        assertEquals("the rest is as it is on its own page", c.stops(here).dropLast(1).asReversed(), c.beside(here).drop(1))
+        val d = Catching().apply { saw(read(told, soFar = section("not_started", ""","up_to_seconds":1260"""))) }
+        d.beside(here)[0].let { assertTrue(it.writing); assertEquals("nothing's written, so it's as far as they are", "up to 21:07", it.upTo) }
+        assertEquals("too soon to say", listOf("Episode 3", "Episode 2", "Episode 1"), Catching().apply { saw(read(told)) }.beside(here.copy(at = 60.0)).map { it.name })
+    }
+
     @Test fun `why there's nothing to go over`() {
         fun why(vararg r: String) = Catching().apply { saw(read(r[0], r.getOrElse(1) { none }, r.getOrNull(2))) }.why
         assertEquals("There\u2019s nothing to catch up on yet.", why(none)); assertFalse(read().worth)
@@ -154,13 +165,17 @@ class StoryTest {
     }
 
     @Test fun `what was just said`() {
-        fun said(vararg lines: String) = JustSaid.of(JSONObject().put("state", "ready").put("lines", org.json.JSONArray(lines.map { JSONObject().put("text", it).put("start_seconds", 1).put("end_seconds", 2) })))
+        fun said(vararg lines: String) = JustSaid.of(JSONObject().put("state", "ready").put("lines", org.json.JSONArray(lines.map { JSONObject().put("text", it).put("start_seconds", 1).put("end_seconds", 2) })), 5.0)
         assertEquals(listOf("He told me he'd be here.", "When did you last see him?"), said("He told me\nhe'd be here.", "When did you  last see him?").lines)
         assertEquals("two of them in one", listOf("Did you?", "No. And I won't."), said("- Did you?\n\u2013 No. And\nI won't.").lines)
         assertEquals("nobody said that", listOf("[sighs] I know."), said("[door creaks]", "\u266a \u266a", "(SIREN)", "[sighs] I know.").lines)
         assertEquals("the last of it", listOf("2", "3", "4", "5"), said("1", "- 2\n- 3", "- 4\n- 5").lines)
-        JustSaid.of(JSONObject("""{"state":"preparing","lines":[],"language":null}""")).let { assertTrue(it.waits); assertEquals(emptyList<String>(), it.lines) }
-        assertFalse(JustSaid.of(JSONObject("""{"state":"no_subtitles","lines":[]}""")).waits)
+        JustSaid.of(JSONObject("""{"state":"preparing","lines":[],"language":null}"""), 5.0).let { assertTrue(it.waits); assertEquals(emptyList<String>(), it.lines) }
+        assertFalse(JustSaid.of(JSONObject("""{"state":"no_subtitles","lines":[]}"""), 5.0).waits)
+        // It asks for a moment later than they stopped.
+        fun by(at: Double) = JustSaid.of(JSONObject("""{"state":"ready","lines":[{"text":"The boat came in at four.","start_seconds":60.2,"end_seconds":62.1},{"text":"There was nobody aboard.","start_seconds":63.4,"end_seconds":65.0}]}"""), at).lines
+        assertEquals("they were in the middle of it", listOf("The boat came in at four.", "There was nobody aboard."), by(64.0))
+        assertEquals("nobody has said that yet", listOf("The boat came in at four."), by(63.1))
     }
 
     private fun reply(more: String, here: Here = this.here) = Reply.of(JSONObject("""{"state":"ready","retry_after_seconds":null,$more}"""), "42", here)
@@ -184,6 +199,7 @@ class StoryTest {
         assertEquals("ask again", 3, Reply.of(JSONObject("""{"state":"preparing","retry_after_seconds":3,"answer":null,"sources":[],"coverage":{}}"""), "42", here).waits)
         for (code in listOf(-1, 403, 404, 409, 422, 429, 500, 503)) assertTrue(Ask.trouble(code).isNotEmpty())
         assertTrue("20 seconds" in Ask.trouble(429, 20)); assertEquals(Story.SILENT, Ask.trouble(-1))
+        assertEquals("asking again won't turn it on", listOf(true, false, false, false, true, true, true, true), listOf(-1, 403, 404, 409, 422, 429, 500, 503).map(Ask::worth))
     }
 
     @Test fun `a question, however it was put`() {
@@ -192,9 +208,10 @@ class StoryTest {
         assertEquals("Tell me about Tom.", Ask.tidy("tell me about Tom")); assertEquals("Why?!", Ask.tidy("Why?!")); assertEquals("", Ask.tidy("  "))
         assertTrue(Ask.tidy("why " + "and why ".repeat(60)).length <= 300)
         assertFalse(Ask.enough(Ask.tidy("uh"))); assertTrue(Ask.enough("Why?"))
-        assertEquals(39, Ask.keys.size); assertEquals(listOf(Finding.SPACE, Finding.BACK, Ask.SEND), Ask.keys.drop(Finding.WIDE))
-        assertEquals("ab ", listOf("a", "b", "c", Finding.BACK, Finding.SPACE, Finding.SPACE).fold("", Ask::typed)); assertEquals(Ask.MOST, "x".repeat(200).fold("") { t, k -> Ask.typed(t, "$k") }.length)
-        Ask.body("Why?", "42", "a1", 1_267.9).let { assertEquals("never past what Silo was told", 1_267, it.getInt("at_seconds")); assertEquals("42", it.getString("file_id")); assertEquals("a1", it.getString("playback_attempt_id")); assertEquals("Why?", it.getString("question")) }
+        assertEquals(listOf(Finding.SPACE, Finding.BACK, Finding.CLEAR, Ask.SEND), Ask.keys(false).drop(Finding.WIDE)); assertEquals(listOf(Finding.SPACE, Finding.BACK, Finding.SPEAK, Ask.SEND), Ask.keys(true).drop(Finding.WIDE))
+        for (speech in listOf(true, false)) for (from in 0..5) Finder(Ask.keys(speech), 6, 1, Finding.WIDE).let { f -> repeat(from) { f.move(Dir.RIGHT) }; while (f.move(Dir.DOWN)) Unit; assertEquals("down as far as it goes, from anywhere", Ask.SEND, f.keys[f.key]) }
+        assertEquals("ab ", listOf("a", "b", "c", Finding.BACK, Finding.SPACE, Finding.SPACE).fold("", Ask::typed)); assertEquals("b", listOf("a", Finding.CLEAR, "b").fold("", Ask::typed)); assertEquals(Ask.MOST, "x".repeat(200).fold("") { t, k -> Ask.typed(t, "$k") }.length)
+        Ask.body("Why?", "42", "a1", 1_267.9).let { assertEquals("never past what Silo was told", 1_266, it.getInt("at_seconds")); assertEquals("42", it.getString("file_id")); assertEquals("a1", it.getString("playback_attempt_id")); assertEquals("Why?", it.getString("question")) }
         assertEquals("/watch/e4/companion/ask", Ask.path("e4"))
     }
 }

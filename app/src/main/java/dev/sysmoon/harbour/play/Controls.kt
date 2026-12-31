@@ -71,6 +71,11 @@ class Controls(context: Context) : Layer(context) {
         set(v) { if (field != v) { field = v; jump.to(if (v.isEmpty()) 0f else 1f); if (v.isNotEmpty()) leapt = v; invalidate() } }
     var leapEnds = 0.0
     private var leapt = ""
+    /** The last things anybody said, the newest last, for whoever stops it to ask. They're only up while it's paused, and not while there's anything else there. */
+    var said = emptyList<String>()
+        set(v) { if (field != v) { field = v; if (v.isNotEmpty()) { quotes = v; rows = emptyList() }; invalidate() } }
+    private var quotes = emptyList<String>()
+    private var rows = emptyList<List<String>>()
     private var place = 0.0
     private var placed = 0L
     private var length = 0.0
@@ -117,6 +122,7 @@ class Controls(context: Context) : Layer(context) {
     private val held = Glide(this, 0f, 160)
     private val offer = Glide(this, 0f, 260)
     private val jump = Glide(this, 0f, 180)
+    private val quoting = Glide(this, 0f, 220)
     private val slide = Glide(this, 0f, 130)
     var up = false
         private set
@@ -128,8 +134,9 @@ class Controls(context: Context) : Layer(context) {
     private val big = Kit.text(Kit.display, 40f, Kit.TEXT, -.3f)
     private val lesser = Kit.text(Kit.display, 32f, Kit.TEXT)
     private val note = Kit.text(Kit.body, 25f, Kit.MUTED)
-    private val small = Kit.text(Kit.strong, 24f, Kit.GOLD)
+    private val small = Kit.text(Kit.strong, 24f, Kit.gold)
     private val name = Kit.text(Kit.strong, 30f, Kit.TEXT)
+    private val spoken = Kit.text(Kit.body, 30f, Kit.MUTED)
     private val hour = Kit.text(Kit.strong, 30f, Kit.TEXT).apply { fontFeatureSettings = "tnum" }
     private val foot by Fitted { Paint().apply { shader = fade(620f, 1080f, 0xE6) } }
     private val track = Kit.fill(0x3DFFFFFF)
@@ -156,7 +163,7 @@ class Controls(context: Context) : Layer(context) {
     private val coming = Still()
     private val box = RectF()
 
-    override fun dress() { for (p in listOf(gone, small, rim, arrow, left)) p.tone = Kit.gold; called = emptyList(); badge.changed(); invalidate() }
+    override fun dress() { for (p in listOf(gone, small, rim, arrow, left)) p.tone = Kit.gold; called = emptyList(); rows = emptyList(); badge.changed(); invalidate() }
 
     fun at(place: Double, length: Double, buffered: Double) {
         // The screen only changes when the words or the bar would.
@@ -213,6 +220,8 @@ class Controls(context: Context) : Layer(context) {
         val h = held.step()
         if (h > 0f) stopped(c, h)
         val a = shown.step()
+        quoting.to(if (said.isNotEmpty() && up && !playing && target == null && next == null && leap.isEmpty()) 1f else 0f)
+        val q = quoting.step()
         if (a > 0f) {
             val all = if (a < 1f) c.saveLayerAlpha(0f, 600f, 1920f, 1080f, (255 * a).toInt()) else c.save()
             bar(c)
@@ -225,6 +234,7 @@ class Controls(context: Context) : Layer(context) {
         if (j > 0f) skippable(c, j)
         val o = offer.step()
         if (o > 0f) after(c, o)
+        if (q > 0f) quoted(c, q)
         if (!waiting || quietly || target != null) return
         if (turning) spin(c) else postInvalidateDelayed(PATIENT)
     }
@@ -283,18 +293,19 @@ class Controls(context: Context) : Layer(context) {
         small.tone = Kit.gold
     }
 
-    /** What's on: its own lettering, or its name if it has none. */
+    /** What's on: its own lettering, or its name if it has none. Short of what was just said, if that's beside it. */
     private fun named(c: Canvas) {
         val foot = if (line.isEmpty()) 890f else 840f
+        val room = if (quoting.target > 0f) 928f else 1500f
         val l = logo
         if (l != null) {
             val s = minOf(1f, 600f / l.width, 150f / l.height)
             val under = foot
             box.set(96f, under - l.height * s, 96f + l.width * s, under)
             c.drawBitmap(l, null, box, smooth)
-        } else if (!hold) c.drawText(Kit.cut(title, head, 1500f), 94f, foot, head)
+        } else if (!hold) c.drawText(Kit.cut(title, head, room), 94f, foot, head)
         if (line.isEmpty()) return badges.draw(c, quality, 96f, 890f)
-        val said = Kit.cut(line, quiet, 1500f - badges.width(quality))
+        val said = Kit.cut(line, quiet, room - badges.width(quality))
         c.drawText(said, 96f, 890f, quiet)
         badges.draw(c, quality, 96f + quiet.measureText(said) + 20f, 890f)
     }
@@ -402,6 +413,19 @@ class Controls(context: Context) : Layer(context) {
         c.restoreToCount(all)
     }
 
+    /** What was just said, bottom right, level with what's on. The last of it matters most. */
+    private fun quoted(c: Canvas, a: Float) {
+        if (rows.isEmpty()) rows = quotes.mapIndexed { i, s -> Kit.wrap(s, if (i == quotes.lastIndex) name else spoken, 688f, 2) }
+        val top = 890f - 96f - rows.sumOf { it.size } * 40f - (rows.size - 1) * 12f
+        val all = c.saveLayerAlpha(1040f, top - 40f, 1920f, 940f, (255 * a).toInt())
+        c.translate(0f, (1f - a) * 24f)
+        Glass.pane(c, 1064f, top, 1824f, 890f, 30f, lone = true)
+        c.drawText("Just said", 1100f, top + 50f, small)
+        var y = top + 102f
+        rows.forEachIndexed { i, r -> for (s in r) { c.drawText(s, 1100f, y, if (i == rows.lastIndex) name else spoken); y += 40f }; y += 12f }
+        c.restoreToCount(all)
+    }
+
     private fun spin(c: Canvas) {
         // Round the mark, if that's there.
         val r = if (held.target > 0f) 110f else 36f
@@ -439,7 +463,9 @@ class Panel(context: Context) : Layer(context) {
     val picked: Choice? get() = choices.getOrNull(at)
     /** The first list has no title: it's plain what it is. */
     private val first get() = title.isEmpty()
-    private val row get() = if (first) 98f else 88f
+    /** Everything in the first is there to be seen, a little closer together if there's a lot of it. */
+    private val row get() = if (first) minOf(98f, 946f / choices.size.coerceAtLeast(1)) else 88f
+    private val room get() = if (first) choices.size else ROOM
     /** Said under the title, before anything there is to choose. */
     private var lead = ""
     private var about = emptyList<String>()
@@ -493,7 +519,7 @@ class Panel(context: Context) : Layer(context) {
         invalidate()
     }
 
-    private fun wanted() = (at - ROOM / 2).coerceIn(0, maxOf(0, choices.size - ROOM)).toFloat()
+    private fun wanted() = (at - room / 2).coerceIn(0, maxOf(0, choices.size - room)).toFloat()
 
     override fun paint(c: Canvas) {
         val a = shown.step()
@@ -501,7 +527,7 @@ class Panel(context: Context) : Layer(context) {
         val row = row
         val all = c.saveLayerAlpha(1180f, 0f, 1920f, 1080f, (255 * a).toInt())
         c.translate(L + (1f - a) * 80f, TOP)
-        val tall = start + minOf(choices.size, ROOM) * row + 14f
+        val tall = start + minOf(choices.size, room) * row + 14f
         Glass.pane(c, 0f, 0f, W, tall, 32f, lone = true)
         heads.forEachIndexed { i, s -> c.drawText(s, 48f, 74f + i * 46f, head) }
         if (lead.isNotEmpty()) c.drawText(Kit.cut(lead, key, W - 96f), 48f, 116f + drop, key)
@@ -519,12 +545,13 @@ class Panel(context: Context) : Layer(context) {
             val ink = if (lit) Kit.ink else Kit.TEXT
             val faint = if (lit) Kit.ink else Kit.MUTED
             if (first) {
+                val mid = y + (row - 10f) / 2f
                 icon.tone = ink
-                Icons.draw(c, ICONS[it.id] ?: it.id, 50f, y + 26f, 36f, icon)
+                Icons.draw(c, ICONS[it.id] ?: it.id, 50f, mid - 18f, 36f, icon)
                 large.tone = ink
-                c.drawText(it.label, 110f, y + 55f, large)
+                c.drawText(it.label, 110f, mid + 11f, large)
                 value.tone = faint
-                if (it.note.isNotEmpty()) c.drawText(Kit.cut(it.note, value, W - 50f - 140f - large.measureText(it.label)), W - 50f, y + 54f, value)
+                if (it.note.isNotEmpty()) c.drawText(Kit.cut(it.note, value, W - 50f - 140f - large.measureText(it.label)), W - 50f, mid + 10f, value)
                 return@forEachIndexed
             }
             label.tone = ink

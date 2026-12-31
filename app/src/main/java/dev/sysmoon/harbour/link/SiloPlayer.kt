@@ -24,6 +24,7 @@ import dev.sysmoon.harbour.core.Cue
 import dev.sysmoon.harbour.core.Rewind
 import dev.sysmoon.harbour.core.SeasonNames
 import dev.sysmoon.harbour.core.SiloCards
+import dev.sysmoon.harbour.core.Story
 import dev.sysmoon.harbour.core.Tag
 import dev.sysmoon.harbour.play.Frames
 import dev.sysmoon.harbour.play.PlayerActivity
@@ -71,6 +72,17 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     /** Never for a child: most of what grown-ups are known for isn't for them. */
     fun fame(who: Profile) = tmdb.isNotEmpty() && !who.child
 
+    /** Whether what was just said comes up when a film is paused, on this TV. */
+    var said: Boolean
+        get() = Hub.prefs.getBoolean("silo.said", true)
+        set(v) { Hub.prefs.edit().putBoolean("silo.said", v).apply() }
+
+    /** Whether there's any of that to have here, for whoever it is. */
+    val says get() = silo.profiles.any { silo.can(Story.SAID, it.id) }
+
+    /** What Silo can tell [who] of a story while it's on. Questions are for grown-ups, as nobody knows what they'll ask or what will come back. */
+    fun story(who: Profile): Set<String> = Story.ALL.filterTo(HashSet()) { silo.can(it, who.id) && (it != Story.ASK || !who.child) && (it != Story.SAID || said) }
+
     /** Main thread. Silo is asked at once, while the player is still getting itself on screen. [behind] is where there may be a picture for it to open with, and [file] is the copy to play if they've chosen one. A show that came without saying which episode is next has that looked up. */
     fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList(), file: String = "", mix: Mix? = null, cue: Cue? = null): Intent = opens(card, who, fresh, behind, file, mix, cue).putExtra(PlayerActivity.PHONE, phone(who))
 
@@ -78,18 +90,18 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     private fun phone(who: Profile) = if (silo.can("remote", who.id)) Follow.name else ""
 
     private fun opens(card: Card, who: Profile, fresh: Boolean, behind: List<File>, file: String, mix: Mix?, cue: Cue?): Intent {
-        if (cue != null) return PlayerActivity.of(context, begin(cue.content, who.id, cue.from, file = cue.file, cue = cue), cue.content, who, card.title, card.meta, card.logo, rewind, lead, behind, silo.base, faces, fame(who)).putExtra(PlayerActivity.CUE, cue.toJson().toString())
-        if (mix != null) return PlayerActivity.of(context, begin(mix.id, who.id, 0.0, any = mix.kind, on = true), mix.id, who, card.title, "", card.logo, rewind, lead, behind, silo.base, faces, fame(who))
+        if (cue != null) return PlayerActivity.of(context, begin(cue.content, who.id, cue.from, file = cue.file, cue = cue), cue.content, who, card.title, card.meta, card.logo, rewind, lead, behind, silo.base, faces, fame(who), story(who)).putExtra(PlayerActivity.CUE, cue.toJson().toString())
+        if (mix != null) return PlayerActivity.of(context, begin(mix.id, who.id, 0.0, any = mix.kind, on = true), mix.id, who, card.title, "", card.logo, rewind, lead, behind, silo.base, faces, fame(who), story(who))
         val film = card.target.ifEmpty { checkNotNull(card.silo).id }
         val id = begin(film, who.id, if (fresh) 0.0 else null, file = file, show = card.target.isEmpty())
-        return PlayerActivity.of(context, id, film, who, card.title, card.meta, card.logo, rewind, lead, behind, silo.base, faces, fame(who))
+        return PlayerActivity.of(context, id, film, who, card.title, card.meta, card.logo, rewind, lead, behind, silo.base, faces, fame(who), story(who))
     }
 
     /** Main thread. What's on a card for the reader. */
     fun open(tag: Tag, who: Profile, behind: List<File>): Intent {
         val c = tag.card
         val id = begin(tag.plays, who.id, null, silo.proof(who.id), show = tag.show && tag.next, any = if (tag.show && !tag.next) tag.type else "")
-        return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), c?.logo.orEmpty(), rewind, lead, behind, silo.base, faces, fame(who)).putExtra(PlayerActivity.PHONE, phone(who))
+        return PlayerActivity.of(context, id, tag.plays, who, c?.title.orEmpty(), if (tag.show) "" else c?.meta.orEmpty(), c?.logo.orEmpty(), rewind, lead, behind, silo.base, faces, fame(who), story(who)).putExtra(PlayerActivity.PHONE, phone(who))
     }
 
     /**
@@ -99,7 +111,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     fun open(card: Card, film: String, who: Profile, proof: String?, at: Double?, file: String, exact: Boolean, sound: Int?, words: Int?): Intent {
         val c = Cue("", UUID.randomUUID().toString(), film, file, at ?: 0.0, false, sound, words)
         val id = begin(film, who.id, at, proof, file, cue = c, exact = exact)
-        return PlayerActivity.of(context, id, film, who, card.title, card.meta, card.logo, rewind, lead, emptyList(), silo.base, faces, fame(who)).putExtra(PlayerActivity.PHONE, phone(who)).putExtra(PlayerActivity.CUE, c.toJson().toString())
+        return PlayerActivity.of(context, id, film, who, card.title, card.meta, card.logo, rewind, lead, emptyList(), silo.base, faces, fame(who), story(who)).putExtra(PlayerActivity.PHONE, phone(who)).putExtra(PlayerActivity.CUE, c.toJson().toString())
     }
 
     /** What is on, or on its way: the film itself, the show it's from, and what was asked for. */
@@ -233,8 +245,8 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     private fun home(person: String, proof: String?) = silo.call("/playback/capabilities", person, null, proof = proof).getString("installation_id").also { Hub.prefs.edit().putString("silo.home", it).apply() }
 
     /** On a worker. Asks Silo something for the player, which has no keys of its own. [able] adds what this TV can do. */
-    fun ask(path: String, method: String, body: JSONObject?, person: String, proof: String?, able: Boolean): JSONObject =
-        silo.call(path, person, body?.let { if (able) Talents.of(context).join(it) else it }, method, proof)
+    fun ask(path: String, method: String, body: JSONObject?, person: String, proof: String?, able: Boolean, patience: Int = 0): JSONObject =
+        silo.call(path, person, body?.let { if (able) Talents.of(context).join(it) else it }, method, proof, patience)
 
     /** The film is off the screen. [body] tells Silo where they got to, and the rows change to match. */
     fun over(session: String, body: JSONObject?, person: String, proof: String?, note: String) {

@@ -200,6 +200,12 @@ class Catching {
         return before + listOfNotNull(r[Recap.Kind.SO_FAR]?.takeIf { it.worth && !failed(it) }?.let { now(it, here) })
     }
 
+    /** The same, beside the film itself: first what's on, as that's what they've missed some of, and then back from there. */
+    fun beside(here: Here, covered: List<Stop> = emptyList()): List<Stop> = stops(here, covered).asReversed().map { s ->
+        val r = recaps?.get(Recap.Kind.SO_FAR)
+        if (!s.now || r == null) s else s.copy(title = "", upTo = "up to " + Skip.clock(if (r.upTo > 0 && r.bits.isNotEmpty()) r.upTo.toDouble() else here.at))
+    }
+
     private fun earlier(r: Recap, here: Here, covered: List<Stop>, known: (Int) -> List<Episode>): List<Stop> {
         if (waits(r)) {
             val some = if (r.kind == Recap.Kind.LAST) known(r.series).filter { it.number in r.episodes } else known(here.series).filter { it.last < here.number }.takeLast(BEFORE)
@@ -263,12 +269,16 @@ class Catching {
 /** The last things anybody said, the newest last. While Silo [waits] it's reading the subtitles, which it only has to do once for each film. */
 class JustSaid(val waits: Boolean, val lines: List<String>) {
     companion object {
-        /** What was said before [at]. [language] is what they're reading, if they are. */
-        fun path(id: String, file: String, at: Double, language: String = "") = "/watch/${Story.enc(id)}/dialogue/lines?file_id=${Story.enc(file)}&at=${at.coerceAtLeast(0.0).toLong()}" + if (language.isEmpty()) "" else "&language=${Story.enc(language)}"
+        /**
+         * What was said by [at]. Silo only counts what has been said to the end, and somebody who missed something has as often as not
+         * stopped half way through it. So this asks for a moment later, and [of] leaves out whatever hadn't been begun.
+         */
+        fun path(id: String, file: String, at: Double) = "/watch/${Story.enc(id)}/dialogue/lines?file_id=${Story.enc(file)}&at=${(at.coerceAtLeast(0.0) + LEEWAY).toLong()}"
 
-        fun of(o: JSONObject) = JustSaid(o.said("state") == "preparing", o.all("lines").flatMap { spoken(it.said("text")) }.takeLast(MOST))
+        fun of(o: JSONObject, at: Double) = JustSaid(o.said("state") == "preparing", o.all("lines").filter { it.optDouble("start_seconds", 0.0) <= at }.flatMap { spoken(it.said("text")) }.takeLast(MOST))
 
         private const val MOST = 4
+        private const val LEEWAY = 2.0
         private val DASH = Regex("^[-\u2010\u2013\u2014]\\s*")
         /** Noises, and songs with no words to them. Nobody said those. */
         private val NOISE = Regex("[\\[(][^\\])]*[\\])]|[\u266a\u266b#*]+")
@@ -325,9 +335,10 @@ class Reply(val waits: Int, val found: Boolean, val text: String, val from: List
 
 /** A question about the story, from what was said or typed to what Silo is sent. */
 object Ask {
-    /** Asks what has been typed. */
+    /** Asks what has been typed. It has a line of its own at the foot, so going down as far as it goes is always that. */
     const val SEND = "ask"
-    val keys = Finding.keys.dropLast(1) + SEND
+    /** The microphone begins again too, so it's in the place of the key that does. */
+    fun keys(speech: Boolean) = (if (speech) Finding.keys.dropLast(1) + Finding.SPEAK else Finding.keys) + SEND
     /** As much as there's room to see on the way. Silo takes more. */
     const val MOST = 120
     private const val LEAST = 3
@@ -335,12 +346,13 @@ object Ask {
 
     fun path(id: String) = "/watch/${Story.enc(id)}/companion/ask"
 
-    /** [at] is what Silo was last told of where they are, and it mustn't be any later than that. */
-    fun body(question: String, file: String, attempt: String, at: Double): JSONObject = JSONObject().put("file_id", file).put("playback_attempt_id", attempt).put("at_seconds", at.coerceAtLeast(0.0).toLong()).put("question", question)
+    /** [at] is what Silo was last told of where they are. It mustn't be any later than that, so it's a moment before, in case the next report is a hair behind this one. */
+    fun body(question: String, file: String, attempt: String, at: Double): JSONObject = JSONObject().put("file_id", file).put("playback_attempt_id", attempt).put("at_seconds", (at - 1).coerceAtLeast(0.0).toLong()).put("question", question)
 
     fun typed(text: String, key: String): String = when (key) {
         Finding.SPACE -> if (text.isEmpty() || text.endsWith(' ')) text else "$text "
         Finding.BACK -> text.dropLast(1)
+        Finding.CLEAR -> ""
         else -> text + key
     }.take(MOST)
 
@@ -357,6 +369,10 @@ object Ask {
 
     private val ASKING = setOf("who", "whos", "whose", "whom", "what", "whats", "when", "where", "wheres", "why", "which", "how", "hows", "is", "are", "was", "were", "am", "did", "didn", "does", "doesn", "do", "don", "has", "hasn", "have", "haven", "had", "hadn", "can", "could", "will", "would", "should", "isn", "wasn", "aren", "weren")
 
+    /** As often as it's worth asking again, while Silo reads the subtitles. It can take minutes, if they're pictures. */
+    const val TIMES = 40
+    const val STILL = "Silo is still reading the subtitles. Try again in a minute"
+
     /** Why there's no answer. [again] is how many seconds Silo wants to be left alone for, if it said. */
     fun trouble(code: Int, again: Int = 0): String = when (code) {
         403, 404 -> "Silo can\u2019t answer questions about this one"
@@ -368,6 +384,8 @@ object Ask {
         -1 -> Story.SILENT
         else -> "Silo couldn\u2019t find an answer. Try again"
     }
+    /** Whether the same question might do better in a moment. */
+    fun worth(code: Int) = code !in setOf(403, 404, 409)
 }
 
 private fun JSONObject.said(key: String) = optString(key).takeIf { it != "null" }.orEmpty()

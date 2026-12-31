@@ -5,7 +5,7 @@
     <!-- Harbour updating itself, and nothing else. Android asks each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
-    <!-- Saying what to look for on the search page. Only while its microphone is lit, and Android asks the first time. -->
+    <!-- Saying what to look for on the search page, or asking about the story of a film. Only while the microphone is lit, and Android asks the first time. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Ends a screensaver when a card is tapped. Harbour never keeps the TV awake with it. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />

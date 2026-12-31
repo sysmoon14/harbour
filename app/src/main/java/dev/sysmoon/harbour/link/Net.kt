@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.HttpRetryException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -24,7 +25,8 @@ object Net {
             headers.forEach(::setRequestProperty)
         }
 
-    fun text(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, follow: Boolean = true, method: String? = null, readTimeout: Int = 12_000, why: Boolean = false): String {
+    /** [once] is for what mustn't be heard twice. Otherwise, with a line that turns out to have been hung up, it's sent again without a word to anybody. */
+    fun text(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, follow: Boolean = true, method: String? = null, readTimeout: Int = 12_000, why: Boolean = false, once: Boolean = false): String {
         val c = open(url, headers, readTimeout, follow)
         try {
             if (method != null) c.requestMethod = method
@@ -32,17 +34,23 @@ object Net {
                 if (method == null) c.requestMethod = "POST"
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json")
-                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                val all = body.toString().toByteArray()
+                if (once) c.setFixedLengthStreamingMode(all.size)
+                c.outputStream.use { it.write(all) }
             }
             if (c.responseCode !in 200..299) throw HttpFailure(c.responseCode, "${c.url.host} answered ${c.responseCode}", if (why) c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty() else "", c.getHeaderFieldInt("Retry-After", 0))
             return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+        } catch (e: HttpRetryException) {
+            // It would have liked to send it again with a password. Being turned away is an answer like any other.
+            throw HttpFailure(e.responseCode(), "${c.url.host} answered ${e.responseCode()}")
         } finally {
             c.disconnect()
         }
     }
 
-    fun json(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, method: String? = null): JSONObject =
-        text(url, headers, body, method = method).let { if (it.isBlank()) JSONObject() else JSONObject(it) }
+    /** With [patience], in milliseconds, it's something that takes them a while and is only asked once. */
+    fun json(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, method: String? = null, patience: Int = 0): JSONObject =
+        text(url, headers, body, method = method, readTimeout = if (patience > 0) patience else 12_000, once = patience > 0).let { if (it.isBlank()) JSONObject() else JSONObject(it) }
 
     /** Sends [body] just as it is, and gives the answer. */
     fun send(url: String, type: String, body: ByteArray): String {

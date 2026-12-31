@@ -73,6 +73,7 @@ import dev.sysmoon.harbour.core.Parts
 import dev.sysmoon.harbour.core.Plan
 import dev.sysmoon.harbour.core.Playing
 import dev.sysmoon.harbour.core.Handset
+import dev.sysmoon.harbour.core.Here
 import dev.sysmoon.harbour.core.Previews
 import dev.sysmoon.harbour.core.Rates
 import dev.sysmoon.harbour.core.Role
@@ -95,6 +96,7 @@ import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.ui.Choice
 import dev.sysmoon.harbour.ui.Curtain
 import dev.sysmoon.harbour.ui.Kit
+import dev.sysmoon.harbour.ui.Layer
 import dev.sysmoon.harbour.ui.OK
 import dev.sysmoon.harbour.ui.Skin
 import dev.sysmoon.harbour.ui.Toast
@@ -123,6 +125,7 @@ class PlayerActivity : Activity() {
         /** Whether they came with the film, or it was only cut into even lengths. */
         val own = parts.any { it.picture.isNotEmpty() || it.name.isNotEmpty() }
         val called = if (own) "Chapters" else "Scenes"
+        val tale = Tale(film.id, film.file, attempt.id, if (film.series.isEmpty()) Here(film.title) else Here(film.title, film.season, film.episode, called = film.names), person, proof)
     }
     /** Where they were when something else came over the film. */
     private class Left(val film: String, val file: String, val at: Double, val paused: Boolean, val since: Long, val asleep: Boolean)
@@ -142,6 +145,8 @@ class PlayerActivity : Activity() {
     private lateinit var strip: Strip
     private lateinit var bill: Bill
     private lateinit var panel: Panel
+    private lateinit var side: Beside
+    private lateinit var telling: Telling
     private lateinit var frames: Frames
     private lateinit var lookout: Lookout
     private lateinit var toast: Toast
@@ -243,26 +248,33 @@ class PlayerActivity : Activity() {
         controls.taps = { tastes.back to tastes.on }
         controls.ahead = { teaser?.let(frames::of) }
         panel = Panel(this)
+        side = Beside(this)
+        telling = Telling(this, controls, side, Showing())
         toast = Toast(this)
         stage = FrameLayout(this).apply {
             setBackgroundColor(0xFF000000.toInt())
-            listOf(video, lines, curtain, controls, strip, bill, panel, toast).forEach(::addView)
+            listOf(video, lines, curtain, controls, strip, bill, panel, side, toast).forEach(::addView)
             isFocusable = true
             isFocusableInTouchMode = true
             defaultFocusHighlightEnabled = false
         }
+        dressed()
         setContentView(stage)
         @Suppress("DEPRECATION") dev.sysmoon.harbour.ui.Pace.keep(stage, windowManager.defaultDisplay.refreshRate)
         stage.requestFocus()
         stage.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         fun rise() {
             lines.raise(if (low) 1.2f else if (controls.up) 1f else 0f)
-            curtain.bare = low || controls.up || panel.open
+            // Whatever they were in the middle of saying would only be in the way of reading something else.
+            lines.visibility = if (side.open) View.INVISIBLE else View.VISIBLE
+            curtain.bare = low || controls.up || panel.open || side.open
             controls.quietly = curtain.up && !curtain.bare
         }
         controls.onUp = { rise() }
         // One thing at a time to look at.
-        panel.onOpen = { if (it) controls.show(false) else if (paused) wake(); rise() }
+        val over = { on: Boolean -> if (on) controls.show(false) else if (paused) wake(); rise() }
+        panel.onOpen = over
+        side.onOpen = over
         val along = { on: Boolean -> if (on) controls.show(false) else if (!low) { main.removeCallbacks(fold); if (paused) wake() }; rise() }
         strip.onOpen = along
         bill.onOpen = along
@@ -290,12 +302,16 @@ class PlayerActivity : Activity() {
         })
     }
 
+    /** All of it was made for whoever was watching first, and some of it is drawn another way for a child. */
+    private fun dressed() = (0 until stage.childCount).forEach { (stage.getChildAt(it) as? Layer)?.dress() }
+
     /** Another film was chosen while this one was still about. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         Skin.told(intent)
         Kit.dress(intent.getBooleanExtra(CHILD, false))
+        dressed()
         end()
         untouched = 0
         bedtime = 0
@@ -314,6 +330,7 @@ class PlayerActivity : Activity() {
         moves = 0
         paused = cue?.paused == true
         phones()
+        telling.can = intent.getStringArrayExtra(STORY).orEmpty().toSet()
         rewind = intent.getIntExtra(REWIND, 0)
         overture.lasting(intent.getIntExtra(LEAD, 0))
         lit = intent.getLongExtra(LIT, 0L)
@@ -392,6 +409,7 @@ class PlayerActivity : Activity() {
     override fun onDestroy() {
         gone = true
         turn++
+        telling.close()
         main.removeCallbacksAndMessages(null)
         lookout.close()
         frames.close()
@@ -479,7 +497,7 @@ class PlayerActivity : Activity() {
         controls.line = n.film.line
         controls.parts = if (n.own) n.parts else emptyList()
         controls.above = if (n.parts.isEmpty()) "" else n.called
-        controls.below = "Subtitles, sound and more"
+        controls.below = if (telling.asks) "Ask, subtitles and more" else "Subtitles, sound and more"
         inside = null
         passed.clear()
         waved.clear()
@@ -503,6 +521,7 @@ class PlayerActivity : Activity() {
         }
         main.removeCallbacks(report)
         main.postDelayed(report, EVERY)
+        telling.begun()
     }
 
     private fun heard(n: Now) = n.film.sounds.getOrNull(n.plan.sound)?.language.orEmpty()
@@ -698,6 +717,7 @@ class PlayerActivity : Activity() {
         curtain.lift()
         controls.quietly = false
         if (!opened || controls.up || paused) wake()
+        quote()
         main.postDelayed(ahead, 15_000)
         if (lookout.on) { main.removeCallbacks(faces); main.postDelayed(faces, 4_000) }
     }
@@ -762,7 +782,7 @@ class PlayerActivity : Activity() {
 
         override fun onPlayWhenReadyChanged(on: Boolean, why: Int) {
             // Another app took the sound, or the headphones came out.
-            if (paused == on) { paused = !on; moved = false; if (paused) controls.show(true) else wake(); watch() }
+            if (paused == on) { paused = !on; moved = false; if (!paused) telling.shut(); if (paused) controls.show(true) else wake(); watch(); quote() }
             controls.playing = !paused
             say()
         }
@@ -804,7 +824,7 @@ class PlayerActivity : Activity() {
         // A shuffle was asked for here, so it goes on whatever they like the rest of the time.
         val e = next?.takeIf { mix != null || tastes.offers }
         val from = tastes.offer(n.film.credits, n.plan.length, goesOn)
-        if (e == null || declined || n.plan.length <= 0 || at < from || controls.target != null || low) { controls.next = null; return }
+        if (e == null || declined || n.plan.length <= 0 || at < from || controls.target != null || low || side.open) { controls.next = null; return }
         controls.next = e
         controls.nextIn = if (goesOn) ceil(n.plan.length - at).toInt().coerceAtLeast(1) else -1
     }
@@ -812,7 +832,7 @@ class PlayerActivity : Activity() {
 
     /** Offers to skip the intro as it begins, for a few seconds, and again if they skip about inside it. Or just does, if that's what they've told Silo they like. */
     private fun leaps(n: Now, at: Double) {
-        val m = if (!seen || controls.waiting || controls.target != null || low || panel.open || controls.next != null) null else n.film.skippable(at, n.plan.length)
+        val m = if (!seen || controls.waiting || controls.target != null || low || panel.open || side.open || controls.next != null) null else n.film.skippable(at, n.plan.length)
         if (m == null || m in waved || !tastes.skips.offers(m.kind)) { inside = null; controls.leap = ""; return }
         if (m !== inside) { inside = m; since = at }
         val what = when (m.kind) { Mark.Kind.RECAP -> "recap"; Mark.Kind.CREDITS -> "credits"; else -> "intro" }
@@ -850,8 +870,10 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun tell(n: Now) {
-        val body = n.attempt.progress(place(), paused)
+    /** Gives where it said they are. */
+    private fun tell(n: Now): Double {
+        val at = place()
+        val body = n.attempt.progress(at, paused)
         tells.execute {
             try { counter.ask("/playback/${n.plan.session}/progress", "POST", body, n.person, n.proof) } catch (e: HttpFailure) {
                 main.post {
@@ -861,7 +883,22 @@ class PlayerActivity : Activity() {
                 }
             }
         }
+        return at
     }
+
+    /** What there is to know of the film for [telling] its story. */
+    private inner class Showing : Telling.Film {
+        override val tale get() = now?.tale
+        override val place get() = this@PlayerActivity.place()
+        override val paused get() = this@PlayerActivity.paused
+        override val reading get() = chosen?.parts == false
+        override fun pause(on: Boolean) = this@PlayerActivity.pause(on)
+        override fun tell() = now?.let { tell(it) } ?: place
+        override fun told() { tells.submit {}.get() }
+        override fun ask(of: Tale, path: String, body: JSONObject?, patience: Int) = counter.ask(path, if (body == null) "GET" else "POST", body, of.person, of.proof, patience = patience)
+    }
+    /** Nothing until there's a picture: that's when they'd have had something to miss. */
+    private fun quote(after: Long = 0) { if (shown) telling.quote(after) else controls.said = emptyList() }
 
     private fun stop(n: Now, at: Double?, note: String) {
         val body = n.attempt.stop(at)
@@ -989,6 +1026,7 @@ class PlayerActivity : Activity() {
         val n = now
         val at = place()
         turn++
+        telling.end()
         main.removeCallbacks(tick)
         main.removeCallbacks(report)
         main.removeCallbacks(settled)
@@ -1114,6 +1152,7 @@ class PlayerActivity : Activity() {
         if (on && !paused) moved = false
         if (!on && paused && missed) over(n)
         paused = on
+        if (!on) telling.shut()
         player?.playWhenReady = !on && !dark
         controls.playing = !on
         // Paused part way through that, it begins again when they carry on.
@@ -1121,6 +1160,7 @@ class PlayerActivity : Activity() {
         if (leading()) controls.waiting = true
         wake()
         watch()
+        quote()
         tell(n)
         say()
     }
@@ -1141,7 +1181,7 @@ class PlayerActivity : Activity() {
 
     /** The controls come up, and go again once nobody needs them. */
     private fun wake() {
-        if (!panel.open && !low) controls.show(true)
+        if (!panel.open && !side.open && !low) controls.show(true)
         main.removeCallbacks(settle)
         main.postDelayed(settle, 4_000)
         main.removeCallbacks(restful)
@@ -1161,6 +1201,7 @@ class PlayerActivity : Activity() {
     /** Shows where it would go, and goes once they stop. */
     private fun skip(forward: Boolean, repeats: Int) {
         val n = now ?: return
+        telling.shut()
         strip.close()
         bill.close()
         controls.target = Skip.to(controls.target ?: place(), forward, repeats, n.plan.length, if (forward) tastes.on else tastes.back)
@@ -1175,6 +1216,7 @@ class PlayerActivity : Activity() {
     /** [how] near is near enough. */
     private fun go(to: Double, how: SeekParameters = NEAR) {
         val n = now ?: return
+        telling.shut()
         begin = null
         main.removeCallbacks(land)
         controls.target = null
@@ -1186,6 +1228,8 @@ class PlayerActivity : Activity() {
         if (n.plan.reaches(to)) seek(to - n.plan.offset, how) else other("seek_reanchor", to)
         wake()
         main.postDelayed({ if (now === n) tell(n) }, 1_000)
+        // Once it's where it's going to be, which isn't quite where it was sent.
+        quote(700)
     }
 
     private fun ended() {
@@ -1405,6 +1449,8 @@ class PlayerActivity : Activity() {
         val all = listOfNotNull(
             if (n.parts.isEmpty()) null else Choice("parts", n.called),
             if (known(n)?.isEmpty() == true) null else Choice("cast", CAST),
+            if (telling.asks) Choice("ask", "Ask about the story") else null,
+            if (telling.recaps(place())) Choice("recap", "Catch me up") else null,
             Choice("words", "Subtitles", chosen?.name ?: "Off"),
             if (n.film.sounds.size > 1) Choice("sound", "Sound", n.film.sounds.getOrNull(n.plan.sound)?.brief.orEmpty()) else null,
             if (n.film.versions.size > 1) Choice("version", "Version", n.film.versions.firstOrNull { it.file == n.film.file }?.label.orEmpty()) else null,
@@ -1418,6 +1464,7 @@ class PlayerActivity : Activity() {
     /** The ones there are, to choose from. The remote's own button for it goes [straight] there, and with none of them says so. */
     private fun subtitles(n: Now, straight: Boolean = false) {
         val all = Words.offered(n.plan.words, Locale.getDefault().language)
+        telling.shut()
         strip.close()
         bill.close()
         if (straight && all.isEmpty()) { panel.close(); return toast.say("No subtitles") }
@@ -1430,6 +1477,8 @@ class PlayerActivity : Activity() {
             "menu" -> when (c.id) {
                 "parts" -> parts()
                 "cast" -> cast()
+                "ask" -> { telling.ask(); panel.close() }
+                "recap" -> { telling.recap(); panel.close() }
                 "version" -> panel.show("version", "Version", n.film.versions.map { Choice(it.file, it.label, on = it.file == n.film.file) }, n.film.versions.indexOfFirst { it.file == n.film.file })
                 "sleep" -> panel.show("sleep", "Sleep timer", listOf(Choice("0", "Off", on = bedtime == 0L), Choice("$LAST", END, on = bedtime == LAST)) + listOf(15, 30, 45, 60, 90).map { Choice("$it", "In $it minutes", on = false) })
                 "words" -> subtitles(n)
@@ -1481,6 +1530,7 @@ class PlayerActivity : Activity() {
         picker.choose(if (n.plan.hls) -1 else n.plan.sound, n.film.sounds.size, if (n.plan.hls) "" else w?.track.orEmpty())
         // Into the picture or out of it is a different picture.
         if (w?.burnt == true || n.plan.burnt.isNotEmpty()) other("track_change", place()) else if (w != null && (w.track.isEmpty() || n.plan.hls)) fetch(w)
+        quote()
         val body = remember(n, was, w) ?: return
         tells.execute { runCatching { counter.ask("/subtitle-prefs/${Uri.encode(n.film.series)}", "PUT", body, n.person, n.proof) }.onFailure { Log.w("Harbour", "Remembering subtitles: ${it.message}") } }
     }
@@ -1521,6 +1571,7 @@ class PlayerActivity : Activity() {
         val next = words(n, s.language)
         if (next?.id != had.first?.id) { chosen = next; captions = null; lines.clear() }
         other("track_change", place(), sound = s.index, undo = { if (now === n) { chosen = had.first; captions = had.second } })
+        quote()
         if (n.film.series.isNotEmpty()) tells.execute {
             val body = JSONObject().put("audio_track_index", s.index).put("audio_language", s.language)
                 .put("track_signature", JSONObject().put("codec", s.codec).put("channels", s.channels).put("language", s.language).put("title", s.title).put("default", s.preset))
@@ -1539,6 +1590,7 @@ class PlayerActivity : Activity() {
         if (down) touchedAt = SystemClock.uptimeMillis()
         if (once) { holding = false; flipped = false; untouched = 0; if (!back) { touched = true; now?.let { Tap.ready(it.base) } } }
         when {
+            side.open && telling.key(e) -> if (once && side.open) wake()
             back -> if (!down) when {
                 panel.open -> out()
                 strip.open -> strip.close()
@@ -1593,6 +1645,11 @@ class PlayerActivity : Activity() {
             else -> return super.dispatchKeyEvent(e)
         }
         return true
+    }
+
+    override fun onRequestPermissionsResult(request: Int, names: Array<out String>, answers: IntArray) {
+        super.onRequestPermissionsResult(request, names, answers)
+        telling.allowed(answers)
     }
 
     /** OK is down, and hasn't done anything that holding it would be odd after. */
@@ -1711,6 +1768,8 @@ class PlayerActivity : Activity() {
         const val CUE = "cue"
         /** Whether to say what people are known for, and not only what's here. */
         private const val KNOWN = "known"
+        /** What Silo can tell them of the story. */
+        private const val STORY = "story"
         private const val WHEN = "You'll be told when it's here"
         /** How long HDMI's sound may take to go, once the picture has changed, and then to come back. */
         private const val GOES = 2_000L
@@ -1725,9 +1784,9 @@ class PlayerActivity : Activity() {
         private const val CAST = "Cast"
         private const val END = "At the end of this"
 
-        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, logo: String, rewind: Int, lead: Int, behind: List<File>, server: String, faces: String = "", known: Boolean = false): Intent = Intent(context, PlayerActivity::class.java)
+        fun of(context: Context, asked: String, film: String, who: Profile, title: String, line: String, logo: String, rewind: Int, lead: Int, behind: List<File>, server: String, faces: String = "", known: Boolean = false, story: Set<String> = emptySet()): Intent = Intent(context, PlayerActivity::class.java)
             .putExtra(ASKED, asked).putExtra(FILM, film).putExtra(PERSON, who.id).putExtra(TITLE, title).putExtra(LINE, line).putExtra(CHILD, who.child).putExtra(Skin.KEY, Skin.chosen.id)
-            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(LEAD, lead).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(SERVER, server).putExtra(FACES, faces).putExtra(KNOWN, known).putExtra(PRESSED, SystemClock.elapsedRealtime())
+            .putExtra(NAME, who.name).putExtra(AVATAR, who.avatar).putExtra(PICTURE, who.picture).putExtra(LOGO, logo).putExtra(REWIND, rewind).putExtra(LEAD, lead).putExtra(BEHIND, behind.map { it.path }.toTypedArray()).putExtra(SERVER, server).putExtra(FACES, faces).putExtra(KNOWN, known).putExtra(STORY, story.toTypedArray()).putExtra(PRESSED, SystemClock.elapsedRealtime())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }

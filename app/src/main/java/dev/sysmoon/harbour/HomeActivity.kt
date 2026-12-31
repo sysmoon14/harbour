@@ -744,6 +744,7 @@ class HomeActivity : Activity() {
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
             if (Hub.silo.ready) Choice("rewind", "Rewind after a pause", Rewind.said(Hub.silo.player.rewind), turns = true) else null,
             if (Hub.silo.ready) Choice("lead", "Wait for the sound system", HeadStart.said(Hub.silo.player.lead), turns = true) else null,
+            if (Hub.silo.ready && Hub.silo.player.says) Choice("said", "Just said on the pause screen", if (Hub.silo.player.said) "On" else "Off", turns = true) else null,
             if (FrontDoor.ours(this)) Choice("other", "Use a different home screen") else Choice("ours", "Make Harbour the home screen"))
         return if (newFirst) listOf(version) + rest else rest + version
     }
@@ -784,6 +785,7 @@ class HomeActivity : Activity() {
         if (what == GameSettings.TOP) { fromSettings = true; return gaming.open() }
         if (what == "rewind") { Hub.silo.player.run { rewind = Idling.after(Rewind.ALL, rewind, by) }; return chooser.update(settingsNow()) }
         if (what == "lead") { Hub.silo.player.run { lead = Idling.after(HeadStart.ALL, lead, by) }; return chooser.update(settingsNow()) }
+        if (what == "said") { Hub.silo.player.run { said = !said }; return chooser.update(settingsNow()) }
         if (what == "look") return Hub.updates.look(now = true) { ok ->
             toast.say(if (!ok) "GitHub isn't answering" else if (Hub.updates.ready == null) "This is the latest version" else "Harbour ${Hub.updates.ready!!.version} is ready")
             if (chooser.open && chooser.kind == "settings") chooser.update(settingsNow(), Hub.updates.line)
