@@ -349,6 +349,9 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         val seat = silo?.let { SILO + it }
         val sharp = max != null && (StreamQuality.parse(c.name).height ?: 0) > max
         val first = seat != null && seat !in tried && (far == null || !sharp && !Lineup.bbc(c) && siloAway <= now && (picked[c.id] ?: 0) <= now)
+        if (seat != null && far != null) beside[silo] = far
+        // Silo would let a picture that nobody asked for have the last of the provider's streams. Harbour channels knows whether it's that.
+        if (first && polite && far != null && far { play(far, emptySet(), max, polite = true) }?.full == true) return Choice(null, full = true)
         if (first) return Choice(Playable(seat!!, seat, straight = true), false)
         var away: FarTv.Away? = null
         if (far != null) try {
@@ -370,6 +373,11 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
     @Volatile private var siloAway = 0L
     /** Channels that somebody has only just chosen a stream for. Silo gets the same one the next time it starts that channel, but not before. */
     internal val picked = ConcurrentHashMap<String, Long>()
+
+    /** What Harbour channels calls the channels that have been watched by way of Silo. */
+    private val beside = ConcurrentHashMap<String, String>()
+    /** What [sit] had a seat in front of came up, or wasn't waited for. Otherwise Harbour channels would wonder why Silo was back for it so soon, the next time. */
+    suspend fun well(stream: String) { beside[stream.removePrefix(SILO).removeSuffix(PLAIN)]?.let { far { well(it) } } }
 
     /** Takes a seat in front of what [choose] said, where that's [seat]. Not for a thread that anybody is waiting on. See [SiloTv.sit]. */
     fun sit(stream: String, who: String, player: String, able: SiloTv.Able, still: () -> Boolean): SiloTv.Seat? {

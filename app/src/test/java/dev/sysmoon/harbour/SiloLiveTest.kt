@@ -50,7 +50,7 @@ class SiloLiveTest {
     private var door: PretendDoor? = null
     private var key = ""
     private var fetched = 0
-    private val people = """{"items":[{"id":"dad","name":"Dad","is_primary":true},{"id":"mum","name":"Mum","has_pin":true},{"id":"nell","name":"Nell","is_child":true}]}"""
+    private val people = """{"items":[{"id":"dad","name":"Dad","is_primary":true},{"id":"mum","name":"Mum","has_pin":true},{"id":"nelly","name":"Nell","is_child":true}]}"""
 
     @Before fun start() {
         Later.start(looper)
@@ -63,7 +63,7 @@ class SiloLiveTest {
             }
         }
         silo.channels = listOf(PretendSilo.Channel("900", "BBC One", "101", "Entertainment"), PretendSilo.Channel("901", "ITV1", "103", "Entertainment"), PretendSilo.Channel("902", "Sky News", "501", "News"))
-        silo.only["nell"] = emptySet()
+        silo.only["nelly"] = emptySet()
         silo.favourites["dad"] = mutableSetOf("902")
         for (db in listOf("tv.db", "silo.db")) Hub.app.deleteDatabase(db)
         Hub.prefs.edit().clear().putString("silo.url", silo.url).putString("silo.access", "t").putString("silo.refresh", "r").putString("silo.profile", "dad").commit()
@@ -175,11 +175,11 @@ class SiloLiveTest {
         assertEquals(listOf("BBC One", "ITV1"), asked { t -> t.stations(Lists.ALL) }.map { it.name })
         assertTrue(silo.asked.any { it.endsWith(" as mum") })
         // A child has nothing that Silo hasn't given them, whoever was here before.
-        Hub.silo.choose("nell")
+        Hub.silo.choose("nelly")
         until("nothing") { cards().isEmpty() }
         val his = asked { Hub.live.own.stations(Lists.ALL) }.first().id
         assertEquals(Snag.NONE, asked { t -> t.stream(his, emptyList(), true, null) }.second)
-        silo.only["nell"] = setOf("901")
+        silo.only["nelly"] = setOf("901")
         tv("/source/refresh", of())
         until("one") { asked { t -> t.lists().filter { it.id != "recent" }.flatMap { t.stations(it.id) } }.map { it.name }.distinct() == listOf("ITV1") }
         assertEquals(emptyList<String>(), asked { t -> t.named("bbc") }.map { it.title })
@@ -273,15 +273,15 @@ class SiloLiveTest {
         decoders()
         silo.plays = { _, out -> out.write(channel); out.flush(); Thread.sleep(60_000) }
         switched()
-        silo.only["nell"] = setOf("901")
+        silo.only["nelly"] = setOf("901")
         tv("/source/refresh", of()); until("known") { !tv().list("sources").single().getBoolean("busy") }
         val one = play(id("bbc one")); until("his") { one.showing }
         val itv = id("itv1")
-        Hub.silo.choose("nell")
+        Hub.silo.choose("nelly")
         until("may watch it") { asked { t -> t.channel(itv) } != null }
         gone(one)
         val two = play(itv); until("hers") { two.showing }
-        assertEquals(listOf("nell" to "901"), silo.taken.map { it.who to it.channel })
+        assertEquals(listOf("nelly" to "901"), silo.taken.map { it.who to it.channel })
     }
 
     @Test fun `what Silo says no with is what's said, or tried another way`() {

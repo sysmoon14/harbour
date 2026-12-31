@@ -48,6 +48,7 @@
 
 <details id="d-child" hidden><summary><h2>Children&#8217;s channels</h2><span class="tag" id="t-child"></span></summary><div>
 <p>What a child&#8217;s profile has under Live TV. They can&#8217;t see or reach any other channel.</p>
+<p id="child-silo" hidden>Silo says first what each of them may have. This is for having fewer of those on this TV.</p>
 <label id="child-l">Whose channels<select id="child"></select></label>
 <label>They can watch<select id="child-how"><option value="all">Every channel</option><option value="some">Only the lists I tick</option></select></label>
 <div id="child-some"><div class="pair"><button id="child-all" class="plain" type="button">Tick all</button><button id="child-none" class="plain" type="button">Untick all</button></div>
@@ -187,9 +188,9 @@ function show(s) {
     i ? button('\u2191', 'Move ' + c.name + ' up', () => move(i, -1)) : null, i < s.mine.length - 1 ? button('\u2193', 'Move ' + c.name + ' down', () => move(i, 1)) : null,
     button('Remove', 'Remove ' + c.name, async () => { await call('/api/tv/channel', {id: c.id, star: false}); show(await call('/api/tv')); find() }))) : [said('None yet.')]);
 
-  $('d-child').hidden = none || !s.children.length; $('child-l').hidden = s.children.length < 2;
+  $('child-silo').hidden = !silo; $('d-child').hidden = none || !s.children.length; $('child-l').hidden = s.children.length < 2;
   options($('child'), s.children.map(c => [c.id, c.name]), $('child').value || s.children[0]?.id);
-  tag('t-child', s.children.some(c => c.some), 'Chosen', 'Every channel');
+  tag('t-child', silo || s.children.some(c => c.some), silo ? 'Of what Silo gives them' : 'Chosen', 'Every channel');
 
   const k = s.sky; sky = k.on;
   tag('t-sky', k.on, k.total ? n(k.matched) + ' of ' + n(k.total) : 'On', 'Off');

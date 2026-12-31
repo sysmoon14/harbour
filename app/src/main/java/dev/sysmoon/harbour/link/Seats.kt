@@ -18,6 +18,7 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
 
 /** Silo's live TV, as whoever is signed in here. */
 internal class SiloAsks(private val silo: SiloLink) : Asks {
@@ -78,6 +79,9 @@ class Seats(private val context: Context, private val silo: SiloLink, private va
 
     /** It's over with. Another channel straight after says so by itself, so there's a moment's wait to see. */
     fun leave(seat: SiloTv.Seat) { try { turns.schedule({ if (now === seat) go(seat) }, SOON_MS, TimeUnit.MILLISECONDS) } catch (e: RejectedExecutionException) { /* [close] has seen to it. */ } }
+
+    /** [stream] came up, or they didn't stay to see. That's for Harbour channels to know, and nobody waits for it. */
+    fun well(stream: String) { runCatching { beats.execute { runCatching { runBlocking { tv().well(stream) } } } } }
 
     private fun go(seat: SiloTv.Seat) { beat?.cancel(false); beat = null; now = null; runCatching { tv().leave(seat) }.onFailure { Log.w("Harbour", "Letting go of a channel: ${it.message}") } }
 

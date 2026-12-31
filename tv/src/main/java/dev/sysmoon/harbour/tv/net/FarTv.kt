@@ -73,6 +73,9 @@ class FarTv(http: OkHttpClient, private val link: () -> Link?) {
     suspend fun pick(id: String, stream: String?) { tell(Far.Streams.serializer(), "pick", Far.Pick(id, stream), Far.Pick.serializer()) }
     suspend fun failed(id: String, stream: String) { tell(Far.Play.serializer(), "failed", Far.Pick(id, stream), Far.Pick.serializer()) }
 
+    /** Silo has [id] playing here, or it was left before that could be said: either way there's nothing the matter with the stream it was sent to. */
+    suspend fun well(id: String) { ask(Far.Play.serializer(), "well?id=${enc(id)}") }
+
     /** Everything the providers have, by their own categories. */
     suspend fun groups(): List<Listed> = ask(Far.Groups.serializer(), "groups").groups.map { Listed(it.id, it.name, it.count) }
     /** Any stream at all with [text] in its name. */

@@ -50,6 +50,18 @@ class StreamsTest {
         assertTrue(failures.isEmpty())
     }
 
+    @Test fun backWithinSecondsOfItComingUpIsSomebodyComingBack() {
+        repeat(3) { assertEquals("a", open("a")); now += 1_000; streams.well("a"); now += 2_000 }
+        assertTrue(failures.isEmpty())
+        // Saying so is only about the once: it breaks off, Silo comes back for it by itself, and then again.
+        assertEquals("a", open("a")); now += 2_000
+        assertEquals("a2", open("a"))
+        assertEquals(listOf("a"), failures)
+        // Another channel coming up says nothing of this one.
+        now += 1_000; streams.well("b"); now += 1_000
+        assertEquals("a3", open("a"))
+    }
+
     @Test fun whatWasTriedIsForgottenInTime() {
         open("a"); now += 2_000
         assertEquals("a2", open("a")); now += 5 * 60_000

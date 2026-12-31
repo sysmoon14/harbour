@@ -6,6 +6,8 @@ Silo asks it for a channel, and it sends Silo straight on to your provider's bes
 
 With [the VPN](#the-vpn) on, everything to do with your provider goes through PIA: for Silo, and for any TV with Harbour that you point at it. The rest of your network is left alone.
 
+A TV with Harbour can [have its channels from Silo](../README.md#channels-from-silo) too, and then this does what Silo can't: see [For your TVs](#for-your-tvs).
+
 It uses the same code as Harbour on the TV, and changes nothing on your TVs.
 
 ## Install it on Unraid
@@ -17,7 +19,7 @@ It uses the same code as Harbour on the TV, and changes nothing on your TVs.
    ```
 
 2. Under Docker, choose **Add Container**, pick **harbour-channels** as the template, and apply it.
-3. Open its page, `http://<your server>:8771`. It asks you to choose a PIN, which other phones and computers need to open it, and so does a TV that's to use its VPN. Change it there whenever you like, under **PIN**.
+3. Open its page, `http://<your server>:8771`. It asks you to choose a PIN, which other phones and computers need to open it, and so does a TV that's to use it. Change it there whenever you like, under **PIN**.
 
 Anywhere else:
 
@@ -55,6 +57,20 @@ Children's profiles see no live TV until you give them a channel collection in S
 The guide has pictures of the programmes in it. They're your own guide's or, where it hasn't got any, Sky's.
 
 Silo reads the list every 6 hours and the guide every 12, unless you change that on the source. To see a change sooner, choose **Refresh now** on the source. A channel keeps its place in Silo, with its favourites, when your provider renames it.
+
+## For your TVs
+
+Once Silo has your channels, each TV with Harbour can have them from there: open **Set up from your phone** in its Settings, and on that page, under **Live TV** and **Where channels come from**, choose **Take channels from Silo**. Then enter this container's address and PIN there as well. With or without a VPN, it gives the TV:
+
+* the whole guide, a week back, with what programmes are about and their pictures
+* programmes you missed, from your provider's recordings
+* a channel's other streams, when the one Silo has won't play or when you want to choose
+* BBC iPlayer
+* channels that may be showing a match, and everything else your provider sends.
+
+These TVs are listed on the container's page, which can remove one. A TV with an older Harbour, or with playlists of its own, goes on as before.
+
+When Silo is soon back for a channel, the container takes it that the stream didn't work, and sends it to the next. A TV says when it has had the channel playing, so that coming back to it isn't mistaken for that.
 
 ## The VPN
 

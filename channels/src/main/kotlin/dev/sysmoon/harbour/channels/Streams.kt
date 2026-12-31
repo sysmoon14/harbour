@@ -79,6 +79,12 @@ class Streams(
     /** Somebody has said which stream [row] is to start from, so when Silo comes back for it that isn't because the last one didn't work. */
     @Synchronized fun afresh(row: String) { if (last?.channel == row) last = null; tried -= row }
 
+    /**
+     * A TV has [row] by way of Silo and it came up, or they didn't stay to see. They let go of it the moment they leave, so when Silo is soon back for it
+     * that's only somebody coming back, unless nobody has said this again by then.
+     */
+    @Synchronized fun well(row: String) { last?.takeIf { it.channel == row }?.let { doubted -= it.stream; last = null }; tried -= row }
+
     /** Changing channel, Silo has only just let go of the last one, and a provider takes a moment to notice. */
     private suspend fun free(s: ChannelEntity): Boolean {
         if (!ask()) return true

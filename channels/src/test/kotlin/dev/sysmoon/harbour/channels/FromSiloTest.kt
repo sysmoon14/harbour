@@ -41,6 +41,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -147,6 +148,17 @@ class FromSiloTest {
         assertTrue(play(max = 1080)!!.url.endsWith("/21.ts"))
         provider.inUse.set(2)
         assertTrue("Somebody else would lose what they're watching", tv.choose(main.id, emptySet(), 1080, polite = true).let { it.stream == null && it.full })
+        val bbc = tv.on("UK: BBC ONE").id
+        assertTrue("By way of Silo too", tv.choose(bbc, emptySet(), 1080, polite = true).let { it.stream == null && it.full })
+        assertTrue("But not for somebody who's waiting: they may be on the same one", Tv.seat(tv.choose(bbc, emptySet(), 1080).stream!!.url))
+        provider.inUse.set(0)
+        assertTrue(Tv.seat(tv.choose(bbc, emptySet(), 1080, polite = true).stream!!.url))
+        provider.inUse.set(2)
+
+        // A TV that only ever goes by the VPN still does while Harbour channels hasn't one on, and then there's nothing to watch rather than that.
+        assertTrue("There's no VPN here to go by", second.straight)
+        link = link!!.copy(round = true)
+        assertFalse(play(setOf(first.id))!!.straight); assertTrue("Silo is still at home", play()!!.straight)
 
         // Without Harbour channels there's only Silo, but there is Silo.
         link = null
@@ -176,6 +188,17 @@ class FromSiloTest {
         silo.home = "home-2"
         assertNotNull("It has been set up afresh since", tv.sit(url, "ann", "player-1", able) { true })
         assertTrue("What it makes itself", tv.sit("$url/plain", "ann", "player-1", able) { true }!!.hls)
+    }
+
+    @Test fun comingBackToAChannelIsntTheFaultOfItsStream() = runBlocking {
+        val tv = ready()
+        val address = http.newCall(Request.Builder().url("http://127.0.0.1:${far.web.port}/silo/${far.kept.now.token}/list.m3u").build()).execute().use { it.body!!.string() }.lines().let { all -> all[all.indexOfFirst { "UK: BBC ONE" in it } + 1] }
+        /** What Silo is sent to when it goes for it. */
+        fun silo() = http.newBuilder().followRedirects(false).build().newCall(Request.Builder().url(address).build()).execute().use { it.header("Location").orEmpty().substringAfterLast('/') }
+        val best = silo()
+        repeat(3) { tv.well(tv.choose(tv.on("UK: BBC ONE").id).stream!!.url); assertEquals(best, silo()) }
+        // One that doesn't come up is Silo coming back for another.
+        assertNotEquals(best, silo())
     }
 
     @Test fun whenSiloSaysNo() = runBlocking {

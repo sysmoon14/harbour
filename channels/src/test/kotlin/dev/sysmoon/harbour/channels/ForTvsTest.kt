@@ -95,7 +95,7 @@ class ForTvsTest {
         for (what in listOf("channels", "guide.xml", "play?id=1", "groups")) for (p in listOf("", "guess")) assertEquals(what, 401, ask(what, pass = p).use { it.code })
         assertEquals(404, ask("something").use { it.code })
         assertEquals("It says so, for a TV that has one from before", true, http.newCall(Request.Builder().url("$home/api/way").header("X-Tv", pass).build()).execute().use { Json.parseToJsonElement(it.body!!.string()).jsonObject }.yes("tv"))
-        for (what in listOf("play", "replay?id=1", "group", "streams")) assertEquals(what, 400, ask(what).use { it.code })
+        for (what in listOf("play", "replay?id=1", "group", "streams", "well")) assertEquals(what, 400, ask(what).use { it.code })
         for (what in listOf("pick", "listings", "match", "showed")) for (body in listOf("", "{}", "[]", "nonsense")) assertEquals("$what $body", 400, ask(what, body).use { it.code })
     }
 
@@ -135,6 +135,10 @@ class ForTvsTest {
         assertEquals("11.ts", silo())
         assertFalse(get("pick", Far.Streams.serializer(), """{"id":"$one"}""").streams.any { it.picked })
         assertEquals("12.ts", silo())
+        // Nor when a TV had it up and has come back to it. If nobody says so, it's taken to be the stream.
+        get("well?id=$one", Far.Play.serializer())
+        assertEquals("12.ts", silo())
+        assertEquals("11.ts", silo())
     }
 
     @Test fun everythingElseTheProviderHas() {

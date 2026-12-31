@@ -217,7 +217,7 @@ On the same network, Silo's app on a phone finds this TV as it finds one running
 
 While Harbour is on the screen, the app can also see it through Silo's server, from anywhere, and move what's on the phone to this TV. For that, both have to be on the same account and profile, and the server has to be recent enough and set up with Redis.
 
-Harbour leaves out Silo's picture quality and zoom, sound delay, subtitle styles and timing, and finding subtitles online. Silo's own TV channels are for later.
+Harbour leaves out Silo's picture quality and zoom, sound delay, subtitle styles and timing, and finding subtitles online. Silo's TV channels are under [Channels from Silo](#channels-from-silo).
 
 Press OK on your name at the top of the home screen to change profile.
 
@@ -385,6 +385,19 @@ Set one to follow the other, under **Another TV** on the live TV page. That asks
 
 To watch the same channels in Silo, on phones, in a browser or on other TVs, there's a small container that keeps them on your server: see [Harbour channels](channels/README.md).
 
+### Channels from Silo
+
+If your Silo has live TV, a TV can have its channels from there instead of from playlists of its own. On the live TV page, open **Where channels come from** and choose **Take channels from Silo**. It says how many there are first, and whether any child would have none.
+
+* The channels, numbers and order are Silo's, so that's where they're changed. Each person has the channels Silo gives them, and the same favourites here as in Silo. The first time, this TV's favourites are added to theirs.
+* A child has what their profile is given in Silo, with a channel collection. **Children's channels** can leave some of those out on this TV, but can't add any. If their profile has a PIN, it has to be entered on the TV once before their channels are known.
+* A channel comes through Silo, just as your provider sends it if the TV can play that. Silo gives everybody on the same channel the one stream.
+* Hidden channels, reminders, recently watched channels and football are still the TV's own.
+* A TV like this has no playlists to copy, so it can't follow another TV or be followed, and there's no backup.
+* **Go back to playlists** has the TV's own back, just as they were.
+
+From Silo alone, the guide is titles and times for the next two days, and there's no playing a programme you missed. For those, enter the address and PIN of your [Harbour channels](channels/README.md) container under **What Silo can't do**. It also has each channel's other streams for when one won't play, BBC iPlayer, which channels may be showing a match, and everything else your provider sends. If the container is down, Silo's channels still play.
+
 ### Through a VPN
 
 A VPN app on the TV takes everything on it, and then Silo, your PC and Home Assistant can't be reached. Harbour can send just live TV through one instead. The VPN is in the [Harbour channels](channels/README.md#the-vpn) container on your server, and works with PIA.
@@ -396,6 +409,7 @@ A VPN app on the TV takes everything on it, and then Silo, your PC and Home Assi
 * If the VPN or the server is down, live TV stops, says which it is, and goes on trying for ten minutes. It never goes without the VPN until you choose **Stop using it**.
 * The container connects again by itself, elsewhere in the same country if it has to. A channel that's on plays what the TV has in hand meanwhile, and then starts again.
 * The TV keeps its own channels, guide and favourites. A TV that follows this one has to be given the VPN on its own page.
+* With channels from Silo, whatever Silo plays goes the way Silo does, so it's Silo's list that has to come from the container. What the TV gets from the container itself, such as a programme you missed, goes through its VPN when that's on.
 
 ### In Home Assistant
 

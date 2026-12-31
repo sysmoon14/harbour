@@ -240,6 +240,8 @@ class LivePlayer(
     private var sitting = false
     /** Whoever gave it, as they're who to say it's over with to, even if the channels have come from somewhere else since. */
     private var seats: Seats? = null
+    /** It has come up, or gone wrong. */
+    private var judged = false
 
     override fun begin() {
         if (player != null || sitting) return
@@ -311,7 +313,7 @@ class LivePlayer(
         worker.removeCallbacks(again)
         player?.release()
         player = null
-        seat?.let { seats?.leave(it) }
+        seat?.let { if (!judged) seats?.well(stream.url); seats?.leave(it) }
         seat = null
     }
 
@@ -370,6 +372,7 @@ class LivePlayer(
 
     override fun onRenderedFirstFrame() {
         worker.removeCallbacks(late)
+        if (seat != null && !judged) { judged = true; seats?.well(stream.url) }
         main.post { if (!over && !showing) { showing = true; onFirstFrame() } }
     }
 
@@ -399,6 +402,7 @@ class LivePlayer(
 
     private fun finish(why: Snag) {
         flowing()
+        judged = true
         main.post { if (!over) { showing = false; onEnd(why) } }
     }
 

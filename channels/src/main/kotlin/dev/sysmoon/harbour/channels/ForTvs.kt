@@ -53,6 +53,7 @@ class ForTvs(private val tv: Tv, private val silo: Silo, private val streams: St
             "replay" -> say(Far.Play.serializer(), play(tv.replay(must("id"), whole("start"), whole("stop"), whole("at")) to false))
             "streams" -> say(Far.Streams.serializer(), Far.Streams(tv.feeds(must("id")).map(Far.Stream::of)))
             "pick" -> of(Far.Pick.serializer()).let { tv.pick(it.id, it.stream); tv.channel(it.id)?.let { c -> streams.afresh(c.primaryId ?: c.id) }; say(Far.Streams.serializer(), Far.Streams(tv.feeds(it.id).map(Far.Stream::of))) }
+            "well" -> { tv.channel(must("id"))?.let { c -> streams.well(c.primaryId ?: c.id) }; say(Far.Play.serializer(), Far.Play()) }
             "failed" -> of(Far.Pick.serializer()).let { p -> p.stream?.let { tv.failed(p.id, it) }; say(Far.Play.serializer(), Far.Play()) }
             "groups" -> say(Far.Groups.serializer(), Far.Groups(tv.categories().map { Far.Group(it.id, it.name, it.count) }))
             "group" -> say(Far.Channels.serializer(), Far.Channels(0, tv.inList(must("id")).map { exactly(it, picture) }))

@@ -1,5 +1,22 @@
 # Changes
 
+## 0.30.0: Channels from Silo
+
+If Silo has your live TV, Harbour can now have its channels from there instead of from playlists of its own. Then there's one list to look after, and the TV no longer downloads thousands of channels and sorts them itself. Nothing changes until you ask for it: on the phone page, under **Live TV**, open **Where channels come from**.
+
+- The channels, their numbers and their order are Silo's, and each person's favourites are the same here as in Silo. The ones on this TV are handed to Silo the first time.
+- Channels play through Silo, just as your provider sends them if the TV can play that. In tests the next channel was ready in under half a second. Two TVs on the same channel only use one of your provider's streams.
+- A child has the channels that Silo gives their profile, and none until it does. The page says which children that is before you switch.
+- Your playlists stay on the TV, and **Go back to playlists** has them back as they were.
+
+**With Harbour channels as well**
+
+Enter the address and PIN of the [Harbour channels](channels/README.md) container in the same place, and it does what Silo can't: programmes you missed, a channel's other streams, BBC iPlayer, a guide that goes back a week and says what programmes are about, who's showing a match, and everything else your provider has. It needs updating first. It doesn't have to have its VPN turned on, but if a TV already goes through that, it still never goes without.
+
+**Harbour channels itself**
+
+- Coming straight back to a channel no longer counts against the stream it was on, if the TV had it playing.
+
 ## 0.29.0: Catch me up, what was just said, and answers about the story
 
 These come from Silo, which calls them **Understory**, and stay hidden until you turn them on there. You need Silo 0.24 or later. In Silo, go to **Admin**, **AI Services**, and turn on **Understory**. That's all it takes to have what was just said. For the other two, choose a text provider on the same page, and turn on **Understory** for each library you want them for. That provider is sent subtitles and your questions, and may charge for it.
