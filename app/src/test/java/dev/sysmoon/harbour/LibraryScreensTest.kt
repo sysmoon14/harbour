@@ -118,6 +118,10 @@ class LibraryScreensTest {
         Answer(200, answer(o).toString())
     }.getOrElse { wrong += "${a.path}: ${it.message}"; Answer(422, "{}") }
 
+    /** Silo's own rows, and whether each has been left out. */
+    @Volatile private var laid = listOf("cw" to false, "new" to false, "crime" to false)
+    @Volatile private var deaf = false
+
     private fun silo(a: Asked): Answer {
         val path = a.path.removePrefix("/api/v2")
         val q = a.query.split('&').filter { '=' in it }.associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
@@ -127,10 +131,17 @@ class LibraryScreensTest {
             path.startsWith("/poster/") -> Answer(200, file = paint(path.filter(Char::isDigit).toInt(), 240, 360))
             path.startsWith("/wide/") -> Answer(200, file = paint(path.filter(Char::isDigit).toInt(), 640, 360))
             path == "/profiles" -> Answer(200, """{"items":[{"id":"ana","name":"Ana","has_pin":false},{"id":"kit","name":"Kit","has_pin":false,"is_child":true}]}""")
+            path == "/profile/sections/settings" -> if (deaf) Answer(503) else Answer(200, JSONObject().put("items", JSONArray(laid.map { (id, hidden) -> JSONObject().put("id", id).put("hidden", hidden).put("is_custom", false).put("section_type", if (id == "cw") "continue_watching" else "recently_added").put("title", mapOf("cw" to "Continue Watching", "new" to "New films", "crime" to "Crime")[id]) })).toString())
+            path == "/profile/sections" && a.method == "GET" -> Answer(200, """{"items":[{"id":"o1","section_id":"crime","position":null,"hidden":false,"title":"Crime","featured":null,"item_limit":12}]}""")
+            path == "/profile/sections" && a.method == "PUT" -> if (deaf) Answer(503) else strict(a, setOf("overrides", "listed_ids"), setOf("scope")) { o ->
+                val said = o.getJSONArray("overrides").each().associateBy { it.getString("section_id") }
+                laid = laid.map { (id, _) -> id to (said[id]?.getBoolean("hidden") ?: false) }.let { l -> if (said.values.any { it.has("position") }) l.sortedBy { said.getValue(it.first).getInt("position") } else l }
+                JSONObject()
+            }
             path == "/home/sections" -> Answer(200, JSONObject().put("sections", JSONArray(listOf(
                 JSONObject().put("id", "cw").put("section_type", "continue_watching").put("title", "Continue Watching").put("total_count", 1).put("items", JSONArray(listOf(JSONObject(films[3].toString()).put("position_seconds", 600).put("duration_seconds", 5400)))),
                 JSONObject().put("id", "new").put("section_type", "recently_added").put("title", "New films").put("total_count", 62).put("items", JSONArray(films.takeLast(9).reversed())),
-                JSONObject().put("id", "crime").put("section_type", "custom_filter").put("title", "Crime").put("total_count", 3).put("items", JSONArray(films.filter { "Crime" in it.getJSONArray("genres").words() }.take(3)))))).toString())
+                JSONObject().put("id", "crime").put("section_type", "custom_filter").put("title", "Crime").put("total_count", 3).put("items", JSONArray(films.filter { "Crime" in it.getJSONArray("genres").words() }.take(3)))).filter { o -> laid.any { it.first == o.getString("id") && !it.second } }.sortedBy { o -> laid.indexOfFirst { it.first == o.getString("id") } })).toString())
             path == "/user/libraries" -> Answer(200, """{"items":[{"id":"1","name":"Films","type":"movies"},{"id":"2","name":"Books","type":"ebooks"}${if (two) """,{"id":"3","name":"Documentaries","type":"movies"}""" else ""}]}""")
             path == "/ratings" -> Answer(200, if ("cursor" in q) """{"items":[{"item_id":"movie:9","rating":3,"rated_at":"x"}],"page":{"has_more":false}}""" else """{"items":[{"item_id":"movie:4","rating":9,"rated_at":"x"},{"item_id":"gone","rating":2,"rated_at":"x"},{"item_id":"series:2","rating":10,"rated_at":"x"}],"page":{"has_more":true,"next_cursor":"n"}}""")
             path == "/catalog/items/batch" -> Answer(200, JSONObject().put("items", JSONArray(JSONObject(a.body).getJSONArray("ids").words().mapNotNull { id -> (films + shows).firstOrNull { it.getString("content_id") == id } })).put("missing_ids", JSONArray()).toString())
@@ -231,6 +242,37 @@ class LibraryScreensTest {
     /** Presses [code] until [there], and not for ever. */
     private fun press(code: Int, there: () -> Boolean) { repeat(40) { if (there()) return; go(code) }; throw AssertionError("never got there: ${nav.focus} on tab ${nav.tab}" + if (page.open) ", ${aisle.spot}" else "") }
     private fun at(part: Part, at: Int) = assertEquals(Aisle.Spot(part, at), aisle.spot)
+
+    @Test fun `the rows go where they're put, and Silo is told about its own`() = start {
+        val list = seek(home.window.decorView, dev.sysmoon.harbour.ui.Chooser::class.java)!!
+        fun rows() = Hub.shelves[Hub.LIBRARY].map { it.id }
+        fun to(id: String) = repeat(30) { if (list.picked?.id != id) go(down) }.also { assertEquals(id, list.picked?.id) }
+        fun top(id: String) { repeat(12) { go(up) }; to(id) }
+        fun open() { key(KeyEvent.KEYCODE_MENU); to("rows"); go(ok); assertEquals("rows", list.kind); if (list.picked?.id != "0") top("0"); go(ok) }
+        assertEquals(listOf("silo:carry", "silo:new", "silo:collections", "silo:crime"), rows())
+        open(); until("Silo says what it has") { list.kind == "rows.one" }
+        assertEquals(4, list.count); shot("rows-library")
+        // Crime goes up past the collections, which are Harbour's, and then past one of Silo's.
+        to("silo:crime"); go(left); go(left); assertEquals("silo:crime", list.picked?.id)
+        top("silo:new"); go(ok); assertEquals("Hidden", list.picked?.note); shot("rows-hidden")
+        assertTrue("nothing yet", asked.none { it.method == "PUT" })
+        go(back); assertEquals("rows", list.kind)
+        assertEquals("straight away", listOf("silo:carry", "silo:crime", "silo:collections"), rows())
+        until("Silo has it") { laid == listOf("cw" to false, "crime" to false, "new" to true) }
+        assertEquals("only the once", 1, asked.count { it.method == "PUT" })
+        val had = JSONObject(asked.last { it.method == "PUT" }.body).getJSONArray("overrides").each().single { it.getString("section_id") == "crime" }
+        assertEquals("what was changed elsewhere is still so", "o1 12", had.getString("id") + " " + had.getInt("item_limit"))
+        looper.idleFor(Duration.ofSeconds(3)); assertEquals("and it's the same once Silo has been asked again", listOf("silo:carry", "silo:crime", "silo:collections"), rows())
+        go(back); assertEquals("settings", list.kind); go(back)
+        // One of Harbour's is nothing to do with Silo.
+        open(); until("and again") { list.kind == "rows.one" }
+        to("silo:collections"); go(ok); go(back); assertEquals(listOf("silo:carry", "silo:crime"), rows()); looper.idleFor(Duration.ofSeconds(1))
+        assertEquals(1, asked.count { it.method == "PUT" })
+        // And one that was hidden can come back.
+        go(back); go(back); open(); until("once more") { list.kind == "rows.one" }
+        top("silo:new"); go(ok); go(back); until("it's back") { "silo:new" in rows() && !laid.single { it.first == "new" }.second }
+        deaf = true; go(back); go(back); open(); looper.idleFor(Duration.ofSeconds(1)); assertEquals("Silo has gone, so there's nothing to change", "rows", list.kind)
+    }
 
     @Test fun `a film gets the room the posters had, and they're there again after it`() = start { c ->
         val drawn = LibraryPage::class.java.getDeclaredField("posters").apply { isAccessible = true }.get(page).let { p -> p.javaClass.getDeclaredField("faces").apply { isAccessible = true }.get(p) as Map<*, *> }

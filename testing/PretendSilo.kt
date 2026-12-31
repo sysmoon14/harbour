@@ -24,6 +24,9 @@ class PretendSilo(private val other: (method: String, path: String, body: String
     @Volatile var channels = emptyList<Channel>()
     /** Who may have what. Anybody who isn't in here has all of it. */
     val only = ConcurrentHashMap<String, Set<String>>()
+    /** What somebody has put together: a name for it, and its channels. [long] ones only say how many they have. */
+    class Bunch(val id: String, val name: String, val channels: List<String>, val long: Boolean = false)
+    @Volatile var bunches: (who: String) -> List<Bunch> = { emptyList() }
     val favourites = ConcurrentHashMap<String, MutableSet<String>>()
     /** What's on every channel, an hour each, or nothing. */
     @Volatile var title: String? = "On Silo"
@@ -103,12 +106,15 @@ class PretendSilo(private val other: (method: String, path: String, body: String
             bits[1] == "capabilities" -> 200 to """{"state":"${if (live) "available" else "disabled"}","allowed":${live && has(who).isNotEmpty()},"supported_modes":["scheduled","live"],"live_direct":true,"timeshift_window_seconds":1800}"""
             !live -> refused(403, "capability_disabled")
             bits[1] == "channels" && bits.size == 2 -> {
-                val all = has(who)
+                val all = q["collection_id"]?.let { of -> val mine = has(who); bunches(who).first { it.id == of }.channels.mapNotNull { id -> mine.firstOrNull { it.id == id } } } ?: has(who)
                 val at = q["cursor"]?.toIntOrNull() ?: 0
                 val some = all.drop(at).take(minOf(most, q["limit"]?.toInt() ?: 50))
                 val more = at + some.size < all.size
                 200 to """{"items":[${some.joinToString(",") { c -> """{"id":"${c.id}","name":${said(c.name)},"mode":"${if (c.made) "scheduled" else "live"}","tags":[],"favorite":${c.id in favourites[who].orEmpty()},"listed":true${c.number?.let { """,
 "number":"$it"""" }.orEmpty()}${c.group?.let { ""","group":${said(it)}""" }.orEmpty()}${if (c.logo) ""","logo_url":"/api/v2/tv/channel-logos/${c.id}/a1?exp=${System.currentTimeMillis() / 1000 + 86_400}&sig=${count.incrementAndGet()}"""" else ""}}""" }}],"page":{"has_more":$more${if (more) ""","next_cursor":"${at + some.size}"""" else ""}},"lineup_revision":"r","position":{"offset":$at,"total":${all.size}}}"""
+            }
+            bits[1] == "collections" -> 200 to bunches(who).map { b -> b to b.channels.filter { id -> has(who).any { it.id == id } } }.filter { it.second.isNotEmpty() }.joinToString(",", """{"items":[""", """],"uncollected_count":0,"lineup_revision":"r"}""") { (b, all) ->
+                """{"id":"${b.id}","name":${said(b.name)},"channel_ids":[${if (b.long) "" else all.joinToString(",") { "\"$it\"" }}],"channel_count":${all.size},"hidden":false}"""
             }
             bits[1] == "guide" -> {
                 val from = Instant.parse(q.getValue("start")).toEpochMilli()

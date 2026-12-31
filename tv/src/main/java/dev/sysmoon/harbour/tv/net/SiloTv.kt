@@ -62,13 +62,27 @@ class SiloTv(private val asks: Asks) {
 
     suspend fun can(who: String): Can = get(Can.serializer(), "/tv/capabilities", who)
 
-    /** Every channel [who] has, in Silo's order. None is an answer too: a child has none until they're given some. */
-    suspend fun channels(who: String): List<Channel> {
+    @Serializable
+    private data class Collections(val items: List<Held> = emptyList())
+    @Serializable
+    private data class Held(val id: String, val name: String = "", @SerialName("channel_ids") val channels: List<String> = emptyList(), @SerialName("channel_count") val count: Int = 0)
+    /** Channels somebody has put together in Silo, by its names for them, in the order they were put. */
+    class Bunch(val id: String, val name: String, val channels: List<String>)
+
+    /** The collections [who] is shown, in Silo's order, each with only what they may have. An older Silo has none. */
+    suspend fun collections(who: String): List<Bunch> {
+        val all = try { get(Collections.serializer(), "/tv/collections", who).items } catch (e: No) { if (e.code == 404) return emptyList(); throw e }
+        // One that's kept the same as a source's group can be very long, so what's in it is only said when it's asked for.
+        return all.map { c -> Bunch(c.id, c.name, if (c.channels.isEmpty() && c.count > 0) channels(who, c.id).map { it.id } else c.channels) }
+    }
+
+    /** Every channel [who] has, in Silo's order, or those in one [collection]. None is an answer too: a child has none until they're given some. */
+    suspend fun channels(who: String, collection: String? = null): List<Channel> {
         for (again in 0..2) try {
             val all = ArrayList<Channel>()
             var next: String? = null
             do {
-                val page = get(Channels.serializer(), "/tv/channels?limit=500" + (next?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), who)
+                val page = get(Channels.serializer(), "/tv/channels?limit=500" + (collection?.let { "&collection_id=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "") + (next?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), who)
                 all += page.items
                 next = page.page.next.takeIf { page.page.more }
             } while (next != null && all.size < MOST)

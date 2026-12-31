@@ -15,6 +15,7 @@ import dev.sysmoon.harbour.core.Sign
 import dev.sysmoon.harbour.core.Signal
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
+import dev.sysmoon.harbour.tv.Lists
 import dev.sysmoon.harbour.tv.play.PlaybackState
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -73,7 +74,7 @@ class LiveLink {
     }
 
     /** What was here last time, until it has been asked for. */
-    fun restore() = whose.let { w -> Hub.restore(Hub.LIVE, file()) { w == whose && Hub.shelves[Hub.LIVE].singleOrNull()?.cards === LiveCards.links } }
+    fun restore() = whose.let { w -> Hub.restore(Hub.LIVE, file()) { w == whose && Hub.whole[Hub.LIVE].singleOrNull()?.cards === LiveCards.links } }
     private fun file(who: String = whose) = if (who.isEmpty()) "row${Hub.LIVE}.json" else "live-${Integer.toHexString(who.hashCode())}-${who.filter(Char::isLetterOrDigit).take(24)}.json"
 
     /** Somebody has said which lists are for the child who's watching. */
@@ -124,7 +125,7 @@ class LiveLink {
         // Only what is still on, and never for a child: what everyone's watching at ten at night isn't for them.
         val most = if (Hub.silo.young) emptyList() else ringed(LiveCards.on(popular.cards, popular.showing, now, ::at).filter { it.now.isNotEmpty() }, now)
         // With a list ticked for them, it's for them, whatever it's called.
-        val groups = shelves.all.filter { !Hub.silo.young || chosen || LiveCards.forChildren(it.name) }.map { LiveCards.shelf(it, ringed(LiveCards.on(it.cards, shelves.showing, now, ::at), now)) }
+        val groups = shelves.all.filter { !Hub.silo.young || chosen || Lists.collected(it.id) != null || LiveCards.forChildren(it.name) }.map { LiveCards.shelf(it, ringed(LiveCards.on(it.cards, shelves.showing, now, ::at), now)) }
         val sport = if (matchRow && !Hub.silo.young) matches.row(bells.orEmpty().mapTo(HashSet()) { it.match }) else null
         // With no row there's still a way to it.
         val first = if (here && sport == null && !Hub.silo.young && (matches.here || !matchRow)) mine + MatchCards.link else mine
@@ -300,7 +301,7 @@ class LiveLink {
     fun wanted(said: List<String>, found: (Card?) -> Unit) = with(Hub.tuner) { from -> val card = runCatching { from.wanted(said) }.getOrNull(); Hub.main.post { found(card) } }
 
     /** Your own channels, as they are on the home screen. Main thread. */
-    val mine get() = Hub.shelves[Hub.LIVE].firstOrNull()?.cards.orEmpty().filter { it.kind == CardKind.CHANNEL }
+    val mine get() = Hub.whole[Hub.LIVE].firstOrNull()?.cards.orEmpty().filter { it.kind == CardKind.CHANNEL }
     private var saved = emptyList<Card>()
 
     companion object {

@@ -24,6 +24,12 @@ class ListsTest {
         assertEquals("only what the layout has", 52, l[0].count)
     }
 
+    @Test fun `what somebody has put together goes first, unless it's only a group again`() {
+        val mine = listOf(Listed(Lists.collection("a"), "Film Night", 3), Listed(Lists.collection("b"), "kids", 12), Listed(Lists.collection("c"), "Entertainment", 4))
+        assertEquals(listOf("all", "collection:a", "collection:c", "sky:Entertainment", "sky:Kids"), ids(Lists.all(0, 0, 120, sky, emptySet(), groups, counts, mine)))
+        assertEquals("a", Lists.collected("collection:a")); assertNull(Lists.collected("sky:Kids"))
+    }
+
     @Test fun `with no channels there's nothing to choose from`() = assertEquals(emptyList<Listed>(), Lists.all(0, 0, 0, emptyList(), emptySet(), emptyList(), emptyMap()))
 
     @Test fun `a list's name says what it is, whatever is in it`() {

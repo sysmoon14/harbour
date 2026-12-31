@@ -52,6 +52,10 @@ data class Child(
     val limited get() = lists != null || no.isNotEmpty()
 }
 
+/** Channels somebody has put together in Silo, by their ids here, in order. */
+@kotlinx.serialization.Serializable
+data class Collected(val id: String, val name: String, val channels: List<String>)
+
 /** What downloading a playlist has shown about it. */
 @kotlinx.serialization.Serializable
 data class Learnt(
@@ -109,6 +113,7 @@ class Settings(private val context: Context, silo: Boolean = false) {
         val gapsFilled = longPreferencesKey(own + "gaps_filled_pictures")
         val stars = stringPreferencesKey("silo_stars")
         val given = stringPreferencesKey("silo_children")
+        val collected = stringPreferencesKey("silo_collections")
     }
 
     /** By the playlist's id. All of it can be learnt again, so it's in no backup. */
@@ -286,6 +291,9 @@ class Settings(private val context: Context, silo: Boolean = false) {
     suspend fun editStars(change: (Stars) -> Stars) { store.edit { p -> p[Keys.stars] = json.encodeToString(Stars.serializer(), change(p[Keys.stars]?.let { runCatching { json.decodeFromString(Stars.serializer(), it) }.getOrNull() } ?: Stars())) } }
     /** What Silo lets each child have, by its own names for the channels. One who isn't here hasn't been asked about yet. */
     suspend fun given(): Map<String, Set<String>> = store.data.first()[Keys.given]?.let { runCatching { json.decodeFromString(givenMap, it) }.getOrNull() } ?: emptyMap()
+    /** The collections each person has in Silo. Whoever's channels the TV has are under "". */
+    suspend fun collected(): Map<String, List<Collected>> = store.data.first()[Keys.collected]?.let { runCatching { json.decodeFromString(collectedMap, it) }.getOrNull() } ?: emptyMap()
+    suspend fun setCollected(all: Map<String, List<Collected>>) = store.edit { it[Keys.collected] = json.encodeToString(collectedMap, all) }
     suspend fun setGiven(given: Map<String, Set<String>>) = store.edit { it[Keys.given] = json.encodeToString(givenMap, given) }
 
     val mqtt: Flow<MqttConfig> = store.data.map { it[Keys.mqtt] }.distinctUntilChanged().map { kept -> kept?.let { runCatching { json.decodeFromString(MqttConfig.serializer(), it) }.getOrNull() } ?: MqttConfig() }
@@ -307,6 +315,7 @@ class Settings(private val context: Context, silo: Boolean = false) {
         private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         private val reminderList = kotlinx.serialization.builtins.ListSerializer(Reminder.serializer())
         private val childMap = kotlinx.serialization.builtins.MapSerializer(String.serializer(), Child.serializer())
+        private val collectedMap = kotlinx.serialization.builtins.MapSerializer(String.serializer(), kotlinx.serialization.builtins.ListSerializer(Collected.serializer()))
         private val givenMap = kotlinx.serialization.builtins.MapSerializer(String.serializer(), kotlinx.serialization.builtins.SetSerializer(String.serializer()))
         private val learntMap = kotlinx.serialization.builtins.MapSerializer(Long.serializer(), Learnt.serializer())
         private val picksSerializer = kotlinx.serialization.builtins.MapSerializer(

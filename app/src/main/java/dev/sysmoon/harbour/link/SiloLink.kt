@@ -22,6 +22,7 @@ import dev.sysmoon.harbour.core.SeasonNames
 import dev.sysmoon.harbour.core.Series
 import dev.sysmoon.harbour.core.Sift
 import dev.sysmoon.harbour.core.SiloCards
+import dev.sysmoon.harbour.core.SiloLayout
 import dev.sysmoon.harbour.core.SiloLibrary
 import dev.sysmoon.harbour.core.Source
 import dev.sysmoon.harbour.core.Stock
@@ -242,6 +243,7 @@ class SiloLink(context: Context) {
     /** Puts the current person's rows on screen, from memory or from last time. */
     private fun present() {
         val who = profile?.takeIf(::open)
+        Hub.rearrange()
         val rows = who?.let { kept[it.id] }
         Hub.lay(rows?.carry.orEmpty(), rows?.library.orEmpty())
         Hub.apps.present()
@@ -331,6 +333,34 @@ class SiloLink(context: Context) {
 
     /** People called that, or something like it, who are in anything the person watching may see. */
     fun people(text: String, found: (List<Card>?) -> Unit) = tell("/catalog/people?q=${Uri.encode(text)}&media_scope=video&limit=${Cast.FEW}", found) { Cast.found(it, base) }
+
+    // The order its own rows are in, which is the same for them wherever they watch.
+
+    /** Main thread. Every row Silo has for the person watching, with those they've left out. Null means Silo didn't answer. */
+    fun layout(got: (List<SiloLayout.Shelf>?) -> Unit) = tell("/profile/sections/settings?scope=home", got) { SiloLayout.read(it) }
+
+    /** Main thread. Has [want] be how they are from now on, having been as they [are]. It's shown here at once, and [done] says whether Silo has it. */
+    fun put(are: List<SiloLayout.Shelf>, want: List<SiloLayout.Shelf>, done: (Boolean) -> Unit) {
+        val who = profile?.takeIf(::open) ?: return done(false)
+        kept[who.id]?.let { had ->
+            val at = want.withIndex().associate { (i, s) -> "silo:" + s.id to i }
+            val out = want.filter { it.hidden }.mapTo(HashSet()) { "silo:" + it.id }
+            val now = Rows(if (want.filter { it.type == CARRY }.let { c -> c.isNotEmpty() && c.all { it.hidden } }) emptyList() else had.carry,
+                had.library.filter { it.id !in out }.sortedBy { at[it.id] ?: Int.MAX_VALUE })
+            kept[who.id] = now
+            Hub.lay(now.carry, now.library, files(who.id))
+        }
+        // One after another, or an earlier one could be the last that Silo hears.
+        val mine = ++puts
+        Hub.tuner.execute {
+            val ok = runCatching {
+                val saved = call("/profile/sections?scope=home", who.id, null)
+                call("/profile/sections?scope=home", who.id, SiloLayout.changes(are, want, saved) { java.util.UUID.randomUUID().toString() }, "PUT")
+            }.onFailure { Log.w("Harbour", "Silo's rows: ${it.message}") }.isSuccess
+            Hub.main.post { if (mine == puts) { at = 0; refresh() }; done(ok) }
+        }
+    }
+    private var puts = 0
 
     /** What is in a collection. */
     fun inside(card: Card, found: (List<Card>?) -> Unit) = titles(card.target + "&limit=100", { true }, found)
@@ -660,6 +690,10 @@ class SiloLink(context: Context) {
         /** Times in a row that Silo can say it doesn't know a code, before it's believed. */
         private const val REFUSALS = 10
         /** Rows on a tab, and cards on a row. */
+        /** What Silo calls the row of what they're part way through. */
+        const val CARRY = "continue_watching"
+        /** Silo's own name for one of the home screen's rows, if it's one that has a place of its own there. */
+        fun section(row: String) = row.takeIf { it.startsWith("silo:") && it != Hub.CARRY_ON && it != "silo:collections" && !it.startsWith("silo:group:") }?.removePrefix("silo:")
         private const val ROWS = 20
         private const val MOST = 24
         /** Another skin's pictures are most of the screen. */

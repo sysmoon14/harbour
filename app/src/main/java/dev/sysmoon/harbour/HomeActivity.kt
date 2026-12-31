@@ -161,6 +161,7 @@ class HomeActivity : Activity() {
     private lateinit var murmur: Murmur
     /** Something to do with music has the buttons. */
     private val musing get() = question.open || speakers.open || song.open || record.open
+    private val placing by lazy { RowSettings(chooser) { toast.say(it) } }
     private val hearing by lazy { MusicSettings(chooser) { setUp(SetupActivity.MUSIC) } }
     /** What has been put on, wherever it's playing. */
     private lateinit var viewer: Viewer
@@ -595,7 +596,7 @@ class HomeActivity : Activity() {
                 if (!down) return true
                 if (question.open) question.close()
                 else if (speakers.open) speakers.close()
-                else if (chooser.open) { if (chooser.kind == "pin" && allowed == null) whosWatching() else if (chooser.kind == "idle" || chooser.kind == LiveSettings.TOP || chooser.kind == MusicSettings.TOP) settings(at = chooser.kind) else if (hearing.back(chooser.kind)) Unit else if (chooser.kind in GameSettings.MINE && fromSettings) settings(at = GameSettings.TOP) else if (!tuning.back(chooser.kind) && !gaming.back(chooser.kind)) { chooser.close(); takeData(now = true) } }
+                else if (chooser.open) { if (chooser.kind == "pin" && allowed == null) whosWatching() else if (chooser.kind == "idle" || chooser.kind == LiveSettings.TOP || chooser.kind == MusicSettings.TOP || chooser.kind == RowSettings.TOP) settings(at = chooser.kind) else if (placing.back(chooser.kind)) takeData(now = true) else if (hearing.back(chooser.kind)) Unit else if (chooser.kind in GameSettings.MINE && fromSettings) settings(at = GameSettings.TOP) else if (!tuning.back(chooser.kind) && !gaming.back(chooser.kind)) { chooser.close(); takeData(now = true) } }
                 else if (song.open) { if (!song.back()) song.close() }
                 else if (record.open) { if (!record.back()) record.close() }
                 else if (page.open) page.close()
@@ -740,6 +741,7 @@ class HomeActivity : Activity() {
             Choice(LiveSettings.TOP, "Live TV", tuning.line),
             Choice(GameSettings.TOP, "Gaming PC", gaming.line),
             Choice(MusicSettings.TOP, "Music", hearing.line),
+            if (placing.here) Choice(RowSettings.TOP, "Rows on the home screen", "Order, show or hide") else null,
             Choice("skin", "Skin", Skin.chosen.label, turns = true),
             Choice("idle", "Backgrounds and screensaver", "Pictures, timing"),
             if (Hub.silo.ready) Choice("rewind", "Rewind after a pause", Rewind.said(Hub.silo.player.rewind), turns = true) else null,
@@ -759,7 +761,7 @@ class HomeActivity : Activity() {
     private fun turned(dir: Dir, first: Boolean): Boolean {
         val it = chooser.picked?.takeIf { c -> c.turns && (dir == Dir.LEFT || dir == Dir.RIGHT) } ?: return false
         val by = if (dir == Dir.LEFT) -1 else 1
-        if (first && !tuning.chose(chooser.kind, it, by) && !gaming.chose(chooser.kind, it, by) && !hearing.chose(chooser.kind, it, by)) if (chooser.kind == "idle") setIdle(it.id, by) else set(it.id, by)
+        if (first && !tuning.chose(chooser.kind, it, by) && !gaming.chose(chooser.kind, it, by) && !hearing.chose(chooser.kind, it, by) && !placing.chose(chooser.kind, it, by)) if (chooser.kind == "idle") setIdle(it.id, by) else set(it.id, by)
         return true
     }
 
@@ -782,6 +784,7 @@ class HomeActivity : Activity() {
         if (what == "skin") { Skin.chosen = Skin.ALL.let { it[Math.floorMod(it.indexOf(Skin.chosen) + by, it.size)] }; dress(); return chooser.update(settingsNow()) }
         if (what == LiveSettings.TOP) return tuning.open()
         if (what == MusicSettings.TOP) return hearing.open()
+        if (what == RowSettings.TOP) return placing.open(nav.tab)
         if (what == GameSettings.TOP) { fromSettings = true; return gaming.open() }
         if (what == "rewind") { Hub.silo.player.run { rewind = Idling.after(Rewind.ALL, rewind, by) }; return chooser.update(settingsNow()) }
         if (what == "lead") { Hub.silo.player.run { lead = Idling.after(HeadStart.ALL, lead, by) }; return chooser.update(settingsNow()) }
@@ -1257,7 +1260,7 @@ class HomeActivity : Activity() {
 
     private fun picked() {
         val choice = chooser.picked ?: return
-        if (viewer.chose(chooser.kind, choice.id) || tuning.chose(chooser.kind, choice) || gaming.chose(chooser.kind, choice) || hearing.chose(chooser.kind, choice)) return
+        if (viewer.chose(chooser.kind, choice.id) || tuning.chose(chooser.kind, choice) || gaming.chose(chooser.kind, choice) || hearing.chose(chooser.kind, choice) || placing.chose(chooser.kind, choice)) return
         when (chooser.kind) {
             "grown" -> { pin = ""; chooser.askPin(choice) }
             "who" -> {

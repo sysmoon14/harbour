@@ -75,7 +75,8 @@ class Theirs internal constructor(private val tv: Tv, val id: String) {
 
     suspend fun lists(): List<Listed> {
         val v = view()
-        val rest = v.fence.lists(tv.lists(), v.yes, v.no + v.barred)
+        val sorted = v.fence.lists(tv.lists(), v.yes, v.no + v.barred)
+        val rest = collected().map { (c, some) -> Listed(Lists.collection(c.id), c.name, some.size) }.filter { c -> sorted.none { it.name.equals(c.name, ignoreCase = true) && it.count == c.count } } + sorted
         val recents = recents().size
         val all = everything().size
         return listOfNotNull(
@@ -84,12 +85,16 @@ class Theirs internal constructor(private val tv: Tv, val id: String) {
             if (all == 0) null else Listed(Lists.ALL, "All channels", all)) + rest
     }
 
+    /** The collections Silo gives them, with whatever of each is theirs. */
+    private suspend fun collected() = view().fence.let { f -> tv.collected(id).map { (c, some) -> c to some.filter(f::lets) }.filter { it.second.isNotEmpty() } }
+
     suspend fun inList(id: String): List<ChannelEntity> = when {
         id == Lists.MINE -> view().stars
         id == Lists.RECENT -> recents()
         id == Lists.ALL -> everything()
         Lists.section(id) != null -> view().fence.let { f -> tv.inList(id).filter(f::lets) }
         Lists.named(id) != null -> view().let { v -> Fence.sort(tv.inList(id).filter(v.fence::lets), v.stars) }
+        Lists.collected(id) != null -> collected().firstOrNull { Lists.collection(it.first.id) == id }?.second.orEmpty()
         // A provider's own lists have everything in them, just as it comes.
         else -> emptyList()
     }
@@ -110,10 +115,10 @@ class Theirs internal constructor(private val tv: Tv, val id: String) {
         return all.also { v.all = it }
     }
 
-    /** A row for each of the first [most] lists, with as many as [each] of its channels. When nobody has said which are theirs, only those [meant] for children. */
+    /** A row for each of the first [most] lists, with as many as [each] of its channels. When nobody has said which are theirs, only those [meant] for children, and what Silo has been told they may have. */
     suspend fun shelves(most: Int, each: Int, meant: (String) -> Boolean): List<Pair<Listed, List<ChannelEntity>>> {
         val chosen = chosen()
-        return lists().filter { Lists.sorted(it) && (chosen || meant(it.name)) }.take(most).map { it to inList(it.id).take(each) }.filter { it.second.isNotEmpty() }
+        return lists().filter { Lists.collected(it.id) != null || Lists.sorted(it) && (chosen || meant(it.name)) }.take(most).map { it to inList(it.id).take(each) }.filter { it.second.isNotEmpty() }
     }
 
     suspend fun find(text: String): List<Found> = view().fence.let { tv.find(text, it::lets) }

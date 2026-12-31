@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import dev.sysmoon.harbour.tv.data.ChannelChoice
 import dev.sysmoon.harbour.tv.data.ChannelChoices
 import dev.sysmoon.harbour.tv.data.ChannelEntity
+import dev.sysmoon.harbour.tv.data.Collected
 import dev.sysmoon.harbour.tv.data.Competition
 import dev.sysmoon.harbour.tv.data.Evidence
 import dev.sysmoon.harbour.tv.data.Fixture
@@ -118,6 +119,7 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
         settings.setSky(true, settings.skyRegion(), Lineup.extras(rows))
         children()
         val changed = write(rows, who, starred)
+        collections(who, rows)
         tellStars()
         return changed
     }
@@ -136,6 +138,18 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
             try { id to silo.channels(id).mapTo(HashSet()) { it.id } } catch (e: CancellationException) { throw e } catch (e: Exception) { Logs.w("Silo", "What a child has: ${Rows.reason(e)}"); null }
         }
         if (now != before) settings.setGiven(now)
+    }
+
+    /** What has been put together in Silo, for [who] and for each child. Whatever can't be asked for now stays as it was. */
+    private suspend fun collections(who: String, rows: List<ChannelEntity>) {
+        val ids = rows.associate { Lineup.silo(it)!! to it.id }
+        val before = settings.collected()
+        suspend fun of(person: String): List<Collected>? = try {
+            silo.collections(person).map { c -> Collected(c.id, c.name, c.channels.mapNotNull(ids::get)) }.filter { it.name.isNotBlank() && it.channels.isNotEmpty() }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Logs.w("Silo", "Its collections: ${Rows.reason(e)}"); null }
+        val mine = of(who) ?: before[who].orEmpty()
+        val now = mapOf("" to mine, who to mine) + silo.children.associateWith { of(it) ?: before[it].orEmpty() }
+        if (now != before) settings.setCollected(now)
     }
 
     /** True if anything is different. */

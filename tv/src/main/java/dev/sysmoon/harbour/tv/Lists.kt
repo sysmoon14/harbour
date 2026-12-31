@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.tv
 
 import dev.sysmoon.harbour.tv.data.ChannelEntity
+import dev.sysmoon.harbour.tv.data.Collected
 import dev.sysmoon.harbour.tv.data.GroupSummary
 import dev.sysmoon.harbour.tv.data.ProgrammeEntity
 import kotlinx.coroutines.flow.first
@@ -17,26 +18,32 @@ object Lists {
     const val ALL = "all"
     private const val SKY = "sky:"
     private const val GROUP = "group:"
+    private const val COLLECTION = "collection:"
     private const val SOURCE = "source:"
     /** More than anyone goes through, and a playlist can have tens of thousands. */
     const val MOST = 2_000
 
     fun sky(section: String) = SKY + section
     fun group(name: String) = GROUP + name
+    fun collection(id: String) = COLLECTION + id
     fun source(id: Long, group: String?) = "$SOURCE$id:${group.orEmpty()}"
 
-    /** Every list there is, in the order they're offered. With a Sky layout its sections take the place of the provider's groups, but for the [extras]. */
-    fun all(mine: Int, recent: Int, total: Int, sky: List<GroupSummary>, extras: Set<String>, groups: List<String>, counts: Map<String, Int>): List<Listed> = buildList {
+    /** Every list there is, in the order they're offered. What somebody has put together themselves goes before what the channels came sorted into. With a Sky layout its sections take the place of the provider's groups, but for the [extras]. */
+    fun all(mine: Int, recent: Int, total: Int, sky: List<GroupSummary>, extras: Set<String>, groups: List<String>, counts: Map<String, Int>, collections: List<Listed> = emptyList()): List<Listed> = buildList {
         if (mine > 0) add(Listed(MINE, "Your channels", mine))
         if (recent > 0) add(Listed(RECENT, "Recently watched", recent))
         if (total == 0) return@buildList
         add(Listed(ALL, "All channels", if (sky.isEmpty()) total else sky.sumOf { it.count }))
-        sky.forEach { add(Listed(sky(it.name), it.name, it.count)) }
-        for (g in groups) if (sky.isEmpty() || g in extras) counts[g]?.let { add(Listed(group(g), g, it)) }
+        val sorted = sky.map { Listed(sky(it.name), it.name, it.count) } + groups.filter { sky.isEmpty() || it in extras }.mapNotNull { g -> counts[g]?.let { Listed(group(g), g, it) } }
+        // One that only follows a group is that group again.
+        addAll(collections.filter { c -> sorted.none { it.name.equals(c.name, ignoreCase = true) && it.count == c.count } })
+        addAll(sorted)
     }
 
     internal fun section(id: String) = if (id.startsWith(SKY)) id.removePrefix(SKY) else null
     internal fun named(id: String) = if (id.startsWith(GROUP)) id.removePrefix(GROUP) else null
+    /** Silo's name for a collection somebody has made there. */
+    fun collected(id: String) = if (id.startsWith(COLLECTION)) id.removePrefix(COLLECTION) else null
     /** A section or a group, rather than one of those with a bit of everything. */
     fun sorted(l: Listed) = section(l.id) != null || named(l.id) != null
     /** A category exactly as a provider has it. */
@@ -51,11 +58,20 @@ suspend fun Tv.lists(): List<Listed> {
     return Lists.all(
         mine = dao.favourites().size, recent = if (recents.isEmpty()) 0 else dao.byIds(recents).count { !it.hidden }, total = dao.observeVisibleCount().first(),
         sky = sky, extras = if (sky.isEmpty()) emptySet() else settings.skyExtraGroups(),
-        groups = dao.observeGroups().first(), counts = dao.observeGroupCounts().first().associate { it.name to it.count })
+        groups = dao.observeGroups().first(), counts = dao.observeGroupCounts().first().associate { it.name to it.count },
+        collections = collected("").map { (c, channels) -> Listed(Lists.collection(c.id), c.name, channels.size) })
+}
+
+/** What's in each of [person]'s collections, as it is now. One with nothing left in it isn't there. */
+internal suspend fun Tv.collected(person: String): List<Pair<Collected, List<ChannelEntity>>> {
+    val all = settings.collected()[person].orEmpty()
+    if (all.isEmpty()) return emptyList()
+    val here = all.flatMap { it.channels }.distinct().chunked(500).flatMap { db.channels().byIds(it) }.filter { !it.hidden && it.primaryId == null }.associateBy { it.id }
+    return all.map { c -> c to c.channels.mapNotNull(here::get) }.filter { it.second.isNotEmpty() }
 }
 
 /** The first [most] lists after everybody's own, each with as many as [each] of its channels. */
-suspend fun Tv.shelves(most: Int, each: Int): List<Pair<Listed, List<ChannelEntity>>> = lists().filter(Lists::sorted).take(most)
+suspend fun Tv.shelves(most: Int, each: Int): List<Pair<Listed, List<ChannelEntity>>> = lists().filter { Lists.sorted(it) || Lists.collected(it.id) != null }.take(most)
     .map { l -> l to (Lists.named(l.id)?.let { db.channels().observeGroup(it, each).first() } ?: inList(l.id).take(each)) }.filter { it.second.isNotEmpty() }
 
 /** The providers' own categories, just as they send them. A way to a stream that none of the other lists has. */
@@ -66,6 +82,7 @@ suspend fun Tv.inList(id: String): List<ChannelEntity> {
     val dao = db.channels()
     Lists.section(id)?.let { return dao.observeSkySection(it).first() }
     Lists.named(id)?.let { return dao.observeGroup(it, Lists.MOST).first() }
+    Lists.collected(id)?.let { of -> return collected("").firstOrNull { it.first.id == of }?.second.orEmpty() }
     if (Lists.category(id) != null) return supply.inCategory(id)
     return when (id) {
         Lists.MINE -> dao.favourites()

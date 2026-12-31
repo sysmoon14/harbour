@@ -20,6 +20,7 @@ import dev.sysmoon.harbour.tv.inList
 import dev.sysmoon.harbour.tv.keptMatches
 import dev.sysmoon.harbour.tv.lastListing
 import dev.sysmoon.harbour.tv.lists
+import dev.sysmoon.harbour.tv.shelves
 import dev.sysmoon.harbour.tv.listings
 import dev.sysmoon.harbour.tv.matches
 import dev.sysmoon.harbour.tv.mayHave
@@ -346,6 +347,24 @@ class FromSiloTest {
         assertEquals("And what was said before holds again", listOf("UK: BBC ONE", "UK: BBC TWO"), kid.inList(Lists.ALL).map { it.displayName })
     }
 
+    @Test fun whatHasBeenPutTogetherInSiloIsAList() = runBlocking {
+        fun Tv.named() = runBlocking { lists().map { it.name to it.count } }
+        silo.bunches = { who -> if (who == "kid") listOf(PretendSilo.Bunch("k", "Bedtime", listOf("901", "900"))) else listOf(PretendSilo.Bunch("f", "Film Night", listOf("999", "901")), PretendSilo.Bunch("s", "Long", listOf("902", "900"), long = true), PretendSilo.Bunch("g", "Sports", listOf("902"))) }
+        silo.only["kid"] = setOf("901")
+        val tv = ready()
+        assertEquals("One that's a group again isn't there twice", listOf("All channels" to 3, "Film Night" to 2, "Long" to 2, "Entertainment" to 2, "Sports" to 1, "Entertainment (more)" to 1), tv.named())
+        assertEquals("In the order they were put", listOf("Garden camera", "UK: BBC TWO"), tv.inList(Lists.collection("f")).map { it.displayName })
+        assertEquals("One that has to be asked for", listOf("UK: Sky Sports Main Event", "UK: BBC ONE"), tv.inList(Lists.collection("s")).map { it.displayName })
+        assertEquals("On the home screen too", listOf("Film Night", "Long"), tv.shelves(2, 8).map { it.first.name })
+        val kid = tv.theirs("kid")
+        assertEquals("Only theirs, and only what they may have of it", listOf("All channels" to 1, "Bedtime" to 1, "Entertainment" to 1), kid.lists().map { it.name to it.count })
+        assertEquals(listOf("UK: BBC TWO"), kid.inList(Lists.collection("k")).map { it.displayName })
+        assertTrue(kid.inList(Lists.collection("f")).isEmpty())
+        assertEquals("Silo gave them it, so nobody else has to say so", listOf("Bedtime"), kid.shelves(4, 8) { false }.map { it.first.name })
+        silo.bunches = { emptyList() }; again(tv)
+        assertEquals(listOf("All channels", "Entertainment", "Sports", "Entertainment (more)"), tv.named().map { it.first })
+    }
+
     @Test fun carryingOnWithoutOneOrTheOther() = runBlocking {
         // Harbour channels isn't there at all, and never was.
         val was = link; link = null
@@ -459,6 +478,8 @@ class FromSiloTest {
     }
 
     @Test fun whatSiloMakesOfWhatsOn() = runBlocking {
+        // Whatever time it is here, everything is half way through, which is too late to start on the film.
+        silo.past = Math.floorMod(System.currentTimeMillis() - 30 * 60_000, 3_600_000L)
         val tv = ready()
         silo.kinds = { c -> if (c == "902") "\"kind\":\"movie\",\"star_rating\":\"8.1/10\"" else null }
         val on = tv.silo.silo.onNow(silo.channels.first().let { "ann" }).associateBy { it.channel }

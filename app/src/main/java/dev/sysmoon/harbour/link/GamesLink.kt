@@ -344,7 +344,7 @@ class GamesLink(private val context: Context) {
     /** Main thread. Has what's on the rows here before anybody gets to it, then every box, so that they're all there to go through while it's asleep. A few at a time, as others are waiting too. */
     private fun ahead() {
         if (fetching) return
-        val rows = Hub.shelves[Hub.GAMES].flatMap { it.cards }
+        val rows = Hub.whole[Hub.GAMES].flatMap { it.cards }
         val first = rows.flatMap { listOf(it.art, it.behind, it.logo) } + games.mapNotNull { it.steam?.picture(Shot.COVER) }
         val left = ArrayDeque(first.filter { it.startsWith(dev.sysmoon.harbour.core.Steam.PICTURE) }.distinct())
         fun some() { Hub.slow.execute {

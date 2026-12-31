@@ -21,6 +21,7 @@ import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Notice
 import dev.sysmoon.harbour.core.Post
 import dev.sysmoon.harbour.core.QuietGate
+import dev.sysmoon.harbour.core.Arrangement
 import dev.sysmoon.harbour.core.Row
 import dev.sysmoon.harbour.core.Timings
 import dev.sysmoon.harbour.link.Apps
@@ -92,8 +93,10 @@ object Hub {
     /** Button press to finished frame, in milliseconds. */
     val presses = Timings()
 
-    /** Each tab's rows of cards, top to bottom. */
+    /** Each tab's rows of cards, top to bottom, as whoever is watching has put them. */
     val shelves = Array(TABS.size) { emptyList<Row>() }
+    /** The same, as they come, with those that have been left out. */
+    val whole = Array(TABS.size) { emptyList<Row>() }
     /** Silo's own, before it's said what is leaving: what they're part way through, and everything else. */
     var carry = emptyList<Row>()
         private set
@@ -209,7 +212,7 @@ object Hub {
                 if (i.action == Intent.ACTION_SCREEN_ON) music.wake() else if (i.action == Intent.ACTION_SCREEN_OFF) music.sleep()
             }
         }, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_DREAMING_STARTED) })
-        shelves[LIVE] = listOf(Row("only", "", LiveCards.links))
+        listOf(Row("only", "", LiveCards.links)).let { whole[LIVE] = it; shelves[LIVE] = it }
         // Last time's rows straight away; fresh ones replace them when they land.
         live.restore()
         apps.restore()
@@ -240,11 +243,23 @@ object Hub {
     fun put(tab: Int, cards: List<Card>, save: Boolean = true) = lay(tab, if (cards.isEmpty()) emptyList() else listOf(Row("only", "", cards)), if (save) "row$tab.json" else null)
 
     fun lay(tab: Int, rows: List<Row>, save: String?) {
-        if (shelves[tab] == rows) return
-        shelves[tab] = rows
-        changed()
+        if (whole[tab] == rows) return
+        whole[tab] = rows
+        arranged(tab).let { if (it != shelves[tab]) { shelves[tab] = it; changed() } }
         if (save != null) keep(save, rows)
     }
+
+    // How they've been put. Each person has their own, and everybody's are the same until they do.
+
+    private fun order(tab: Int) = "rows.$tab.${silo.profile?.id.orEmpty()}"
+    /** Silo has an order of its own for these, so what's kept here is only where the rest go among them. */
+    fun led(tab: Int): (String) -> Boolean = { tab == LIBRARY && SiloLink.section(it) != null }
+    fun arrangement(tab: Int) = Arrangement.read(prefs.getString(order(tab), null))
+    private fun arranged(tab: Int) = arrangement(tab).on(whole[tab], led(tab))
+    /** Main thread. */
+    fun arrange(tab: Int, how: Arrangement) { prefs.edit().putString(order(tab), how.json()).apply(); rearrange() }
+    /** Somebody else is watching, or they've been moved. */
+    fun rearrange() { var other = false; for (t in shelves.indices) arranged(t).let { if (it != shelves[t]) { shelves[t] = it; other = true } }; if (other) changed() }
 
     /** What they're part way through is different, and nothing else is. */
     fun carry(rows: List<Row>) = lay(rows, library)
