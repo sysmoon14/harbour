@@ -17,6 +17,11 @@ Enter the address and PIN of the [Harbour channels](channels/README.md) containe
 
 - Coming straight back to a channel no longer counts against the stream it was on, if the TV had it playing.
 
+**Trailers**
+
+- Trailers from YouTube should play smoothly. YouTube was sending them in a form many TVs can't keep up with, so Harbour now asks for one that every TV is built to play, at up to 720p.
+- They no longer come with YouTube's automatic subtitles.
+
 ## 0.29.0: Catch me up, what was just said, and answers about the story
 
 These come from Silo, which calls them **Understory**, and stay hidden until you turn them on there. You need Silo 0.24 or later. In Silo, go to **Admin**, **AI Services**, and turn on **Understory**. That's all it takes to have what was just said. For the other two, choose a text provider on the same page, and turn on **Understory** for each library you want them for. That provider is sent subtitles and your questions, and may charge for it.

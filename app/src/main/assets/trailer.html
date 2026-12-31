@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en-GB">
 <meta charset="utf-8">
-<!-- As many across as the screen has, so that what YouTube sends is as good. -->
-<meta name="viewport" content="width=1920">
+<!-- YouTube sends a picture to suit the size it's shown at. A web page on a TV can't keep up with a larger one than this. -->
+<meta name="viewport" content="width=1280">
 <!-- It plays nothing for a page that doesn't say whose it is. -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Harbour: a trailer</title>
@@ -19,12 +19,21 @@ function onYouTubeIframeAPIReady() {
     host: 'https://www.youtube-nocookie.com', width: '100%', height: '100%', videoId: names[0],
     playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, hl: 'en-GB', origin: location.origin },
     events: {
-      onReady() { ready = true; harbour.said('ready', 0); if (at > 0) it.loadVideoById(names[at]); else it.playVideo(); setInterval(tell, 250) },
-      onStateChange(e) { const now = { 0: 'over', 1: 'playing', 2: 'paused', 3: 'waiting' }[e.data]; tell(); if (now) harbour.said(now, 0) },
+      onReady() { ready = true; harbour.said('ready', 0); hush(); if (at > 0) it.loadVideoById(names[at]); else it.playVideo(); setInterval(tell, 250) },
+      onStateChange(e) { const now = { 0: 'over', 1: 'playing', 2: 'paused', 3: 'waiting' }[e.data]; tell(); if (now === 'playing') hush(); if (now) harbour.said(now, 0) },
+      // It has just found out there are some.
+      onApiChange() { hush() },
       // Whoever put it there can keep it off other pages, or have taken it down. There may be another trailer.
       onError(e) { if (++at >= names.length) harbour.said('none', e.data); else if (ready) it.loadVideoById(names[at]) },
     },
   })
+}
+
+// YouTube puts up subtitles of its own making, whether or not anyone asked.
+function hush() {
+  if (!ready) return
+  it.setOption('captions', 'track', {})
+  it.unloadModule('captions')
 }
 
 function tell() {

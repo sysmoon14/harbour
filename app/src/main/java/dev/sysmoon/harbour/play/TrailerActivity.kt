@@ -22,6 +22,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Skip
 import dev.sysmoon.harbour.ui.Curtain
@@ -155,9 +157,13 @@ class TrailerActivity : Activity() {
             override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         }
         stage.addView(w, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // Too old for this, and it plays as YouTube sees fit.
+        runCatching { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, read("trailer.js"), PLAYERS) }.onFailure { Log.w("Harbour", "Trailer: ${it.message}") }
         // YouTube has to be told who's asking, which for an app is its own name as an address.
-        w.loadDataWithBaseURL("https://$packageName/", assets.open("trailer.html").use { it.reader().readText() }, "text/html", "utf-8", null)
+        w.loadDataWithBaseURL("https://$packageName/", read("trailer.html"), "text/html", "utf-8", null)
     }
+
+    private fun read(name: String) = assets.open(name).use { it.reader().readText() }
 
     private fun end() {
         main.removeCallbacksAndMessages(null)
@@ -302,6 +308,8 @@ class TrailerActivity : Activity() {
         private const val TITLE = "title"
         private const val LINE = "line"
         private const val BEHIND = "behind"
+        /** Where YouTube's player comes from. */
+        private val PLAYERS = setOf("https://www.youtube-nocookie.com", "https://www.youtube.com")
         /** How long YouTube has to answer. */
         private const val PATIENCE = 20_000L
         const val QUIET = "YouTube isn\u2019t answering"
