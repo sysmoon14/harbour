@@ -13,7 +13,11 @@ import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Chip
 import dev.sysmoon.harbour.core.House
 import dev.sysmoon.harbour.core.LiveCards
+import dev.sysmoon.harbour.game.GameActivity
 import dev.sysmoon.harbour.link.Art
+import dev.sysmoon.harbour.link.Profile
+import dev.sysmoon.harbour.play.PlayerActivity
+import dev.sysmoon.harbour.play.TrailerActivity
 import dev.sysmoon.harbour.ui.Chooser
 import dev.sysmoon.harbour.ui.Glass
 import dev.sysmoon.harbour.ui.Kit
@@ -57,6 +61,14 @@ class SkinTest {
 
     /** The next test, in this class or any other, starts in the first one. */
     @After fun undressed() { Hub.prefs.edit().remove(Skin.KEY).commit(); Kit.dress(false) }
+
+    @Test fun `whatever is opened apart from the home screen is told which one it is, as it can't look`() {
+        for (s in Skin.ALL) {
+            Skin.chosen = s
+            val film = PlayerActivity.of(Hub.app, "asked", "e4", Profile("p1", "Nell", false), "Low Water", "", "", 0, 0, emptyList(), "")
+            for (i in listOf(film, TrailerActivity.of(Hub.app, listOf("abc"), "Trailer", "", emptyList()), GameActivity.of(Hub.app, 3, "It Takes Two", "", -1, false))) assertEquals(i.component!!.className, s.id, i.getStringExtra(Skin.KEY))
+        }
+    }
 
     private fun <T : View> find(v: View, type: Class<T>): T = seek(v, type)!!
     private fun <T : View> seek(v: View, type: Class<T>): T? = if (type.isInstance(v)) type.cast(v) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it), type) } }
