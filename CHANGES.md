@@ -25,6 +25,10 @@ These come from Silo, which calls them **Understory**, and stay hidden until you
 - **From the beginning**, **From the start** and **Check again** have their own arrow back. They'd been drawn with the one that means repeat.
 - If a film is started for somebody else while one is on, from Silo's phone app for example, all of the player changes to that person's look. Some of it used to stay in the last person's colours.
 
+**Music**
+
+- When you stop the music, **Play from** says that account isn't in use straight away. It could go on saying **Playing here** for a moment.
+
 ## 0.28.1: Films, trailers and games open again
 
 **Films, trailers and games**
