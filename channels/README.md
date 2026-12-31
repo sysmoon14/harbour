@@ -62,7 +62,7 @@ Silo reads the list every 6 hours and the guide every 12, unless you change that
 
 Once Silo has your channels, each TV with Harbour can have them from there: open **Set up from your phone** in its Settings, and on that page, under **Live TV** and **Where channels come from**, choose **Take channels from Silo**. Then enter this container's address and PIN there as well. With or without a VPN, it gives the TV:
 
-* the whole guide, a week back, with what programmes are about and their pictures
+* what was on in the last week, for playing it again, and what's on where Silo's guide has a gap
 * programmes you missed, from your provider's recordings
 * a channel's other streams, when the one Silo has won't play or when you want to choose
 * BBC iPlayer

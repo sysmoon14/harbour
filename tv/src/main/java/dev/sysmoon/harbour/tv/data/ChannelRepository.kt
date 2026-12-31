@@ -745,39 +745,39 @@ class ChannelRepository(
         val now = System.currentTimeMillis()
         // Two of them can have the one guide.
         val keys = rows.distinctBy { it.epgKey }.associate { Lineup.silo(it)!! to it.epgKey }
-        var writer: ListingWriter? = null
-        var failed: Exception? = null
         val who = g.silo.whose
-        if (who != null) try {
-            val was = settings.learnt(src.id)
-            val of = keys.hashCode()
-            val whole = was.of != of || now - was.whole !in 0 until 12 * HOUR
-            val w = ListingWriter(db.programmes(), src.id)
+        val was = settings.learnt(src.id)
+        val of = keys.hashCode()
+        val whole = was.of != of || now - was.whole !in 0 until 12 * HOUR
+        val near = now + 2 * DAY
+        val w = ListingWriter(db.programmes(), src.id)
+        var failed: Exception? = null
+        suspend fun attempt(what: suspend () -> Unit) { try { what() } catch (e: CancellationException) { throw e } catch (e: Exception) { Logs.w(TAG, "Part of the guide: ${reason(e)}"); if (failed == null) failed = e } }
+        suspend fun read(from: Long, until: Long) {
             /** Runs of programmes too short for Silo to say what each is. */
             val short = LinkedHashMap<String, LinkedHashMap<Long, Long>>()
-            val far = g.silo.guide(who, if (whole) now - HOUR else now, now + if (whole) 14 * DAY else 2 * DAY, keys.keys) { on ->
+            val far = g.silo.guide(who ?: return, from, until, keys.keys) { on ->
                 val key = keys.getValue(on.channel)
                 if (on.title == null) short.getOrPut(key, ::LinkedHashMap)[on.start] = on.stop
                 // Its pictures are only good for a day. Any further off would have to be written again each time for nobody to see.
-                else w.add(ProgrammeEntity(key, on.start, on.stop, on.title, null, src.id, picture = on.picture?.takeIf { on.start < now + 2 * DAY }))
+                else w.add(ProgrammeEntity(key, on.start, on.stop, on.title, null, src.id, picture = on.picture?.takeIf { on.start < near }))
             }
             if (short.isNotEmpty()) {
-                val each = there(g, short.keys, now, far)
+                val each = there(g, short.keys, from, far)
                 for ((key, runs) in short) for ((start, stop) in runs) {
                     val these = each[key].orEmpty().filter { it.start >= start && it.stop <= stop }
                     if (these.isEmpty()) w.add(ProgrammeEntity(key, start, stop, "Short programmes", null, src.id)) else these.forEach { w.add(it.copy(sourceId = src.id)) }
                 }
             }
             db.withTransaction { w.finish(until = far) }
-            if (whole) settings.learn(src.id) { it.copy(whole = now, of = of) }
-            writer = w
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = e }
-        if (g.far.here) try {
-            past(src, g, rows, now)
-            fill(g, rows, now)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { Logs.w(TAG, "The rest of the guide: ${reason(e)}"); if (failed == null) failed = e }
+        }
+        attempt { read(if (whole) now - HOUR else now, near) }
+        val reached = failed == null
+        if (g.far.here) attempt { past(src, g, rows, now); fill(g, rows, now) }
+        // With a few hundred channels the rest takes Silo minutes, so everything that somebody may be looking at has gone before it.
+        if (whole && reached && who != null) attempt { read(near, now + 14 * DAY); settings.learn(src.id) { it.copy(whole = now, of = of) } }
         failed?.let { throw it }
-        return writer
+        return w.takeIf { who != null }
     }
 
     /** What Harbour channels has listed for [keys], or nothing while it isn't answering. */

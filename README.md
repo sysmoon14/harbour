@@ -396,7 +396,7 @@ If your Silo has live TV, a TV can have its channels from there instead of from 
 * A TV like this has no playlists to copy, so it can't follow another TV or be followed, and there's no backup.
 * **Go back to playlists** has the TV's own back, just as they were.
 
-From Silo alone, the guide is titles and times for the next two days, and there's no playing a programme you missed. For those, enter the address and PIN of your [Harbour channels](channels/README.md) container under **What Silo can't do**. It also has each channel's other streams for when one won't play, BBC iPlayer, which channels may be showing a match, and everything else your provider sends. If the container is down, Silo's channels still play.
+The guide is Silo's, for up to two weeks ahead, and what a programme is about appears a moment after you stop on it. From Silo alone there's no playing a programme you missed. For that, enter the address and PIN of your [Harbour channels](channels/README.md) container under **What Silo can't do**. It also has each channel's other streams for when one won't play, what's on where Silo's guide has a gap, BBC iPlayer, which channels may be showing a match, and everything else your provider sends. If the container is down, Silo's channels still play.
 
 ### Through a VPN
 

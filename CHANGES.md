@@ -25,7 +25,7 @@ Enter the address and PIN of the [Harbour channels](channels/README.md) containe
 
 **Behind the menus**
 
-- The picture is never one left over from another film.
+- The picture is never one left over from another film. A film with none chosen yet opens with the one from its page.
 
 **Trailers**
 
