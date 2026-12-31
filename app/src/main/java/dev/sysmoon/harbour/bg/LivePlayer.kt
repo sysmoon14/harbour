@@ -47,12 +47,12 @@ import dev.sysmoon.harbour.core.Signal
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.core.Track
+import dev.sysmoon.harbour.link.Place
 import dev.sysmoon.harbour.link.Seats
 import dev.sysmoon.harbour.link.Way
 import dev.sysmoon.harbour.tv.Tv
 import dev.sysmoon.harbour.tv.net.No
 import dev.sysmoon.harbour.tv.net.Shut
-import dev.sysmoon.harbour.tv.net.SiloTv
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.Locale
@@ -197,6 +197,14 @@ class LivePlayer(
         val a = p.audioFormat
         signal = Signal(p.videoSize.width, p.videoSize.height, v?.frameRate?.takeIf { it > 0 } ?: beat.rate, meter.rate(), ColorInfo.isTransferHdr(v?.colorInfo),
             v?.sampleMimeType?.let(::codec).orEmpty(), a?.sampleMimeType?.let(::codec).orEmpty(), a?.channelCount?.takeIf { it > 0 } ?: 0, p.videoDecoderCounters?.droppedBufferCount ?: 0, p.totalBufferedDuration)
+        if (loud && frozen(p)) { Log.w("Harbour", "Channel: the picture has frozen"); finish(Snag.DROPPED) }
+    }
+    private val stuck = Stuck(FROZEN_MS)
+    /** The sound has carried on without it, which isn't an error to anybody but whoever is watching. */
+    private fun frozen(p: ExoPlayer): Boolean {
+        if (!going || !showing || p.playbackState != Player.STATE_READY || p.videoFormat == null) { stuck.reset(); return false }
+        val shown = p.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount + it.droppedBufferCount + it.skippedOutputBufferCount } ?: return false
+        return stuck.at(p.currentPosition, shown)
     }
     private val meter = Meter()
     private val beat = Beat()
@@ -205,6 +213,8 @@ class LivePlayer(
         flowing()
         player?.playWhenReady = going
         if (seat != null) seats?.held = !going
+        // They'll be behind from here on, so it plays to its end rather than being cut off.
+        if (!going) worker.removeCallbacks(onward)
         // Nobody was counting meanwhile, so it has as long again to come up with something.
         if (going && player != null && !showing) worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
         else if (player?.playbackState == Player.STATE_BUFFERING) onPlaybackStateChanged(Player.STATE_BUFFERING)
@@ -236,7 +246,7 @@ class LivePlayer(
     override fun onCues(all: CueGroup) { if (loud) all.cues.let { main.post { if (!over) said(it) } } }
 
     /** Where Silo is sending this from, if it is, and that it's being asked for. */
-    @Volatile private var seat: SiloTv.Seat? = null
+    @Volatile private var seat: Place? = null
     private var sitting = false
     /** Whoever gave it, as they're who to say it's over with to, even if the channels have come from somewhere else since. */
     private var seats: Seats? = null
@@ -257,16 +267,39 @@ class LivePlayer(
                 if (over) { s?.let(seats::leave); return@post }
                 seat = s
                 got.exceptionOrNull()?.let { Log.w("Harbour", "Channel: ${it.message}") }
-                if (s != null) begin(s.url, s.hls) else finish(got.exceptionOrNull()?.let(::snag) ?: Snag.LATE)
+                if (s != null) begin(s.url, s.hls, s.from) else finish(got.exceptionOrNull()?.let(::snag) ?: Snag.LATE)
             }
         }
+    }
+
+    // One that's made from the library is one film after another, so it has to be asked what's next.
+
+    /** When what's on makes way for what's next, going by the TV's own clock. */
+    private var overAt = 0L
+    private var begunAt = 0L
+    private val onward = Runnable { onward() }
+    private fun onward() {
+        if (over) return
+        worker.removeCallbacks(onward)
+        flowing()
+        player?.release()
+        player = null
+        seat?.let { seats?.leave(it) }
+        seat = null
+        begin()
+    }
+    /** It has played all there was of it. The channel may leave a moment before what's next. */
+    private fun played() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - begunAt < SHORT_MS) return finish(Snag.DROPPED)
+        worker.postDelayed(onward, (overAt - now).coerceIn(0, GAP_MS))
     }
 
     private var inPieces = false
     /** Silo has changed how it's sent since there was last something to show, so being told so again means that it's over. */
     private var turned = false
 
-    private fun begin(url: String, hls: Boolean = false) {
+    private fun begin(url: String, hls: Boolean = false, from: Long = 0) {
         inPieces = hls
         turned = false
         try {
@@ -290,7 +323,14 @@ class LivePlayer(
             p.addListener(this)
             p.setVideoSurface(holder.surface)
             p.setVideoFrameMetadataListener { at, _, _, _ -> beat.next(at) }
-            p.setMediaItem(MediaItem.Builder().setUri(url).apply { if (hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build())
+            val item = MediaItem.Builder().setUri(url).apply { if (hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
+            val made = seat?.takeIf { it.made }
+            if (made == null) p.setMediaItem(item) else {
+                p.setMediaItem(item, from)
+                begunAt = SystemClock.elapsedRealtime()
+                overAt = begunAt + made.left
+                if (made.left > 0) worker.postDelayed(onward, made.left)
+            }
             p.playWhenReady = true
             p.prepare()
             worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
@@ -320,9 +360,10 @@ class LivePlayer(
     override fun end() {
         flowing()
         worker.removeCallbacks(again)
+        worker.removeCallbacks(onward)
         player?.release()
         player = null
-        seat?.let { if (!judged) seats?.well(stream.url); seats?.leave(it) }
+        seat?.let { if (!judged && !it.made) seats?.well(stream.url); seats?.leave(it) }
         seat = null
     }
 
@@ -380,14 +421,16 @@ class LivePlayer(
     override fun onVideoSizeChanged(size: VideoSize) {
         if (size.width == 0 || size.height == 0) return
         if (size.height > 1080) grand = true
-        val ratio = size.width * size.pixelWidthHeightRatio / size.height
+        // Some decoders say that every picture is made of square dots, and then an old programme in standard definition is squashed. The channel itself knows better.
+        val dots = size.pixelWidthHeightRatio.let { d -> if (d != 1f) d else player?.videoFormat?.pixelWidthHeightRatio?.takeIf { it > 0 } ?: 1f }
+        val ratio = size.width * dots / size.height
         look()
         main.post { if (!over) { onShape(ratio); learnt() } }
     }
 
     override fun onRenderedFirstFrame() {
         worker.removeCallbacks(late)
-        if (seat != null && !judged) { judged = true; seats?.well(stream.url) }
+        if (seat?.made == false && !judged) { judged = true; seats?.well(stream.url) }
         main.post { if (!over && !showing) { showing = true; onFirstFrame() } }
     }
 
@@ -395,6 +438,7 @@ class LivePlayer(
     private var ran = 0L
 
     override fun onPlaybackStateChanged(state: Int) {
+        if (state == Player.STATE_ENDED && seat?.made == true) return played()
         if (!showing) { if (state == Player.STATE_ENDED) finish(Snag.LATE); return }
         flowing()
         if (state == Player.STATE_BUFFERING && going) {
@@ -431,6 +475,12 @@ class LivePlayer(
         private val SOUND = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
 
         private const val LOOK_MS = 1_000L
+        /** This much sound without a new picture. */
+        private const val FROZEN_MS = 6_000L
+        /** Something from the library that's over as soon as this isn't worth asking for again. */
+        private const val SHORT_MS = 3_000L
+        /** The longest to leave the last picture up for, before asking what's on now. */
+        private const val GAP_MS = 60_000L
 
         /** The different tracks of one kind there are to choose from. The same one at several qualities is one. */
         private fun tracks(all: Tracks, type: Int): List<Track> {
@@ -491,6 +541,19 @@ class LivePlayer(
                 else if (!reached && (e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)) Snag.UNREACHED
                 else if (e.errorCode in 2_000..2_999) Snag.LATE else Snag.BROKEN
         }
+    }
+}
+
+/** Notices that nothing new has been [shown] for [most] milliseconds of what has been played. The idea is Tellie's. */
+internal class Stuck(private val most: Long) {
+    private var last = -1
+    private var since = 0L
+    fun reset() { last = -1 }
+    fun at(place: Long, shown: Int): Boolean {
+        if (shown != last || place < since) { last = shown; since = place; return false }
+        if (place - since < most) return false
+        reset()
+        return true
     }
 }
 

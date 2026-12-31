@@ -40,6 +40,7 @@ import dev.sysmoon.harbour.tv.data.Fixture
 import dev.sysmoon.harbour.tv.data.Goal
 import dev.sysmoon.harbour.tv.data.MatchState
 import dev.sysmoon.harbour.tv.data.ProgrammeEntity
+import dev.sysmoon.harbour.tv.data.Sport
 import dev.sysmoon.harbour.tv.data.StreamCandidate
 import dev.sysmoon.harbour.tv.data.Team
 import dev.sysmoon.harbour.tv.data.nextScoresIn
@@ -61,7 +62,7 @@ import dev.sysmoon.harbour.tv.star
 import dev.sysmoon.harbour.tv.watched
 import dev.sysmoon.harbour.tv.home.wanted
 import dev.sysmoon.harbour.tv.data.ChannelEntity
-import dev.sysmoon.harbour.tv.data.ChannelRepository
+
 import dev.sysmoon.harbour.tv.data.SourceEntity
 import dev.sysmoon.harbour.tv.data.archiveDays
 import dev.sysmoon.harbour.tv.data.displayName
@@ -144,8 +145,8 @@ interface Telly {
     fun pick(id: String, stream: String?) = Unit
     fun watched(id: String) = Unit
 
-    // Football.
-    /** What's followed. Nothing at all means there's no football here. */
+    // Sport.
+    /** What's followed. Nothing at all means there's no sport here. */
     fun fans() = Fans()
     /** The matches from last time, by competition. */
     fun kept(cups: List<Cup>): Map<String, List<Match>> = emptyMap()
@@ -172,31 +173,31 @@ interface Telly {
 enum class Stage {
     /** It has only just been switched on. */
     STARTING,
-    /** There's nothing set up. */
+    /** This TV isn't signed in to Silo, which is where channels come from. */
     EMPTY,
-    /** There are playlists, and none of their channels has come yet. */
+    /** None of its channels has come yet. */
     LOADING,
     READY,
 }
 
-/** Live TV on this TV: the engine in [Tv], and what the cards, the guide and the player ask of it. [fromSilo]: with Silo's channels, and not those of any playlists here. */
-class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Telly {
+/** Live TV on this TV: the engine in [Tv], and what the cards, the guide and the player ask of it. */
+class OwnTv(private val context: Context) : Telly {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val made = CompletableDeferred<Tv>()
     @Volatile private var starting: Job? = null
 
     /** Where things stand. Whoever is looking hears of it through [LiveLink.changed]. */
-    @Volatile var stage = Stage.STARTING
-        private set
+    val stage get() = if (!Hub.silo.ready) Stage.EMPTY else come
+    @Volatile private var come = Stage.STARTING
     /** There are channels here to watch. */
     val ready get() = stage == Stage.READY
 
     /** On the main thread, and returns at once. */
     fun start() {
         if (asleep || starting != null) return
-        if (fromSilo) known = who(Hub.silo)
+        known = who(Hub.silo)
         starting = scope.launch {
-            val t = Tv(context, busy, there, Way::round, if (fromSilo) Tv.From(SiloAsks(Hub.silo)) { Way.link } else null)
+            val t = Tv(context, busy, there, Tv.From(SiloAsks(Hub.silo)) { Way.link })
             made.complete(t)
             t.start()
             launch { t.goals.said.collect { w -> val m = match(w.fixture); Hub.main.post { goal(m, w.goal) } } }
@@ -209,7 +210,6 @@ class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Tell
             launch { t.children().map { all -> all.filterValues { it.limited }.mapTo(HashSet()) { (id, c) -> (if (c.lists != null) CHOSEN else "") + id } }.distinctUntilChanged().collect(::fence) }
             controls = HomeControls(context, t, this).also { it.start() }
             launch { onNow.follow(t.playing) }
-            Follow.keep(this, t, busy)
         }
     }
 
@@ -225,7 +225,7 @@ class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Tell
     private fun who(silo: SiloLink) = silo.grown to silo.children.toSet()
     /** Somebody else is watching, or somebody has shown who they are. Main thread. */
     fun turned(silo: SiloLink) {
-        if (!fromSilo || starting == null) return
+        if (starting == null) return
         val now = who(silo)
         if (known == now) return
         known = now
@@ -242,13 +242,12 @@ class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Tell
     private fun look(sources: List<SourceEntity>) {
         val next = when {
             sources.any { it.channelCount > 0 } -> Stage.READY
-            sources.isEmpty() -> Stage.EMPTY
             else -> Stage.LOADING
         }
         val wrong = sources.firstNotNullOfOrNull { it.lastError }.orEmpty()
-        if (next == stage && wrong == trouble) return
+        if (next == come && wrong == trouble) return
         trouble = wrong
-        stage = next
+        come = next
         // A reminder may have come due before there was anything to show it with.
         Hub.main.post { Hub.live.changed(); Hub.live.take() }
     }
@@ -305,7 +304,7 @@ class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Tell
     override fun showing() = ask { nowOn(favourites()) }.byCard()
     override fun popular(): LiveCards.Popular {
         val all = ask { popular() }
-        return LiveCards.Popular(all.mapIndexed { i, p -> card(i, p.channel).let { c -> p.match?.let { c.copy(title = it, source = p.competition ?: "Football") } ?: c } }, all.map { it.now }.byCard())
+        return LiveCards.Popular(all.mapIndexed { i, p -> card(i, p.channel).let { c -> p.why?.let { c.copy(source = it) } ?: c } }, all.map { it.now }.byCard())
     }
     override fun shelves() = shelves(ask { shelves(ROWS, EACH) })
     internal fun shelves(all: List<Pair<Listed, List<ChannelEntity>>>): LiveCards.Shelves {
@@ -317,7 +316,7 @@ class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Tell
         val s = c.stream ?: return null to if (c.shut) Snag.SHUT else if (c.full) Snag.FULL else Snag.NONE
         return stream(s) to null
     }
-    private fun stream(s: Tv.Playable): Stream { if (fromSilo && !s.straight) Way.needed(); return Stream(s.id, s.url, ChannelRepository.USER_AGENT, s.straight) }
+    private fun stream(s: Tv.Playable): Stream { if (!s.straight) Way.needed(); return Stream(s.id, s.url, Tv.AGENT, s.straight) }
     override fun failed(id: String, stream: String) = ask { failed(id, stream) }
     override fun find(text: String) = ask { find(text) }.map(::found)
     override fun shown(text: String) = ask { shown(text) }.map(::found)
@@ -340,7 +339,7 @@ class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Tell
     override fun station(id: String) = ask { channel(id) }?.let { if (id.startsWith(Tv.EXACTLY)) exactly(it, 0) else station(it) }
     internal fun station(c: ChannelEntity) = Station(c.id, c.shownNumber, c.displayName, c.logo.orEmpty(), c.epgKey, c.favourite, c.archiveDays, c.tvgId)
     override fun listings(keys: List<String>, from: Long, until: Long) = ask { listings(keys, from, until) }.mapValues { (_, all) -> all.map { Show(it.title, it.start, it.stop, it.description.orEmpty(), it.picture.orEmpty()) } }
-    override fun about(id: String, start: Long) = if (fromSilo) ask { about(id, start) }.orEmpty() else ""
+    override fun about(id: String, start: Long) = ask { about(id, start) }.orEmpty()
     override fun until() = ask { lastListing() }
     override fun numbered(number: Int) = ask { numbered(number) }?.let(::station)
     override fun replay(id: String, show: Show, from: Long) = ask { replay(id, show.start, show.stop, show.start + from) }?.let(::stream)
@@ -352,11 +351,11 @@ class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Tell
     override fun pick(id: String, stream: String?) = ask { pick(id, stream) }
     override fun watched(id: String) = ask { watched(id) }
 
-    // Football.
+    // Sport.
 
     /** The matches that have been handed over, as the engine has them. */
     private val fixtures = ConcurrentHashMap<String, Fixture>()
-    private fun cup(c: Competition) = Cup(c.name, c.label, c.short)
+    private fun cup(c: Competition) = Cup(c.name, c.label, c.short, football = c.sport == Sport.FOOTBALL)
     private fun club(t: Team) = Club(t.id, t.name, t.short, t.logo.orEmpty())
     private fun competitions(cups: List<Cup>) = cups.mapNotNull { c -> Competition.entries.firstOrNull { it.name == c.id } }
     private fun match(f: Fixture): Match {
@@ -364,7 +363,7 @@ class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Tell
         return Match(f.id, cup(f.competition), f.kickoff, club(f.home), club(f.away),
             when (f.state) { MatchState.UPCOMING -> Match.State.COMING; MatchState.LIVE -> Match.State.ON; MatchState.FINISHED -> Match.State.OVER; MatchState.OFF -> Match.State.OFF },
             f.detail, f.homeScore.orEmpty(), f.awayScore.orEmpty(), f.outcome, f.badge,
-            f.goals.map { g -> Match.Goal(g.teamId == f.home.id, listOfNotNull(g.scorer, g.minute, if (g.own) "(own goal)" else if (g.penalty) "(pen)" else null).joinToString(" ")) })
+            f.goals.map { g -> Match.Goal(g.teamId == f.home.id, listOfNotNull(g.scorer, g.minute, if (g.own) "(own goal)" else if (g.penalty) "(pen)" else null).joinToString(" ")) }, f.note.orEmpty(), f.timed)
     }
 
     override fun fans() = ask { followed() }.let { f -> Fans(f.competitions.map(::cup), f.teams, f.every) }
@@ -399,11 +398,6 @@ class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Tell
     companion object {
         /** Tests that have no use for it leave it that way. */
         @Volatile var asleep = false
-        /** Somebody has said that the channels are to be Silo's. */
-        var chosen: Boolean
-            get() = Hub.prefs.getBoolean(SILO, false)
-            set(on) { Hub.prefs.edit().putBoolean(SILO, on).commit() }
-        private const val SILO = "live.silo"
         private const val FENCED = "live.fenced"
         /** Goes before a child whose lists have been chosen, rather than only a channel or two. */
         private const val CHOSEN = "+"

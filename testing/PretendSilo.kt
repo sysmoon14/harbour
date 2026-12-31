@@ -27,6 +27,8 @@ class PretendSilo(private val other: (method: String, path: String, body: String
     val favourites = ConcurrentHashMap<String, MutableSet<String>>()
     /** What's on every channel, an hour each, or nothing. */
     @Volatile var title: String? = "On Silo"
+    /** How far past the hour everything on it starts. */
+    @Volatile var past = 0L
     /** Something else that's on a channel at one time or another. */
     @Volatile var on: (channel: String, start: Long) -> String? = { _, _ -> null }
     /** What's said about whatever is on a channel, when it's asked about by itself. */
@@ -113,14 +115,14 @@ class PretendSilo(private val other: (method: String, path: String, body: String
                 // As the real one does when there's too much to say at once: not all of what was asked for.
                 val until = minOf(Instant.parse(q.getValue("end")).toEpochMilli(), from + 3 * HOUR)
                 200 to """{"items":[${has(who).filter { q["channel_id"] in listOf(null, it.id) }.joinToString(",") { c ->
-                    val hours = generateSequence(from / HOUR * HOUR) { it + HOUR }.takeWhile { it < until }
+                    val hours = generateSequence(hour(from)) { it + HOUR }.takeWhile { it < until }
                     """{"channel":{"id":"${c.id}","name":${said(c.name)},"mode":"live","tags":[],"favorite":false,"listed":true},"cells":[${hours.joinToString(",") { h -> if (c.id in clips) """{"start_at":"${Instant.ofEpochMilli(maxOf(h, from))}","end_at":"${Instant.ofEpochMilli(minOf(h + HOUR, until))}","status":"block","block":{"start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","program_count":20}}""" else title?.takeIf { c.id !in bare && h < System.currentTimeMillis() + days * 24 * HOUR }?.let { """{"start_at":"${Instant.ofEpochMilli(maxOf(h, from))}","end_at":"${Instant.ofEpochMilli(minOf(h + HOUR, until))}","status":"program","program":{"id":"${c.id}-$h","channel_id":"${c.id}","start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","title":${said(on(c.id, h) ?: it)},"categories":[],"is_live":false,"is_new":false,"image_url":"/api/v2/tv/program-images/${c.id}-$h/b2?exp=${System.currentTimeMillis() / 1000 + lasts}&sig=${count.incrementAndGet()}"}}""" } ?: """{"start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","status":"unavailable","reason":"no_program"}""" }}]}"""
                 }}],"page":{"has_more":false},"start":"${Instant.ofEpochMilli(from)}","end":"${Instant.ofEpochMilli(until)}","server_time":"${Instant.now()}","timezone":"UTC","utc_offsets":[],"lineup_revision":"r","position":{"offset":0,"total":1}}"""
             }
             bits[1] == "programs" -> bits[2].split('-').let { (c, h) -> if (has(who).none { it.id == c }) refused(404, "not_found") else 200 to """{"id":"${bits[2]}","channel_id":"$c","start_at":"${Instant.ofEpochMilli(h.toLong())}","end_at":"${Instant.ofEpochMilli(h.toLong() + HOUR)}","title":${said(title.orEmpty())}${about(c)?.let { ""","description":${said(it)}""" }.orEmpty()}}""" }
             bits[1] == "favorites" -> if (has(who).none { it.id == bits[2] }) refused(404, "not_found") else { favourites.getOrPut(who) { ConcurrentHashMap.newKeySet() }.let { if (method == "PUT") it += bits[2] else it -= bits[2] }; 204 to "" }
             bits[1] == "on-now" -> {
-                val h = System.currentTimeMillis() / HOUR * HOUR
+                val h = hour(System.currentTimeMillis())
                 val each = has(who).joinToString(",") { c -> """{"channel":{"id":"${c.id}"}""" + (on(c.id, h) ?: title)?.let { t -> ""","now":{"program":{"id":"${c.id}-$h","start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","title":${said(t)}${kinds(c.id)?.let { ",$it" }.orEmpty()}}}""" }.orEmpty() + "}" }
                 200 to """{"items":[$each],"page":{"has_more":false}}"""
             }
@@ -151,6 +153,8 @@ class PretendSilo(private val other: (method: String, path: String, body: String
             else -> refused(404, "not_found")
         }
     }
+
+    private fun hour(t: Long) = Math.floorDiv(t - past, HOUR) * HOUR + past
 
     private fun session(s: Seat): String {
         val ready = s.looks >= slow

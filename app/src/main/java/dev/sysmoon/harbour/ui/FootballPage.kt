@@ -13,7 +13,7 @@ import dev.sysmoon.harbour.core.Match
 import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.link.Fixtures
 
-/** The football: matches by competition, and for each one the channels that have it. */
+/** Football, and any other sport there is: matches by competition, and for each one the channels that have it. */
 class FootballPage(context: Context, private val desk: Fixtures, private val pictures: Pictures, private val clock: () -> Long = System::currentTimeMillis) : Spread(context) {
     private val nav get() = desk.nav
     private val words get() = nav.words
@@ -86,8 +86,8 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
     private fun drawn(line: Line): Drawn = when (line) {
         is Line.Head -> Drawn.Head(line)
         is Line.Game -> line.match.let { m ->
-            Drawn.Game(line, when (m.state) { Match.State.ON -> words.minute(m); Match.State.COMING -> words.clock(m.kickoff); Match.State.OVER -> m.badge; Match.State.OFF -> Kit.cut(m.detail, time, 200f) },
-                Kit.cut(m.home.short, right, SIDE), Kit.cut(m.away.short, left, SIDE), if (m.scored && m.state != Match.State.OFF) "${m.homeScore}\u2013${m.awayScore}" else "v",
+            Drawn.Game(line, when (m.state) { Match.State.ON -> Kit.cut(words.minute(m), time, 200f); Match.State.COMING -> if (m.timed) words.clock(m.kickoff) else "All day"; Match.State.OVER -> if (m.versus) m.badge else "Over"; Match.State.OFF -> Kit.cut(m.detail, time, 200f) },
+                if (m.versus) Kit.cut(m.home.short, right, SIDE) else Kit.cut(listOf(m.home.short, m.note).filter { it.isNotEmpty() }.distinct().joinToString(" \u00b7 "), left, WHOLE), Kit.cut(m.away.short, left, SIDE), if (!m.versus) "" else if (m.brief && m.state != Match.State.OFF) "${m.homeScore}\u2013${m.awayScore}" else "v",
                 if (nav.cup == null) m.cup.short else "", nav.bell(m.id) != GuideWords.Bell.NONE && m.state == Match.State.COMING)
         }
         is Line.Channel -> line.lead.let { l -> Drawn.Channel(line, Kit.cut(l.name, left, 560f), Kit.cut(l.why, small, 620f), listOf(l.quality, l.country).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")) }
@@ -100,11 +100,11 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
         return when {
             m != null && m.state == Match.State.OFF -> ""
             m != null && nav.looking -> "Checking your channels"
-            m != null && m.state == Match.State.OVER -> "This match is over"
+            m != null && m.state == Match.State.OVER -> if (m.versus) "This match is over" else "This is over"
             m != null && m.state == Match.State.ON -> "Not on your channels"
             m != null -> "Not on your channels yet. Check on the day."
             !desk.here -> if (desk.waiting) "Getting the matches" else "No competitions yet. Choose some on your phone, under Live TV."
-            here == FootballNav.CLUBS && nav.club == null -> if (desk.clubless) "Couldn\u2019t get the clubs. Try again." else "Getting the clubs"
+            here == FootballNav.CLUBS && nav.club == null -> if (desk.clubless) "Couldn\u2019t get the teams. Try again." else "Getting the teams"
             desk.waiting -> "Getting the matches"
             nav.club != null -> "No matches coming up"
             here == FootballNav.MINE -> "No matches coming up"
@@ -124,14 +124,14 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
         say(when {
             m != null -> Said(words.over(m, t), m.state == Match.State.ON, words.name(m), lead?.let { listOf(it.name, it.strength).joinToString(" \u00b7 ") } ?: words.under(m, t),
                 if (lead != null) Kit.wrap(lead.why, about, room, 1) else words.scorers(m).map { Kit.cut(it, about, room) }, does)
-            club != null -> Said("Football", head = club.name, times = (nav.matches.filter { it.has(setOf(club.id)) && (it.state == Match.State.ON || it.state == Match.State.COMING && it.kickoff > t) }.minByOrNull { it.kickoff })
-                ?.let { n -> (if (n.state == Match.State.ON) "On now: " else "Next: ") + n.title + if (n.state == Match.State.ON) "" else ", " + words.whenIs(n.kickoff, t).replaceFirstChar(Char::lowercase) }.orEmpty(), does = does)
+            club != null -> Said("Sport", head = club.name, times = (nav.matches.filter { it.has(setOf(club.id)) && (it.state == Match.State.ON || it.state == Match.State.COMING && it.kickoff > t) }.minByOrNull { it.kickoff })
+                ?.let { n -> (if (n.state == Match.State.ON) "On now: " else "Next: ") + n.title + if (n.state == Match.State.ON) "" else ", " + words.whenIs(n, t).replaceFirstChar(Char::lowercase) }.orEmpty(), does = does)
             else -> {
                 val games = nav.lines.filterIsInstance<Line.Game>()
                 val live = games.count { it.match.state == Match.State.ON }
                 val here = nav.tabs.getOrNull(nav.tab)
                 val old = desk.old
-                Said("Football", head = here?.name.orEmpty(), times = when {
+                Said("Sport", head = here?.name.orEmpty(), times = when {
                         here?.id == FootballNav.CLUBS -> "Choose your teams"
                         else -> listOfNotNull(if (games.isEmpty()) null else if (games.size == 1) "1 match" else "${games.size} matches", if (live > 0) "$live on now" else null).joinToString(" \u00b7 ")
                     },
@@ -186,14 +186,16 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
         val faint = !hot && m.state == Match.State.OFF
         right.tone = if (faint) Kit.MUTED else ink; left.color = right.color
         score.tone = if (d.score == "v") soft else ink
+        end.tone = soft
+        c.drawText(d.cup, 1800f, y + 45f, end)
+        if (d.bell) { bell.tone = if (hot) Kit.on(Kit.LIT_TEXT) else Kit.gold; Icons.draw(c, "bell", 1660f, y + 21f, 30f, bell) }
+        // A race, or a tournament. There's nobody for it to be against.
+        if (!m.versus) return c.drawText(d.home, ALONE, y + 46f, left)
         c.drawText(d.home, 960f - 148f, y + 46f, right)
         crest(c, m.home, 960f - 104f, y + GAME / 2f, 46f, hot)
         c.drawText(d.score, 960f, y + 48f, score)
         crest(c, m.away, 960f + 104f, y + GAME / 2f, 46f, hot)
         c.drawText(d.away, 960f + 148f, y + 46f, left)
-        end.tone = soft
-        c.drawText(d.cup, 1800f, y + 45f, end)
-        if (d.bell) { bell.tone = if (hot) Kit.on(Kit.LIT_TEXT) else Kit.gold; Icons.draw(c, "bell", 1660f, y + 21f, 30f, bell) }
     }
 
     private fun club(c: Canvas, club: Club, name: String, x: Float, y: Float, hot: Boolean) {
@@ -237,6 +239,9 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
 
     private companion object {
         const val TOP = 484f
+        /** Where something with only the one name begins, and how much room it has. */
+        const val ALONE = 340f
+        const val WHOLE = 1100f
         const val LEFT = 96f
         const val RIGHT = 1824f
         const val GAME = 72f

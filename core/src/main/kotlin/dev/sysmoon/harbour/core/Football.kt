@@ -15,24 +15,27 @@ data class Club(val id: String, val name: String, val short: String = name, val 
 }
 
 /** A competition. */
-data class Cup(val id: String, val name: String, val short: String = name)
+data class Cup(val id: String, val name: String, val short: String = name, val football: Boolean = true)
 
-/** A match. [detail] is what the scores service says about where it has got to, and [outcome] how it ended. */
+/** A match, or a race, or a day of a tournament: those are all [home], with nobody in [away]. [note] is which part of it this is, and if it isn't [timed] only the day is known. [detail] is what the scores service says about where it has got to, and [outcome] how it ended. */
 data class Match(
     val id: String, val cup: Cup, val kickoff: Long, val home: Club, val away: Club, val state: State = State.COMING, val detail: String = "",
-    val homeScore: String = "", val awayScore: String = "", val outcome: String = "", val badge: String = "", val goals: List<Goal> = emptyList(),
+    val homeScore: String = "", val awayScore: String = "", val outcome: String = "", val badge: String = "", val goals: List<Goal> = emptyList(), val note: String = "", val timed: Boolean = true,
 ) {
     enum class State { COMING, ON, OVER, OFF }
     /** "Saka 12'": for the home side, or not. */
     data class Goal(val home: Boolean, val said: String)
 
-    val title get() = "${home.short} v ${away.short}"
-    val scored get() = homeScore.isNotEmpty()
+    val versus get() = away.name.isNotEmpty()
+    val title get() = if (versus) "${home.short} v ${away.short}" else home.short
+    val scored get() = versus && (homeScore + awayScore).isNotEmpty()
+    /** The score goes between their names. A cricket score is too long for that. */
+    val brief get() = homeScore.isNotEmpty() && awayScore.isNotEmpty() && versus && homeScore.length + awayScore.length <= 7
     /** On now, or still to come. */
     val ahead get() = state == State.ON || state == State.COMING
     fun has(clubs: Set<String>) = home.id in clubs || away.id in clubs
     /** It's worth looking for: on now, or about to be. */
-    fun soon(now: Long) = state == State.ON || state == State.COMING && kickoff - now <= SOON_MS
+    fun soon(now: Long) = state == State.ON || state == State.COMING && timed && kickoff - now <= SOON_MS
 
     companion object {
         /** Nearer than this, a match is one to watch rather than one to be reminded of. */
@@ -83,6 +86,8 @@ class MatchWords(private val zone: ZoneId = ZoneId.systemDefault()) {
 
     /** "Today at 15:00", "Tomorrow at 20:00", "Saturday at 17:30", "Saturday 9 January at 15:00". */
     fun whenIs(t: Long, now: Long): String = dayOf(t, now) + " at " + clock(t)
+    /** The same for [m], or only the day if that's all there is to know. */
+    fun whenIs(m: Match, now: Long): String = if (m.timed) whenIs(m.kickoff, now) else dayOf(m.kickoff, now)
     private fun dayOf(t: Long, now: Long): String = when (ChronoUnit.DAYS.between(day(now), day(t))) {
         0L -> "Today"
         1L -> "Tomorrow"
@@ -92,26 +97,29 @@ class MatchWords(private val zone: ZoneId = ZoneId.systemDefault()) {
     }
 
     /** Where a match on now has got to: "67 minutes", "Half-time". */
-    fun minute(m: Match): String = when (m.detail) { "HT" -> "Half-time"; "ET" -> "Extra time"; else -> m.detail }
+    fun minute(m: Match): String = when (m.detail) { "HT" -> "Half-time"; "ET" -> "Extra time"; "" -> "On now"; else -> m.detail }
 
     /** The line above its name. */
-    fun over(m: Match, now: Long): String = m.cup.name + " \u00b7 " + when (m.state) {
+    fun over(m: Match, now: Long): String = listOf(m.cup.name, m.note).filter { it.isNotEmpty() && it != m.home.name }.joinToString(" \u00b7 ") + " \u00b7 " + when (m.state) {
         Match.State.ON -> minute(m)
-        Match.State.COMING -> whenIs(m.kickoff, now)
+        Match.State.COMING -> whenIs(m, now)
         Match.State.OVER -> dayOf(m.kickoff, now)
         Match.State.OFF -> m.detail
     }
 
     /** Its name, with the score in the middle once there is one. */
-    fun name(m: Match): String = if (m.scored && m.state != Match.State.OFF) "${m.home.short} ${m.homeScore}\u2013${m.awayScore} ${m.away.short}" else m.title
+    fun name(m: Match): String = if (m.brief && m.state != Match.State.OFF) "${m.home.short} ${m.homeScore}\u2013${m.awayScore} ${m.away.short}" else m.title
 
     /** The line under it. */
     fun under(m: Match, now: Long): String = when (m.state) {
-        Match.State.ON -> "Kicked off at ${clock(m.kickoff)}"
-        Match.State.COMING -> (m.kickoff - now + 59_999).div(60_000).let { if (it <= 0) "About to start" else if (it == 1L) "Kicks off in a minute" else if (it <= 90) "Kicks off in $it minutes" else "" }
+        Match.State.ON -> if (m.scored && !m.brief) long(m) else if (m.timed) (if (m.cup.football) "Kicked off at " else "Started at ") + clock(m.kickoff) else ""
+        Match.State.COMING -> if (!m.timed) "" else (m.kickoff - now + 59_999).div(60_000).let { if (it <= 0) "About to start" else if (it == 1L) "${starts(m)} in a minute" else if (it <= 90) "${starts(m)} in $it minutes" else "" }
         Match.State.OVER -> m.outcome
         Match.State.OFF -> "Waiting for a new date"
     }
+
+    private fun starts(m: Match) = if (m.cup.football) "Kicks off" else "Starts"
+    private fun long(m: Match) = listOf(m.home to m.homeScore, m.away to m.awayScore).joinToString(", ") { (side, score) -> "${side.short} ${score.ifEmpty { "yet to bat" }}" }
 
     /** Who scored, a line for each side that has. */
     fun scorers(m: Match): List<String> = listOf(true to m.home, false to m.away).mapNotNull { (home, club) ->
@@ -119,9 +127,9 @@ class MatchWords(private val zone: ZoneId = ZoneId.systemDefault()) {
 
     /** Short, for a card. */
     fun card(m: Match, now: Long): String = when (m.state) {
-        Match.State.ON -> "${m.homeScore}\u2013${m.awayScore} \u00b7 ${minute(m)}"
-        Match.State.COMING -> ChronoUnit.DAYS.between(day(now), day(m.kickoff)).let { d -> (if (d <= 0L) "Today" else if (d == 1L) "Tomorrow" else at(m.kickoff).format(SHORT)) + " " + clock(m.kickoff) }
-        Match.State.OVER -> "${m.homeScore}\u2013${m.awayScore} \u00b7 ${m.badge}"
+        Match.State.ON -> if (m.brief) "${m.homeScore}\u2013${m.awayScore} \u00b7 ${minute(m)}" else minute(m)
+        Match.State.COMING -> ChronoUnit.DAYS.between(day(now), day(m.kickoff)).let { d -> (if (d <= 0L) "Today" else if (d == 1L) "Tomorrow" else at(m.kickoff).format(SHORT)) + if (m.timed) " " + clock(m.kickoff) else "" }
+        Match.State.OVER -> if (m.brief) "${m.homeScore}\u2013${m.awayScore} \u00b7 ${m.badge}" else "Finished"
         Match.State.OFF -> m.detail
     }
 
@@ -159,20 +167,20 @@ object MatchCards {
     fun match(card: Card) = card.id.takeIf { it.startsWith(ID) }?.removePrefix(ID)
 
     /** The way to all of it. */
-    val link = Card(ALL, CardKind.LINK, "Football", LiveCards.SOURCE, "Matches and where to watch", "[OK] Open", big = "Football", colour = 0xFF14402F.toInt())
+    val link = Card(ALL, CardKind.LINK, "Sport", LiveCards.SOURCE, "What\u2019s on and where to watch", "[OK] Open", big = "Sport", colour = 0xFF14402F.toInt())
 
     /** The ones worth a card, and then the way to the rest: what's on, yours first, then today's, then the next for your own clubs. Null on a day with none. */
     fun row(all: List<Match>, clubs: Set<String>, belled: Set<String>, now: Long, words: MatchWords): Row? {
         val today = words.day(now)
         fun rank(m: Match): Int? = when {
             m.state == Match.State.ON -> if (m.has(clubs)) 0 else 1
-            m.state != Match.State.COMING || m.kickoff < now - 2 * 3_600_000L -> null
+            m.state != Match.State.COMING || m.kickoff < now - (if (m.timed) 2 else 24) * 3_600_000L -> null
             words.day(m.kickoff) <= today -> if (m.has(clubs)) 2 else 3
             m.has(clubs) && m.kickoff - now < 8 * 86_400_000L -> 4
             else -> null
         }
         val some = all.mapNotNull { m -> rank(m)?.let { it to m } }.sortedWith(compareBy({ it.first }, { it.second.kickoff })).take(MOST).map { (_, m) -> card(m, m.id in belled, now, words) }
-        return if (some.isEmpty()) null else Row("football", "Football", some + link.copy(title = "All matches", big = "All matches"))
+        return if (some.isEmpty()) null else Row("football", "Sport", some + link.copy(title = "All sport", big = "All sport"))
     }
 
     private fun card(m: Match, bell: Boolean, now: Long, words: MatchWords) = Card(ID + m.id, CardKind.MATCH, words.name(m), words.over(m, now), words.under(m, now),
@@ -332,7 +340,7 @@ class FootballNav(zone: ZoneId = ZoneId.systemDefault(), private val clock: () -
             m != null && !m.ahead && leads.isEmpty() -> emptyList()
             m != null -> listOfNotNull(Tab(WATCH, best?.let { "Watch \u00b7 ${it.name}" } ?: if (looking) "Looking for channels" else "No channel found yet"), if (m.state == Match.State.COMING) Tab(REMIND, reminder(m)) else null)
             c != null -> listOf(Tab(SUPPORT, if (c.id in mine) "Remove from your teams" else "Add to your teams"))
-            else -> listOfNotNull(if (mine.isEmpty()) null else Tab(MINE, "My teams"), Tab(TODAY, "Today")) + cups.map { Tab(it.id, it.name) } + Tab(CLUBS, "Clubs")
+            else -> listOfNotNull(if (mine.isEmpty()) null else Tab(MINE, "My teams"), Tab(TODAY, "Today")) + cups.map { Tab(it.id, it.name) } + Tab(CLUBS, "Teams")
         }
         val id = tabs.getOrNull(tab)?.id
         lines = when {

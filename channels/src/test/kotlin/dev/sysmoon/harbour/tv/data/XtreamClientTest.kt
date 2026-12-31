@@ -16,8 +16,22 @@ class XtreamClientTest {
         assertTrue(account.api("get_live_streams").endsWith("username=ben+smith&password=p%2Fa%23ss%3F1%2B&action=get_live_streams"))
     }
 
+    @Test fun theOtherWayOfAskingForWhatWasOn() {
+        assertEquals("http://tv.example:8080/streaming/timeshift.php?username=ben%20smith&password=p%2Fa%23ss%3F1%2B&stream=1234&start=1970-01-01:01-00&duration=30", XtreamClient.timeshiftUrls(account.liveUrl("1234"), 0, 30 * 60_000L, "Europe/London").last())
+        assertEquals("nothing of the sort", emptyList<String>(), XtreamClient.timeshiftUrls("https://cdn/arts/index.m3u8", 0, 60_000L, "UTC"))
+    }
+
+    @Test fun aServerWhoseClockIsntWhereItSays() {
+        val july = 1_783_425_600L // Noon in Greenwich, and one o'clock in London.
+        fun zone(says: String?, local: String?, stamp: Long? = july) = XtreamClient.clockZone(says, local, stamp)
+        assertEquals("they agree", "Europe/London", zone("Europe/London", "2026-07-07 13:00:02"))
+        assertEquals("they don't, so it's by the clock", "+02:00", zone("Europe/London", "2026-07-07 14:00:00"))
+        assertEquals("Z", zone("Europe/Amsterdam", "2026-07-07 12:00:00")); assertEquals("+05:30", zone(null, "2026-07-07 17:30:00"))
+        assertEquals("nothing to go by", "Europe/London", zone("Europe/London", null)); assertEquals("Europe/London", zone("Europe/London", "soon")); assertEquals("only wrong", "Europe/London", zone("Europe/London", "2026-07-09 13:00:00"))
+    }
+
     @Test fun timeshiftKeepsEncodedCredentials() {
-        val url = XtreamClient.timeshiftUrl(account.liveUrl("1234"), 0, 30 * 60_000L, "UTC")
+        val url = XtreamClient.timeshiftUrls(account.liveUrl("1234"), 0, 30 * 60_000L, "UTC").first()
         assertEquals("http://tv.example:8080/timeshift/ben%20smith/p%2Fa%23ss%3F1%2B/30/1970-01-01:00-00/1234.ts", url)
     }
 

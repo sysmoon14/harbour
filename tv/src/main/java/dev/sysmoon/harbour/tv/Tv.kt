@@ -12,6 +12,7 @@ import dev.sysmoon.harbour.tv.data.ProgrammeEntity
 import dev.sysmoon.harbour.tv.data.ReminderManager
 import dev.sysmoon.harbour.tv.data.ReminderRules
 import dev.sysmoon.harbour.tv.data.Scores
+import dev.sysmoon.harbour.tv.data.Rows
 import dev.sysmoon.harbour.tv.data.Settings
 import dev.sysmoon.harbour.tv.data.TvDatabase
 import dev.sysmoon.harbour.tv.data.epgKey
@@ -256,6 +257,8 @@ class Tv internal constructor(internal val context: Context, busy: Flow<Boolean>
     companion object {
         /** Goes before a channel's id to mean that very stream, and none of the others it could have. */
         const val EXACTLY = "="
+        /** What this says it is, to whoever has something to play. */
+        const val AGENT = Rows.USER_AGENT
         /** Whether [url] is a seat to be taken at Silo's with [sit], rather than something to play. */
         fun seat(url: String) = url.startsWith(FromSilo.SILO)
     }

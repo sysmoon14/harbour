@@ -87,7 +87,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
     fun open(card: Card, who: Profile, fresh: Boolean, behind: List<File> = emptyList(), file: String = "", mix: Mix? = null, cue: Cue? = null): Intent = opens(card, who, fresh, behind, file, mix, cue).putExtra(PlayerActivity.PHONE, phone(who))
 
     /** What a phone calls this TV, or empty if this Silo doesn't let phones have anything to do with it. */
-    private fun phone(who: Profile) = if (silo.can("remote", who.id)) Follow.name else ""
+    private fun phone(who: Profile) = if (silo.can("remote", who.id)) ThisTv.name else ""
 
     private fun opens(card: Card, who: Profile, fresh: Boolean, behind: List<File>, file: String, mix: Mix?, cue: Cue?): Intent {
         if (cue != null) return PlayerActivity.of(context, begin(cue.content, who.id, cue.from, file = cue.file, cue = cue), cue.content, who, card.title, card.meta, card.logo, rewind, lead, behind, silo.base, faces, fame(who), story(who)).putExtra(PlayerActivity.CUE, cue.toJson().toString())
@@ -242,7 +242,7 @@ class SiloPlayer(private val context: Context, private val silo: SiloLink) {
         }
     }
 
-    private fun home(person: String, proof: String?) = silo.call("/playback/capabilities", person, null, proof = proof).getString("installation_id").also { Hub.prefs.edit().putString("silo.home", it).apply() }
+    internal fun home(person: String, proof: String?) = silo.call("/playback/capabilities", person, null, proof = proof).getString("installation_id").also { Hub.prefs.edit().putString("silo.home", it).apply() }
 
     /** On a worker. Asks Silo something for the player, which has no keys of its own. [able] adds what this TV can do. */
     fun ask(path: String, method: String, body: JSONObject?, person: String, proof: String?, able: Boolean, patience: Int = 0): JSONObject =

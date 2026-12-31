@@ -636,7 +636,7 @@ class SiloLink(context: Context) {
         try {
             keep(Net.json("$base/api/v2/auth/refresh", body = JSONObject().put("refresh_token", prefs.getString("silo.refresh", ""))))
         } catch (e: HttpFailure) {
-            if (e.code == 401 || e.code == 403) prefs.edit().remove("silo.refresh").remove("silo.access").apply()
+            if (e.code == 401 || e.code == 403) { prefs.edit().remove("silo.refresh").remove("silo.access").apply(); Hub.main.post { Hub.live.changed() } }
             throw e
         }
         return prefs.getString("silo.access", "").orEmpty()

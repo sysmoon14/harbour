@@ -119,6 +119,16 @@ class ForTvsTest {
         assertNull("There are none of this one", get("replay?id=${row("UK: BBC TWO")}&start=${hour - 7_200_000}&stop=${hour - 3_600_000}&at=${hour - 7_200_000}", Far.Play.serializer()).url)
     }
 
+    @Test fun aRecordingFromAProviderThatWantsAskingTheOtherWay() {
+        provider.videos["/timeshift.php"] = { x -> x.sendResponseHeaders(200, 4); x.responseBody.use { it.write("film".toByteArray()) } }
+        add()
+        val hour = System.currentTimeMillis() / 3_600_000 * 3_600_000
+        fun url() = get("replay?id=${row("UK: BBC ONE")}&start=${hour - 7_200_000}&stop=${hour - 3_600_000}&at=${hour - 5_400_000}", Far.Play.serializer()).url!!
+        assertTrue(url(), Regex(".*/streaming/timeshift\\.php\\?username=.*&stream=12&start=.*&duration=30").matches(url()))
+        val so = provider.visitors.count { "timeshift" in it.second }
+        url(); assertEquals("It only has to be found out once", so, provider.visitors.count { "timeshift" in it.second })
+    }
+
     @Test fun choosingWhichStreamItStartsFrom() {
         add()
         val one = row("UK: BBC ONE")

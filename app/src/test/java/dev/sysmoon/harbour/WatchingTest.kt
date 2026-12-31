@@ -1419,7 +1419,7 @@ class WatchingTest {
         org.junit.Assume.assumeNotNull(stills)
         val row = listOf(channel("bbc1", "BBC One", "The Repair Shop"), channel("itv1", "ITV1", "Coronation Street"), channel("c4", "Channel 4", "Grand Designs"), channel("bbc2", "BBC Two", "University Challenge"), channel("film4", "Film4", "Local Hero"))
         home()
-        Hub.lay(Hub.LIVE, listOf(Row("mine", "Your channels", LiveCards.row(row)), Row("popular", "Popular now", row.reversed())), save = null)
+        Hub.lay(Hub.LIVE, listOf(Row("mine", "Your channels", LiveCards.row(row)), Row("popular", "On now for you", row.reversed())), save = null)
         pass(1_500)
         until("it starts", 100) { playing.isNotEmpty() }
         playing.single().picture()

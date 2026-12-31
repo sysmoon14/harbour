@@ -58,12 +58,33 @@ class XtreamClient(private val http: Call.Factory) {
          * live URL. [start] is given in the server's time zone, [minutes] is the programme length.
          */
         fun timeshiftUrl(liveUrl: String, start: Long, stop: Long, timezone: String?): String? {
-            val (base, user, pass, id) = LIVE_URL.find(liveUrl)?.destructured ?: return null
+            return timeshiftUrls(liveUrl, start, stop, timezone).firstOrNull()
+        }
+
+        /** The same, and then the other way that some servers want it asked for. Both ways, and the look at the clock in [clockZone], are from Tellie. */
+        fun timeshiftUrls(liveUrl: String, start: Long, stop: Long, timezone: String?): List<String> {
+            val (base, user, pass, id) = LIVE_URL.find(liveUrl)?.destructured ?: return emptyList()
             val zone = runCatching { java.time.ZoneId.of(timezone ?: "") }.getOrNull() ?: java.time.ZoneId.systemDefault()
             val startText = java.time.Instant.ofEpochMilli(start).atZone(zone).format(TIMESHIFT_START)
             val minutes = ((stop - start + 59_999) / 60_000).coerceAtLeast(1)
-            return "$base/timeshift/$user/$pass/$minutes/$startText/$id.ts"
+            return listOf("$base/timeshift/$user/$pass/$minutes/$startText/$id.ts",
+                "$base/streaming/timeshift.php?username=$user&password=$pass&stream=$id&start=$startText&duration=$minutes")
         }
+
+        /**
+         * The zone a server's recordings go by. Many say one zone and keep their clock in another, so catch-up is an hour out. [local] is what its clock says and
+         * [stamp] what that is in seconds since 1970. The zone it [says] is kept if they agree, as that knows when the clocks change.
+         */
+        internal fun clockZone(says: String?, local: String?, stamp: Long?): String? {
+            val named = says?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
+            val clock = local?.let { runCatching { java.time.LocalDateTime.parse(it.trim(), CLOCK).toEpochSecond(java.time.ZoneOffset.UTC) }.getOrNull() }
+            if (clock == null || stamp == null) return says
+            // To the quarter of an hour. A clock that's most of a day out is only wrong.
+            val offset = Math.round((clock - stamp) / 900.0).toInt() * 900
+            if (offset !in -12 * 3600..14 * 3600) return says
+            return if (named?.rules?.getOffset(java.time.Instant.ofEpochSecond(stamp))?.totalSeconds == offset) says else java.time.ZoneOffset.ofTotalSeconds(offset).id
+        }
+        private val CLOCK = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     }
 
     /** [grouped] is false when the panel sent no categories, so no entry has its group. */
@@ -112,7 +133,7 @@ class XtreamClient(private val http: Call.Factory) {
 
     /**
      * player_api.php with no action returns user_info; auth failures come back as status/auth 0.
-     * Returns server_info.timezone, which catch-up URLs are expressed in.
+     * Returns the zone it keeps, which catch-up URLs are expressed in.
      */
     private fun checkAuth(account: Account): String? {
         val info = open(account.api()).use { json.decodeFromStream<JsonElement>(it) }.obj()
@@ -122,7 +143,8 @@ class XtreamClient(private val http: Call.Factory) {
         user.str("status")?.let { status ->
             if (!status.equals("Active", ignoreCase = true)) error("Xtream account status: $status")
         }
-        return (info["server_info"]?.obj())?.str("timezone")?.takeIf { it.isNotBlank() }
+        val server = info["server_info"]?.obj() ?: return null
+        return clockZone(server.str("timezone")?.takeIf { it.isNotBlank() }, server.str("time_now"), server.str("timestamp_now")?.toLongOrNull())
     }
 
     /** How many streams an account has going, of how many it may have ([allowed] 0: no limit, or it doesn't say). */

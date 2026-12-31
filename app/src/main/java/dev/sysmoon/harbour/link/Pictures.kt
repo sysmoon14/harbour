@@ -442,7 +442,15 @@ class Art(context: Context) : Pictures {
         val plate = Shot.Sign(0xFF1D5A43.toInt(), 0xFF0C2A20.toInt(), more)
         if (!bare) c.drawRect(0f, 0f, wide.toFloat(), high.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, high.toFloat(), plate.top, plate.foot, Shader.TileMode.CLAMP) })
         val mid = high / 2f
-        MatchCards.badges(card).forEachIndexed { i, url ->
+        // A race or a tournament has nobody to be against, and not every side has a badge. Then it's their names.
+        val both = MatchCards.badges(card).filter { it.isNotEmpty() }.takeIf { it.size == 2 }.orEmpty()
+        if (both.isEmpty()) {
+            val name = Kit.print(34f * more, 0xFFFFFFFF.toInt()).apply { textAlign = Paint.Align.CENTER }
+            val lines = Kit.wrap(card.big, name, wide - 44f * more, 2)
+            lines.forEachIndexed { i, l -> c.drawText(l, wide / 2f, mid + (12f + (i - (lines.size - 1) / 2f) * 42f) * more, name) }
+            return out to plate
+        }
+        both.forEachIndexed { i, url ->
             val b = (CREST * maxOf(1f, more)).toInt().let { logo(url, it, it, hardware = false) }
             val s = H * more * .46f / maxOf(b.width, b.height)
             val x = wide * if (i == 0) .28f else .72f

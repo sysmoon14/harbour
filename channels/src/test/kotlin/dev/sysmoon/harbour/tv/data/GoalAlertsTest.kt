@@ -120,4 +120,8 @@ class GoalAlertsTest {
         assertTrue(quietAt(31.0, 0.0 to other(), 30.0 to match))
         assertFalse(quietAt(31.0))
     }
+
+    @Test fun onlyFootballHasGoals() {
+        assertEquals(listOf(Competition.PREMIER_LEAGUE), GoalAlerts.footballOnly(setOf("PREMIER_LEAGUE", "NBA", "FORMULA_1", "SIX_NATIONS")))
+    }
 }

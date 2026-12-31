@@ -5,7 +5,6 @@ import android.os.SystemClock
 import android.util.Log
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Strangers
-import dev.sysmoon.harbour.link.Follow
 import dev.sysmoon.harbour.link.HttpFailure
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -22,10 +21,9 @@ import java.util.concurrent.Executors
  * The page you open on your phone, so nothing is typed with a remote. [SetupPage]
  * says when it exists. It needs the code on the set-up screen, which has [key] in
  * it, or the PIN there. Saved tokens are never sent back to the page.
- * When it isn't [open] there's no page: all it does is tell the TVs that follow this one how live TV is set up here.
  * The PIN is only good while it's [shown], so nobody gets to guess at a page that's been left on.
  */
-class SetupServer(private val context: Context, val key: String = UUID.randomUUID().toString(), val open: Boolean = true, private val shown: () -> Boolean = { true }) {
+class SetupServer(private val context: Context, val key: String = UUID.randomUUID().toString(), private val shown: () -> Boolean = { true }) {
     val pin = "%04d".format(SecureRandom().nextInt(10_000))
     private var wrong = 0
     private var waits = 0
@@ -79,7 +77,6 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
         val (method, path) = (line(input) ?: return).split(' ').let { if (it.size < 2) return else it[0] to it[1].substringBefore('?') }
         var length = 0
         var given = ""
-        var follower = ""
         while (true) {
             val h = line(input) ?: return
             if (h.isEmpty()) break
@@ -87,12 +84,9 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
             when (h.substringBefore(':').lowercase()) {
                 "content-length" -> length = value.toIntOrNull() ?: 0
                 "x-key" -> given = value
-                "x-follow" -> follower = value
             }
         }
-        if (path == "/api/tv/copy") return if (Follow.knows(follower)) { if (Hub.live.own.fromSilo) reply(c, 409, "application/json", "{}".toByteArray()) else reply(c, 200, "application/json", Follow.copy().toByteArray()) } else reply(c, 401, "application/json", "{}".toByteArray())
-        if (!open) return reply(c, 401, "application/json", error("Set-up is closed on this TV").toString().toByteArray())
-        // A PIN is short. Only someone who is already in may send a picture, or a backup.
+        // A PIN is short. Only someone who is already in may send a picture.
         val most = if (path == UNLOCK) MAX_PIN else if (given == key && path in LONG) MAX_LONG else MAX_BODY
         if (length !in 0..most) return reply(c, 413, "application/json", error("That\u2019s too big").toString().toByteArray())
         val body = ByteArray(length)

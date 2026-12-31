@@ -1,27 +1,45 @@
 # Changes
 
-## 0.30.0: Channels from Silo, and quicker music searches
+## 0.31.0: Live TV from Silo, other sports, and better suggestions
 
-If Silo has your live TV, Harbour can now have its channels from there instead of from playlists of its own. Then there's one list to look after, and the TV no longer downloads thousands of channels and sorts them itself. Nothing changes until you ask for it: on the phone page, under **Live TV**, open **Where channels come from**.
+There was no 0.30.0: what was going to be in it is here.
 
-- The channels, their numbers and their order are Silo's, and each person's favourites are the same here as in Silo. The ones on this TV are handed to Silo the first time.
-- The guide is Silo's too, up to two weeks ahead, with its pictures for the next two days. What a programme is about appears a moment after you stop on it.
+**Before you update**, live TV on the TV now needs Silo. Harbour no longer has playlists of its own, so if yours are only on the TV, move them to the [Harbour channels](channels/README.md) container first and add that to Silo. Update the container before the TVs.
+
+**Channels**
+
+- They come from Silo, with its numbers and its order, and each person's favourites are the same here as there. The ones on this TV are handed to Silo the first time.
+- The guide is Silo's too, up to two weeks ahead, with pictures for the next two days. What a programme is about appears a moment after you stop on it.
+- Channels you've made in Silo from your own films and shows are in the guide with the rest. They start at the point they've got to, and go on to the next thing by themselves.
 - Channels play through Silo, just as your provider sends them if the TV can play that. In tests the next channel was ready in under half a second. Two TVs on the same channel only use one of your provider's streams.
-- A child has the channels that Silo gives their profile, and none until it does. The page says which children that is before you switch.
-- Your playlists stay on the TV, and **Go back to playlists** has them back as they were.
+- A child has the channels that Silo gives their profile, and none until it does. The phone page says which children that is.
+- The TV no longer downloads a playlist or a guide, or looks for matches itself, so it has much less to do. Playlists, Sky numbers, choosing groups, backups and following another TV have gone from its page. The container has those that are still needed.
 
 **With Harbour channels as well**
 
-Enter the address and PIN of the [Harbour channels](channels/README.md) container in the same place, and it does what Silo can't: programmes you missed, a channel's other streams, BBC iPlayer, what's on where Silo's guide has a gap, who's showing a match, and everything else your provider has. It needs updating first. It doesn't have to have its VPN turned on, but if a TV already goes through that, it still never goes without.
+Enter the container's address and PIN on the phone page, under **Live TV** and **Where channels come from**. It does what Silo can't: programmes you missed, a channel's other streams, BBC iPlayer, what's on where Silo's guide has a gap, sport, suggestions, and everything else your provider has. If a TV already goes through the container's VPN, it still never goes without.
 
-**Harbour channels itself**
+**Sport**
 
+- **Football** is now **Sport**, and has rugby union, Super League, Formula 1, cricket, tennis, golf, darts, the NFL, the NBA and the UFC as well. They're off until you tick them on the phone page.
+- The container finds who's showing a match, and does it better: it knows more names for each competition and team, and is harder to fool with a highlights show or a replay.
+- Scores are looked up once, by the container, for every TV.
+
+**Suggestions**
+
+- **Popular now** is now **On now for you**, and each card says why it's there: something you follow, what you often watch, your usual channel at this time, a premiere, a well-rated film that has only just started, or a channel most people have on.
+- What you usually watch comes from Silo's own record. The container needs a key to read that, and its page says how to make one.
+- It leaves out anything that's nearly over, and channels that haven't been working.
+
+**Watching**
+
+- A picture that freezes while the sound carries on is noticed after six seconds, and the channel starts again.
+- Some standard-definition channels were squashed. They have their proper shape now.
+- Programmes you missed no longer start an hour out with providers whose clock isn't where they say it is, and work with those that want to be asked another way.
+- A channel that Silo is slow to get says it's still waiting, and you don't sit through the same wait twice.
 - Coming straight back to a channel no longer counts against the stream it was on, if the TV had it playing.
 
-**Other live TV**
-
-- A channel that Silo is slow to get says it's still waiting, and you don't sit through the same wait twice.
-- A playlist set to download every hour does. It used to be up to half an hour late.
+Several of these came from [Tellie](https://github.com/BluneDev/Tellie), another free player for Android TV.
 
 **Behind the menus**
 

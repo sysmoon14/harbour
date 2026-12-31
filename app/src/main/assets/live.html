@@ -13,29 +13,12 @@
 <p id="how"></p>
 
 <details id="d-silo"><summary><h2>Where channels come from</h2><span class="tag" id="t-silo"></span></summary><div>
-<div id="silo-off"><p>Now: the playlists set up on this TV.</p>
-<p>If Silo has live TV, this TV can have its channels instead, with everybody&#8217;s own favourites. Your playlists stay here, for if you go back.</p>
-<button id="silo-on" type="button">Take channels from Silo</button><p class="err" id="silo-x" role="alert"></p></div>
-<div id="silo-is" hidden><p id="silo-note" role="status"></p><p id="silo-none" class="err"></p>
-<div class="pair"><button id="silo-again" type="button">Look for changes now</button><button id="silo-stop" class="plain" type="button">Go back to playlists</button></div>
+<p id="silo-note" role="status"></p><p id="silo-none" class="err"></p>
+<button id="silo-again" type="button">Look for changes now</button>
 <h3>What Silo can&#8217;t do</h3>
-<p>Your Harbour channels container fills in the rest: programmes you missed, a channel&#8217;s other streams, BBC iPlayer, what programmes are about, finding matches, and everything else your provider sends.</p>
+<p>Your Harbour channels container fills in the rest: programmes you missed, a channel&#8217;s other streams, BBC iPlayer, what programmes are about, sport, what to suggest, and everything else your provider sends. If it has a VPN, those go through it.</p>
 <div id="far" hidden><p id="far-note" role="status"></p><button id="far-stop" class="plain" type="button">Do without it</button></div>
-<form id="far-in"><label>Its address<input id="far-url" placeholder="192.168.1.10:8771" inputmode="url" autocapitalize="none" autocomplete="off" required></label><label>Its PIN<input id="far-pin" autocomplete="off" required></label><button>Use it</button><p class="err" role="alert"></p></form></div></div></details>
-
-<details id="d-lists"><summary><h2>Playlists</h2><span class="tag" id="t-lists"></span></summary><div>
-<div id="lists"></div>
-<button id="again" class="plain" type="button" hidden>Download everything again</button>
-<form id="source"><h3 id="source-head">Add a playlist</h3>
-<div class="kinds" id="kinds"><button type="button" data-kind="M3U" aria-pressed="true">Link</button><button type="button" data-kind="XTREAM" aria-pressed="false">Login</button><button type="button" data-kind="BBC" aria-pressed="false">BBC iPlayer</button></div>
-<p id="kind-note"></p>
-<label>Name<input id="s-name" placeholder="My provider" autocomplete="off" required></label>
-<label id="s-url-l"><span id="s-url-name">Playlist link</span><input id="s-url" type="text" inputmode="url" autocapitalize="none" autocomplete="off"></label>
-<div id="s-login" hidden><label>Username<input id="s-user" autocapitalize="none" autocomplete="off"></label><label>Password<input id="s-pass" type="password" autocomplete="new-password"></label></div>
-<label id="s-epg-l">Guide link, if it has one of its own<input id="s-epg" type="text" inputmode="url" autocapitalize="none" autocomplete="off"></label>
-<label id="s-region-l" hidden>BBC One region<select id="s-region"></select></label>
-<label id="s-hours-l">Download it again every<select id="s-hours"></select></label>
-<div class="pair"><button id="source-go">Add playlist</button><button id="source-no" class="plain" type="button" hidden>Never mind</button></div><p class="err" role="alert"></p></form></div></details>
+<form id="far-in"><label>Its address<input id="far-url" placeholder="192.168.1.10:8771" inputmode="url" autocapitalize="none" autocomplete="off" required></label><label>Its PIN<input id="far-pin" autocomplete="off" required></label><button>Use it</button><p class="err" role="alert"></p></form></div></details>
 
 <details id="d-channels"><summary><h2>Channels</h2><span class="tag" id="t-channels"></span></summary><div>
 <label>Find a channel<input id="q" type="search" autocapitalize="none" autocomplete="off"></label>
@@ -48,7 +31,7 @@
 
 <details id="d-child" hidden><summary><h2>Children&#8217;s channels</h2><span class="tag" id="t-child"></span></summary><div>
 <p>What a child&#8217;s profile has under Live TV. They can&#8217;t see or reach any other channel.</p>
-<p id="child-silo" hidden>Silo says first what each of them may have. This is for having fewer of those on this TV.</p>
+<p>Silo says first what each of them may have. This is for having fewer of those on this TV.</p>
 <label id="child-l">Whose channels<select id="child"></select></label>
 <label>They can watch<select id="child-how"><option value="all">Every channel</option><option value="some">Only the lists I tick</option></select></label>
 <div id="child-some"><div class="pair"><button id="child-all" class="plain" type="button">Tick all</button><button id="child-none" class="plain" type="button">Untick all</button></div>
@@ -58,35 +41,13 @@
 <h3>Allowed or blocked one at a time</h3><div id="child-own"></div>
 <h3>Their favourites</h3><div id="child-stars"></div></div></details>
 
-<details id="d-groups"><summary><h2>Groups</h2><span class="tag" id="t-groups"></span></summary><div>
-<p id="groups-how"></p>
-<label>Find a group<input id="group-q" type="search" autocapitalize="none" autocomplete="off"></label>
-<div class="pair"><button id="group-all" class="plain" type="button">Tick all</button><button id="group-none" class="plain" type="button">Untick all</button></div>
-<div id="groups" class="first"></div><p id="groups-note"></p><button id="groups-go" type="button" disabled>Save groups</button></div></details>
-
-<details id="d-sky"><summary><h2>Sky numbers</h2><span class="tag" id="t-sky"></span></summary><div>
-<p>Sky&#8217;s order, numbers and sections: 101 for BBC One, 401 for Sky Sports Main Event.</p>
-<label class="pick first"><input type="checkbox" id="sky"><span>Number and group channels like Sky</span></label>
-<label>Your region<select id="sky-region"></select></label>
-<p id="sky-note"></p>
-<div id="sky-lost"></div><div id="sky-found"></div></div></details>
-
-<details id="d-guide"><summary><h2>TV guide</h2><span class="tag" id="t-guide"></span></summary><div>
-<p>For channels your provider&#8217;s guide leaves out. Sky&#8217;s own listings come first, if you use Sky numbers.</p>
-<label class="pick first"><input type="checkbox" id="sports"><span>Other countries&#8217; sports guides</span></label>
-<form id="feeds"><label>Other guide links, one on each line<textarea id="feeds-t" rows="3" autocapitalize="none" autocomplete="off"></textarea></label><button>Save links</button><p class="err" role="alert"></p></form>
-<p id="gaps-note"></p><button id="gaps" class="plain" type="button">Fill the gaps now</button>
-<h3>Duplicates</h3>
-<label class="pick"><input type="checkbox" id="merge"><span>One row for each channel</span></label>
-<p>If one won&#8217;t play, the others are tried. Hold <kbd>OK</kbd> on a channel to choose one yourself. Changing this downloads your playlists again.</p></div></details>
-
-<details id="d-football"><summary><h2>Football</h2><span class="tag" id="t-football"></span></summary><div>
-<label class="pick first"><input type="checkbox" id="matches"><span>Matches on the home screen</span></label>
-<label class="pick"><input type="checkbox" id="goals"><span>Goal alerts for my teams</span></label>
+<details id="d-football"><summary><h2>Sport</h2><span class="tag" id="t-football"></span></summary><div>
+<label class="pick first"><input type="checkbox" id="matches"><span>Sport on the home screen</span></label>
+<label class="pick"><input type="checkbox" id="goals"><span>Goal alerts for my football teams</span></label>
 <p>Never about a match you&#8217;re watching.</p>
 <h3>My teams</h3><div id="teams"></div>
-<label>Find a club<input id="team-q" type="search" autocomplete="off"></label><div id="clubs" class="first"></div>
-<h3>Competitions</h3><div id="competitions"></div></div></details>
+<label>Find a team<input id="team-q" type="search" autocomplete="off"></label><div id="clubs" class="first"></div>
+<h3>What to follow</h3><div id="competitions"></div></div></details>
 
 <details id="d-bells"><summary><h2>Reminders</h2><span class="tag" id="t-bells"></span></summary><div>
 <p>To set one, hold <kbd>OK</kbd> on a programme in the TV guide.</p><div id="bells" class="first"></div></div></details>
@@ -99,11 +60,6 @@
 <details id="d-watching"><summary><h2>Watching</h2></summary><div>
 <label class="pick first"><input type="checkbox" id="behind"><span>Play channels as you browse</span></label>
 <label>Ask if anyone&#8217;s still watching after<select id="idle"></select></label></div></details>
-
-<details id="d-vpn"><summary><h2>VPN</h2><span class="tag" id="t-vpn"></span></summary><div>
-<p>Send live TV through the VPN in your Harbour channels container. The rest of this TV carries on as it is, and so does BBC iPlayer. If the VPN drops, live TV stops until it&#8217;s back.</p>
-<div id="way" hidden><p id="way-note" role="status"></p><button id="way-stop" class="plain" type="button">Stop using it</button></div>
-<form id="way-in"><p>Turn on the VPN on the container&#8217;s own page first.</p><label>Its address<input id="way-url" placeholder="192.168.1.10:8771" inputmode="url" autocapitalize="none" autocomplete="off" required></label><label>Its PIN<input id="way-pin" autocomplete="off" required></label><button>Use it</button><p class="err" role="alert"></p></form></div></details>
 
 <details id="d-home"><summary><h2>Home Assistant</h2><span class="tag" id="t-home"></span></summary><div>
 <p id="home-note"></p>
@@ -119,27 +75,11 @@
 <label>Topic prefix<input id="h-base" autocapitalize="none" autocomplete="off"></label></div></details>
 <button>Save</button> <button id="h-test" class="plain" type="button">Try it</button><p class="err" role="alert"></p></form></div></details>
 
-<details id="d-follow"><summary><h2>Another TV</h2><span class="tag" id="t-follow"></span></summary><div>
-<p>This TV copies another one&#8217;s live TV, and checks every quarter of an hour.</p>
-<div id="following" hidden><p id="following-note"></p><div class="pair"><button id="follow-now" type="button">Look now</button><button id="follow-stop" class="plain" type="button">Stop following</button></div></div>
-<form id="follow"><p>On the other TV, open Set up from your phone in Settings. It shows an address and a PIN.</p><label>Its address<input id="follow-url" placeholder="192.168.1.20:8770" inputmode="url" autocapitalize="none" autocomplete="off" required></label><label>Its PIN<input id="follow-pin" inputmode="numeric" autocomplete="off" maxlength="4" required></label><button>Follow it</button><p class="err" role="alert"></p></form>
-<div id="followers"></div></div></details>
-
-<details id="d-backup"><summary><h2>Backup</h2></summary><div>
-<label class="pick first"><input type="checkbox" id="logins"><span>Put my provider logins in it</span></label>
-<p>Without them, you type them in again after putting it back. With them, keep the file safe: anyone who has it can use your account.</p>
-<button id="backup" type="button">Save a backup to this phone</button>
-<h3>Put one back</h3><p>Replaces everything set up for live TV here.</p>
-<label class="button plain" style="display:block;text-align:center" for="restore">Choose a backup</label><input id="restore" type="file" accept=".json,application/json" hidden>
-<p class="err" id="restore-x" role="alert"></p>
-<div id="undone" hidden><h3>Go back</h3><p id="undo-note"></p><button id="undo" class="plain" type="button">Put it back as it was</button></div></div></details>
 </div>
 <div id="toast" role="status"></div></main>
 <script src="/page.js"></script>
 <script>
-let kind = 'M3U', editing = null, groups = null, sky = false, clubs = null, found = {total: 0, channels: []}, order = null, asked = 0;
-/** How the VPN was doing, when last asked. */
-let way = null;
+let clubs = null, found = {total: 0, channels: []}, order = null, asked = 0;
 const n = x => x.toLocaleString('en-GB');
 const small = (text, bad) => text ? el('small', {textContent: text, className: bad ? 'err' : ''}) : null;
 const item = (name, notes, ...buttons) => el('div', {className: 'item'}, el('span', {}, name, ...notes), ...buttons);
@@ -152,59 +92,31 @@ function at(t) { const d = new Date(t), clock = d.toLocaleTimeString('en-GB', {h
 function show(s) {
   state = s; $('gone').hidden = true;
   $('title').textContent = 'Live TV on ' + s.tv;
-  const ready = s.stage === 'READY', none = !s.sources.length, led = s.follow.name, silo = s.silo.on;
-  $('how').textContent = silo ? 'Your channels come from Silo. Changes show on the TV straight away.' : led ? 'This TV follows ' + led + ', so change things there. What you change here lasts until something changes on ' + led + '.' : none ? 'Add a playlist and your channels appear on the TV within a minute or so.' : 'Changes show on the TV straight away.';
-
-  const total = s.sources.reduce((a, x) => a + x.count, 0), wrong = s.sources.some(x => x.error || x.needs);
-  // What's about playlists has no place here while there are none in use.
-  for (const id of ['lists', 'vpn', 'follow', 'backup']) $('d-' + id).hidden = silo;
-  $('d-silo').hidden = !silo && !s.silo.ready; $('silo-off').hidden = silo; $('silo-is').hidden = !silo;
-  tag('t-silo', silo && !s.silo.trouble, 'Silo', silo ? 'Needs a look' : 'Playlists here');
-  if (silo) {
-    const x = s.sources[0];
-    $('silo-note').textContent = !x || x.busy && !x.count ? 'Asking Silo for your channels.' : s.silo.trouble ? s.silo.trouble + (/[.]$/.test(s.silo.trouble) ? '' : '.') + (x.count ? ' What\u2019s here is from ' + at(x.at) + '.' : '') : n(x.count) + ' channels from Silo, ' + (x.busy ? 'looking for changes now.' : 'last looked ' + at(x.at) + '.');
-    $('silo-note').className = s.silo.trouble ? 'err' : '';
-    $('silo-none').textContent = !x?.count || !s.silo.none.length ? '' : s.silo.none.join(' and ') + (s.silo.none.length > 1 ? ' have' : ' has') + ' no channels here. In Silo, give ' + (s.silo.none.length > 1 ? 'their profiles' : 'their profile') + ' a channel collection. If a child\u2019s profile has a PIN, enter it on the TV once too.';
-    $('silo-again').disabled = !!x?.busy;
-  }
-  $('far').hidden = !s.silo.far; $('far-in').hidden = !!s.silo.far;
-  $('far-note').textContent = 'Using ' + s.silo.far.replace('http://', '') + '. ' + (!s.way ? '' : s.way.old ? 'Update it: this version can\u2019t do any of that yet.' : s.way.up ? 'Its VPN is connected to ' + s.way.place + '.' : s.way.trouble ? s.way.trouble + '.' : '');
+  const ready = s.stage === 'READY', none = !s.count, x = s.silo;
+  $('how').textContent = !x.ready ? 'Your channels come from Silo. Sign this TV in to it first, on the page before this one.' : 'Your channels come from Silo. Changes show on the TV straight away.';
+  tag('t-silo', ready && !x.trouble, 'Silo', x.ready ? 'Needs a look' : 'Not signed in');
+  if (!ready && !$('d-silo').dataset.seen) $('d-silo').open = true; $('d-silo').dataset.seen = 1;
+  $('silo-note').textContent = !x.ready ? '' : x.trouble ? x.trouble + (/[.]$/.test(x.trouble) ? '' : '.') + (s.count ? ' What\u2019s here is from ' + at(s.at) + '.' : '') : none ? (s.busy ? 'Asking Silo for your channels.' : 'Nothing has come from Silo yet. Choose who\u2019s watching on the TV, and enter their PIN if they have one.') : n(s.count) + ' channels from Silo, ' + (s.busy ? 'looking for changes now.' : 'last looked ' + at(s.at) + '.');
+  $('silo-note').className = x.trouble ? 'err' : '';
+  $('silo-none').textContent = none || !x.none.length ? '' : x.none.join(' and ') + (x.none.length > 1 ? ' have' : ' has') + ' no channels here. In Silo, give ' + (x.none.length > 1 ? 'their profiles' : 'their profile') + ' a channel collection. If a child\u2019s profile has a PIN, enter it on the TV once too.';
+  $('silo-again').disabled = s.busy || !x.ready;
+  $('far').hidden = !x.far; $('far-in').hidden = !!x.far;
+  $('far-note').textContent = 'Using ' + x.far.replace('http://', '') + '. ' + (!s.way ? '' : s.way.old ? 'Update it: this version can\u2019t do any of that yet.' : s.way.up ? 'Its VPN is connected to ' + s.way.place + '.' : s.way.trouble ? s.way.trouble + '.' : '');
   $('far-note').className = s.way && (s.way.trouble || s.way.old) ? 'err' : '';
-  tag('t-lists', !none && !wrong, many(s.sources.length, 'playlist'), none ? 'None yet' : 'Needs a look');
-  if (none && !$('d-lists').dataset.seen) { $('d-lists').open = true } $('d-lists').dataset.seen = 1;
-  $('again').hidden = none;
-  fill('lists', s.sources, () => s.sources.map(x => {
-    const now = x.busy ? 'Downloading' : x.waiting ? 'Waiting until nobody\u2019s watching' : '', what = x.needs ? 'Enter its link or login to use it' : x.error ? 'Didn\u2019t download: ' + x.error : '';
-    return item(x.name, [small([x.count ? n(x.count) + ' channels' : '', now || (x.at ? 'downloaded ' + at(x.at) : '')].filter(Boolean).join(', ')), small(now ? '' : what, true)],
-      x.needs ? null : button('Refresh', 'Download ' + x.name + ' again', async () => show(await call('/api/tv/source/refresh', {id: x.id}))),
-      button('Edit', 'Edit ' + x.name, async () => edit(x)));
-  }));
-  if (!busy($('s-region'))) options($('s-region'), listed(s.regions), $('s-region').value);
-  for (const id of ['channels', 'mine', 'groups', 'sky', 'guide', 'raw']) $('d-' + id).hidden = none || silo && ['groups', 'sky', 'guide'].includes(id) || silo && id === 'raw' && !s.silo.far;
+  for (const id of ['channels', 'mine', 'raw']) $('d-' + id).hidden = none || id === 'raw' && !x.far;
 
-  tag('t-channels', ready, n(total), '');
+  tag('t-channels', ready, n(s.count), '');
   tag('t-mine', s.mine.length > 0, n(s.mine.length), 'None yet');
   if (!order) fill('mine', s.mine, () => s.mine.length ? s.mine.map((c, i) => item(c.name, [small(c.group)],
     i ? button('\u2191', 'Move ' + c.name + ' up', () => move(i, -1)) : null, i < s.mine.length - 1 ? button('\u2193', 'Move ' + c.name + ' down', () => move(i, 1)) : null,
     button('Remove', 'Remove ' + c.name, async () => { await call('/api/tv/channel', {id: c.id, star: false}); show(await call('/api/tv')); find() }))) : [said('None yet.')]);
 
-  $('child-silo').hidden = !silo; $('d-child').hidden = none || !s.children.length; $('child-l').hidden = s.children.length < 2;
+  $('d-child').hidden = none || !s.children.length; $('child-l').hidden = s.children.length < 2;
   options($('child'), s.children.map(c => [c.id, c.name]), $('child').value || s.children[0]?.id);
-  tag('t-child', silo || s.children.some(c => c.some), silo ? 'Of what Silo gives them' : 'Chosen', 'Every channel');
+  tag('t-child', true, s.children.some(c => c.some) ? 'Chosen' : 'What Silo gives them');
 
-  const k = s.sky; sky = k.on;
-  tag('t-sky', k.on, k.total ? n(k.matched) + ' of ' + n(k.total) : 'On', 'Off');
-  if (!busy($('sky'))) $('sky').checked = k.on; options($('sky-region'), listed(k.regions), k.region); $('sky-region').disabled = !k.on;
-  $('sky-note').textContent = !k.on ? '' : k.busy ? 'Working it out. This takes up to a minute.' : k.error ? 'That didn\u2019t work: ' + k.error : k.total ? n(k.matched) + ' of Sky\u2019s ' + n(k.total) + ' channels are in your playlists.' : '';
-  fill('sky-lost', k.on && !k.busy ? k.missing : [], () => k.on && k.missing.length ? [el('details', {}, el('summary', {}, el('h3', {textContent: 'Not found in your playlists', style: 'margin:0 auto 0 0'}), el('span', {className: 'tag', textContent: n(k.missing.length)})), el('div', {}, said('If you know you have one of these, choose it by hand.'), ...k.missing.map(m => item(m.number + ' ' + m.title, [small(m.section)], button('Choose', 'Choose a channel for ' + m.title, async b => pick(m, b))))))] : []);
-  fill('sky-found', k.on && !k.busy ? [k.notes, k.picked] : [], () => k.on && k.notes.length ? [el('details', {}, el('summary', {}, el('h3', {textContent: 'Worked out, or chosen by you', style: 'margin:0 auto 0 0'}), el('span', {className: 'tag', textContent: n(k.notes.length)})), el('div', {}, ...k.notes.map(m => item(m.number + ' ' + m.title, [small(m.channel + ', ' + m.how)], button(k.picked.includes(m.number) ? 'Undo' : 'Change', 'Change ' + m.title, k.picked.includes(m.number) ? async () => show(await call('/api/tv/sky/pick', {number: m.number, id: null})) : async b => pick(m, b))))))] : []);
-
-  const o = s.options, g = s.gaps;
-  $('sports').checked = o.sports; $('merge').checked = o.merge; $('behind').checked = o.behind;
-  if (!busy($('feeds-t')) && drawn.feeds !== o.feeds.join('\n')) $('feeds-t').value = drawn.feeds = o.feeds.join('\n');
-  $('gaps').disabled = g.busy;
-  $('gaps-note').textContent = g.busy ? 'Filling the gaps' : g.at ? 'Last done ' + at(g.at) + ': ' + n(g.sky + g.feeds + g.sports) + ' channels filled, and ' + n(g.missing) + ' still have nothing.' + (g.errors.length ? ' ' + g.errors.join('. ') + '.' : '') : '';
-  tag('t-guide', g.at && !g.missing, 'Complete', g.at ? n(g.missing) + ' without one' : '');
+  const o = s.options;
+  $('behind').checked = o.behind;
   options($('idle'), [[0, 'Never'], ...[1, 2, 3, 4, 6, 8, 12].map(h => [h, many(h, 'hour')])], o.idle);
 
   const b = s.football, on = b.competitions.filter(c => c.on);
@@ -226,56 +138,7 @@ function show(s) {
     $('h-pass').value = ''; $('h-pass').placeholder = h.password ? 'Saved. Leave empty to keep it.' : '';
   }
 
-  if (s.way) way = s.way; if (!s.vpn) way = null;
-  tag('t-vpn', !!s.vpn && !(way && way.trouble), way && way.up ? way.place : 'On', s.vpn ? 'Needs a look' : 'Off');
-  $('way').hidden = !s.vpn; $('way-in').hidden = !!s.vpn;
-  $('way-note').textContent = 'Live TV goes through ' + s.vpn.replace('http://', '') + '. ' + (!way ? '' : way.up ? 'Its VPN is connected to ' + way.place + '.' : way.trouble + '.');
-  $('way-note').className = way && way.trouble ? 'err' : '';
-
-  const w = s.follow;
-  tag('t-follow', !!led || w.followers.length > 0, led ? 'Follows ' + led : 'Followed by ' + w.followers.map(x => x.name).join(', '), '');
-  $('following').hidden = !led; $('follow').hidden = !!led;
-  $('following-note').textContent = led ? 'Following ' + led + '. ' + (w.trouble ? w.trouble + '.' : w.at ? 'Last looked ' + at(w.at) + '.' : '') : '';
-  fill('followers', w.followers, () => w.followers.length ? [el('h3', {textContent: 'TVs that follow this one'}), ...w.followers.map(x => item(x.name, [], button('Stop', 'Stop ' + x.name + ' following this TV', async () => show(await call('/api/tv/followers', {remove: x.id})))))] : []);
-  $('undone').hidden = !s.undo;
-  if (s.undo) $('undo-note').textContent = 'What was here before ' + at(s.undo.at) + ' has been kept.';
 }
-
-// Playlists.
-
-const KINDS = {M3U: 'A link your provider gave you, ending in .m3u or holding your login.', XTREAM: 'A server address with a username and password. Some providers call this Xtream Codes.', BBC: 'The BBC\u2019s channels straight from iPlayer. It only works in the UK, and you need a TV Licence. It isn\u2019t official, so it can stop working if the BBC changes something.'};
-function choose(k) {
-  kind = k;
-  for (const b of $('kinds').children) b.setAttribute('aria-pressed', b.dataset.kind === k);
-  $('kind-note').textContent = KINDS[k];
-  $('s-url-l').hidden = $('s-epg-l').hidden = $('s-hours-l').hidden = k === 'BBC'; $('s-login').hidden = k !== 'XTREAM'; $('s-region-l').hidden = k !== 'BBC';
-  $('s-url-name').textContent = k === 'XTREAM' ? 'Server address' : 'Playlist link';
-  const kept = editing && editing.type === k;
-  $('s-url').placeholder = kept && editing.kept ? 'Saved. Leave empty to keep it.' : k === 'XTREAM' ? 'http://example.com:8080' : 'http://example.com/list.m3u';
-  $('s-url').required = k !== 'BBC' && !(kept && editing.kept); $('s-user').required = k === 'XTREAM';
-  $('s-pass').placeholder = kept && editing.password ? 'Saved. Leave empty to keep it.' : ''; $('s-epg').placeholder = kept && editing.epgKept ? 'Saved. Leave empty to keep it.' : k === 'M3U' ? 'Leave empty to use the playlist\u2019s own' : '';
-}
-function edit(x) {
-  editing = x;
-  $('source-head').textContent = x ? 'Edit ' + x.name : 'Add a playlist'; $('source-go').textContent = x ? 'Save' : 'Add playlist'; $('source-no').hidden = !x;
-  $('kinds').hidden = !!x; $('gone-list')?.remove();
-  $('s-name').value = x ? x.name : ''; $('s-url').value = x && x.type !== 'BBC' ? x.url : ''; $('s-user').value = x?.username || ''; $('s-pass').value = ''; $('s-epg').value = x?.epgUrl || '';
-  options($('s-hours'), [3, 6, 12, 24, 48, 168].concat(x && ![3, 6, 12, 24, 48, 168].includes(x.hours) ? [x.hours] : []).sort((a, b) => a - b).map(h => [h, h === 168 ? 'Week' : h === 24 ? 'Day' : h === 48 ? '2 days' : h + ' hours']), x ? x.hours : 12);
-  if (x?.type === 'BBC') $('s-region').value = x.url;
-  choose(x ? x.type : 'M3U');
-  if (!x) return;
-  $('source').append(el('button', {id: 'gone-list', type: 'button', className: 'plain', textContent: 'Remove this playlist', onclick: async () => { if (!confirm('Remove ' + x.name + ' and its channels from this TV?')) return; try { show(await call('/api/tv/source/remove', {id: x.id})); edit(null); toast('Removed') } catch (f) { toast(why(f), true) } }}));
-  $('source-head').scrollIntoView({behavior: 'smooth', block: 'center'});
-}
-on('kinds', 'click', e => { if (e.target.dataset.kind) choose(e.target.dataset.kind) });
-on('source-no', 'click', () => edit(null));
-form('source', async () => {
-  const b = {id: editing?.id || 0, name: $('s-name').value, type: kind, url: kind === 'BBC' ? $('s-region').value : $('s-url').value.trim(), hours: +$('s-hours').value};
-  if (kind === 'XTREAM') { b.username = $('s-user').value; if ($('s-pass').value) b.password = $('s-pass').value }
-  if (kind !== 'BBC') b.epgUrl = $('s-epg').value.trim();
-  show(await call('/api/tv/source', b)); toast(editing ? 'Saved' : 'Added. It\u2019s downloading now.'); edit(null);
-});
-on('again', 'click', async () => { try { show(await call('/api/tv/source/refresh', {})); toast('Downloading') } catch (f) { toast(why(f), true) } });
 
 // Channels.
 
@@ -341,55 +204,19 @@ on('child-lists', 'change', () => { const now = ticks(); kid.lists.forEach(l => 
 on('child-all', 'click', () => kidDo({lists: kid.lists.map(l => l.id)})); on('child-none', 'click', () => kidDo({lists: []}));
 slowly('child-q', () => child());
 
-// Groups.
+async function loadGroups() { const f = await call('/api/tv/groups'); options($('group'), [['', 'Every group'], ...f.groups.map(g => [g.name, g.name])], $('group').value) }
 
-const shownGroups = () => { const q = $('group-q').value.toLowerCase(); return groups.filter(g => g.name.toLowerCase().includes(q)) };
-function drawGroups() {
-  const some = shownGroups();
-  $('groups-how').textContent = 'Untick what you never watch, and it\u2019s gone from every list on the TV.' + (sky ? ' A group can also have a list of its own beside Sky\u2019s sections: tap Own list.' : '');
-  $('groups').replaceChildren(...some.slice(0, 200).map(g => el('div', {className: 'row'}, tick(g.name, g.name, g.use, n(g.count)), sky ? (() => { const b = button('Own list', 'Give ' + g.name + ' a list of its own', async () => { g.own = !g.own; changed() }, g.own); b.className = 'plain dim'; return b })() : null)));
-  $('groups-note').textContent = some.length > 200 ? n(some.length - 200) + ' more. Type more to narrow it down.' : some.length ? '' : 'Nothing found';
-  tag('t-groups', true, n(groups.filter(g => g.use).length) + ' of ' + n(groups.length), '');
-}
-function changed() { $('groups-go').disabled = false; drawGroups() }
-on('group-q', 'input', drawGroups);
-on('groups', 'change', e => { const g = groups.find(x => x.name === e.target.value); g.use = e.target.checked; $('groups-go').disabled = false; tag('t-groups', true, n(groups.filter(x => x.use).length) + ' of ' + n(groups.length), '') });
-for (const [id, use] of [['group-all', true], ['group-none', false]]) on(id, 'click', () => { shownGroups().forEach(g => g.use = use); changed() });
-on('groups-go', 'click', async () => {
-  $('groups-go').disabled = true;
-  try { await call('/api/tv/groups', {use: groups.filter(g => g.use).map(g => g.name), own: groups.filter(g => g.own).map(g => g.name)}); toast('Saved'); show(await call('/api/tv')); find() } catch (f) { toast(why(f), true); $('groups-go').disabled = false }
-});
-async function loadGroups() {
-  const f = await call('/api/tv/groups'); groups = f.groups; sky = f.sky; drawGroups();
-  options($('group'), [['', 'Every group'], ...groups.map(g => [g.name, g.name])], $('group').value);
-}
+// Sport, and watching.
 
-// Sky numbers.
-
-on('sky', 'change', e => { const b = {on: e.target.checked, region: +$('sky-region').value}; e.target.blur(); set('/api/tv/sky', b) });
-on('sky-region', 'change', e => { const b = {on: true, region: +e.target.value}; e.target.blur(); set('/api/tv/sky', b) });
-/** A search of its own, in the place of the line that [b] is on. A tap on an iPhone doesn't leave the button focused, so it has to be said. */
-function pick(m, b) {
-  const line = b.closest('.item'), q = el('input', {type: 'search', autocomplete: 'off'}), out = el('div'), box = el('div', {className: 'box'}, el('label', {textContent: m.number + ' ' + m.title + ' is'}, q), out, button('Never mind', 'Never mind', async () => box.replaceWith(line)));
-  let t;
-  const look = async () => { const f = await call('/api/tv/channels', {q: q.value, group: ''}); out.replaceChildren(...f.channels.slice(0, 12).map(c => item(c.name, [small(c.group)], button('Choose', 'Choose ' + c.name, async () => { drawn['sky-lost'] = drawn['sky-found'] = null; show(await call('/api/tv/sky/pick', {number: m.number, id: c.id})); toast('Saved') })))) };
-  q.oninput = () => { clearTimeout(t); t = setTimeout(look, 300) };
-  line.replaceWith(box); q.value = m.title.replace(/ (HD|\+1)$/, ''); q.focus(); look();
-}
-
-// The guide, football, watching.
-
-saves('sports', '/api/tv/options', e => ({sports: e.checked})); saves('merge', '/api/tv/options', e => ({merge: e.checked})); saves('behind', '/api/tv/options', e => ({behind: e.checked}));
+saves('behind', '/api/tv/options', e => ({behind: e.checked}));
 saves('idle', '/api/tv/options', e => ({idle: +e.value})); saves('goals', '/api/tv/options', e => ({goals: e.checked})); saves('matches', '/api/tv/options', e => ({matches: e.checked}));
-form('feeds', async () => { show(await call('/api/tv/options', {feeds: $('feeds-t').value.split('\n').map(l => l.trim()).filter(Boolean)})); toast('Saved') });
-on('gaps', 'click', async () => { try { show(await call('/api/tv/gaps', {})) } catch (f) { toast(why(f), true) } });
 on('competitions', 'change', async () => { await set('/api/tv/options', {competitions: [...$('competitions').querySelectorAll(':checked')].map(i => i.value)}); loadTeams() });
 function teams() {
-  const mine = state.football.teams, q = $('team-q').value.trim().toLowerCase(), named = id => clubs.find(c => c.id === id)?.name || 'A club from another competition';
+  const mine = state.football.teams, q = $('team-q').value.trim().toLowerCase(), named = id => clubs.find(c => c.id === id)?.name || 'A team from something else';
   const swap = async id => { await set('/api/tv/options', {teams: mine.includes(id) ? mine.filter(t => t !== id) : [...mine, id]}) };
   fill('teams', [mine, clubs.length], () => mine.length ? mine.map(id => item(named(id), [], button('Remove', 'Remove ' + named(id), () => swap(id)))) : [said('None yet.')]);
   const some = q ? clubs.filter(c => c.name.toLowerCase().includes(q) && !mine.includes(c.id)).slice(0, 12) : [];
-  fill('clubs', [some, q], () => some.length ? some.map(c => item(c.name, [], button('Add', 'Add ' + c.name, () => swap(c.id)))) : q ? [said('No club by that name in the competitions ticked below.')] : []);
+  fill('clubs', [some, q], () => some.length ? some.map(c => item(c.name, [], button('Add', 'Add ' + c.name, () => swap(c.id)))) : q ? [said('No team by that name in what\u2019s ticked below.')] : []);
 }
 async function loadTeams() { clubs = (await call('/api/tv/teams')).teams; teams() }
 on('team-q', 'input', () => { if (clubs) teams() });
@@ -403,57 +230,24 @@ function streams(f) {
 slowly('raw-q', async () => { $('raw-list').value = ''; if ($('raw-q').value.trim().length > 1) streams(await call('/api/tv/lists', {q: $('raw-q').value})); else $('raw').replaceChildren() });
 on('raw-list', 'change', async e => { $('raw-q').value = ''; if (e.target.value) try { streams(await call('/api/tv/lists', {list: e.target.value})) } catch (f) { toast(why(f), true) } });
 
-// Silo's channels. What would be different is said first, as a child may have none there yet.
+// Where channels come from.
 
-on('silo-on', 'click', async e => {
-  const b = e.target, x = $('silo-x'); x.textContent = ''; b.disabled = true;
-  try {
-    const f = await call('/api/tv/silo', {}), without = f.children.filter(c => !c.channels), names = without.map(c => c.name).join(' and ');
-    if (f.old) throw Error('Update the Harbour channels container first');
-    if (confirm('Silo has ' + many(f.channels, 'channel') + ' for you.' + (without.length ? ' It has none that this TV can see for ' + names + ', so there\u2019d be no live TV on ' + (without.length > 1 ? 'those profiles' : 'that profile') + ' until Silo gives them some.' : '') + ' Switch to those?')) { show(await call('/api/tv/silo', {on: true})); toast('Your channels come from Silo') }
-  } catch (g) { x.textContent = why(g) }
-  b.disabled = false;
-});
-on('silo-stop', 'click', async () => { if (!confirm('This TV goes back to the playlists that were set up on it. Carry on?')) return; try { show(await call('/api/tv/silo', {on: false})); toast('Back to your playlists') } catch (f) { toast(why(f), true) } });
-on('silo-again', 'click', async () => { try { show(await call('/api/tv/source/refresh', {})) } catch (f) { toast(why(f), true) } });
-form('far-in', async () => { show(await call('/api/tv/silo', {on: true, url: $('far-url').value, pin: $('far-pin').value})); $('far-pin').value = ''; toast('Harbour channels fills in the rest') });
-on('far-stop', 'click', async () => { if (!confirm('Without it there\u2019s only what Silo can do. Carry on?')) return; try { show(await call('/api/tv/silo', {on: true, stop: true})) } catch (f) { toast(why(f), true) } });
+on('silo-again', 'click', async () => { try { show(await call('/api/tv/refresh', {})) } catch (f) { toast(why(f), true) } });
+form('far-in', async () => { show(await call('/api/tv/silo', {url: $('far-url').value, pin: $('far-pin').value})); $('far-pin').value = ''; toast('Harbour channels fills in the rest') });
+on('far-stop', 'click', async () => { if (!confirm('Without it there\u2019s only what Silo can do. Carry on?')) return; try { show(await call('/api/tv/silo', {stop: true})) } catch (f) { toast(why(f), true) } });
 
-// Another TV, and backups.
+// How Harbour channels is going is only asked for while somebody is looking.
+setInterval(() => { if ($('d-silo').open && state?.silo.far) call('/api/tv/way', {}).then(show).catch(() => {}) }, 5000);
 
-// The VPN. How it's going is only asked for while somebody is looking.
-form('way-in', async () => { show(await call('/api/tv/vpn', {url: $('way-url').value, pin: $('way-pin').value})); $('way-pin').value = ''; toast('Live TV goes through the VPN') });
-on('way-stop', 'click', async () => { if (!confirm('Live TV goes straight to your provider again, without the VPN. Carry on?')) return; try { show(await call('/api/tv/vpn', {stop: true})); toast('Live TV doesn\u2019t use the VPN') } catch (f) { toast(why(f), true) } });
-setInterval(() => { if ($('d-vpn').open && state?.vpn || $('d-silo').open && state?.silo.on && state.silo.far) call('/api/tv/vpn', {}).then(show).catch(() => {}) }, 5000);
-
-form('follow', async () => { show(await call('/api/tv/follow', {url: $('follow-url').value, pin: $('follow-pin').value})); $('follow-pin').value = ''; toast('This TV follows ' + state.follow.name) });
-on('follow-now', 'click', async () => { try { show(await call('/api/tv/follow', {now: true})) } catch (f) { toast(why(f), true) } });
-on('follow-stop', 'click', async () => { try { show(await call('/api/tv/follow', {stop: true})); toast('Everything stays as it is now') } catch (f) { toast(why(f), true) } });
-function did(s) { show(s); if (s.did) { toast(s.did); $('how').textContent = s.did } }
 const broker = () => ({on: $('h-on').checked, host: $('h-host').value, port: +$('h-port').value, username: $('h-user').value, password: $('h-pass').value, tls: $('h-tls').checked, prefix: $('h-prefix').value, base: $('h-base').value});
 form('home', async () => { drawn.home = null; document.activeElement?.blur(); show(await call('/api/tv/home', broker())); toast('Saved') });
 on('h-test', 'click', async e => { const b = e.target, x = $('home').querySelector('.err'); x.textContent = ''; b.disabled = true; try { toast((await call('/api/tv/home/test', {...broker(), on: true})).said) } catch (f) { x.textContent = why(f) } b.disabled = false });
 
-on('backup', 'click', async () => {
-  try {
-    const f = await call('/api/tv/backup', {logins: $('logins').checked}), a = el('a', {href: URL.createObjectURL(new Blob([JSON.stringify(f, null, 1)], {type: 'application/json'})), download: 'harbour-live-tv-' + new Date().toISOString().slice(0, 10) + '.json'});
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  } catch (f) { toast(why(f), true) }
-});
-on('restore', 'change', async e => {
-  const f = e.target.files[0], x = $('restore-x'); e.target.value = ''; x.textContent = ''; if (!f) return;
-  let setup; try { setup = JSON.parse(await f.text()) } catch { x.textContent = 'That isn\u2019t a backup of live TV'; return }
-  if (state.sources.length && !confirm('Everything set up for live TV here becomes as it is in the backup. You can go back afterwards.')) return;
-  try { did(await call('/api/tv/restore', {setup})) } catch (g) { x.textContent = why(g) }
-});
-on('undo', 'click', async () => { if (!confirm('Put live TV back as it was before the last change of everything?')) return; try { did(await call('/api/tv/undo', {})) } catch (f) { toast(why(f), true) } });
-
 // Only what's opened is asked for.
 
-const once = {channels: async () => { await loadGroups(); await find() }, groups: loadGroups, child: () => child(), football: loadTeams, vpn: async () => { if (state.vpn) show(await call('/api/tv/vpn', {})) }, silo: async () => { if (state.silo.on && state.silo.far) show(await call('/api/tv/vpn', {})) }, raw: async () => options($('raw-list'), [['', 'Choose a list'], ...(await call('/api/tv/lists')).lists.map(l => [l.id, l.name + ' (' + n(l.count) + ')'])], '')};
+const once = {channels: async () => { await loadGroups(); await find() }, child: () => child(), football: loadTeams, silo: async () => { if (state.silo.far) show(await call('/api/tv/way', {})) }, raw: async () => options($('raw-list'), [['', 'Choose a list'], ...(await call('/api/tv/lists')).lists.map(l => [l.id, l.name + ' (' + n(l.count) + ')'])], '')};
 for (const [id, load] of Object.entries(once)) on('d-' + id, 'toggle', e => { if (e.target.open) load().catch(f => toast(why(f), true)) });
 
-edit(null);
 start('/api/tv', async () => follow('/api/tv', () => state?.busy ? 2000 : 8000));
 </script>
 </html>

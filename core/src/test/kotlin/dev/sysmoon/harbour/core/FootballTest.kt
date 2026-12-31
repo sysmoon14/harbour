@@ -50,11 +50,26 @@ class FootballTest {
         assertEquals("AW", Club("1", "Aston Wanderers").initials); assertEquals("?", Club("1", "1860").initials)
     }
 
+    @Test fun `what's said about anything that isn't football`() {
+        val cricket = Cup("CRICKET", "Cricket", football = false); val racing = Cup("F1", "Formula 1", "F1", football = false); val golf = Cup("GOLF", "Golf", football = false)
+        val test = Match("t", cricket, at(26, 10), club("England"), club("India"), Match.State.ON, "Day 2", "312 & 45/2", "287", note = "2nd Test")
+        assertEquals("England v India", words.name(test)); assertEquals("Cricket \u00b7 2nd Test \u00b7 Day 2", words.over(test, now)); assertEquals("England 312 & 45/2, India 287", words.under(test, now)); assertEquals("Day 2", words.card(test, now))
+        assertEquals("England 312, India yet to bat", words.under(test.copy(homeScore = "312", awayScore = ""), now))
+        // One of a kind: there's nobody for it to be against.
+        val race = Match("r", racing, at(26, 15), Club("f1", "Bahrain Grand Prix"), Club("", ""), note = "Qualifying")
+        assertFalse(race.versus); assertEquals("Bahrain Grand Prix", race.title); assertEquals("Bahrain Grand Prix", words.name(race))
+        assertEquals("Formula 1 \u00b7 Qualifying \u00b7 Today at 15:00", words.over(race, now)); assertEquals("Starts in 60 minutes", words.under(race, now)); assertEquals("Started at 15:00", words.under(race.copy(state = Match.State.ON), now))
+        assertEquals("nobody has a score", "Finished", words.card(race.copy(state = Match.State.OVER, homeScore = "1"), now))
+        // Only the day is known, so nobody's told that it's about to start.
+        val open = Match("g", golf, at(26, 0), Club("open", "The Open"), Club("", ""), timed = false)
+        assertEquals("Golf \u00b7 Today", words.over(open, now)); assertEquals("", words.under(open, now)); assertEquals("Today", words.card(open, now)); assertFalse(open.soon(now)); assertEquals("", words.under(open.copy(state = Match.State.ON), now))
+    }
+
     @Test fun `it opens on your own teams, or today, and the lists change as you go along them`() {
         assertEquals("My teams", nav(setOf("arsenal")).run { tabs[tab].name }); assertEquals(listOf("Today", "Arsenal v Chelsea", "Wednesday 30 December", "Inter v Arsenal"), nav(setOf("arsenal")).said())
         assertEquals("nothing for them", "Today", nav(setOf("york")).run { tabs[tab].name })
         val n = nav()
-        assertEquals(listOf("Today", "Premier League", "Champions League", "Clubs"), n.tabs.map { it.name }); assertTrue(n.choosing)
+        assertEquals(listOf("Today", "Premier League", "Champions League", "Teams"), n.tabs.map { it.name }); assertTrue(n.choosing)
         assertEquals(listOf("On now", "Leeds v Everton", "Today", "Hull v Derby", "Arsenal v Chelsea", "Results", "Fulham v Burnley"), n.said())
         n.move(Dir.RIGHT); n.move(Dir.RIGHT); assertEquals(listOf("Wednesday 30 December", "Inter v Arsenal"), n.said())
         assertEquals(europe, n.cup); assertFalse(n.move(Dir.UP)); n.move(Dir.RIGHT); assertTrue(n.wanting); assertFalse(n.move(Dir.RIGHT)); assertFalse("nothing under it yet", n.move(Dir.DOWN))
@@ -119,12 +134,12 @@ class FootballTest {
         repeat(3) { n.move(Dir.LEFT) }; n.open(n.pointed!!); assertEquals(listOf("Tomorrow", "Spurs v Wolves"), n.said()); assertEquals(FootballNav.Does.DROP, n.does)
         // Taking it off takes away a whole list, and the way back is still where it was.
         n.follow(Fans(listOf(league, europe), emptySet())); assertEquals("Add to your teams", n.tabs[0].name)
-        n.move(Dir.DOWN); n.open(n.shown!!); assertTrue(n.back()); assertEquals(sunday, n.shown); n.back(); assertEquals("Clubs", n.tabs[n.tab].name); assertEquals("Wolves", n.pointed?.short)
+        n.move(Dir.DOWN); n.open(n.shown!!); assertTrue(n.back()); assertEquals(sunday, n.shown); n.back(); assertEquals("Teams", n.tabs[n.tab].name); assertEquals("Wolves", n.pointed?.short)
     }
 
     @Test fun `the matches worth a card, yours first, and then the rest of them`() {
         val row = MatchCards.row(listOf(away, sunday, over, on, later, off), setOf("arsenal"), setOf(later.id), now, words)!!
-        assertEquals(listOf("Leeds 2\u20131 Everton", "Arsenal v Chelsea", "Inter v Arsenal", "All matches"), row.cards.map { it.title }); assertEquals(listOf("2\u20131 \u00b7 67'", "Today 17:30", "Wed 20:00", ""), row.cards.map { it.now })
+        assertEquals(listOf("Leeds 2\u20131 Everton", "Arsenal v Chelsea", "Inter v Arsenal", "All sport"), row.cards.map { it.title }); assertEquals(listOf("2\u20131 \u00b7 67'", "Today 17:30", "Wed 20:00", ""), row.cards.map { it.now })
         assertEquals(listOf(Sign.NONE, Sign.BELL, Sign.NONE, Sign.NONE), row.cards.map { it.mark }); assertEquals(on.id, MatchCards.match(row.cards[0])); assertNull(MatchCards.match(row.cards[3]))
         assertEquals("Premier League \u00b7 67'", row.cards[0].tag)
         assertEquals("nothing to give a row to", null, MatchCards.row(listOf(over, off), emptySet(), emptySet(), now, words))

@@ -53,7 +53,7 @@ object Way {
                 else -> "Harbour channels didn\u2019t answer there"
             })
         }
-        val given = try { JSONObject(Net.text("$base/api/welcome", mapOf("X-Key" to key), JSONObject().put("name", Follow.name).put("channels", only), why = true)).getString("pass") } catch (e: HttpFailure) {
+        val given = try { JSONObject(Net.text("$base/api/welcome", mapOf("X-Key" to key), JSONObject().put("name", ThisTv.name).put("channels", only), why = true)).getString("pass") } catch (e: HttpFailure) {
             val said = runCatching { JSONObject(e.said).getString("error") }.getOrDefault("")
             throw IllegalArgumentException(if (said.isEmpty() || "nknown" in said) "Update the Harbour channels container first" else said)
         } catch (e: Exception) { throw IllegalArgumentException("Update the Harbour channels container first") }

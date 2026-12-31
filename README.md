@@ -316,19 +316,36 @@ Harbour looks at Home Assistant's history to tell a card that turned the TV on f
 
 ## Live TV
 
-Harbour plays your channels itself, from an M3U playlist or an Xtream login, and BBC iPlayer's live channels if you add them. Press OK on **Set up live TV** and point your phone at the code. Everything about it is on that page, and changes show on the TV straight away. A playlist that names its own TV guide has that one, unless you give it another.
+Your channels come from [Silo](https://github.com/Silo-Server), so you add your provider and set the channels' numbers and order there. Once this TV is signed in to Silo and live TV is turned on in it, they appear by themselves. Everything else is on the phone page, under **Live TV**, and changes show on the TV straight away.
+
+* Each person has the channels Silo gives them, and the same favourites here as in Silo.
+* A channel comes through Silo, just as your provider sends it if the TV can play that. Silo gives everybody on the same channel the one stream.
+* Channels you make in Silo from your own films and shows are in the guide with the rest. They start at whatever point they've got to, and go on to the next thing by themselves. Nothing you watch on one is added to **Carry on**.
+* The guide is Silo's, for up to two weeks ahead, and what a programme is about appears a moment after you stop on it.
+
+### What Silo can't do
+
+There's a small container for your server, [Harbour channels](channels/README.md), that fills in the rest. Enter its address and PIN on the live TV page, under **Where channels come from**. It adds:
+
+* programmes you missed, from your provider's recordings
+* a channel's other streams, for when one won't play
+* sport: the scores, what's coming up and which channels may be showing it
+* what to suggest
+* BBC iPlayer, what's on where Silo's guide has a gap, and everything else your provider sends.
+
+If the container is down, Silo's channels still play.
 
 ### On the home screen
 
 * Your channels come first, with their badges, what's on, how far through it is and what's next. Hold OK on one for what's on later, and OK on a programme there sets a reminder.
 * **TV guide** is just before your first channel: the highlight starts on the channel, and one press to the left is the guide. A Guide button on the remote opens it from anywhere in Harbour.
-* Under them, **Popular now** has what plenty of people are probably watching: big football matches being played, then the UK's most watched channels. It goes by which channels the country watches most, not by live viewing figures, and isn't shown on a child's profile.
-* Every group you use has a row of its own below that. A child's profile has those with a name like Kids, or the ones you've chosen for them.
+* Under them, **On now for you** has a few things worth putting on, and each card says why: a match in something you follow, what you often watch, your usual channel at this time of day, a premiere, a well-rated film that has only just started, and then the channels the country watches most. What you usually watch comes from Silo's own record, which the container needs [a key](channels/README.md#what-you-usually-watch) to read. This row isn't shown on a child's profile.
+* Every group has a row of its own below that. A child's profile has those with a name like Kids, or the ones you've chosen for them.
 
 Stop on a channel and it plays behind the menus, silently, with what's on as the headline. **Play channels as you browse**, under **Live TV** in settings, turns that off.
 
 * It uses one of your TV account's streams while it plays, and only ever one. It's let go the moment you move on, before anything else opens, when the screensaver starts, and after three minutes without a press.
-* Before taking one, Harbour checks with your provider that there's a stream to spare, and trusts a yes for a minute. If they're all in use, or a channel won't play, the background just stays as it was. While a channel does play here it counts as one of your streams: on an account with two, with somebody watching on another TV, a third TV would be turned away until this one lets go.
+* With Harbour channels, it's first checked that your provider has a stream to spare. If they're all in use, or a channel won't play, the background just stays as it was. While a channel does play here it counts as one of your streams: on an account with two, with somebody watching on another TV, a third TV would be turned away until this one lets go.
 * 4K and HDR streams are left alone, as they would switch the TV to HDR and back. If a channel has another stream, that one plays.
 * It isn't on a child's screen, and it doesn't play behind search.
 * The phone page says how long channels take to appear, how quickly presses are answered with one playing, and what last went wrong.
@@ -348,68 +365,45 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 | Home | The menus, with the channel still going in a corner. Home again fills the screen with it |
 | Back | Clears whatever is in front of the channel. With nothing there, the same as Home, and Back again straight away stops it |
 
-* If your provider has catch-up for a channel, which means it keeps the last few days of it, you can pause, wind back, and start what's on from the beginning. Harbour records nothing itself. While you're behind, left and right skip half a minute and down returns to what's on now.
+* With Harbour channels, and if your provider has catch-up for a channel, which means it keeps the last few days of it, you can pause, wind back, and start what's on from the beginning. Harbour records nothing itself. While you're behind, left and right skip half a minute and down returns to what's on now.
 * The corner picture can be reached from the top of the menus. OK opens it and Back stops it. Opening a film or another app stops it too.
 * A phone's remote, a voice or Home Assistant can pause it, stop it and change it, and see what it's showing, as with any other player on the TV.
-* A channel that stops is started again, then its other streams are tried. If it's the connection that has gone, the last picture stays there while Harbour keeps asking, for about a minute. If your TV account's streams are all in use it goes on trying for ten seconds.
+* A channel that stops, or whose picture freezes while the sound carries on, is started again, then its other streams are tried. If it's the connection that has gone, the last picture stays there while Harbour keeps asking, for about a minute. If your TV account's streams are all in use it goes on trying for ten seconds.
 * **Match the screen**, in the list you get by holding OK, sets the TV's refresh rate to the channel's own, so football and anything else that moves a lot is smoother. You turn it on for one channel at a time. The screen goes dark for a moment as it changes, so Harbour waits until you've been there for a few seconds, and going from channel to channel is as quick as ever.
 * After four hours without a press it asks whether you're still watching. **Ask if you're still watching** changes that.
 
-### Guide, reminders and football
+### Guide, reminders and sport
 
 * The guide shows one group at a time, with what you're watching in its corner. Hold OK on a programme to be reminded, of that one or of every episode. A note comes up two minutes before, whatever is on, and holding Home tunes in. If a programme moves by up to three hours, its reminder goes with it.
-* Channels that are there more than once share a row, which plays the best stream that works. Hold OK on the channel to choose one yourself. **As your provider lists them** has your provider's own lists, with nothing joined or renamed.
-* With **Sky numbers** the guide has Sky's channels, numbers and sections for your region.
-* In every skin but the first, the guide and the channels' cards have a picture from each programme. Your own guide's are used if it has any. Where it hasn't, Sky's are, for UK channels, today and the two days after. You don't need **Sky numbers** for that. Sky doesn't offer them as a service, so they could stop.
-* **Football** has matches by competition, with scores and who's showing them. Choose **My teams** and Harbour can remind you of all their matches five minutes before kick-off, and say when there's a goal.
-* The guide is downloaded and sorted by two low-priority threads, and only while nothing is playing on the TV and nobody is pressing buttons.
+* Hold OK on a channel to choose which of its streams it plays. **As your provider lists them** has your provider's own lists, with nothing joined or renamed. Both need Harbour channels.
+* In every skin but the first, the guide and the channels' cards have a picture from each programme, for the next two days.
+* **Sport** has what's on by competition, with scores and who's showing it. Choose **My teams** and Harbour can remind you of all their matches five minutes before they start. For football it can also say when there's a goal.
+* As well as football there's rugby union, Super League, Formula 1, cricket, tennis, golf, darts, the NFL, the NBA and the UFC. They're off until you tick them on the live TV page, under **Sport**.
+* It all needs Harbour channels, which looks up the scores and finds the channels for every TV.
 
 ### Children's channels
 
-Each profile marked as a child's in Silo has favourites, a last channel and recently watched channels of its own. Their favourites start as everybody's, until the first time one is added or taken away. To change them, hold OK on a channel on their profile, or use **Children's channels** on the live TV page.
+Each profile marked as a child's in Silo has the channels Silo gives it, with a channel collection, and none until it does. If the profile has a PIN, it has to be entered on the TV once before their channels are known. It also has favourites, a last channel and recently watched channels of its own. To change the favourites, hold OK on a channel on their profile, or use **Children's channels** on the live TV page.
 
-The same place says which channels they can have:
+The same place can leave some of those channels out on this TV, but can't add any:
 
-* **Every channel**, or **Only the lists I tick**. The lists are the guide's own, so with Sky numbers on, they're Sky's sections. A list that turns up later isn't theirs until you tick it.
+* **Every channel**, or **Only the lists I tick**. The lists are the guide's own. A list that turns up later isn't theirs until you tick it.
 * **Allow or block one channel** goes before the lists, whichever way round.
 
 Any other channel isn't greyed out or locked: as far as they can tell it doesn't exist. It's not in the guide, the rows, search or the last channel, typing its number does nothing, and a link or Home Assistant can't put it on while they're the one watching. If it's on when you block it, it stops.
 
 With any child limited, Live TV is also hidden while the TV is waiting for somebody's PIN, as that could be the child.
 
-It's all in a backup, and a TV that follows this one gets it too, except for what each child has watched.
-
-### Two TVs
-
-Set one to follow the other, under **Another TV** on the live TV page. That asks for the other's PIN, so have **Set up from your phone** open there. It then takes the other's playlists, channels, order and groups, and any change to them, every quarter of an hour. **Backup** saves all of it to a file.
-
-To watch the same channels in Silo, on phones, in a browser or on other TVs, there's a small container that keeps them on your server: see [Harbour channels](channels/README.md).
-
-### Channels from Silo
-
-If your Silo has live TV, a TV can have its channels from there instead of from playlists of its own. On the live TV page, open **Where channels come from** and choose **Take channels from Silo**. It says how many there are first, and whether any child would have none.
-
-* The channels, numbers and order are Silo's, so that's where they're changed. Each person has the channels Silo gives them, and the same favourites here as in Silo. The first time, this TV's favourites are added to theirs.
-* A child has what their profile is given in Silo, with a channel collection. **Children's channels** can leave some of those out on this TV, but can't add any. If their profile has a PIN, it has to be entered on the TV once before their channels are known.
-* A channel comes through Silo, just as your provider sends it if the TV can play that. Silo gives everybody on the same channel the one stream.
-* Hidden channels, reminders, recently watched channels and football are still the TV's own.
-* A TV like this has no playlists to copy, so it can't follow another TV or be followed, and there's no backup.
-* **Go back to playlists** has the TV's own back, just as they were.
-
-The guide is Silo's, for up to two weeks ahead, and what a programme is about appears a moment after you stop on it. From Silo alone there's no playing a programme you missed. For that, enter the address and PIN of your [Harbour channels](channels/README.md) container under **What Silo can't do**. It also has each channel's other streams for when one won't play, what's on where Silo's guide has a gap, BBC iPlayer, which channels may be showing a match, and everything else your provider sends. If the container is down, Silo's channels still play.
-
 ### Through a VPN
 
 A VPN app on the TV takes everything on it, and then Silo, your PC and Home Assistant can't be reached. Harbour can send just live TV through one instead. The VPN is in the [Harbour channels](channels/README.md#the-vpn) container on your server, and works with PIA.
 
-1. On the container's page, under **VPN**, enter your PIA login and turn it on.
-2. On each TV's live TV page, under **VPN**, enter the container's address and PIN.
+1. On the container's page, under **VPN**, enter your PIA login and turn it on. Silo's channels go through it from then on, as it's the container that tells Silo where they are.
+2. On each TV's live TV page, under **Where channels come from**, enter the container's address and PIN, if it isn't there already.
 
-* What goes through it is everything between the TV and your provider: channels, catch-up, playlists, the guide and its pictures, and channel badges. BBC iPlayer goes straight there, as the BBC turns VPNs away, and so does a playlist on your own network.
-* If the VPN or the server is down, live TV stops, says which it is, and goes on trying for ten minutes. It never goes without the VPN until you choose **Stop using it**.
+* What goes through it is everything to do with your provider: channels, catch-up, the guide and its pictures, and channel badges. BBC iPlayer goes straight there, as the BBC turns VPNs away.
+* If the VPN or the server is down, live TV stops, says which it is, and goes on trying for ten minutes. A TV that has used the VPN never goes without it until you choose **Do without it**.
 * The container connects again by itself, elsewhere in the same country if it has to. A channel that's on plays what the TV has in hand meanwhile, and then starts again.
-* The TV keeps its own channels, guide and favourites. A TV that follows this one has to be given the VPN on its own page.
-* With channels from Silo, whatever Silo plays goes the way Silo does, so it's Silo's list that has to come from the container. What the TV gets from the container itself, such as a programme you missed, goes through its VPN when that's on.
 
 ### In Home Assistant
 
@@ -429,7 +423,7 @@ harbour://channel/<id>      by Harbour's own ID for it
 harbour://stream/<id>       one exact stream
 harbour://last              whatever was on last
 harbour://guide             the TV guide
-harbour://football          the football, or with /<id> one match
+harbour://sports            what's on in sport, or with /<id> one match
 ```
 
 ```sh
@@ -577,7 +571,7 @@ The TV's HDMI inputs are a row under your apps, in the TV's own order, with the 
 
 ## Pictures
 
-Film and series lettering comes from Silo and channel badges from your playlists. Black lettering is turned white so it shows, and a black badge gets a light plate. Where there is no picture the name is shown.
+Film and series lettering comes from Silo and channel badges from Silo or Harbour channels. Black lettering is turned white so it shows, and a black badge gets a light plate. Where there is no picture the name is shown.
 
 ## Left alone
 
@@ -646,7 +640,7 @@ adb -s <new tv> shell content call --uri content://dev.sysmoon.harbour.setup --m
 adb -s <old tv> shell content call --uri content://dev.sysmoon.harbour.setup --method send --arg <new tv address> --extra key:s:$KEY
 ```
 
-The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, Scryer, music, its skin, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Live TV isn't sent this way: set the new TV to follow this one, under **Another TV** on its live TV page. Each room keeps its own controls.
+The old TV sends its settings straight to the new one over your network, encrypted with that key: Home Assistant, cameras and doorbells, Immich, Scryer, music, its skin, and how backgrounds look. The new TV listens for three minutes, for one sender. Silo's sign-in can't be shared between TVs, so the new one asks Silo for its own and the old one approves it. Live TV comes from Silo, so all it needs is Harbour channels' address and PIN on its live TV page. Each room keeps its own controls.
 
 Everything on the phone page can be done the same way, for example:
 
@@ -711,3 +705,7 @@ Every build must be signed with the same key to install over the last. The key i
 Harbour is free software, under the [GNU General Public License version 3](LICENSE). Anyone can use it, change it and pass it
 on, as long as whoever they pass it to gets the source and the same rights. Its game streaming is
 [Moonlight](https://moonlight-stream.org)'s, which is why: see [moonlight/README.md](moonlight/README.md).
+
+Finding sport other than football, asking for catch-up the second way and noticing a frozen picture came from
+[Tellie](https://github.com/BluneDev/Tellie), and through it from [IMD TV](https://github.com/majorleeevil/imd-tv)
+(Copyright 2026 Jonathan Whittall). Both are under the same licence.

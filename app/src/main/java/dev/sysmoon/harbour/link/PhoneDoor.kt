@@ -90,7 +90,7 @@ class PhoneDoor(private val silo: SiloLink) {
         runCatching { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, l) }.onFailure { Log.w("Harbour", "Phones nearby: ${it.message}"); sign = null; said = null }
     }
 
-    private val name get() = Follow.name.trim().let { n -> var s = n; while (s.toByteArray().size > 63) s = s.dropLast(1); s }
+    private val name get() = ThisTv.name.trim().let { n -> var s = n; while (s.toByteArray().size > 63) s = s.dropLast(1); s }
 
     private fun mine() = known.takeIf { it.at == silo.base } ?: Known(silo.base, "", "")
 

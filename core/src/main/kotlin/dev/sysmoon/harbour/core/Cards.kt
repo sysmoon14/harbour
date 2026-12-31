@@ -338,5 +338,5 @@ object LiveCards {
     )
 
     /** All there is before there's a playlist. */
-    val empty = listOf(Card(SETUP, CardKind.LINK, "Set up live TV", SOURCE, "Add your channels from your phone", "[OK] Set up", big = "Set up live TV", colour = 0xFF1B2F4A.toInt()))
+    val empty = listOf(Card(SETUP, CardKind.LINK, "Set up live TV", SOURCE, "Your channels come from Silo. Sign in to it first.", "[OK] Set up", big = "Set up live TV", colour = 0xFF1B2F4A.toInt()))
 }

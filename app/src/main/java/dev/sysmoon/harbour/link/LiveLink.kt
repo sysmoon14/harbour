@@ -125,10 +125,10 @@ class LiveLink {
         val most = if (Hub.silo.young) emptyList() else ringed(LiveCards.on(popular.cards, popular.showing, now, ::at).filter { it.now.isNotEmpty() }, now)
         // With a list ticked for them, it's for them, whatever it's called.
         val groups = shelves.all.filter { !Hub.silo.young || chosen || LiveCards.forChildren(it.name) }.map { LiveCards.shelf(it, ringed(LiveCards.on(it.cards, shelves.showing, now, ::at), now)) }
-        val football = if (matchRow && !Hub.silo.young) matches.row(bells.orEmpty().mapTo(HashSet()) { it.match }) else null
+        val sport = if (matchRow && !Hub.silo.young) matches.row(bells.orEmpty().mapTo(HashSet()) { it.match }) else null
         // With no row there's still a way to it.
-        val first = if (here && football == null && !Hub.silo.young && (matches.here || !matchRow)) mine + MatchCards.link else mine
-        val under = listOfNotNull(football, if (most.isEmpty()) null else Row(POPULAR, "Popular now", most)) + groups
+        val first = if (here && sport == null && !Hub.silo.young && (matches.here || !matchRow)) mine + MatchCards.link else mine
+        val under = listOfNotNull(sport, if (most.isEmpty()) null else Row(POPULAR, "On now for you", most)) + groups
         Hub.lay(Hub.LIVE, listOf(Row("only", if (under.isEmpty()) "" else "Your channels", first)) + under, save = null)
         keep(mine)
     }
@@ -146,27 +146,6 @@ class LiveLink {
 
     @Volatile private var made: OwnTv? = null
     val own: OwnTv get() = made ?: synchronized(this) { made ?: OwnTv(Hub.app).also { made = it } }
-    /** Has the channels come from Silo, or from the playlists here again. What there was of the other stays just as it is, for if that's wanted back. Any thread. */
-    fun from(silo: Boolean) {
-        val old = own
-        if (old.fromSilo == silo) return
-        OwnTv.chosen = silo
-        synchronized(this) { made = OwnTv(Hub.app, silo).also { it.start() } }
-        // It may be in the middle of something, and there's no need for anybody to wait for that.
-        Thread({ old.stop() }, "live over").start()
-        Hub.main.post { switched = true; forget(); Hub.lay(Hub.LIVE, listOf(Row("only", "", LiveCards.links)), save = null); changed() }
-    }
-    /** The channels have come from somewhere else since what's on now was put on. */
-    private var switched = false
-    /** None of what's known is so any more. Whatever is still on its way was asked for before that. */
-    private fun forget() {
-        held.clear()
-        cards = emptyList(); showing = emptyMap(); popular = LiveCards.Popular(emptyList(), emptyMap()); shelves = LiveCards.Shelves(emptyList(), emptyMap())
-        bells = null
-        heard = false
-        told = ++turn; toldAll = turn; rung = turn
-        guide.forget()
-    }
     /** Somebody else is watching, or has shown who they are. Main thread. */
     fun turned(silo: SiloLink) { made?.turned(silo) }
     /** Tests have one that only pretends. */
@@ -177,10 +156,10 @@ class LiveLink {
     /** There are channels to watch. */
     val here get() = pretend != null || own.ready
     /** What to say when there aren't. */
-    val why get() = if (own.fromSilo && own.trouble.isNotEmpty()) own.trouble else if (own.stage == Stage.LOADING) (if (own.fromSilo) "Asking Silo for your channels" else "Downloading your channels, about a minute") else "Live TV is starting"
+    val why get() = if (own.stage == Stage.EMPTY) "Live TV comes from Silo. Sign in to it first" else if (own.trouble.isNotEmpty()) own.trouble else if (own.stage == Stage.STARTING) "Live TV is starting" else if (Hub.silo.grown == null) "Choose who\u2019s watching, and enter their PIN if they have one" else "Asking Silo for your channels"
     /** What's in the TV guide. */
     val guide = Listings({ telly })
-    /** The football. */
+    /** The sport. */
     val matches = Fixtures({ telly })
     /** Whether the home screen has a row of matches. */
     var matchRow: Boolean
@@ -195,8 +174,6 @@ class LiveLink {
         held.clear()
         for (p in Hub.silo.profiles) if (p.child && p.id != whose) Hub.drop(file(p.id))
         at = 0; shelvesAt = 0; refresh(); if (here) { guide.refresh(); matches.changed(); asked?.invoke(MINE, "") }
-        // It's most likely there from the other as well, and has the same name.
-        if (here && switched) { switched = false; asked?.invoke(AGAIN, "") }
     }
 
     // For Home Assistant, beyond what's on.

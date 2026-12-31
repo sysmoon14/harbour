@@ -40,7 +40,7 @@ class PhoneLink(private val silo: SiloLink) {
     fun hush() { on = 0; asking = "" }
 
     private fun wait(mine: Int, who: Profile) {
-        val set = Handset(Follow.name)
+        val set = Handset(ThisTv.name)
         val done = HashMap<String, String>()
         var rest = 1_000L
         var wait = 0

@@ -19,12 +19,16 @@ import dev.sysmoon.harbour.tv.play.Spare
 import dev.sysmoon.harbour.tv.play.StreamOrder
 import dev.sysmoon.harbour.tv.play.suitable
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Request
 
 /** Live TV from the providers' playlists. [round] is the way to them when they aren't to be gone straight to, asked for each time. Nothing else goes that way: iPlayer, Sky's guide and the scores are nobody's secret. */
 fun Tv(context: Context, busy: Flow<Boolean>, there: Flow<Boolean> = flowOf(false), round: () -> OkHttpClient? = { null }) = Tv(context, busy, there, silo = false) { Playlists(it, round) }
@@ -34,8 +38,10 @@ class Playlists internal constructor(private val tv: Tv, round: () -> OkHttpClie
     private val db get() = tv.db
     private val settings get() = tv.settings
     private val bbc = BbcIplayer(tv.http)
+    /** How providers are to be asked for anything. */
+    private val probing = Ways(tv.http, round)
     internal val sky = SkyLineup(tv.http, tv.context.filesDir)
-    val repository = ChannelRepository(db, Ways(tv.http, round), settings, bbc, sky, tv.context.cacheDir)
+    val repository = ChannelRepository(db, probing, settings, bbc, sky, tv.context.cacheDir)
     override val scores = FootballData(tv.http, tv.context.cacheDir)
     /** It goes by what has shown a match before, and that isn't there until the rest of [tv] is. */
     val matches by lazy { MatchFinder(db, settings, sky, tv.picks) }
@@ -99,9 +105,29 @@ class Playlists internal constructor(private val tv: Tv, round: () -> OkHttpClie
         val s = keeping(all, start, System.currentTimeMillis()) ?: return null
         // It can only be asked for from a whole minute on.
         val from = start + (at - start).coerceAtLeast(0) / 60_000 * 60_000
-        val url = XtreamClient.timeshiftUrl(s.streamUrl, from, stop, db.sources().get(s.sourceId)?.serverTimezone) ?: return null
-        return Tv.Playable(s.id, url)
+        val urls = XtreamClient.timeshiftUrls(s.streamUrl, from, stop, db.sources().get(s.sourceId)?.serverTimezone).ifEmpty { return null }
+        return Tv.Playable(s.id, urls[way(urls) ?: 0])
     }
+
+    /** Which of the two ways a provider wants its recordings asked for, by where it is. It only has to be found out once. */
+    private val ways = ConcurrentHashMap<String, Int>()
+    private suspend fun way(urls: List<String>): Int? {
+        val at = urls[0].substringBefore("/timeshift/")
+        ways[at]?.let { return it }
+        for ((i, url) in urls.withIndex()) when (withContext(Dispatchers.IO) { answers(url) }) {
+            true -> return i.also { ways[at] = it }
+            false -> Unit
+            // It may have been too busy to say, or not there at all. Neither has anything to do with how it was asked.
+            null -> return null
+        }
+        return null
+    }
+    /** Something comes from [url], or it has never heard of it. Null if that can't be told. */
+    private fun answers(url: String): Boolean? = try {
+        probing.newCall(Request.Builder().url(url).header("User-Agent", ChannelRepository.USER_AGENT).build()).apply { timeout().timeout(6, TimeUnit.SECONDS) }.execute().use { r ->
+            if (r.isSuccessful) !r.body!!.source().exhausted() else if (r.code in NOT_SO) false else null
+        }
+    } catch (e: IOException) { null }
 
     /** It moves down the list for a while. */
     override suspend fun failed(id: String, stream: String) {
@@ -109,6 +135,11 @@ class Playlists internal constructor(private val tv: Tv, round: () -> OkHttpClie
         if (streams.none { it.id == stream }) return
         val now = System.currentTimeMillis()
         settings.setStreamFailures(stream, StreamOrder.recordFailure(settings.streamFailures()[stream].orEmpty(), now), keepAfter = now - StreamOrder.FAILURE_WINDOW_MS)
+    }
+
+    private companion object {
+        /** What a server says of an address that it has never heard of. */
+        val NOT_SO = setOf(400, 404, 405, 410, 500, 501)
     }
 
     override suspend fun feeds(id: String): List<Feed> {

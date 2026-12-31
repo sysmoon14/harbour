@@ -149,7 +149,7 @@ class ScreensTest {
         a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
         assertEquals("a release without a press does nothing", "", said(root))
         a.key(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals("the TV has only just come on", "Live TV is starting", said(root))
+        assertEquals("nobody has signed in on this one", "Live TV comes from Silo. Sign in to it first", said(root))
         assertNull(shadowOf(a).nextStartedActivity)
         looper.idleFor(Duration.ofMinutes(5))
         shot(root, "rest")
@@ -176,7 +176,7 @@ class ScreensTest {
         fun one(id: Int, name: String, on: String, match: String = "") = """{"channel":{"id":"$id","name":"$name","tvgId":"c$id","logo":null},"now":{"id":"$id","title":"$on","start":0,"stop":${100 + id * 7},"next":null,"nextStop":null},"match":${if (match.isEmpty()) "null" else "\"$match\""},"competition":${if (match.isEmpty()) "null" else "\"Premier League\""}}"""
         val p = Wired.popular("[" + listOf(one(1, "Sky Sports Main Event", "Live: Premier League football", "Leeds v Everton"), one(2, "BBC One", "The evening news"), one(3, "ITV1", "A drama with a long name, part one of two"), one(4, "Channel 4", "A quiz"), one(5, "BBC Two", "Nature"), one(6, "5", "A film")).joinToString(",") + "]")
         val mine = Hub.cards(Hub.LIVE)
-        Hub.lay(Hub.LIVE, listOf(Row("only", "Your channels", mine), Row("popular", "Popular now", LiveCards.on(p.cards, p.showing, 60) { "21:45" })), save = null)
+        Hub.lay(Hub.LIVE, listOf(Row("only", "Your channels", mine), Row("popular", "On now for you", LiveCards.on(p.cards, p.showing, 60) { "21:45" })), save = null)
         a.key(KeyEvent.KEYCODE_DPAD_UP); a.key(KeyEvent.KEYCODE_DPAD_RIGHT); a.key(KeyEvent.KEYCODE_DPAD_DOWN)
         shot(root, "live-two")
         a.key(KeyEvent.KEYCODE_DPAD_DOWN)

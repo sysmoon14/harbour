@@ -1656,7 +1656,7 @@ class HomeActivity : Activity() {
     }
 
     /** The football, at the match called [id] if there is one. */
-    private fun football(id: String? = null) { if (Hub.silo.young) return toast.say("No football on this profile"); clearWay(); viewer.football(id) }
+    private fun football(id: String? = null) { if (Hub.silo.young) return toast.say("No sport on this profile"); clearWay(); viewer.football(id) }
     private fun clearWay() { closeAll(); if (dock.up) lower(); if (aside) setAside(false) }
 
     // Music.

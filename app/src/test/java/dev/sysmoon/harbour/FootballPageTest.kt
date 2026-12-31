@@ -213,8 +213,8 @@ class FootballPageTest {
 
     @Test fun `there's a row of matches under your channels, and a press on one is where it's on`() {
         home()
-        assertEquals(listOf("Your channels", "Football"), Hub.shelves[Hub.LIVE].map { it.title })
-        assertEquals(listOf("Leeds 2\u20131 Everton", "Arsenal v Chelsea", "Inter v Arsenal", "All matches"), row.map { it.title })
+        assertEquals(listOf("Your channels", "Sport"), Hub.shelves[Hub.LIVE].map { it.title })
+        assertEquals(listOf("Leeds 2\u20131 Everton", "Arsenal v Chelsea", "Inter v Arsenal", "All sport"), row.map { it.title })
         assertEquals("2\u20131 \u00b7 67'", row[0].now)
         key(down); pass(500); shot("football-row")
         key(ok)
@@ -320,5 +320,18 @@ class FootballPageTest {
         key(above, above, down, right, down); repeat(along) { key(right) }; key(ok); pass(500); assertTrue(page.open && nav.lines.isEmpty()); shot("football-none")
         key(down); assertTrue(nav.choosing); key(back); pass(500); assertFalse(page.open)
         fans = Fans(); Hub.live.changed(); until("no football", 100) { Hub.shelves[Hub.LIVE].flatMap { it.cards }.none { it.id == MatchCards.ALL } }
+    }
+
+    @Test fun `a race, and a day of cricket`() {
+        val racing = Cup("F1", "Formula 1", "F1", football = false); val cricket = Cup("CR", "Cricket", football = false)
+        val race = Match("r1", racing, System.currentTimeMillis() - 600_000, Club("f1", "Bahrain Grand Prix"), Club("", ""), Match.State.ON, "Lap 9", note = "Race")
+        val test = Match("t1", cricket, System.currentTimeMillis() - 500_000, Club("90", "England"), Club("91", "India"), Match.State.ON, "Day 2", "312 & 45/2", "287", note = "2nd Test")
+        fans = Fans(listOf(league, racing)); league1 = listOf(race, test)
+        home()
+        assertEquals(listOf("Bahrain Grand Prix", "England v India"), row.take(2).map { it.title }); assertEquals("Lap 9", row[0].now)
+        key(down); pass(500); shot("sport-row")
+        key(ok); assertEquals(race, nav.match); until("where it's on", 50) { nav.leads.size == 4 }; shot("sport-race")
+        key(back, above, down); pass(300); shot("sport-list")
+        key(back); pass(500); assertFalse(page.open)
     }
 }

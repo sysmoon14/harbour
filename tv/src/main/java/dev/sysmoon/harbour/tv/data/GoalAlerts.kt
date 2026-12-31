@@ -171,7 +171,8 @@ class GoalAlerts(
     private class Seen(val at: Long, val fixture: Fixture)
 
     private suspend fun watch(w: Wanted) {
-        val competitions = Competition.enabled(w.competitions)
+        // Nobody wants telling of every basket.
+        val competitions = footballOnly(w.competitions)
         val known = HashMap<Competition, List<Fixture>>()
         val next = HashMap<Competition, Long>()
         val seen = HashMap<String, Seen>()
@@ -222,7 +223,8 @@ class GoalAlerts(
     private fun isWatching(f: Fixture, on: NowPlaying): Boolean =
         listOfNotNull(on.channel?.id, on.stream?.id).any { picks.isShowing(f, it) } || mayBeWatching(f, on)
 
-    private companion object {
+    internal companion object {
+        internal fun footballOnly(followed: Set<String>) = Competition.enabled(followed).filter { it.sport == Sport.FOOTBALL }
         const val START_MS = 15_000L
         const val NEAR_MS = 60_000L
         const val STALE_MS = 4 * 60_000L

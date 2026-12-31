@@ -5,13 +5,19 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import dev.sysmoon.harbour.Hub
+import dev.sysmoon.harbour.core.Attempt
+import dev.sysmoon.harbour.core.Decision
 import dev.sysmoon.harbour.play.Talents
+import dev.sysmoon.harbour.tv.FromSilo
 import dev.sysmoon.harbour.tv.Tv
 import dev.sysmoon.harbour.tv.net.Asks
 import dev.sysmoon.harbour.tv.net.No
 import dev.sysmoon.harbour.tv.net.SiloTv
+import dev.sysmoon.harbour.tv.silo
 import org.json.JSONObject
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
@@ -35,6 +41,16 @@ internal class SiloAsks(private val silo: SiloLink) : Asks {
 }
 
 /**
+ * Something to play, and what has to be let go of afterwards: a [seat] in front of a channel, or a [reel], where the channel is made from the library.
+ * What a reel plays is a film like any other, so it begins [from] so many milliseconds into it, and there are [left] more until the channel moves on to something else.
+ */
+class Place internal constructor(val url: String, val hls: Boolean, internal val who: String, internal val seat: SiloTv.Seat? = null, internal val reel: Reel? = null, val from: Long = 0, val left: Long = 0) {
+    /** [at] is how many seconds into it things were when it [began]. */
+    internal class Reel(val session: String, val attempt: Attempt, var at: Double, var began: Long)
+    val made get() = reel != null
+}
+
+/**
  * This TV's seat in front of one of Silo's channels. There's only ever the one, as there's only ever one channel on. Taking it and letting go of it happen in order
  * and on a thread of their own, as Silo can be a while about either and nobody should have to wait for it with the remote in their hand.
  */
@@ -45,7 +61,7 @@ class Seats(private val context: Context, private val silo: SiloLink, private va
     private fun one(name: String): ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(ThreadFactory { Thread(it, name).apply { isDaemon = true } })
 
     /** Only on [turns]. */
-    private var now: SiloTv.Seat? = null
+    private var now: Place? = null
     private var beat: ScheduledFuture<*>? = null
     /** Whoever is watching has stopped it where it is. */
     @Volatile var held = false
@@ -57,36 +73,81 @@ class Seats(private val context: Context, private val silo: SiloLink, private va
     }
 
     /** Takes a seat at [stream], for as long as it's [still] wanted, and says how that went on a thread of its own. It's nothing at all if it wasn't wanted by then. */
-    fun sit(stream: String, still: () -> Boolean, then: (Result<SiloTv.Seat?>) -> Unit) {
+    fun sit(stream: String, still: () -> Boolean, then: (Result<Place?>) -> Unit) {
         try { turns.execute {
             then(runCatching {
                 if (!still()) return@runCatching null
                 val who = silo.watching ?: throw No(403, "permission_denied")
                 // Silo only knows that the last one is over with if it was the same person's.
-                now?.let { if (it.who != who) go(it) }
+                // And one that's made from the library is somewhere else altogether.
+                val made = FromSilo.made(stream)
+                now?.let { if (it.who != who || it.made || made != null) go(it) }
                 val began = SystemClock.elapsedRealtime()
+                if (made != null) return@runCatching roll(made, who, still)?.also { p ->
+                    Log.i("Harbour", "Silo had what's on ready in ${SystemClock.elapsedRealtime() - began} ms")
+                    held = false
+                    now = p
+                    beat?.cancel(false)
+                    beat = beats.scheduleWithFixedDelay({ runCatching { tell(p) } }, TELL, TELL, TimeUnit.SECONDS)
+                }
                 // The same for as long as Harbour is on this TV, so that one it never got to let go of doesn't outlast the next.
-                tv().sit(stream, who, "harbour-live-" + silo.deviceId(), able, still)?.also { s ->
+                tv().silo.sit(stream, who, "harbour-live-" + silo.deviceId(), able, still)?.let { Place(it.url, it.hls, who, seat = it) }?.also { p ->
+                    val s = p.seat!!
                     Log.i("Harbour", "Silo had a channel ready in ${SystemClock.elapsedRealtime() - began} ms, " + if (s.hls) "made for this TV" else "as it comes")
                     held = false
-                    now = s
+                    now = p
                     beat?.cancel(false)
-                    beat = beats.scheduleWithFixedDelay({ if (runCatching { !tv().stay(s, held) }.getOrDefault(false)) throw IllegalStateException("It has gone, so that's that") }, s.beat.toLong(), s.beat.toLong(), TimeUnit.SECONDS)
+                    beat = beats.scheduleWithFixedDelay({ if (runCatching { !tv().silo.stay(s, held) }.getOrDefault(false)) throw IllegalStateException("It has gone, so that's that") }, s.beat.toLong(), s.beat.toLong(), TimeUnit.SECONDS)
                 }
             })
         } } catch (e: RejectedExecutionException) { then(Result.failure(IOException("The channels come from somewhere else now"))) }
     }
 
+    /**
+     * What a channel made from the library has on, from where it has got to. Silo is told that it's a channel being watched, so that it isn't kept as somewhere to carry on from.
+     */
+    private fun roll(channel: String, who: String, still: () -> Boolean): Place? {
+        val asks = SiloAsks(silo)
+        var slot = tv().silo.silo.tune(who, channel)
+        // It's all but over, and what's next is worth waiting for instead.
+        if (slot.left in 1..NEARLY_MS) { Thread.sleep(slot.left + 100); slot = tv().silo.silo.tune(who, channel) }
+        if (!still()) return null
+        val told = SystemClock.elapsedRealtime()
+        fun start(home: String): Pair<Attempt, JSONObject> {
+            val a = Attempt(UUID.randomUUID().toString(), home, who) { UUID.randomUUID().toString() }
+            val body = a.start(slot.file, slot.at + (SystemClock.elapsedRealtime() - told) / 1000.0, null).put("origin", "tv").put("progress_persistence", "client")
+            return a to JSONObject(asks.ask("/playback/start", who, Talents.of(context).join(body).toString(), "POST"))
+        }
+        // As for a film: the server may have been set up afresh since it was last asked who it was.
+        val (attempt, answer) = try { start(Hub.prefs.getString("silo.home", null) ?: silo.player.home(who, null)) } catch (e: No) { if (e.code != 409) throw e; start(silo.player.home(who, null)) }
+        val plan = when (val d = Decision.of(answer, silo.base + "/api/v2")) { is Decision.Play -> d.plan; is Decision.No -> throw No(409, d.reason, d.message) }
+        val now = SystemClock.elapsedRealtime()
+        return Place(plan.url, plan.hls, who, reel = Place.Reel(plan.session, attempt, slot.at, told), from = (plan.start * 1000).toLong(), left = (slot.left - (now - told)).coerceAtLeast(0))
+    }
+
+    /** Where it has got to, or near enough. It's only so that Silo knows somebody is still there. */
+    private fun tell(p: Place) {
+        val r = p.reel!!
+        val t = SystemClock.elapsedRealtime()
+        val body = synchronized(r) { if (!held) r.at += (t - r.began) / 1000.0; r.began = t; r.attempt.progress(r.at, held) }
+        SiloAsks(silo).ask("/playback/${r.session}/progress", p.who, body.toString(), "POST")
+    }
+
     /** It's over with. Another channel straight after says so by itself, so there's a moment's wait to see. */
-    fun leave(seat: SiloTv.Seat) { try { turns.schedule({ if (now === seat) go(seat) }, SOON_MS, TimeUnit.MILLISECONDS) } catch (e: RejectedExecutionException) { /* [close] has seen to it. */ } }
+    fun leave(seat: Place) { try { turns.schedule({ if (now === seat) go(seat) }, SOON_MS, TimeUnit.MILLISECONDS) } catch (e: RejectedExecutionException) { /* [close] has seen to it. */ } }
 
     /** [stream] came up, or they didn't stay to see. That's for Harbour channels to know, and nobody waits for it. */
-    fun well(stream: String) { runCatching { beats.execute { runCatching { runBlocking { tv().well(stream) } } } } }
+    fun well(stream: String) { runCatching { beats.execute { runCatching { runBlocking { tv().silo.well(stream) } } } } }
 
-    private fun go(seat: SiloTv.Seat) { beat?.cancel(false); beat = null; now = null; runCatching { tv().leave(seat) }.onFailure { Log.w("Harbour", "Letting go of a channel: ${it.message}") } }
+    private fun go(p: Place) { beat?.cancel(false); beat = null; now = null; runCatching { p.seat?.let { tv().silo.leave(it) } ?: p.reel!!.let { r -> SiloAsks(silo).ask("/playback/${r.session}", p.who, synchronized(r) { r.attempt.stop(r.at) }.toString(), "DELETE") } }.onFailure { Log.w("Harbour", "Letting go of a channel: ${it.message}") } }
 
     /** The engine is about to be another one. */
     fun close() { runCatching { turns.execute { now?.let(::go) } }; turns.shutdown(); beats.shutdown() }
 
-    private companion object { const val SOON_MS = 400L }
+    private companion object {
+        const val SOON_MS = 400L
+        /** Seconds between saying that it's still being watched. */
+        const val TELL = 10L
+        const val NEARLY_MS = 3_000L
+    }
 }

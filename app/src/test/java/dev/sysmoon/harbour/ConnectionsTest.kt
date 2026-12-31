@@ -399,7 +399,7 @@ class ConnectionsTest {
         looper.idleFor(Duration.ofMinutes(11)); Hub.live.refresh()
         until("what's on") { Hub.cards(Hub.LIVE)[1].meta.startsWith("News") }
         assertEquals(.5f, Hub.cards(Hub.LIVE)[1].progress, .01f)
-        assertEquals(listOf("Your channels", "Popular now"), Hub.shelves[Hub.LIVE].map { it.title })
+        assertEquals(listOf("Your channels", "On now for you"), Hub.shelves[Hub.LIVE].map { it.title })
         val (match, one) = Hub.shelves[Hub.LIVE][1].cards
         assertEquals(listOf("Leeds v Everton", "Premier League", "7"), listOf(match.title, match.source, LiveCards.channel(match)))
         assertTrue(match.meta, match.meta.startsWith("Sky Sports Main Event \u00b7 ") && match.meta.endsWith(" left")); assertEquals("Leeds v Everton", match.now)

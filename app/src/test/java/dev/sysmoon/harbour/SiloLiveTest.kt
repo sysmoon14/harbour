@@ -7,18 +7,13 @@ import android.view.SurfaceHolder
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import dev.sysmoon.harbour.bg.LivePlayer
 import dev.sysmoon.harbour.core.CardKind
-import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.link.OwnTv
-import dev.sysmoon.harbour.link.Stage
 import dev.sysmoon.harbour.link.Way
 import dev.sysmoon.harbour.setup.SetupPage
-import dev.sysmoon.harbour.setup.SetupServer
 import dev.sysmoon.harbour.tv.Lists
 import dev.sysmoon.harbour.tv.Tv
-import dev.sysmoon.harbour.tv.data.Stars
-import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -35,8 +30,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowMediaCodec
 import org.robolectric.shadows.ShadowMediaCodecList
 import java.lang.reflect.Proxy
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -45,36 +38,35 @@ import java.util.concurrent.CopyOnWriteArrayList
 @Config(sdk = [34])
 class SiloLiveTest {
     private val looper = shadowOf(Looper.getMainLooper())
-    private lateinit var provider: StandIn
     private lateinit var silo: PretendSilo
     private var door: PretendDoor? = null
-    private var key = ""
-    private var fetched = 0
+    private val phone = Phone { what, ok -> until(what, ok) }
+    /** What a channel made from the library plays. */
+    private lateinit var library: StandIn
+    private val told = CopyOnWriteArrayList<Pair<String, String>>()
     private val people = """{"items":[{"id":"dad","name":"Dad","is_primary":true},{"id":"mum","name":"Mum","has_pin":true},{"id":"nelly","name":"Nell","is_child":true}]}"""
 
     @Before fun start() {
         Later.start(looper)
-        provider = StandIn { r -> if (r.path == "/get.php") { fetched++; Answer(200, "#EXTM3U\n" + listOf("BBC One", "ITV1", "Film One").mapIndexed { i, n -> "#EXTINF:-1 tvg-id=\"c$i\" group-title=\"UK\",$n\nhttp://tv/live/ann/sesame/${i + 1}.ts" }.joinToString("\n")) } else Answer(404) }
-        silo = PretendSilo { _, path, body ->
+        library = StandIn { r -> Answer(200, stream = { out -> out.write(channel); out.flush(); Thread.sleep(60_000) }) }
+        silo = PretendSilo { method, path, body ->
             when {
                 path == "/api/v2/profiles" -> 200 to people
                 path == "/api/v2/profiles/mum/verify-pin" -> 200 to """{"valid":${"1234" in body},"profile_token":"proof"}"""
+                path.startsWith("/api/v2/playback/") -> { told += "$method ${path.removePrefix("/api/v2/playback/")}" to body; if (path.endsWith("/start")) starting(body) else 200 to "{}" }
                 else -> null
             }
         }
         silo.channels = listOf(PretendSilo.Channel("900", "BBC One", "101", "Entertainment"), PretendSilo.Channel("901", "ITV1", "103", "Entertainment"), PretendSilo.Channel("902", "Sky News", "501", "News"))
         silo.only["nelly"] = emptySet()
         silo.favourites["dad"] = mutableSetOf("902")
-        for (db in listOf("tv.db", "silo.db")) Hub.app.deleteDatabase(db)
-        Hub.prefs.edit().clear().putString("silo.url", silo.url).putString("silo.access", "t").putString("silo.refresh", "r").putString("silo.profile", "dad").commit()
+        signedIn(silo.url)
         bare()
         OwnTv.asleep = false
         Hub.live.own.start()
         // What each person's favourites were is remembered from one test to the next.
-        Hub.live.own.ask { settings.editStars { Stars() } }
-        SetupPage.show(true)
-        until("the page") { runCatching { ask("/api/unlock", JSONObject().put("pin", SetupPage.pin)).second.optString("key") }.getOrDefault("").isNotEmpty() }
-        key = ask("/api/unlock", JSONObject().put("pin", SetupPage.pin)).second.getString("key")
+        fresh()
+        phone.open()
         Hub.silo.choose("dad")
         until("who there is") { Hub.silo.profiles.size == 3 && Hub.silo.profile?.id == "dad" }
     }
@@ -82,12 +74,10 @@ class SiloLiveTest {
     @After fun stop() {
         player?.let { p -> val done = java.util.concurrent.CountDownLatch(1); p.release { done.countDown() }; until("let go") { done.count == 0L } }
         Hub.live.own.stop()
-        Hub.prefs.edit().clear().commit()
-        fun set(name: String, v: Any?) = Hub.silo.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(Hub.silo, v)
-        set("profiles", emptyList<Any>()); set("profile", null)
+        signedOut()
         SetupPage.show(false)
         OwnTv.asleep = true
-        provider.close(); silo.close(); door?.close()
+        library.close(); silo.close(); door?.close()
         ShadowMediaCodecList.reset(); ShadowMediaCodec.clearCodecs(); MediaCodecUtil.clearDecoderInfoCache()
     }
 
@@ -95,74 +85,32 @@ class SiloLiveTest {
         repeat(PATIENCE) { looper.idleFor(Duration.ofMillis(20)); if (ok()) return; Thread.sleep(20) }
         throw AssertionError("Never happened: $what. Stage: ${Hub.live.own.stage}, ${Hub.live.why}. Cards: ${cards()}\n${silo.asked.takeLast(12).joinToString("\n")}\n" + org.robolectric.shadows.ShadowLog.getLogs().filter { it.type >= 5 }.takeLast(12).joinToString("\n") { "${it.tag}: ${it.msg} ${it.throwable ?: ""}" })
     }
-    private fun ask(path: String, body: JSONObject? = null): Pair<Int, JSONObject> {
-        val c = URL("http://127.0.0.1:${SetupServer.PORT}$path").openConnection() as HttpURLConnection
-        c.setRequestProperty("X-Key", key)
-        if (body != null) { c.doOutput = true; c.outputStream.use { it.write(body.toString().toByteArray()) } }
-        val code = c.responseCode
-        return code to JSONObject((if (code < 400) c.inputStream else c.errorStream).use { it.readBytes().toString(Charsets.UTF_8) })
-    }
-    private fun tv(path: String = "", body: JSONObject? = null): JSONObject = ask("/api/tv$path", body).let { (code, o) -> if (code != 200) throw AssertionError("$path: $o"); o }
-    private fun wrong(path: String, body: JSONObject) = ask("/api/tv$path", body).let { (code, o) -> assertEquals("$path: $o", 400, code); o.getString("error") }
-    private fun of(vararg p: Pair<String, Any?>) = JSONObject().apply { p.forEach { (k, v) -> put(k, v) } }
-    private fun JSONObject.list(key: String) = getJSONArray(key).let { a -> List(a.length()) { a.getJSONObject(it) } }
+    private fun tv(path: String = "", body: JSONObject? = null) = phone.tv(path, body)
+    private fun wrong(path: String, body: JSONObject) = phone.wrong(path, body)
     private fun cards() = Hub.live.mine.filter { it.kind == CardKind.CHANNEL }.map { it.title }
     private fun <T> asked(what: (dev.sysmoon.harbour.link.Telly) -> T): T { var got: T? = null; var done = false; Hub.live.ask("a test", what) { got = it; done = true }; until("answered") { done }; @Suppress("UNCHECKED_CAST") return got as T }
-    private fun added() {
-        tv("/source", of("name" to "Mine", "type" to "M3U", "url" to "${provider.url}/get.php?username=ann&password=sesame", "hours" to 24))
-        until("the channels") { Hub.live.here && tv().list("sources").single().run { getInt("count") == 3 && !getBoolean("busy") } }
-    }
-    private fun switched() { tv("/silo", of("on" to true)); until("Silo's channels") { Hub.live.own.fromSilo && Hub.live.here && cards().isNotEmpty() } }
+    private fun switched() = until("Silo's channels") { Hub.live.here && cards().isNotEmpty() }
+    /** The channels have been asked for again, and that's over with. */
+    private fun again() { val before = tv().optLong("at"); tv("/refresh", of()); until("asked again") { tv().let { !it.getBoolean("busy") && (it.optLong("at") != before || it.getJSONObject("silo").getString("trouble").isNotEmpty()) } } }
 
-    @Test fun `from Silo and back again, with nothing lost`() {
-        added()
-        val itv = tv("/channels", of("q" to "itv1", "group" to "")).list("channels").single().getString("id")
-        tv("/channel", of("id" to itv, "star" to true))
-        until("the TV's own") { cards() == listOf("ITV1") }
-
-        // First what it would be like, which changes nothing.
-        val would = tv("/silo", of())
-        assertEquals(3, would.getInt("channels")); assertFalse(would.getBoolean("far"))
-        assertEquals(listOf("Nell" to 0), would.list("children").map { it.getString("name") to it.getInt("channels") })
-        assertFalse(tv().getJSONObject("silo").getBoolean("on")); assertEquals(listOf("ITV1"), cards())
-
+    @Test fun `they come from Silo, and so do the favourites`() {
         switched()
-        until("his favourites, there and here") { cards().toSet() == setOf("ITV1", "Sky News") }
+        until("his favourites") { cards() == listOf("Sky News") }
+        val itv = id("itv1")
+        tv("/channel", of("id" to itv, "star" to true))
+        until("another") { cards().toSet() == setOf("ITV1", "Sky News") }
         until("and Silo knows") { silo.favourites["dad"].orEmpty().toSet() == setOf("901", "902") }
         val now = tv()
-        assertTrue(now.getJSONObject("silo").getBoolean("on")); assertEquals("SILO", now.list("sources").single().getString("type"))
-        assertEquals(listOf("Nell"), now.getJSONObject("silo").getJSONArray("none").let { a -> List(a.length()) { a.getString(it) } })
-        assertFalse("sesame" in now.toString())
+        assertEquals("READY", now.getString("stage")); assertEquals(3, now.getInt("count")); assertTrue(now.getLong("at") > 0)
+        assertEquals("nothing for her to watch yet", listOf("Nell"), now.getJSONObject("silo").getJSONArray("none").let { a -> List(a.length()) { a.getString(it) } })
         java.io.File("build/screens").mkdirs()
-        java.io.File("build/screens/tv-silo.json").writeText(JSONObject().put("tv", now).put("groups", JSONObject()).put("channels", tv("/channels", of("q" to "", "group" to ""))).put("lists", tv("/lists")).toString(1))
-        assertEquals("the same one has the same name, so what was recorded, reminded and watched still means it", itv, tv("/channels", of("q" to "itv1", "group" to "")).list("channels").single().getString("id"))
+        // What the page is drawn from when it's looked at: see the scratch copy of it.
+        java.io.File("build/screens/tv.json").writeText(JSONObject().put("tv", now).put("channels", tv("/channels", of("q" to "", "group" to ""))).put("lists", tv("/lists")).toString(1))
         assertEquals(listOf(101, 103, 501), asked { t -> t.stations(Lists.ALL) }.map { it.number })
-
-        // What's Silo's to say isn't for here.
-        val no = "This TV\u2019s channels come from Silo, so that\u2019s done there or in Harbour channels"
-        assertEquals(no, wrong("/source", of("name" to "More", "type" to "M3U", "url" to "http://x/y", "hours" to 24)))
-        assertEquals(no, wrong("/sky", of("on" to true, "region" to 45)))
-        assertEquals(no, wrong("/groups", of("use" to JSONArray(listOf("UK")), "own" to JSONArray())))
-        assertEquals(no, wrong("/backup", of("logins" to true)))
-        val had = fetched
-        tv("/source/refresh", of()); until("asked again") { !tv().list("sources").single().getBoolean("busy") }
-        assertEquals("the provider has nothing to do with it", had, fetched)
-
-        // And the way back, to just how it was.
-        tv("/silo", of("on" to false))
-        until("the TV's own again") { !Hub.live.own.fromSilo && cards() == listOf("ITV1") }
-        assertEquals(listOf("BBC One", "Film One", "ITV1"), tv("/channels", of("q" to "", "group" to "")).list("channels").map { it.getString("name") }.sorted())
-        assertEquals("nothing had to be downloaded for that", had, fetched)
-    }
-
-    @Test fun `nobody is switched to something that isn't there`() {
-        added()
-        silo.live = false
-        assertEquals("Live TV is turned off in Silo", wrong("/silo", of("on" to true)))
-        silo.live = true
-        silo.channels = emptyList()
-        assertTrue(wrong("/silo", of("on" to true)), "Silo" in wrong("/silo", of("on" to true)))
-        assertFalse(OwnTv.chosen); assertFalse(Hub.live.own.fromSilo); assertTrue(Hub.live.here)
+        // It keeps its name, so what was recorded, reminded and watched still means it.
+        again(); assertEquals(itv, id("itv1"))
+        // What used to be asked of it isn't any more.
+        for (old in listOf("/source", "/sky", "/backup", "/restore", "/follow", "/vpn")) assertEquals(old, "Unknown request", wrong(old, of()))
     }
 
     @Test fun `everybody has what Silo gives them`() {
@@ -180,7 +128,7 @@ class SiloLiveTest {
         val his = asked { Hub.live.own.stations(Lists.ALL) }.first().id
         assertEquals(Snag.NONE, asked { t -> t.stream(his, emptyList(), true, null) }.second)
         silo.only["nelly"] = setOf("901")
-        tv("/source/refresh", of())
+        again()
         until("one") { asked { t -> t.lists().filter { it.id != "recent" }.flatMap { t.stations(it.id) } }.map { it.name }.distinct() == listOf("ITV1") }
         assertEquals(emptyList<String>(), asked { t -> t.named("bbc") }.map { it.title })
     }
@@ -207,11 +155,11 @@ class SiloLiveTest {
     @Test fun `it says so when Silo has gone, and still has its channels`() {
         switched()
         silo.live = false
-        tv("/source/refresh", of())
+        again()
         until("why") { tv().getJSONObject("silo").getString("trouble").isNotEmpty() }
         assertTrue(Hub.live.here); assertEquals(listOf("Sky News"), cards())
         silo.live = true
-        tv("/source/refresh", of())
+        again()
         until("all's well") { tv().getJSONObject("silo").getString("trouble").isEmpty() }
     }
 
@@ -230,11 +178,12 @@ class SiloLiveTest {
         switched()
         var on = false
         val at = "127.0.0.1:${channels { on }.port}"
-        assertEquals("That isn\u2019t the PIN for Harbour channels. It\u2019s the one its own page asks for.", wrong("/silo", of("on" to true, "url" to at, "pin" to "1111")))
-        val now = tv("/silo", of("on" to true, "url" to at, "pin" to "2468")).getJSONObject("silo")
-        assertEquals("http://$at", now.getString("far"))
+        assertEquals("That isn\u2019t the PIN for Harbour channels. It\u2019s the one its own page asks for.", wrong("/silo", of("url" to at, "pin" to "1111")))
+        assertEquals("Harbour channels didn\u2019t answer there", wrong("/silo", of("url" to "127.0.0.1:9", "pin" to "2468")))
+        val now = tv("/silo", of("url" to at, "pin" to "2468")).getJSONObject("silo")
+        assertEquals("http://$at", now.getString("far")); assertFalse(now.getBoolean("vpn"))
         assertFalse("sesame" in tv().toString())
-        assertFalse(Way.on); assertNull(Way.round); assertEquals("", tv().getString("vpn"))
+        assertFalse(Way.on); assertNull(Way.round)
         assertEquals(false, Way.link!!.round)
         // It has been turned on since.
         on = true
@@ -243,15 +192,27 @@ class SiloLiveTest {
         // It stays that way when the VPN is off again.
         on = false
         assertTrue(Way.on)
-        assertEquals("The VPN is turned off in Harbour channels", tv("/vpn", of()).getJSONObject("way").getString("trouble"))
-        tv("/silo", of("on" to true, "stop" to true))
-        assertNull(Way.link); assertFalse(Way.on); assertTrue("Silo's are still here", Hub.live.own.fromSilo)
+        assertEquals("The VPN is turned off in Harbour channels", tv("/way", of()).getJSONObject("way").getString("trouble"))
+        tv("/silo", of("stop" to true))
+        assertNull(Way.link); assertFalse(Way.on); assertTrue("Silo's are still here", Hub.live.here)
+    }
+
+    /** Pictures are the only thing that goes round by way of the VPN, and not all of those. */
+    @Test fun `what a provider says a programme looks like goes through the VPN too`() {
+        switched()
+        val door = channels { true }
+        tv("/silo", of("url" to "127.0.0.1:${door.port}", "pin" to "2468")); Way.needed()
+        fun seen(scene: String) = Hub.main.post { Hub.art.shot(dev.sysmoon.harbour.core.Card("live:scene", CardKind.CHANNEL, "ITV1", "", scene = scene), dev.sysmoon.harbour.ui.Cut.SMALL) }
+        seen(library.url.replace("127.0.0.1", "pictures.example") + "/on.jpg")
+        until("its picture is asked for") { door.asked.any { it.startsWith("pictures.example:") } }
+        assertEquals("The BBC's and Sky's own go straight there", listOf(true, true, false, false), listOf("https://ichef.bbci.co.uk/images/ic/640x360/p0.jpg", "https://images.metadata.sky.com/pd-image/1/16-9/640", "http://sky.com.example/1.jpg", "http://notsky.com/1.jpg").map { dev.sysmoon.harbour.link.Art.theirs(it) })
+        tv("/silo", of("stop" to true))
     }
 
     @Test fun `an old Harbour channels is no use for this, and is left alone`() {
         val at = "127.0.0.1:${channels(tells = false).port}"
-        assertEquals("Update the Harbour channels container first", wrong("/silo", of("on" to true, "url" to at, "pin" to "2468")))
-        assertNull(Way.link); assertFalse(Hub.live.own.fromSilo)
+        assertEquals("Update the Harbour channels container first", wrong("/silo", of("url" to at, "pin" to "2468")))
+        assertNull(Way.link)
     }
 
     // ---- What's on
@@ -304,7 +265,7 @@ class SiloLiveTest {
         silo.plays = { _, out -> out.write(channel); out.flush(); Thread.sleep(60_000) }
         switched()
         silo.only["nelly"] = setOf("901")
-        tv("/source/refresh", of()); until("known") { !tv().list("sources").single().getBoolean("busy") }
+        again()
         val one = play(id("bbc one")); until("his") { one.showing }
         val itv = id("itv1")
         Hub.silo.choose("nelly")
@@ -334,7 +295,7 @@ class SiloLiveTest {
     @Test fun `one that never starts is late, and nobody is left waiting for it`() {
         switched()
         // With Harbour channels there may be another way, so it isn't waited for as long as Silo would go on trying.
-        tv("/silo", of("on" to true, "url" to "127.0.0.1:${channels().port}", "pin" to "2468"))
+        tv("/silo", of("url" to "127.0.0.1:${channels().port}", "pin" to "2468"))
         silo.slow = 1_000
         val p = play(id("bbc one"))
         until("given up on") { ends.isNotEmpty() }
@@ -345,5 +306,59 @@ class SiloLiveTest {
         silo.slow = 5
         repeat(4) { gone(play(id(if (it % 2 == 0) "itv1" else "bbc one"))) }
         until("none of those either") { silo.taken.isEmpty() }
+    }
+
+    // ---- A channel made from the library
+
+    private var plans = 0
+    @Volatile private var refuse = 0
+    private fun starting(body: String): Pair<Int, String> {
+        if (refuse > 0) { refuse--; return 409 to """{"type":"x/playback_installation_changed","title":"No","status":409}""" }
+        val at = JSONObject(body).optDouble("start_position", 0.0)
+        return 200 to """{"protocol_version":3,"outcome":"playable","session_id":"p${++plans}","playback_plan":{"plan_id":"plan:$plans","plan_attempt_key":"v3:$plans","session_id":"p$plans","delivery":"original_http",
+            "stream":{"url":"${library.url}/film/$plans","protocol":"http_progressive","container":"mpegts","headers":{}},"timeline":{"player_start_seconds":$at,"timeline_offset_seconds":0,"can_seek_anywhere":true},
+            "selected_tracks":{"audio":{"id":"a","index":1}},"effective_recipe":{"video_codec":"h264","audio_codec":"aac"},"claims":{},"subtitle":{"mode":"off","inventory":[]},"decision_reason":"x","source":{"duration_seconds":7200}}}"""
+    }
+    private fun starts() = told.filter { it.first == "POST start" }.map { JSONObject(it.second) }
+    private fun stopped() = told.count { it.first.startsWith("DELETE") }
+    private fun ours() { silo.channels += PretendSilo.Channel("950", "Film Night", "60", "Ours", made = true); switched(); again() }
+
+    @Test fun `a channel made from the library plays from where it has got to, and moves on by itself`() {
+        decoders()
+        var on = Triple("71", 2, 7)
+        silo.plan = { on }
+        ours()
+        assertEquals("in the guide with the rest", listOf("BBC One", "Film Night", "ITV1", "Sky News"), asked { t -> t.stations(Lists.ALL) }.map { it.name }.sorted())
+        val p = play(id("film night"))
+        until("a picture") { p.showing }
+        assertEquals("71", starts().single().getString("file_id"))
+        val at = starts().single().getDouble("start_position"); assertTrue("$at", at in 2.0..4.0)
+        assertEquals("a channel being watched, rather than a film to carry on with", listOf("tv", "client"), starts().single().let { listOf(it.getString("origin"), it.getString("progress_persistence")) })
+        assertEquals("it has no seat", emptyList<Any>(), silo.taken)
+        on = Triple("72", 0, 3_600)
+        until("what's on after it") { starts().size == 2 }
+        assertEquals("72", starts()[1].getString("file_id")); until("the first is over with") { stopped() == 1 }
+        until("its picture") { p.showing }
+        gone(p); until("and the other") { stopped() == 2 }
+        assertEquals(emptyList<Snag>(), ends)
+        // On to one of the others and back, with never more than one of anything.
+        silo.plays = { _, out -> out.write(channel); out.flush(); Thread.sleep(60_000) }
+        val bbc = play(id("bbc one")); until("the other") { bbc.showing }; assertEquals(1, silo.taken.size); gone(bbc)
+        val back = play(id("film night")); until("back") { back.showing }; until("nobody in the seat") { silo.taken.isEmpty() }
+        gone(back); until("over with") { stopped() == 3 }
+    }
+
+    @Test fun `it asks again when Silo has been set up afresh, and says when there's nothing on`() {
+        decoders()
+        silo.plan = { Triple("71", 0, 3_600) }
+        ours()
+        refuse = 1
+        val p = play(id("film night"))
+        until("a picture") { p.showing }
+        assertEquals(2, starts().size); gone(p)
+        silo.plan = { null }
+        val none = play(id("film night"))
+        until("nothing on") { ends.isNotEmpty() }
+        assertEquals("$ends", 1, ends.size); gone(none)
     }
 }

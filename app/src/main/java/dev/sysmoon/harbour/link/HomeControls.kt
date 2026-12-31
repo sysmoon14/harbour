@@ -57,7 +57,7 @@ class HomeControls(private val context: Context, private val tv: Tv, private val
 
     override suspend fun kept() = tv.known()
     override suspend fun keep(me: Known) = tv.keep(me)
-    override val name get() = Follow.name
+    override val name get() = ThisTv.name
 
     // What there is to say.
 

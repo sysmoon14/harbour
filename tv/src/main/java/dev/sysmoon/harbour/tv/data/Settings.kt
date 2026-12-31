@@ -278,7 +278,7 @@ class Settings(private val context: Context, silo: Boolean = false) {
     val children: Flow<Map<String, Child>> = store.data.map { it[Keys.children] }.distinctUntilChanged().map(::read)
     suspend fun children(): Map<String, Child> = children.first()
     /** Changes them all together, so two changes at once can't lose one another. */
-    suspend fun editChildren(change: (Map<String, Child>) -> Map<String, Child>) = store.edit { p -> p[Keys.children] = json.encodeToString(childMap, change(read(p[Keys.children]))) }
+    suspend fun editChildren(change: (Map<String, Child>) -> Map<String, Child>) { store.edit { p -> p[Keys.children] = json.encodeToString(childMap, change(read(p[Keys.children]))) } }
     private fun read(kept: String?): Map<String, Child> = kept?.let { runCatching { json.decodeFromString(childMap, it) }.getOrNull() } ?: emptyMap()
 
     // For channels that come from Silo.
