@@ -64,7 +64,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
     private val ground get() = if (loud && nook == null) 0xFF000000.toInt() else Kit.skin.page
 
     /** The picture that is up, or is on its way up. */
-    val picture: Bitmap? get() = still.now
+    val picture: Bitmap? get() = still.due
     val playing: Boolean get() = player?.showing == true
     /** An aerial or a channel is playing, or about to. */
     val busy: Boolean get() = player != null
@@ -318,6 +318,10 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
         /** Waiting for the last change to finish: a picture can't start from halfway between two others. */
         private var next: (() -> Unit)? = null
+        /** What that is. */
+        private var then: Bitmap? = null
+        /** The picture there'll be once nothing is changing. */
+        val due: Bitmap? get() = if (next != null) then else now
         private var hid = false
 
         fun drifting(on: Boolean) {
@@ -332,8 +336,9 @@ class Backdrop(context: Context) : FrameLayout(context) {
 
         fun show(bitmap: Bitmap?, ms: Int, drift: Drift?, framed: Framed?, began: (Int) -> Unit) {
             next = null
+            then = null
             if (bitmap === now) return
-            if (mix.step() < 1f) { next = { show(bitmap, ms, drift, framed, began) }; return }
+            if (mix.step() < 1f) { then = bitmap; next = { show(bitmap, ms, drift, framed, began) }; return }
             if (bitmap == null || bitmap.hasAlpha()) bare()
             before = now
             driftBefore = this.drift.takeIf { front == null }
@@ -356,6 +361,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
         var settled: (Boolean) -> Unit = {}
         private val tell = Runnable { settled(hides()) }
         private val along = Runnable { invalidate() }
+        /** Whatever is wanted by then: something newer may have come in the meantime, and mustn't be put back to what it replaced. */
+        private val go = Runnable { next?.invoke() }
         private fun bare() { hid = false; settled(false) }
         private fun hides(): Boolean {
             val new = now ?: return false
@@ -377,7 +384,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         override fun onDraw(canvas: Canvas) {
             val shut = 1f - open.step()
             val m = mix.step()
-            if (m >= 1f) { before = null; next?.let { post(it); next = null } }
+            if (m >= 1f) { before = null; if (next != null) post(go) }
             if (hides() != hid) { hid = !hid; removeCallbacks(tell); post(tell) }
             val h = if (shut < 1f) hole() else null
             if (h == null) return all(canvas, shut, m)

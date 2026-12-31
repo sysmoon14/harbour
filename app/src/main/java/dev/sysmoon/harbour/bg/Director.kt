@@ -63,6 +63,10 @@ class Director(private val view: Backdrop, private val store: Store, private val
     private var shows = 0
     private val scenery = Scenery(File(Hub.app.cacheDir, "behind"), gate).apply { landed = { if (it == stopped?.let(this::key)) settle() } }
     private val arriving = Runnable { arrive() }
+    /** The last film's picture has been up long enough for one that's nothing to do with it. */
+    private val tired = Runnable { if (running && follow && !resting && !shut && !full && up != null && up != stopped?.let(scenery::key)) nextStill(first = true, ms = QUICK) }
+    /** The menus have dimmed and something is playing there, so a picture waits for that. */
+    private val shut get() = aside && view.busy
 
     /** The channel behind the menus, if there is one. */
     val live: Live = Live(view) {
@@ -81,7 +85,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
     /** Left alone with a channel for so long that somebody else may want its stream. */
     private var enough = false
     private val tooLong = Runnable { enough = true; hush() }
-    private val coming = Runnable { stopped?.let { if (welcome(it)) live.ready(it) } }
+    private val coming = Runnable { if (!aside) stopped?.let { if (welcome(it)) live.ready(it) } }
     /** A film's picture has no business behind a channel. */
     private val bare = Runnable { if (running && !resting && !small && up != null && live.with(stopped)) nextStill(first = true, ms = QUICK) }
 
@@ -98,7 +102,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
             field = v
             asks++
             // Whatever is found out about the menus while it fills the screen again is too late.
-            if (!v) { for (r in arrayOf(coming, arriving)) Hub.main.removeCallbacks(r); live.on?.let { stopped = it } } else schedule(STILL_MS)
+            if (!v) { for (r in arrayOf(coming, arriving)) Hub.main.removeCallbacks(r); live.on?.let { stopped = it } } else { schedule(STILL_MS); settle() }
         }
     private val full get() = live.watched && !small
     var said: (String, Boolean) -> Unit by live::said
@@ -190,16 +194,17 @@ class Director(private val view: Backdrop, private val store: Store, private val
         asks++
         Hub.main.removeCallbacks(arriving)
         Hub.main.removeCallbacks(coming)
-        if (!running || resting || aside || full || !follow && !Live.on) return
+        Hub.main.removeCallbacks(tired)
+        if (!running || resting || shut || full || !follow && !Live.on) return
         Hub.main.postDelayed(arriving, STOP_MS)
-        if (Live.on) Hub.main.postDelayed(coming, ASK_MS)
+        if (Live.on && !aside) Hub.main.postDelayed(coming, ASK_MS)
     }
 
     /** [fresh] when what is up was for somebody else, and has to go whatever is found. */
     private fun arrive(fresh: Boolean = false) {
-        if (!running || resting || aside || full) return
+        if (!running || resting || shut || full) return
         val card = stopped
-        if (!fresh && card != null && !small) {
+        if (!fresh && card != null && !small && !aside) {
             if (live.showing && live.with(card)) return
             if (welcome(card) && live.play(card)) {
                 Hub.main.removeCallbacks(bare)
@@ -218,9 +223,12 @@ class Director(private val view: Backdrop, private val store: Store, private val
         Hub.scene.execute {
             val found = if (ask == asks) scenery.open(key, NOTHING) else null
             Hub.main.post {
-                if (!running || !follow || resting || aside) return@post
-                // Not known yet, or no longer wanted: what is up stays up. This is asked again when it is known.
-                if (ask != asks || found == null) { if (fresh) landscape(); return@post }
+                if (!running || !follow || resting || shut) return@post
+                // Not known yet, or no longer wanted: what is up stays up, though not for ever. This is asked again when it is known.
+                if (ask != asks || found == null) {
+                    if (fresh) landscape() else if (ask == asks && up != null && card.kind != CardKind.MUSIC) Hub.main.postDelayed(tired, LINGER_MS)
+                    return@post
+                }
                 if (found === NOTHING) {
                     // There may be another of theirs.
                     if (card.kind == CardKind.MUSIC) missed()
@@ -365,14 +373,20 @@ class Director(private val view: Backdrop, private val store: Store, private val
         settle()
     }
 
-    /** For a film that's about to open: files that may hold a picture for it, the best first, and that picture if it's up already. */
-    fun behind(card: Card): Pair<List<File>, Bitmap?> {
+    /**
+     * For a film that's about to open: files that may hold a picture for it, the best first, and that picture if it's up already.
+     * [art] is where Silo has another of it, if its own page has shown one.
+     */
+    fun behind(card: Card, art: String = ""): Pair<List<File>, Bitmap?> {
         val key = scenery.key(card)
-        val own = listOfNotNull(key?.let(scenery::kept))
-        if (up != null) return own to view.picture.takeIf { up == key }
+        // With none chosen for it yet, there's what its page had, or what's on its card.
+        val own = key?.let(scenery::any).orEmpty() + if (card.kind == CardKind.TITLE) listOf(art, card.art).flatMap(Hub.art::kept) else emptyList()
         // A landscape will do, but not a photo of yours, nor somebody else's film.
-        return own + listOfNotNull(still?.takeIf { it.kind == SceneKind.PHOTO }?.let(store::file)) to null
+        return (own + listOfNotNull(landscape())).distinct() to view.picture.takeIf { key != null && up == key }
     }
+
+    /** The one that's up, or that was before a film's picture took its place. */
+    private fun landscape(): File? = (still?.takeIf { it.kind == SceneKind.PHOTO } ?: if (young || Mode.now() == Mode.PLAIN) null else store.ready.firstOrNull { it.kind == SceneKind.PHOTO && it.key == Hub.prefs.getString("bg.last", null) })?.let(store::file)
 
     /** Where its picture is if there's one here, and it isn't up already. It may turn out not to be there. */
     fun kept(card: Card): File? = scenery.key(card)?.let(scenery::kept)
@@ -437,7 +451,8 @@ class Director(private val view: Backdrop, private val store: Store, private val
         val w = view.width.takeIf { it > 0 } ?: view.resources.displayMetrics.widthPixels
         val h = view.height.takeIf { it > 0 } ?: view.resources.displayMetrics.heightPixels
         val shown = shows
-        (if (resting) Hub.scene else Hub.io).execute {
+        // One that's wanted now never waits behind a server that isn't answering.
+        (if (resting || first) Hub.scene else Hub.io).execute {
             val ready = store.load()
             val own = ownTurn()
             if (young && !own) return@execute nextToy(first, w, h, shown, ms)
@@ -446,10 +461,15 @@ class Director(private val view: Backdrop, private val store: Store, private val
             val scene = if (!own && Mode.now() == Mode.PLAIN) null
                 else if (resting && last == null) ready.mapTo(HashSet()) { it.key }.let { here -> trail.step(along, { it.kind == kind && it.key in here }) { rotation.next(ready, kind) } }
                 else (last ?: rotation.next(ready, kind))?.also { if (resting) trail.put(it) }
-            if (scene == null) return@execute clearLater()
+            if (scene == null) return@execute clearLater(turn, shown)
             if (turn != wanted) return@execute
             val file = store.file(scene)
-            val (picture, framed) = try { if (own) Art.own(file, w, h).let { it.behind to it.framed } else Art.decode(file, w, h) to null } catch (e: Exception) { store.drop(scene); return@execute }
+            val (picture, framed) = try { if (own) Art.own(file, w, h).let { it.behind to it.framed } else Art.decode(file, w, h) to null } catch (e: Exception) {
+                store.drop(scene)
+                // Another will do, or what's up would stay there with nothing to say it shouldn't.
+                Hub.main.post { if (turn == wanted && shown == shows) nextStill(first, ms, by) }
+                return@execute
+            }
             // Your own photos only ever show with the menus away, so there is no glass to see them through.
             val frosted = if (own) null else runCatching { Art.frosted(file, Shade.DARK) }.getOrNull()
             Hub.main.post {
@@ -502,8 +522,9 @@ class Director(private val view: Backdrop, private val store: Store, private val
     }
 
     /** Nothing else to show, so one of your photos must not be left up, nor anything once you've chosen plain. */
-    private fun clearLater() = Hub.main.post {
-        if (young) return@post
+    private fun clearLater(turn: Int, shown: Int) = Hub.main.post {
+        // A film's picture got there first, or something else has been asked for.
+        if (young || shown != shows || turn != wanted) return@post
         val last = still
         // Nor may a child's scene stay for a grown-up, or a film's picture for something else.
         if (if (last == null) !toy && up == null else last.kind != SceneKind.OWN && Mode.now() != Mode.PLAIN) return@post
@@ -512,6 +533,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         toy = false
         view.clear()
         tell(null)
+        settle()
     }.let { }
 
     private companion object {
@@ -530,6 +552,8 @@ class Director(private val view: Backdrop, private val store: Store, private val
         const val ASK_MS = 250L
         /** How long a film's picture is left up waiting for a channel's. */
         const val PATIENCE_MS = 2_500L
+        /** And how long for the next film's, when that has still to be found. Usually it's here by then. */
+        const val LINGER_MS = 6_000L
         /** With nobody touching the remote. The TV account only has so many streams to go round. */
         const val LONGEST_MS = 3 * 60_000L
         const val QUICK = 450

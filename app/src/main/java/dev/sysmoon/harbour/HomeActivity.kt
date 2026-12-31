@@ -1859,7 +1859,7 @@ class HomeActivity : Activity() {
     /** The player takes a moment to come up, so the film's picture and name do now, just as it will have them. */
     private fun film(card: Card, who: Profile, fresh: Boolean, file: String, mix: Mix?, cue: Cue?) {
         Hub.errand = true
-        val (files, ready) = director.behind(card)
+        val (files, ready) = director.behind(card, details.art(card))
         startActivity(Hub.silo.player.open(card, who, fresh, files, file, mix, cue))
         lower(card, who, files, ready)
     }
@@ -1871,7 +1871,7 @@ class HomeActivity : Activity() {
         director.stop()
         Hub.music.make(card.title)
         Hub.errand = true
-        val (files, ready) = director.behind(card)
+        val (files, ready) = director.behind(card, details.art(card))
         startActivity(TrailerActivity.of(this, names, card.title, card.meta, files))
         lower(card, null, files, ready)
     }

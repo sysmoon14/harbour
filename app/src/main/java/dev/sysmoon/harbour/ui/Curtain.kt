@@ -2,6 +2,7 @@ package dev.sysmoon.harbour.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -91,7 +92,7 @@ class Curtain(context: Context) : Layer(context) {
         if (settled) return
         val metrics = resources.displayMetrics
         Thread({
-            val found = pictures.firstNotNullOfOrNull { f -> if (f.exists()) runCatching { Art.decode(f, metrics.widthPixels, metrics.heightPixels) }.getOrNull() else null }
+            val found = pictures.firstNotNullOfOrNull { f -> if (f.exists() && !tall(f)) runCatching { Art.decode(f, metrics.widthPixels, metrics.heightPixels) }.getOrNull() else null }
             main.post {
                 if (mine != turn || !up) return@post
                 settled = true
@@ -101,6 +102,9 @@ class Curtain(context: Context) : Layer(context) {
             }
         }, "curtain").start()
     }
+
+    /** A poster would be a strip of itself over the whole screen. */
+    private fun tall(f: File) = BitmapFactory.Options().apply { inJustDecodeBounds = true }.let { BitmapFactory.decodeFile(f.path, it); it.outHeight > it.outWidth }
 
     /** The film is there to be seen. */
     fun lift() {
