@@ -184,7 +184,7 @@ They play in Harbour's own player, always on the profile you chose. Silo decides
 
 ### If you've lost the thread
 
-Silo can show what was just said, catch you up on a story, and answer questions about it. None of it is in Harbour until it's turned on in Silo:
+Silo can show what was just said, catch you up on a story, and answer questions about it. It needs Silo 0.24 or later, and none of it is in Harbour until it's turned on there:
 
 1. In Silo, go to **Admin**, **AI Services**, and turn on **Understory**. That's all it takes to have what was just said.
 2. For the other two, choose a text provider on the same page. Then turn on **Understory** in the settings of each library you want them for.

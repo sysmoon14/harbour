@@ -2,7 +2,7 @@
 
 ## 0.29.0: Catch me up, what was just said, and answers about the story
 
-These come from Silo, which calls them **Understory**, and stay hidden until you turn them on there. In Silo, go to **Admin**, **AI Services**, and turn on **Understory**. That's all it takes to have what was just said. For the other two, choose a text provider on the same page, and turn on **Understory** for each library you want them for. That provider is sent subtitles and your questions, and may charge for it.
+These come from Silo, which calls them **Understory**, and stay hidden until you turn them on there. You need Silo 0.24 or later. In Silo, go to **Admin**, **AI Services**, and turn on **Understory**. That's all it takes to have what was just said. For the other two, choose a text provider on the same page, and turn on **Understory** for each library you want them for. That provider is sent subtitles and your questions, and may charge for it.
 
 **While you watch**
 
