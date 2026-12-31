@@ -55,7 +55,7 @@ class TrailerActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         Kit.load(this)
-        Kit.dress(child = false, film = true)
+        Kit.dress(child = false)
         curtain = Curtain(this)
         controls = Controls(this)
         stage = FrameLayout(this).apply {
