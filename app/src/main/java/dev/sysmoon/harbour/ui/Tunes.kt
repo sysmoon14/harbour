@@ -470,7 +470,7 @@ class NowPage(context: Context) : Layer(context) {
     /** What can be done with all of them. */
     private fun buttons(c: Canvas, s: MusicLink.Showing) {
         val left = Hub.music.left(s)
-        val all = listOf(Triple("shuffle", "Shuffle", s.shuffled), Triple("again", if (s.again == Lineup.ONE) "Repeat one" else "Repeat", s.again != Lineup.OFF), Triple("clear", if (sure) "Clear $left ${if (left == 1) "song" else "songs"}?" else "Clear", false))
+        val all = listOf(Triple("shuffle", "Shuffle", s.shuffled), Triple("repeat", if (s.again == Lineup.ONE) "Repeat one" else "Repeat", s.again != Lineup.OFF), Triple("clear", if (sure) "Clear $left ${if (left == 1) "song" else "songs"}?" else "Clear", false))
         var x = 1824f
         for (i in all.indices.reversed()) {
             val (sign, said, on) = all[i]
