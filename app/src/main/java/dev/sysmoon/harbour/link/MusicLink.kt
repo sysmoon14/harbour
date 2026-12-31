@@ -480,7 +480,7 @@ class MusicLink(private val context: Context) {
 
     private fun doing(v: Voice, b: Busy?) = when {
         b != null -> "Playing ${b.where}"
-        music.anywhere().any { it.on && it.song.who == v.user && it.song.from in Music.SINGLE && me in it.rooms } -> "Playing here"
+        music.anywhere().any { it.on && it.song.who == v.user && it.song.from in Music.SINGLE && me in it.rooms && recent(it, SystemClock.uptimeMillis()) } -> "Playing here"
         account(v) != null -> "Not in use"
         else -> ""
     }

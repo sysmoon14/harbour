@@ -835,7 +835,8 @@ class MusicScreensTest {
             // Home Assistant only knows of his. Hers could be on her phone, so nothing is said of it.
             at(3); repeat(2) { if (of<HomeNav>(a, "nav").shelf < 3) key(down) }; key(ok); assertEquals("Slow Weather", page.tune!!.title); until("songs") { rows().size == 9 }; val list = the<Chooser>(); key(down); key(ok); assertEquals("whose", list.kind); assertEquals("Ben's Spotify", list.picked!!.label); assertEquals("Playing here", list.picked!!.note)
             key(down); assertEquals("Alex's Spotify", list.picked!!.label); assertEquals("", list.picked!!.note); shot("two-unsaid"); key(back)
-            music.stop(); until("quiet again") { music.here() == null }; key(ok); assertEquals("Ben's Spotify", list.picked!!.label); assertEquals("Not in use", list.picked!!.note)
+            // It's stopped as soon as they've said so, however long that takes to get round to everybody.
+            ma.slow = 1_500; music.stop(); until("quiet again") { music.here() == null }; key(ok); assertEquals("Ben's Spotify", list.picked!!.label); assertEquals("Not in use", list.picked!!.note); ma.slow = 0
         } finally { Hub.prefs.edit().remove("ha.url").remove("ha.chips").commit(); Hub.house.restart(); ha.close() }
     }
 
