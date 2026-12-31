@@ -115,7 +115,7 @@ class PlaylistsTest {
         synchronized(asked) { asked.clear() }
         all.refreshAll(setOf(id))
         assertEquals("Ours", titles("bbc1").first())
-        assertEquals(listOf("http://tv.example/own.m3u", "http://epg.example/c.xml"), asked)
+        assertEquals(listOf("http://tv.example/own.m3u", "http://epg.example/c.xml"), asked.filter { "sky.com" !in it })
     }
 
     @Test fun oneOfTwoPlaylistsWithTheSameGuideGoesAndTheOtherKeepsIt() = runBlocking {
@@ -177,5 +177,41 @@ class PlaylistsTest {
         settings.setBackupEpgUrls(listOf("http://epg.example/more.xml"))
         all.fillGuideGaps()
         assertEquals(listOf("Something"), titles("nowhere")); assertEquals(1 to 0, all.gapReport!!.let { it.fromBackup to it.missing })
+    }
+
+    @Test fun programmesHavePicturesWhetherOrNotTheChannelsAreInSkysOrder() = runBlocking {
+        fun drawn(on: String, icon: String) = on.replace("</programme>", "<icon src=\"$icon\"/></programme>")
+        fun pic(id: String) = "https://images.metadata.sky.com/pd-image/$id/16-9/640"
+        suspend fun pictures(key: String) = db.programmes().upcoming(key, System.currentTimeMillis(), 100).associate { it.title to it.picture }
+        web["http://tv.example/tv.m3u"] = list("BBC One London" to "bbc1", "Dave" to "dave.uk", "Dave ja vu" to "vu.uk", "Drawn" to "drawn", "Badged" to "badged").replace("tvg-id=\"badged\"", "tvg-id=\"badged\" tvg-logo=\"http://logos.example/badged.png\"")
+        // The second one's guide gives everything the same picture. The fourth's are its own, and the last's is the channel's logo.
+        val logo = "http://pictures.example/dave.png"
+        web["http://epg.example/a.xml"] = guide(on("bbc1", "Bake Off: The Final"), on("bbc1", "Something local", 1),
+            drawn(on("dave.uk", "Taskmaster"), logo), drawn(on("dave.uk", "Red Dwarf", 1), logo), drawn(on("dave.uk", "Storage Hunters", 2), logo), drawn(on("dave.uk", "Only here", 3), logo),
+            on("vu.uk", "Red Dwarf"), on("vu.uk", "QI", 1), drawn(on("drawn", "Taskmaster"), "http://pictures.example/1.jpg"), drawn(on("badged", "News"), "http://logos.example/badged.png"))
+        val id = add("tv", "http://epg.example/a.xml")
+
+        // Sky isn't there. The guide is, and it's asked again before long.
+        all.refreshAll(setOf(id))
+        assertEquals(mapOf("Bake Off: The Final" to null, "Something local" to null), pictures("bbc1"))
+        assertTrue("in an hour or two", System.currentTimeMillis() - settings.gapsFilled() in 21 * hour..23 * hour)
+
+        web["https://awk.epgsky.com/hawk/linear/services/4096/45"] = """{"services":[{"c":"101","sg":"3","t":"BBC One NW HD","sid":"2002"},{"c":"111","sg":"3","t":"U&Dave HD","sid":"2306"}]}"""
+        val today = LocalDate.now(london)
+        fun event(from: Int, title: String, id: String) = """{"st":${(began + from * hour) / 1000},"d":3600,"t":"$title","programmeuuid":"$id"}"""
+        for (d in 0L..2L) web["https://awk.epgsky.com/hawk/linear/schedule/${today.plusDays(d).format(DateTimeFormatter.BASIC_ISO_DATE)}/2002,2306"] = if (d > 0) """{"schedule":[]}""" else
+            """{"schedule":[{"sid":"2002","events":[${event(0, "Bake Off", "bake")},${event(1, "North West Tonight", "nw")}]},{"sid":"2306","events":[${event(0, "Taskmaster", "task")},${event(1, "Red Dwarf", "dwarf")},${event(2, "Storage Hunters", "storage")}]}]}"""
+        all.fillGuideGaps()
+        assertEquals("another region of it, so not all of it is the same", mapOf("Bake Off: The Final" to pic("bake"), "Something local" to null), pictures("bbc1"))
+        assertEquals("not the logo", mapOf("Taskmaster" to pic("task"), "Red Dwarf" to pic("dwarf"), "Storage Hunters" to pic("storage"), "Only here" to null), pictures("dave.uk"))
+        assertEquals("an hour later, on a channel that Sky doesn't have", mapOf("Red Dwarf" to pic("dwarf"), "QI" to null), pictures("vu.uk"))
+        assertEquals("they have their own", mapOf("Taskmaster" to "http://pictures.example/1.jpg"), pictures("drawn"))
+        assertEquals(mapOf("News" to null), pictures("badged"))
+        assertTrue(System.currentTimeMillis() - settings.gapsFilled() in 0..60_000)
+
+        // What the guide says next time doesn't take them away again.
+        all.refreshAll(emptySet(), setOf(id))
+        assertEquals(pic("task"), pictures("dave.uk")["Taskmaster"]); assertNull(pictures("dave.uk")["Only here"]); assertEquals(pic("bake"), pictures("bbc1")["Bake Off: The Final"])
+        assertEquals("nothing here has been put in Sky's order", emptyList<Int>(), db.channels().skyAll().map { it.skyNumber })
     }
 }

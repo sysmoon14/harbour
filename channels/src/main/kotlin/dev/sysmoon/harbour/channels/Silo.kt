@@ -55,20 +55,20 @@ class Silo(private val tv: Tv, private val kept: Kept, private val football: Foo
         return tv.channel(name.row)?.takeIf { !it.hidden } ?: channels().firstOrNull { it.id == id }?.channel
     }
 
-    /** [base] is where Silo found this, so the channels are there too. [badge] is where it should go for a picture. */
-    fun list(channels: List<Told>, base: String, badge: (String) -> String = { it }): String = buildString {
+    /** [base] is where Silo found this, so the channels are there too. [picture] is where it should go for one. */
+    fun list(channels: List<Told>, base: String, picture: (String) -> String = { it }): String = buildString {
         append("#EXTM3U\n")
         for (c in channels) {
             append("#EXTINF:-1 channel-id=\"").append(c.id).append("\" tvg-id=\"").append(c.id).append("\" tvg-name=\"").append(plain(c.name)).append('"')
             c.number?.let { append(" tvg-chno=\"").append(it).append('"') }
             c.section?.let { append(" group-title=\"").append(plain(it)).append('"') }
-            c.channel.logo?.takeIf { it.startsWith("http") && '"' !in it && it.none(Char::isWhitespace) }?.let { append(" tvg-logo=\"").append(badge(it)).append('"') }
+            c.channel.logo?.takeIf { it.startsWith("http") && '"' !in it && it.none(Char::isWhitespace) }?.let { append(" tvg-logo=\"").append(picture(it)).append('"') }
             append(',').append(plain(c.name)).append('\n').append(base).append("/play/").append(c.id).append('\n')
         }
     }
 
     /** Two days back, as far as Silo keeps, to as far ahead as there is. */
-    suspend fun guide(channels: List<Told>, out: Writer, now: Long = System.currentTimeMillis()) {
+    suspend fun guide(channels: List<Told>, out: Writer, now: Long = System.currentTimeMillis(), picture: (String) -> String = { it }) {
         out.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"Harbour\">\n")
         for (c in channels) out.write("<channel id=\"${c.id}\"><display-name>${xml(c.name)}</display-name></channel>\n")
         val titles = football.titles()
@@ -77,6 +77,8 @@ class Silo(private val tv: Tv, private val kept: Kept, private val football: Foo
             for (c in some) for (p in on[c.channel.epgKey].orEmpty()) {
                 out.write("<programme start=\"${time(p.start)}\" stop=\"${time(p.stop)}\" channel=\"${c.id}\"><title>${xml(titles.of(p))}</title>")
                 p.description?.takeIf { it.isNotBlank() }?.let { out.write("<desc>${xml(it.take(5_000))}</desc>") }
+                // The provider's own, or Sky's where it has none. A TV that has its channels from here shows them.
+                p.picture?.takeIf { it.startsWith("http") }?.let { out.write("<icon src=\"${xml(picture(it))}\"/>") }
                 out.write("</programme>\n")
             }
         }

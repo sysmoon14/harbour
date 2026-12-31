@@ -65,7 +65,7 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
             what == "list.m3u" -> {
                 val all = ready(x) ?: return
                 if (!head) { visits.at["list"] = System.currentTimeMillis(); Logs.i("Silo", "Told of ${all.size} channels" + all.count { it.extra != null }.let { if (it > 0) ", $it of them for the football" else "" }) }
-                x.say(200, "audio/x-mpegurl; charset=utf-8", silo.list(all, base(x) + "/silo/$token") { if (vpn.on && !Detour.near(it.toHttpUrlOrNull()?.host.orEmpty())) relay.address(base(x) + "/silo/$token", it) else it })
+                x.say(200, "audio/x-mpegurl; charset=utf-8", (base(x) + "/silo/$token").let { silo.list(all, it, picture(it)) })
             }
             what == "guide.xml" -> {
                 val all = ready(x) ?: return
@@ -74,7 +74,7 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
                 x.responseHeaders.apply { set("Content-Type", "application/xml; charset=utf-8"); if (zip) set("Content-Encoding", "gzip") }
                 if (head) return x.sendResponseHeaders(200, -1)
                 x.sendResponseHeaders(200, 0)
-                (if (zip) GZIPOutputStream(x.responseBody, 1 shl 16) else x.responseBody).bufferedWriter().use { silo.guide(all, it) }
+                (if (zip) GZIPOutputStream(x.responseBody, 1 shl 16) else x.responseBody).bufferedWriter().use { silo.guide(all, it, picture = picture(base(x) + "/silo/$token")) }
             }
             what.startsWith("play/") -> {
                 val channel = silo.channel(what.removePrefix("play/")) ?: return x.say(404, "text/plain", "That channel isn't in the list any more")
@@ -97,6 +97,9 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
             else -> x.say(404, "text/plain", "Not here")
         }
     }
+
+    /** Where Silo should go for a picture. While the VPN is on, that's here for a provider's own, so that nobody goes there without it. */
+    private fun picture(base: String): (String) -> String = { url -> url.toHttpUrlOrNull()?.host.orEmpty().let { if (vpn.on && !Detour.near(it) && !Detour.open(it)) relay.address(base, url) else url } }
 
     /** The channels, or why there's no list just now. A failed download has Silo keep what it has. */
     private suspend fun ready(x: HttpExchange): List<Told>? = try { silo.channels() } catch (e: NotReady) { x.responseHeaders.set("Retry-After", "60"); x.say(503, "text/plain", e.message.orEmpty()); null }

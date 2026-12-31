@@ -73,10 +73,14 @@ class VpnTest {
         val video = ByteArray(3_000_000) { (it * 7).toByte() }
         var agent: String? = null
         provider.videos[".ts"] = { x -> agent = x.requestHeaders.getFirst("User-Agent"); x.responseHeaders.set("Content-Type", "video/mp2t"); x.sendResponseHeaders(200, 0); x.responseBody.write(video); x.close() }
+        provider.pictures = "http://pictures.example"
         up(); add()
         val list = list()
         assertFalse("The provider's own pictures would have been fetched without it", "logos.example" in list)
         assertTrue(list, "tvg-logo=\"$silo/through/" in list)
+        val guide = get("$silo/guide.xml").use { it.body!!.string() }
+        assertFalse("and so would those of what's on", "pictures.example" in guide)
+        assertTrue(guide.take(3000), Regex("<icon src=\"${Regex.escape(silo)}/through/[^\"]+/it\\.jpg\"/>").containsMatchIn(guide))
         val (status, to) = play(ids().getValue("UK: BBC TWO"))
         assertEquals(302, status)
         assertTrue(to, to!!.startsWith("$silo/through/") && to.endsWith("/it.ts"))

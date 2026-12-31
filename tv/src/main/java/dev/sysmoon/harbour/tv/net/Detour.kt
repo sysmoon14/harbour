@@ -101,6 +101,9 @@ class Detour(private val door: () -> Door) {
             if (':' in name || NUMBERS.matches(name)) return runCatching { near(InetAddress.getByName(name)) }.getOrDefault(false)
             return '.' !in name || HOME.any(name::endsWith)
         }
+        /** The BBC's and Sky's own pictures of what's on. Those aren't a TV provider's, and are had straight from them with the rest of what's theirs. */
+        fun open(host: String): Boolean = host.lowercase().let { h -> OPEN.any { h == it || h.endsWith(".$it") } }
+        private val OPEN = listOf("bbci.co.uk", "bbc.co.uk", "sky.com")
         private val NUMBERS = Regex("""\d{1,3}(\.\d{1,3}){3}""")
         private val HOME = listOf(".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain")
     }

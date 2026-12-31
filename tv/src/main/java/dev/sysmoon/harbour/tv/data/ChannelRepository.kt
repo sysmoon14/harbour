@@ -210,9 +210,10 @@ class ChannelRepository(
         dropGaps(BACKUP_GUIDE_SOURCE, if (backups.isNotEmpty()) missing.map { it.epgKey } else emptyList(), filled)
         dropGaps(SPORTS_GUIDE_SOURCE, sports, filled)
         dropOldFeeds(now)
-        if (skyLayout) runCatching { illustrate(now) }.onFailure { Logs.i(TAG, "Sky's pictures: ${reason(it)}") }
+        val drawn = runCatching { illustrate(now) }.onFailure { Logs.i(TAG, "Sky's pictures: ${reason(it)}") }.getOrDefault(false)
         gapReport = GapReport(missing.count { it.epgKey !in filled }, fromSky, fromBackup, errors, fromSportsGuides = fromSports)
-        settings.setGapsFilled(now)
+        // Sky couldn't be reached, and a day is a long time to go without pictures.
+        settings.setGapsFilled(if (drawn) now else now - 22 * HOUR)
         Logs.i(TAG, "Guide gaps: ${missing.size} empty, Sky filled $fromSky, backup feeds $fromBackup, sports guides $fromSports")
     }
 
@@ -244,22 +245,46 @@ class ChannelRepository(
         return writer.listed
     }
 
-    /** Sky has a picture for most of what's on, so the channels it matched whose own guide has none get Sky's, for today and tomorrow. */
-    private suspend fun illustrate(now: Long) {
+    /**
+     * Sky has a picture for most of what's on, and few other guides have any. So a programme without one gets Sky's, for today and the two days after it, whether
+     * or not the channels are in Sky's order. It has to be the same programme on the same channel or, failing that, something with just the same name on another
+     * of the UK's. False if Sky couldn't be asked.
+     */
+    private suspend fun illustrate(now: Long): Boolean {
         val dao = db.programmes()
-        val rows = db.channels().guideRows().filter { it.skyNumber != null }.distinctBy { it.epgKey }
-        val until = now + 2 * DAY
-        val bare = rows.map { it.epgKey }.chunked(CHUNK).flatMap { dao.unpictured(it, now, until) }.groupBy { it.channelKey }
-        if (bare.isEmpty()) return
-        val sidByNumber = sky.channels(settings.skyRegion()).associate { it.number to it.sid }
-        val wanted = rows.filter { it.epgKey in bare }.mapNotNull { r -> sidByNumber[r.skyNumber]?.takeIf { it.isNotBlank() }?.let { it to r.epgKey } }
+        val rows = db.channels().guideRows().distinctBy { it.epgKey }
+        val region = settings.skyRegion()
+        val services = SkyMatcher.services(sky.channels(region), rows, region)
+        val until = now + 3 * DAY
         val today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/London"))
-        val days = (0L..1L).map { sky.schedules(wanted.map { (sid, _) -> sid }, today.plusDays(it)) }
+        val known = HashMap<String, String>()
         var found = 0
-        for (some in wanted.chunked(20)) db.withTransaction {
-            for ((sid, key) in some) SkyMatcher.pictures(bare.getValue(key), days.flatMap { it[sid].orEmpty() }).forEach { (start, picture) -> dao.illustrate(key, start, picture); found++ }
+        var asked = false
+        var answered = false
+        for (some in services.entries.groupBy({ it.value }, { it.key }).entries.chunked(20)) {
+            val keys = some.flatMap { it.value }
+            val bare = keys.chunked(CHUNK).flatMap { dao.unpictured(it, now, until) }.groupBy { it.channelKey }
+            if (bare.isEmpty()) continue
+            asked = true
+            val days = (0L..2L).map { sky.schedules(some.map { (sid, _) -> sid }, today.plusDays(it)) }
+            if (days.any { it.isNotEmpty() }) answered = true
+            for (day in days) for (e in day.values.flatten()) if (e.picture != null) SkyMatcher.title(e.title)?.let { known.putIfAbsent(it, e.picture) }
+            db.withTransaction {
+                for ((sid, all) in some) {
+                    val events = days.flatMap { it[sid].orEmpty() }
+                    for (key in all) SkyMatcher.pictures(bare[key].orEmpty(), events).forEach { (start, picture) -> dao.illustrate(key, start, picture); found++ }
+                }
+            }
         }
-        Logs.i(TAG, "Pictures from Sky: $found, for ${wanted.size} channels")
+        // An hour later, in another region, or on a channel that Sky doesn't have.
+        val uk = rows.filter { it.epgKey in services || it.tvgId?.endsWith(".uk", ignoreCase = true) == true || it.groupTitle?.startsWith("UK", ignoreCase = true) == true }.map { it.epgKey }
+        if (known.isNotEmpty()) for (keys in uk.chunked(100)) {
+            val more = dao.unpictured(keys, now, until).mapNotNull { p -> SkyMatcher.title(p.title)?.let(known::get)?.let { p to it } }
+            if (more.isNotEmpty()) db.withTransaction { more.forEach { (p, picture) -> dao.illustrate(p.channelKey, p.start, picture) } }
+            found += more.size
+        }
+        Logs.i(TAG, "Pictures from Sky: $found, for ${services.size} channels")
+        return answered || !asked
     }
 
     /**
@@ -628,6 +653,9 @@ class ChannelRepository(
         // football finder searches those days ahead.
         val hidden = db.channels().hiddenKeys(src.id).groupBy { it.epgKey }
         val brief = HashMap<String, Boolean>()
+        // Some guides give everything that's on its channel's logo, which isn't a picture of it.
+        val logos = db.channels().logos(src.id).toHashSet()
+        val stamps = Stamps()
         val writer = ListingWriter(db.programmes(), src.id)
         var failed: Exception? = null
         /** Channels that only part of their listings came for. */
@@ -641,7 +669,9 @@ class ChannelRepository(
                         if (p.stop < (archive[p.channel] ?: (now - HOUR))) return@parse
                         if (p.start > now + 2 * DAY && brief.getOrPut(p.channel) { hidden[p.channel]?.none(::isSports) ?: false }) return@parse
                         here += p.channel
-                        writer.add(ProgrammeEntity(p.channel, p.start, p.stop, p.title, p.description, src.id, picture = p.picture))
+                        val picture = p.picture?.takeIf { it !in logos }
+                        stamps.add(p.channel, p.title, picture)
+                        writer.add(ProgrammeEntity(p.channel, p.start, p.stop, p.title, p.description, src.id, picture = picture))
                     }
                 }
             } catch (e: CancellationException) {
@@ -651,7 +681,7 @@ class ChannelRepository(
                 part += here
             }
         }
-        db.withTransaction { writer.finish(part); if (failed == null) writer.dropUnlisted(keys, now) }
+        db.withTransaction { writer.finish(part); if (failed == null) writer.dropUnlisted(keys, now); stamps.found.forEach { (key, picture) -> db.programmes().unstamp(key, picture) } }
         failed?.let { throw it }
         if (writer.listed.isEmpty() && db.programmes().hasUpcoming(src.id, now)) error("the provider sent an empty guide, so Harbour kept the old one")
         return writer
