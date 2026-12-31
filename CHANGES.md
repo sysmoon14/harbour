@@ -18,6 +18,10 @@
 - The next few channels down and the next half an hour are fetched early, so there's less to wait for as you move.
 - In Focus, the large picture no longer waits for another press either.
 
+**Films & shows**
+
+- If you open one series of a show, its page stays on that series and plays that one. If Silo's answers came in the wrong order, it could move to whichever series you were part way through.
+
 ## 0.28.0: Carry on joins Films & shows, trailers in Harbour, and a VPN that looks after itself
 
 **Films & shows**
