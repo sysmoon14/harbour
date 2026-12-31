@@ -531,6 +531,8 @@ class MusicScreensTest {
         key(right, right); assertFalse("there's nothing there to go to", page.listing); key(back); assertFalse(page.open)
     }
 
+    /** Everything that was asked about what's up has come back, and it's kept. */
+    private fun answered() = music.known(page.tune!!)?.second == false
     private fun asks(what: String) = ma.asked.count { it.startsWith("music/$what ") }
     private fun at() = of<List<*>>(page, "pile").last()!!.let { l -> l.javaClass.getDeclaredField("at").apply { isAccessible = true }.get(l) }
     private fun names() = rows().map { it!!.javaClass.getMethod("getTitle").invoke(it) as String }
@@ -546,12 +548,12 @@ class MusicScreensTest {
         // Nobody answers, which is no reason to take it away.
         key(back); looper.idleFor(Duration.ofSeconds(61)); ma.no["music/playlists/playlist_tracks"] = "Spotify isn't available"; key(ok); wait(900); assertEquals(3, asks("playlists/playlist_tracks")); assertEquals(7, rows().size)
         // What's gone is gone, and the highlight is on something.
-        key(back); ma.no.clear(); ma.slow = 0; key(ok); until("again") { asks("playlists/playlist_tracks") == 4 }; key(right, right); repeat(6) { key(down) }; assertEquals("Salt", page.picked!!.title); key(back)
+        key(back); ma.no.clear(); ma.slow = 0; key(ok); until("again") { asks("playlists/playlist_tracks") == 4 && answered() }; key(right, right); repeat(6) { key(down) }; assertEquals("Salt", page.picked!!.title); key(back)
         looper.idleFor(Duration.ofSeconds(61)); ma.slow = 300; ma.liked.songs = ma.liked.songs.take(2); key(ok); key(right, right); repeat(6) { key(down) }; until("fewer") { rows().size == 2 }; assertEquals(1, at())
     }
 
     @Test fun `an artist's songs and albums are both there at once, and signing out leaves nothing of theirs`() {
-        home(); key(down); repeat(6) { if (of<HomeNav>(a, "nav").shelf < 2) key(down) }; key(ok); until("songs") { rows().size == 9 }; key(down); key(ok); assertEquals("The Low Tide", page.tune!!.title); until("best") { rows().size == 5 }; wait(200)
+        home(); key(down); repeat(6) { if (of<HomeNav>(a, "nav").shelf < 2) key(down) }; key(ok); until("songs") { rows().size == 9 }; key(down); key(ok); assertEquals("The Low Tide", page.tune!!.title); until("best") { rows().size == 5 && answered() }
         key(right, right); repeat(6) { key(down) }; assertEquals("Tidelands", page.picked!!.title); val years = page.picked!!.year
         key(back, back); assertFalse(page.open); ma.asked.clear(); key(ok); assertEquals(9, rows().size); key(down); key(ok); assertEquals(5, rows().size)
         key(right, right); repeat(6) { key(down) }; assertEquals("Tidelands", page.picked!!.title); assertEquals(years, page.picked!!.year); wait(300); assertEquals("nothing is asked for", emptyList<String>(), ma.asked.filter { "tracks" in it || "artist_albums" in it })
@@ -564,7 +566,7 @@ class MusicScreensTest {
         home(); key(ok); until("songs") { rows().isNotEmpty() }; assertEquals(all.take(rows().size), names()); assertTrue("${rows().size}", rows().size < 100); shot("record-withdrawn")
         key(right, right); repeat(all.size + 5) { key(down); if (it % 20 == 0) wait(120) }; until("all of them") { rows().size == all.size }; assertEquals(all, names())
         // It's kept as far as they got, and asked for again as far as that in one go.
-        key(back); key(ok); assertEquals(all, names()); key(back); looper.idleFor(Duration.ofSeconds(61)); ma.asked.clear(); key(ok); until("again") { asks("playlists/playlist_tracks") == 1 }; wait(300)
+        key(back); key(ok); assertEquals(all, names()); key(back); looper.idleFor(Duration.ofSeconds(61)); ma.asked.clear(); key(ok); until("again") { asks("playlists/playlist_tracks") == 1 && answered() }
         assertEquals(all, names()); assertEquals(1, asks("playlists/playlist_tracks")); assertTrue(ma.asked.toString(), "\"limit\":250" in ma.asked.first { "playlist_tracks" in it })
     }
 
