@@ -66,6 +66,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -132,8 +134,8 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         }
     }
 
-    /** Lets go of everything, for another to take its place. */
-    fun close() { scope.cancel(); db.close() }
+    /** Lets go of everything, for another to take its place. Whatever was being done is let finish what it's in the middle of, but not for long. */
+    fun close() { scope.cancel(); runBlocking { withTimeoutOrNull(2_000) { scope.coroutineContext.job.join() } }; db.close() }
 
     /** Its own channels, from before they were Silo's. */
     private suspend fun own(): Given.Own {
@@ -352,7 +354,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         if (far != null) try {
             val p = g.far.play(if (id.startsWith(EXACTLY)) id else far, tried.filter { !it.startsWith(SILO) }, max, polite)
             if (p.shut) return Choice(null, full = false, shut = true)
-            p.url?.let { return Choice(Playable(p.id, it, straight = !p.round), false) }
+            p.url?.let { return Choice(Playable(p.id, it, straight = p.straight || !p.round && !g.far.round), false) }
             if (p.full) return Choice(null, full = true)
         } catch (e: FarTv.Away) { away = e }
         if (seat != null && !sharp) {
@@ -378,7 +380,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
             throw e
         } catch (e: java.io.IOException) { siloAway = now + AWAY_MS; throw e }
     }
-    fun stay(seat: SiloTv.Seat) = checkNotNull(given).silo.stay(seat)
+    fun stay(seat: SiloTv.Seat, paused: Boolean = false) = checkNotNull(given).silo.stay(seat, paused)
     fun leave(seat: SiloTv.Seat) = checkNotNull(given).silo.leave(seat)
 
     /**
@@ -387,7 +389,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
      */
     suspend fun replay(id: String, start: Long, stop: Long, at: Long = start): Playable? {
         val c = channel(id) ?: return null
-        if (given != null) return Lineup.far(c)?.let { far -> far { replay(if (id.startsWith(EXACTLY)) id else far, start, stop, at) } }?.let { p -> p.url?.let { Playable(p.id, it, straight = !p.round) } }
+        if (given != null) return Lineup.far(c)?.let { far -> far { replay(if (id.startsWith(EXACTLY)) id else far, start, stop, at) } }?.let { p -> p.url?.let { Playable(p.id, it, straight = p.straight || !p.round && !given.far.round) } }
         val all = if (id.startsWith(EXACTLY)) listOf(c) else listOf(c) + streams(c)
         val s = keeping(all, start, System.currentTimeMillis()) ?: return null
         // It can only be asked for from a whole minute on.

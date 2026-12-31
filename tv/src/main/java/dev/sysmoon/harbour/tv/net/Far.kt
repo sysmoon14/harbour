@@ -31,9 +31,9 @@ object Far {
     @Serializable
     data class Channels(val guide: Long, val channels: List<Channel>)
 
-    /** What to play. [round]: it's to be gone to by way of the VPN. Without a [url] every stream the provider allows is in use if it's [full], and the VPN isn't there if it's [shut]. */
+    /** What to play. [round]: it's to be gone to by way of the VPN. [straight]: it's never to be, as with iPlayer. Without a [url] every stream the provider allows is in use if it's [full], and the VPN isn't there if it's [shut]. */
     @Serializable
-    data class Play(val id: String = "", val url: String? = null, val round: Boolean = false, val full: Boolean = false, val shut: Boolean = false)
+    data class Play(val id: String = "", val url: String? = null, val round: Boolean = false, val full: Boolean = false, val shut: Boolean = false, val straight: Boolean = false)
 
     @Serializable
     data class Stream(val id: String, val name: String, val quality: String? = null, val best: Boolean = false, val picked: Boolean = false, val archive: Boolean = false) {

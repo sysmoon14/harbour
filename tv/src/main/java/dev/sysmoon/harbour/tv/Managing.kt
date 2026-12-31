@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.Flow
 
 // Setting up live TV. What takes long is only asked for in here: GuideWork gets on with it, and says how it's going.
 
+/** For what's about playlists, which this TV has none of while its channels are Silo's. */
+internal fun Tv.hasPlaylists() = require(given == null) { "this TV\u2019s channels come from Silo, so that\u2019s done there or in Harbour channels" }
+
 /** What somebody typed for a playlist, put right, or why it won't do. */
 fun tidy(s: SourceEntity): SourceEntity {
     require(s.name.isNotBlank()) { "it needs a name" }
@@ -29,6 +32,7 @@ fun tidy(s: SourceEntity): SourceEntity {
 
 /** Adds a playlist, or changes the one with its id. A password that isn't given stays as it was. Downloaded straight away if there's anything different to download. */
 suspend fun Tv.save(typed: SourceEntity): Long {
+    hasPlaylists()
     val s = tidy(typed)
     if (s.id == 0L) return repository.addSource(s).also { guide.start(GuideJobs(sources = setOf(it))) }
     val old = requireNotNull(db.sources().get(s.id)) { "that playlist isn't here any more" }
@@ -39,6 +43,7 @@ suspend fun Tv.save(typed: SourceEntity): Long {
 }
 
 suspend fun Tv.remove(id: Long) {
+    hasPlaylists()
     repository.deleteSource(id)
     // Its channels may have had places in the Sky layout that others can take.
     if (settings.skyLayout()) guide.start(GuideJobs(sky = true, gaps = true))
@@ -54,6 +59,7 @@ suspend fun Tv.again(id: Long? = null) {
 
 /** Shows only [used] of the providers' groups, and gives [own] of them their own list beside the Sky layout's. */
 suspend fun Tv.useGroups(used: Set<String>, own: Set<String>) {
+    hasPlaylists()
     val before = settings.hiddenGroups()
     repository.showOnlyGroups(used)
     settings.setSky(settings.skyLayout(), settings.skyRegion(), own)
@@ -61,6 +67,7 @@ suspend fun Tv.useGroups(used: Set<String>, own: Set<String>) {
 }
 
 suspend fun Tv.laySky(on: Boolean, region: Int) {
+    hasPlaylists()
     val r = region.takeIf { it in SkyLineup.REGIONS } ?: SkyLineup.DEFAULT_REGION
     if (on == settings.skyLayout() && r == settings.skyRegion() && repository.skyReport?.error == null) return
     settings.setSky(on, r, settings.skyExtraGroups())
@@ -69,6 +76,7 @@ suspend fun Tv.laySky(on: Boolean, region: Int) {
 
 /** Puts [channel] on a Sky number by hand, or leaves it to be found again. */
 suspend fun Tv.placeSky(number: Int, channel: String?) {
+    hasPlaylists()
     val c = channel?.let { requireNotNull(channel(it)) { "that channel isn't here any more" } }
     val primary = c?.primaryId?.let { db.channels().get(it) } ?: c
     settings.setSkyOverride(number, primary?.let { streamKey(it.sourceId, it.streamUrl) })
@@ -77,10 +85,11 @@ suspend fun Tv.placeSky(number: Int, channel: String?) {
 
 /** Nobody has worked the layout out since the TV came on, so what's missing from it isn't known. */
 suspend fun Tv.lookAtSky() {
-    if (settings.skyLayout() && repository.skyReport == null && !guide.underway().run { sky || sources.isNotEmpty() }) guide.start(GuideJobs(sky = true))
+    if (given == null && settings.skyLayout() && repository.skyReport == null && !guide.underway().run { sky || sources.isNotEmpty() }) guide.start(GuideJobs(sky = true))
 }
 
 suspend fun Tv.mergeDuplicates(on: Boolean) {
+    hasPlaylists()
     if (on == settings.mergeDuplicates()) return
     settings.setMergeDuplicates(on)
     // It's done as a playlist comes in.
@@ -88,6 +97,7 @@ suspend fun Tv.mergeDuplicates(on: Boolean) {
 }
 
 suspend fun Tv.useFeeds(urls: List<String>) {
+    hasPlaylists()
     val clean = urls.map { it.trim() }.filter { it.startsWith("http://") || it.startsWith("https://") }.distinct()
     if (clean == settings.backupEpgUrls()) return
     settings.setBackupEpgUrls(clean)
@@ -95,6 +105,7 @@ suspend fun Tv.useFeeds(urls: List<String>) {
 }
 
 suspend fun Tv.useSportsGuides(on: Boolean) {
+    hasPlaylists()
     if (on == settings.sportsGuides()) return
     settings.setSportsGuides(on)
     guide.start(GuideJobs(gaps = true))
@@ -126,7 +137,7 @@ suspend fun Tv.playlists(): List<SourceEntity> = db.sources().all()
 fun Tv.playlistsAsTheyChange(): Flow<List<SourceEntity>> = db.sources().observeAll()
 suspend fun Tv.everyGroup(): List<GroupSummary> = db.channels().groupSummary()
 /** Any stream at all, hidden and folded away ones too. */
-suspend fun Tv.everyStream(q: String, limit: Int): List<ChannelEntity> = db.channels().searchAll(q, limit)
+suspend fun Tv.everyStream(q: String, limit: Int): List<ChannelEntity> = if (given != null) far { search(q) }.orEmpty().map(::know) else db.channels().searchAll(q, limit)
 suspend fun Tv.askAfter(hours: Int) { settings.setIdleStopHours(hours) }
 suspend fun Tv.support(teams: Collection<String>) { settings.setMyTeams(teams.toSet()) }
 suspend fun Tv.sayGoals(on: Boolean) { settings.setGoalAlerts(on) }

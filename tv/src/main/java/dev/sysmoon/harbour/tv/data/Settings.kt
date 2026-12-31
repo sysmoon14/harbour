@@ -277,7 +277,7 @@ class Settings(private val context: Context, silo: Boolean = false) {
 
     // For channels that come from Silo.
     suspend fun stars(): Stars = store.data.first()[Keys.stars]?.let { runCatching { json.decodeFromString(Stars.serializer(), it) }.getOrNull() } ?: Stars()
-    suspend fun editStars(change: (Stars) -> Stars) = store.edit { p -> p[Keys.stars] = json.encodeToString(Stars.serializer(), change(p[Keys.stars]?.let { runCatching { json.decodeFromString(Stars.serializer(), it) }.getOrNull() } ?: Stars())) }
+    suspend fun editStars(change: (Stars) -> Stars) { store.edit { p -> p[Keys.stars] = json.encodeToString(Stars.serializer(), change(p[Keys.stars]?.let { runCatching { json.decodeFromString(Stars.serializer(), it) }.getOrNull() } ?: Stars())) } }
     /** What Silo lets each child have, by its own names for the channels. One who isn't here hasn't been asked about yet. */
     suspend fun given(): Map<String, Set<String>> = store.data.first()[Keys.given]?.let { runCatching { json.decodeFromString(givenMap, it) }.getOrNull() } ?: emptyMap()
     suspend fun setGiven(given: Map<String, Set<String>>) = store.edit { it[Keys.given] = json.encodeToString(givenMap, given) }

@@ -121,7 +121,7 @@ object Follow {
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             Log.w("Harbour", "Following $leader: ${e.message}")
-            Hub.prefs.edit().putString(TROUBLE, if ((e as? HttpFailure)?.code == 401) "$leader doesn\u2019t know this TV any more" else if (e is IllegalArgumentException) "$leader: ${e.message}" else "$leader isn\u2019t answering").commit()
+            Hub.prefs.edit().putString(TROUBLE, if ((e as? HttpFailure)?.code == 401) "$leader doesn\u2019t know this TV any more" else if ((e as? HttpFailure)?.code == 409) "$leader takes its channels from Silo now, so there\u2019s nothing to follow" else if (e is IllegalArgumentException) "$leader: ${e.message}" else "$leader isn\u2019t answering").commit()
         }
     }
 
@@ -129,7 +129,7 @@ object Follow {
         delay(60_000)
         while (true) {
             // Not under somebody's nose. It'll have been the same for days, and it can wait until they've finished.
-            if (url.isNotEmpty() && !busy.first()) look(t)
+            if (url.isNotEmpty() && t.given == null && !busy.first()) look(t)
             delay(15 * 60_000L)
         }
     }

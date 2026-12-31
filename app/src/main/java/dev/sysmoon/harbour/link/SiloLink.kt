@@ -85,6 +85,20 @@ class SiloLink(context: Context) {
     /** A child is watching, or someone who hasn't proved they aren't one. */
     val young get() = profile?.child == true || locked
 
+    /** The grown-up whose channels this TV has while they come from Silo: whoever is here, or the last one who was, for as long as Silo would take it from them. Null when nobody can say they're them. */
+    val grown: String? get() {
+        val all = profiles.filter { !it.child }
+        val last = prefs.getString("silo.grown", null)
+        val now = profile?.takeIf { !it.child && open(it) } ?: all.firstOrNull { it.id == last } ?: all.filter(::open).let { some -> some.firstOrNull { it.main } ?: some.firstOrNull() }
+        if (now == null || !open(now)) return null
+        if (now.id != last) prefs.edit().putString("silo.grown", now.id).apply()
+        return now.id
+    }
+    /** Whoever is watching, as Silo knows them. */
+    val watching: String? get() = profile?.takeIf(::open)?.id ?: grown
+    /** The children Silo can be asked about. One with a PIN has to have entered it. */
+    val children: List<String> get() = profiles.filter { it.child && open(it) }.map { it.id }
+
     /** Whether what was fetched for [who] may go on screen now. They may have gone, or been given a PIN, since it was asked for. */
     private fun showing(who: Profile) = profile?.id == who.id && !locked
 
@@ -232,6 +246,7 @@ class SiloLink(context: Context) {
         Hub.lay(rows?.carry.orEmpty(), rows?.library.orEmpty())
         Hub.apps.present()
         Hub.live.tick()
+        Hub.live.turned(this)
         Hub.changed()
         if (who != null && rows == null) restore()
     }
@@ -278,7 +293,7 @@ class SiloLink(context: Context) {
                 readProfiles()
                 Hub.main.post {
                     // Someone removed in Silo, or just given a PIN there: what's on screen isn't for showing any more. Or their PIN has gone, and now it is.
-                    if (locked || hidden || profile?.id != before?.id) { at = 0; present(); refresh() } else Hub.changed()
+                    if (locked || hidden || profile?.id != before?.id) { at = 0; present(); refresh() } else { Hub.live.turned(this); Hub.changed() }
                 }
             }
         }
@@ -544,7 +559,7 @@ class SiloLink(context: Context) {
         readProfiles()
         at = 0
         player.warm()
-        Hub.main.post { Hub.apps.present(); Hub.changed(); refresh() }
+        Hub.main.post { Hub.apps.present(); Hub.live.turned(this); Hub.changed(); refresh() }
     }
 
     private fun readProfiles() {
@@ -594,14 +609,21 @@ class SiloLink(context: Context) {
         g.access
     }
 
+    /** It's one of Silo's own addresses. */
+    fun own(url: String) = base.isNotEmpty() && url.startsWith("$base/")
+
     /** On a worker. [patience] is for what takes Silo longer than anything should, in milliseconds. That's only ever sent once, unless Silo wouldn't hear it. */
-    fun call(path: String, profileId: String?, body: JSONObject?, method: String? = null, proof: String? = null, patience: Int = 0): JSONObject {
-        fun once(token: String) = Net.json("$base/api/v2$path", buildMap {
+    fun call(path: String, profileId: String?, body: JSONObject?, method: String? = null, proof: String? = null, patience: Int = 0): JSONObject =
+        said(path, profileId, body, method, proof, patience).let { if (it.isBlank()) JSONObject() else JSONObject(it) }
+
+    /** The same, with its answer just as it is. If that's no, the [HttpFailure] has [why]. */
+    fun said(path: String, profileId: String?, body: JSONObject?, method: String? = null, proof: String? = null, patience: Int = 0, why: Boolean = false): String {
+        fun once(token: String) = Net.text("$base/api/v2$path", buildMap {
             put("Authorization", "Bearer $token")
             if (profileId != null) { put("X-Profile-Id", profileId); (proof ?: unlocked[profileId])?.let { put("X-Profile-Token", it) } }
             put("X-Silo-Client-Family", "tv")
             put("X-Silo-Device-Id", deviceId())
-        }, body, method, patience)
+        }, body, method = method, readTimeout = if (patience > 0) patience else 12_000, why = why, once = patience > 0)
         proof?.let(staying::get)?.let { g -> val t = g.access; return try { once(t) } catch (e: HttpFailure) { if (e.code == 401) once(renew(g, t)) else throw e } }
         val token = prefs.getString("silo.access", "").orEmpty()
         return try { once(token) } catch (e: HttpFailure) { if (e.code == 401) once(renew(token)) else throw e }

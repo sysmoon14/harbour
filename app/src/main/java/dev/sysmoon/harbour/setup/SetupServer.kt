@@ -3,6 +3,7 @@ package dev.sysmoon.harbour.setup
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Strangers
 import dev.sysmoon.harbour.link.Follow
 import dev.sysmoon.harbour.link.HttpFailure
@@ -89,7 +90,7 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
                 "x-follow" -> follower = value
             }
         }
-        if (path == "/api/tv/copy") return if (Follow.knows(follower)) reply(c, 200, "application/json", Follow.copy().toByteArray()) else reply(c, 401, "application/json", "{}".toByteArray())
+        if (path == "/api/tv/copy") return if (Follow.knows(follower)) { if (Hub.live.own.fromSilo) reply(c, 409, "application/json", "{}".toByteArray()) else reply(c, 200, "application/json", Follow.copy().toByteArray()) } else reply(c, 401, "application/json", "{}".toByteArray())
         if (!open) return reply(c, 401, "application/json", error("Set-up is closed on this TV").toString().toByteArray())
         // A PIN is short. Only someone who is already in may send a picture, or a backup.
         val most = if (path == UNLOCK) MAX_PIN else if (given == key && path in LONG) MAX_LONG else MAX_BODY

@@ -12,6 +12,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -39,14 +40,19 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Beat
 import dev.sysmoon.harbour.core.LiveTv
 import dev.sysmoon.harbour.core.Signal
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.core.Track
+import dev.sysmoon.harbour.link.Seats
 import dev.sysmoon.harbour.link.Way
+import dev.sysmoon.harbour.tv.Tv
+import dev.sysmoon.harbour.tv.net.No
 import dev.sysmoon.harbour.tv.net.Shut
+import dev.sysmoon.harbour.tv.net.SiloTv
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.Locale
@@ -198,6 +204,7 @@ class LivePlayer(
     override fun holding() {
         flowing()
         player?.playWhenReady = going
+        if (seat != null) seats?.held = !going
         // Nobody was counting meanwhile, so it has as long again to come up with something.
         if (going && player != null && !showing) worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
         else if (player?.playbackState == Player.STATE_BUFFERING) onPlaybackStateChanged(Player.STATE_BUFFERING)
@@ -228,8 +235,31 @@ class LivePlayer(
 
     override fun onCues(all: CueGroup) { if (loud) all.cues.let { main.post { if (!over) said(it) } } }
 
+    /** Where Silo is sending this from, if it is, and that it's being asked for. */
+    private var seat: SiloTv.Seat? = null
+    private var sitting = false
+    /** Whoever gave it, as they're who to say it's over with to, even if the channels have come from somewhere else since. */
+    private var seats: Seats? = null
+
     override fun begin() {
-        if (player != null) return
+        if (player != null || sitting) return
+        if (!Tv.seat(stream.url)) return begin(stream.url)
+        sitting = true
+        val seats = Hub.live.own.seats.also { seats = it }
+        val until = SystemClock.elapsedRealtime() + if (loud) LONGER_MS else LATE_MS.toLong()
+        seats.sit(stream.url, { !over && SystemClock.elapsedRealtime() < until }) { got ->
+            worker.post {
+                sitting = false
+                val s = got.getOrNull()
+                if (over) { s?.let(seats::leave); return@post }
+                seat = s
+                got.exceptionOrNull()?.let { Log.w("Harbour", "Channel: ${it.message}") }
+                if (s != null) begin(s.url, s.hls) else finish(got.exceptionOrNull()?.let(::snag) ?: Snag.LATE)
+            }
+        }
+    }
+
+    private fun begin(url: String, hls: Boolean = false) {
         try {
             // By way of the VPN, if that's how live TV is to go here.
             val round = if (stream.straight) null else Way.round
@@ -249,7 +279,7 @@ class LivePlayer(
             p.addListener(this)
             p.setVideoSurface(holder.surface)
             p.setVideoFrameMetadataListener { at, _, _, _ -> beat.next(at) }
-            p.setMediaItem(MediaItem.fromUri(stream.url))
+            p.setMediaItem(MediaItem.Builder().setUri(url).apply { if (hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build())
             p.playWhenReady = true
             p.prepare()
             worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
@@ -281,6 +311,8 @@ class LivePlayer(
         worker.removeCallbacks(again)
         player?.release()
         player = null
+        seat?.let { seats?.leave(it) }
+        seat = null
     }
 
     /** It's a stream with no end and no way back into it, as live TV is. A recording that breaks off can be asked for from there. */
@@ -410,6 +442,16 @@ class LivePlayer(
         /** Shorter than this is only the player catching its breath, as when its sound comes on. */
         private const val DRY_MS = 1_000L
         private const val DRIER_MS = 8_000L
+
+        /** Why Silo has no seat to give. */
+        fun snag(e: Throwable): Snag = when {
+            e !is No -> if (e is IOException) Snag.UNREACHED else Snag.BROKEN
+            // How many there may be at once is the provider's to say. Silo's own limits aren't, and there may be another way.
+            e.kind == "tv_stream_limit_reached" -> if (e.why.startsWith("conversion")) Snag.BROKEN else if (e.why == "server" || e.why == "account") Snag.GONE else Snag.FULL
+            e.kind == "tv_unsupported_source" -> Snag.BROKEN
+            e.kind == "permission_denied" || e.kind == "not_found" || e.kind == "tv_stream_stopped" -> Snag.NONE
+            else -> Snag.GONE
+        }
 
         /** What went wrong before there was a picture. [reached] is whether anything had arrived by then. */
         fun snag(e: PlaybackException, reached: Boolean = true): Snag {

@@ -6,6 +6,7 @@ import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.link.Follow
 import dev.sysmoon.harbour.link.FrontDoor
 import dev.sysmoon.harbour.link.OwnTv
+import dev.sysmoon.harbour.link.SiloAsks
 import dev.sysmoon.harbour.link.Way
 import dev.sysmoon.harbour.tv.Adopted
 import dev.sysmoon.harbour.tv.Backup
@@ -20,6 +21,8 @@ import dev.sysmoon.harbour.tv.sayGoals
 import dev.sysmoon.harbour.tv.support
 import dev.sysmoon.harbour.tv.askAfter
 import dev.sysmoon.harbour.tv.playlists
+import dev.sysmoon.harbour.tv.net.No
+import dev.sysmoon.harbour.tv.net.SiloTv
 import dev.sysmoon.harbour.tv.adopt
 import dev.sysmoon.harbour.tv.again
 import dev.sysmoon.harbour.tv.before
@@ -77,9 +80,45 @@ class LiveActions {
         when (path) {
             // Asked by another TV, and not by a phone.
             "/meet" -> JSONObject().put("token", Follow.welcome(o.getString("name"))).put("name", Follow.name).put("playlists", own.ask { playlists().size })
+            // Whether the channels are Silo's or the playlists' is settled before there's either of them to ask.
+            "/silo" -> silo(o)
             else -> own.ask { act(path, o) }
         }
     } catch (e: java.io.IOException) { throw Said(e.message.orEmpty()) } catch (e: IllegalArgumentException) { throw Said(tell(e)) } catch (e: IllegalStateException) { throw Said(tell(e)) }
+
+    /**
+     * Has the channels come "on" from Silo, or from the playlists here again. With neither it only says what Silo has for whoever is here, before anything is changed.
+     * A "url" and a "pin" are those of Harbour channels, for what Silo can't do, and "stop" is to do without that.
+     */
+    private fun silo(o: JSONObject): JSONObject {
+        if (o.has("url")) kotlinx.coroutines.runBlocking { Way.begin(o.getString("url"), o.getString("pin"), only = true) }
+        if (o.optBoolean("stop")) kotlinx.coroutines.runBlocking { Way.stop() }
+        if (o.has("on") && !o.getBoolean("on")) Hub.live.from(silo = false)
+        // There's more to say about the channels now, or less.
+        else if (own.fromSilo) { if (o.has("url") || o.optBoolean("stop")) own.ask { again() } }
+        else {
+            val asks = SiloAsks(Hub.silo)
+            val silo = SiloTv(asks)
+            require(Hub.silo.ready) { "sign this TV in to Silo first" }
+            val who = requireNotNull(silo.whose) { "choose who\u2019s watching on the TV first, and enter their PIN if they have one" }
+            val (all, children) = kotlinx.coroutines.runBlocking {
+                try {
+                    val can = silo.can(who)
+                    require(can.live) { if (can.state == "disabled") "live TV is turned off in Silo" else "this Silo has no live TV" }
+                    silo.channels(who) to Hub.silo.profiles.filter { it.child }.map { it to if (it.id in asks.children) silo.channels(it.id).size else null }
+                } catch (e: No) { throw IllegalArgumentException(if (e.code == 404 || e.code == 501) "this Silo has no live TV" else "Silo wouldn\u2019t say what channels you have") }
+            }
+            require(all.isNotEmpty()) { "Silo hasn\u2019t given you any channels" }
+            val way = if (Way.url.isEmpty()) null else Way.look()
+            if (!o.optBoolean("on")) return JSONObject().put("channels", all.size).put("numbered", all.count { it.number != null }).put("far", way != null && way.tells).put("old", way?.tells == false)
+                .put("children", JSONArray(children.map { (c, n) -> JSONObject().put("name", c.name).put("channels", n ?: JSONObject.NULL) }))
+            require(way?.tells != false) { "update the Harbour channels container first" }
+            // The other TV's playlists would be of no use to this one.
+            if (Follow.url.isNotEmpty()) Follow.stop()
+            Hub.live.from(silo = true)
+        }
+        return own.ask { state() }
+    }
 
     private fun tell(e: Exception) = e.message.orEmpty().ifEmpty { "That didn\u2019t work" }.replaceFirstChar { it.uppercase() }
 
@@ -152,7 +191,7 @@ class LiveActions {
             // The VPN in Harbour channels: to go through it, or not, or how that's going.
             "/vpn" -> {
                 if (o.has("url")) Way.begin(o.getString("url"), o.getString("pin")) else if (o.optBoolean("stop")) Way.stop()
-                return state().apply { if (Way.on) put("way", kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Way.look() }.let { JSONObject().put("up", it.up).put("place", it.place).put("trouble", it.trouble) }) }
+                return state().apply { if (Way.url.isNotEmpty()) put("way", kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Way.look() }.let { JSONObject().put("up", it.up).put("place", it.place).put("trouble", it.trouble).put("old", !it.tells) }) }
             }
             "/followers" -> Follow.dismiss(o.getString("remove"))
             else -> throw IllegalArgumentException("Unknown request")
@@ -241,7 +280,10 @@ class LiveActions {
             .put("reminders", JSONArray(reminders.all().map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName).put("start", it.start).put("every", it.rule != null) }))
             .put("rules", JSONArray(rules.all().map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName) }))
             .put("home", homeState())
-            .put("vpn", Way.url)
+            .put("vpn", if (Way.on) Way.url else "")
+            // Whose channels these are, and where the rest of what there is to know about them comes from.
+            .put("silo", JSONObject().put("on", own.fromSilo).put("ready", Hub.silo.ready).put("far", Way.url).put("trouble", if (own.fromSilo) own.trouble else "")
+                .put("none", JSONArray(if (own.fromSilo) settings.given().let { given -> Hub.silo.profiles.filter { it.child && given[it.id].isNullOrEmpty() }.map { it.name } } else emptyList<String>())))
             .put("undo", before?.let { JSONObject().put("at", it.at).put("from", it.from) })
             .put("follow", JSONObject().put("name", Follow.leader).put("url", Follow.url).put("at", Follow.at).put("trouble", Follow.trouble).put("followers", JSONArray(Follow.followers.map { JSONObject().put("id", it.id).put("name", it.name) })))
     }

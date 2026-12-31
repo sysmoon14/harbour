@@ -4,6 +4,7 @@ import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.bg.Live
 import dev.sysmoon.harbour.link.Follow
 import dev.sysmoon.harbour.link.Stage
+import dev.sysmoon.harbour.tv.data.SourceType
 import dev.sysmoon.harbour.tv.Tv
 import dev.sysmoon.harbour.tv.askAfter
 import dev.sysmoon.harbour.tv.playlists
@@ -31,7 +32,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
     private val day = SimpleDateFormat("EEE HH:mm", Locale.UK)
 
     /** In a few words, for the line that opens it. */
-    val line get() = when (Hub.live.own.stage) { Stage.READY -> "Playlists, reminders"; Stage.EMPTY -> "Not set up"; else -> "Getting ready" }
+    val line get() = when (Hub.live.own.stage) { Stage.READY -> if (Hub.live.own.fromSilo) "Channels from Silo, reminders" else "Playlists, reminders"; Stage.EMPTY -> "Not set up"; else -> "Getting ready" }
 
     fun open(at: String = "") {
         chooser.show(TOP, "Live TV", hint(), Chooser.Shape.LIST, rows(), rows().indexOfFirst { it.id == at }.coerceAtLeast(0))
@@ -70,11 +71,12 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
         return Known(
             playlists().map { s ->
                 val coming = s.id in now.sources || s.id in now.guides
+                val own = s.type == SourceType.SILO
                 Choice("list:${s.id}", s.name, when {
                     s.needsLogin -> "Needs its login"
-                    coming -> "Downloading"
+                    coming -> if (own) "Asking Silo" else "Downloading"
                     s.id in next.sources || s.id in next.guides -> "Waiting"
-                    s.lastError != null -> "Didn\u2019t download"
+                    s.lastError != null -> if (own) s.lastError!! else "Didn\u2019t download"
                     else -> "${"%,d".format(Locale.UK, s.channelCount)} channels, ${s.lastRefreshed?.let(::ago) ?: "not downloaded yet"}"
                 })
             },
@@ -90,7 +92,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
         val k = known
         val some = k != null && k.playlists.isNotEmpty()
         return k?.playlists.orEmpty() + listOfNotNull(
-            if (some) Choice("again", "Download everything again now") else null,
+            if (some) Choice("again", if (Hub.live.own.fromSilo) "Look for changes in Silo now" else "Download everything again now") else null,
             if (k != null && some) Choice("bells", "Reminders", if (k.bells.isEmpty()) "None" else "${k.bells.size}") else null,
             if (k != null && k.hidden.isNotEmpty()) Choice("hidden", "Hidden channels", "${k.hidden.size}") else null,
             if (k != null && some) Choice("idle", "Ask if you\u2019re still watching", if (k.idle == 0) "Never" else if (k.idle == 1) "After an hour" else "After ${k.idle} hours", turns = true) else null,
@@ -116,8 +118,8 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
                     chooser.update(rows())
                     work { askAfter(next) }
                 }
-                "again" -> { say("Downloading, about a minute"); work { again() } }
-                else -> choice.id.removePrefix("list:").toLongOrNull()?.let { id -> say("Downloading ${choice.label}"); work { again(id) } }
+                "again" -> { say(if (Hub.live.own.fromSilo) "Asking Silo" else "Downloading, about a minute"); work { again() } }
+                else -> choice.id.removePrefix("list:").toLongOrNull()?.let { id -> say(if (Hub.live.own.fromSilo) "Asking Silo" else "Downloading ${choice.label}"); work { again(id) } }
             }
             BELLS -> if (choice.id.isNotEmpty()) {
                 gone { Known(it.playlists, it.busy, it.idle, it.hidden, it.bells - choice) }

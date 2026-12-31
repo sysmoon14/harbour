@@ -28,7 +28,8 @@ import java.util.concurrent.TimeUnit
 
 /** Harbour channels, for a TV that has its channels from Silo: what Silo can't say about them, or do. [link] is where it is and what lets this TV in, or null without one. */
 class FarTv(http: OkHttpClient, private val link: () -> Link?) {
-    data class Link(val url: String, val pass: String)
+    /** Where it is, and what this TV says to be let in. [round]: this TV never goes to a provider but by its VPN, whatever it says. */
+    data class Link(val url: String, val pass: String, val round: Boolean = false)
     /** It isn't answering, or it won't have this TV. */
     class Away(message: String, cause: Throwable? = null) : IOException(message, cause)
 
@@ -38,6 +39,8 @@ class FarTv(http: OkHttpClient, private val link: () -> Link?) {
 
     /** There's one to ask. Whether it answers is another matter. */
     val here get() = link() != null
+    /** See [Link.round]. */
+    val round get() = link()?.round == true
 
     private fun open(what: String, body: String? = null, client: OkHttpClient = quick): Response {
         val l = link() ?: throw Away("There\u2019s no Harbour channels to ask")
@@ -72,6 +75,8 @@ class FarTv(http: OkHttpClient, private val link: () -> Link?) {
 
     /** Everything the providers have, by their own categories. */
     suspend fun groups(): List<Listed> = ask(Far.Groups.serializer(), "groups").groups.map { Listed(it.id, it.name, it.count) }
+    /** Any stream at all with [text] in its name. */
+    suspend fun search(text: String): List<Far.Channel> = ask(Far.Channels.serializer(), "search?q=" + enc(text)).channels
     suspend fun group(id: String): List<Far.Channel> = ask(Far.Channels.serializer(), "group?id=${enc(id)}").channels
     /** What's on channels that aren't among this TV's own. */
     suspend fun listings(keys: Collection<String>, from: Long, until: Long): Map<String, List<ProgrammeEntity>> =

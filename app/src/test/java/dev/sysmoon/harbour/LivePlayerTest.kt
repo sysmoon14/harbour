@@ -79,23 +79,6 @@ class LivePlayerTest {
         throw AssertionError("It never said. Asked ${asked.size} times\n" + busy.joinToString("\n"))
     }
 
-    /** Six seconds of a channel, with a picture and a sound. */
-    private val channel by lazy { java.util.zip.GZIPInputStream(javaClass.getResourceAsStream("/channel.ts.gz")!!).use { it.readBytes() } }
-
-    /** A TV with decoders. What comes out of them is only the right length. */
-    private fun decoders() {
-        fun add(name: String, mime: String, profile: Int, level: Int, format: MediaFormat, out: (ByteBuffer, ByteBuffer) -> Unit) {
-            val able = MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder().setMediaFormat(format)
-                .setProfileLevels(arrayOf(MediaCodecInfo.CodecProfileLevel().also { it.profile = profile; it.level = level }))
-                .also { if (mime.startsWith("video")) it.setColorFormats(intArrayOf(MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)) }.build()
-            ShadowMediaCodecList.addCodec(MediaCodecInfoBuilder.newBuilder().setName(name).setCapabilities(able).build())
-            ShadowMediaCodec.addDecoder(name, ShadowMediaCodec.CodecConfig(50_000, 50_000) { from, to -> out(from, to) })
-        }
-        add("pretend.avc", "video/avc", MediaCodecInfo.CodecProfileLevel.AVCProfileHigh, MediaCodecInfo.CodecProfileLevel.AVCLevel42, MediaFormat.createVideoFormat("video/avc", 1920, 1080)) { from, to -> to.put(from) }
-        add("pretend.aac", "audio/mp4a-latm", MediaCodecInfo.CodecProfileLevel.AACObjectLC, 0, MediaFormat.createAudioFormat("audio/mp4a-latm", 48_000, 2)) { from, to -> from.position(from.limit()); to.put(ByteArray(1_024 * 2 * 2)) }
-        MediaCodecUtil.clearDecoderInfoCache()
-    }
-
     /** Sends [channel] and then breaks the line, once there has been a picture. After that it goes on sending it for as long as anybody's there. */
     private fun breaking(loud: Boolean): LivePlayer {
         decoders()
@@ -303,4 +286,21 @@ class LivePlayerTest {
         val radio = Base64.getMimeDecoder().decode(javaClass.getResource("/radio.ts.txt")!!.readText())
         assertEquals(Snag.NONE, play(Answer(200, stream = { out -> repeat(3) { out.write(radio) }; out.flush(); Thread.sleep(60_000) })))
     }
+}
+
+/** Six seconds of a channel, with a picture and a sound. */
+internal val channel by lazy { java.util.zip.GZIPInputStream(LivePlayerTest::class.java.getResourceAsStream("/channel.ts.gz")!!).use { it.readBytes() } }
+
+/** A TV with decoders. What comes out of them is only the right length. */
+internal fun decoders() {
+    fun add(name: String, mime: String, profile: Int, level: Int, format: MediaFormat, out: (ByteBuffer, ByteBuffer) -> Unit) {
+        val able = MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder().setMediaFormat(format)
+            .setProfileLevels(arrayOf(MediaCodecInfo.CodecProfileLevel().also { it.profile = profile; it.level = level }))
+            .also { if (mime.startsWith("video")) it.setColorFormats(intArrayOf(MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)) }.build()
+        ShadowMediaCodecList.addCodec(MediaCodecInfoBuilder.newBuilder().setName(name).setCapabilities(able).build())
+        ShadowMediaCodec.addDecoder(name, ShadowMediaCodec.CodecConfig(50_000, 50_000) { from, to -> out(from, to) })
+    }
+    add("pretend.avc", "video/avc", MediaCodecInfo.CodecProfileLevel.AVCProfileHigh, MediaCodecInfo.CodecProfileLevel.AVCLevel42, MediaFormat.createVideoFormat("video/avc", 1920, 1080)) { from, to -> to.put(from) }
+    add("pretend.aac", "audio/mp4a-latm", MediaCodecInfo.CodecProfileLevel.AACObjectLC, 0, MediaFormat.createAudioFormat("audio/mp4a-latm", 48_000, 2)) { from, to -> from.position(from.limit()); to.put(ByteArray(1_024 * 2 * 2)) }
+    MediaCodecUtil.clearDecoderInfoCache()
 }

@@ -177,11 +177,11 @@ enum class Stage {
     READY,
 }
 
-/** Live TV on this TV: the engine in [Tv], and what the cards, the guide and the player ask of it. */
-class OwnTv(private val context: Context) : Telly {
+/** Live TV on this TV: the engine in [Tv], and what the cards, the guide and the player ask of it. [fromSilo]: with Silo's channels, and not those of any playlists here. */
+class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Telly {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val made = CompletableDeferred<Tv>()
-    private var starting: Job? = null
+    @Volatile private var starting: Job? = null
 
     /** Where things stand. Whoever is looking hears of it through [LiveLink.changed]. */
     @Volatile var stage = Stage.STARTING
@@ -192,8 +192,9 @@ class OwnTv(private val context: Context) : Telly {
     /** On the main thread, and returns at once. */
     fun start() {
         if (asleep || starting != null) return
+        if (fromSilo) known = who(Hub.silo)
         starting = scope.launch {
-            val t = Tv(context, busy, there, Way::round)
+            val t = Tv(context, busy, there, Way::round, if (fromSilo) Tv.From(SiloAsks(Hub.silo)) { Way.link } else null)
             made.complete(t)
             t.start()
             launch { t.goals.said.collect { w -> val m = match(w.fixture); Hub.main.post { goal(m, w.goal) } } }
@@ -210,8 +211,27 @@ class OwnTv(private val context: Context) : Telly {
         }
     }
 
-    /** Tests close it, and nothing else does. */
-    fun stop() { controls?.stop(); scope.cancel(); onNow.close(); if (made.isCompleted) tv.close() }
+    /** Tests close it, and so does another that takes its place. */
+    fun stop() { controls?.stop(); if (seated) seats.close(); scope.cancel(); onNow.close(); if (made.isCompleted) tv.close() }
+
+    /** For watching what's Silo's to give. */
+    val seats by lazy { seated = true; Seats(context, Hub.silo) { tv } }
+    @Volatile private var seated = false
+
+    /** Whose channels these are, and which children could be asked about, when that was last said. */
+    @Volatile private var known: Any? = null
+    private fun who(silo: SiloLink) = silo.grown to silo.children.toSet()
+    /** Somebody else is watching, or somebody has shown who they are. Main thread. */
+    fun turned(silo: SiloLink) {
+        if (!fromSilo || starting == null) return
+        val now = who(silo)
+        if (known == now) return
+        known = now
+        scope.launch { made.await().turned() }
+    }
+    /** What went wrong the last time the channels were asked for. */
+    @Volatile var trouble = ""
+        private set
     val onNow = OnNow(context)
     /** This TV in Home Assistant, once the engine is there. */
     @Volatile var controls: HomeControls? = null
@@ -223,7 +243,9 @@ class OwnTv(private val context: Context) : Telly {
             sources.isEmpty() -> Stage.EMPTY
             else -> Stage.LOADING
         }
-        if (next == stage) return
+        val wrong = sources.firstNotNullOfOrNull { it.lastError }.orEmpty()
+        if (next == stage && wrong == trouble) return
+        trouble = wrong
         stage = next
         // A reminder may have come due before there was anything to show it with.
         Hub.main.post { Hub.live.changed(); Hub.live.take() }
@@ -290,9 +312,10 @@ class OwnTv(private val context: Context) : Telly {
     override fun bells() = ask { reminders.all() }.map { LiveCards.Bell(it.channelId, it.channelName, it.title, it.start, it.stop, it.fixtureId.orEmpty(), every = it.rule != null) }
     override fun stream(id: String, tried: List<String>, chosen: Boolean, most: Int?): Pair<Stream?, Snag?> {
         val c = ask { choose(id, tried.toSet(), if (chosen) most else 1080, polite = !chosen) }
-        val s = c.stream ?: return null to if (c.full) Snag.FULL else Snag.NONE
-        return Stream(s.id, s.url, ChannelRepository.USER_AGENT, s.straight) to null
+        val s = c.stream ?: return null to if (c.shut) Snag.SHUT else if (c.full) Snag.FULL else Snag.NONE
+        return stream(s) to null
     }
+    private fun stream(s: Tv.Playable): Stream { if (fromSilo && !s.straight) Way.needed(); return Stream(s.id, s.url, ChannelRepository.USER_AGENT, s.straight) }
     override fun failed(id: String, stream: String) = ask { failed(id, stream) }
     override fun find(text: String) = ask { find(text) }.map(::found)
     override fun shown(text: String) = ask { shown(text) }.map(::found)
@@ -317,7 +340,7 @@ class OwnTv(private val context: Context) : Telly {
     override fun listings(keys: List<String>, from: Long, until: Long) = ask { listings(keys, from, until) }.mapValues { (_, all) -> all.map { Show(it.title, it.start, it.stop, it.description.orEmpty(), it.picture.orEmpty()) } }
     override fun until() = ask { lastListing() }
     override fun numbered(number: Int) = ask { numbered(number) }?.let(::station)
-    override fun replay(id: String, show: Show, from: Long) = ask { replay(id, show.start, show.stop, show.start + from) }?.let { Stream(it.id, it.url, ChannelRepository.USER_AGENT) }
+    override fun replay(id: String, show: Show, from: Long) = ask { replay(id, show.start, show.stop, show.start + from) }?.let(::stream)
     override fun follows(id: String, stop: Long) = ask { follows(id, stop) }?.let { Show(it.title, it.start, it.stop, it.description.orEmpty(), it.picture.orEmpty()) }
     override fun every(id: String, start: Long, on: Boolean) = check(ask { remind(id, start, on, every = true) }) { "That programme has left the guide" }
     override fun star(id: String, on: Boolean) = ask { star(id, on) }
@@ -373,6 +396,11 @@ class OwnTv(private val context: Context) : Telly {
     companion object {
         /** Tests that have no use for it leave it that way. */
         @Volatile var asleep = false
+        /** Somebody has said that the channels are to be Silo's. */
+        var chosen: Boolean
+            get() = Hub.prefs.getBoolean(SILO, false)
+            set(on) { Hub.prefs.edit().putBoolean(SILO, on).commit() }
+        private const val SILO = "live.silo"
         private const val FENCED = "live.fenced"
         /** Goes before a child whose lists have been chosen, rather than only a channel or two. */
         private const val CHOSEN = "+"

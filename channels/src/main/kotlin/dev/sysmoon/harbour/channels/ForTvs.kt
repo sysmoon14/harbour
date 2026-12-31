@@ -3,6 +3,7 @@ package dev.sysmoon.harbour.channels
 import com.sun.net.httpserver.HttpExchange
 import dev.sysmoon.harbour.tv.Tv
 import dev.sysmoon.harbour.tv.categories
+import dev.sysmoon.harbour.tv.everyStream
 import dev.sysmoon.harbour.tv.data.BbcIplayer
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.Competition
@@ -55,6 +56,7 @@ class ForTvs(private val tv: Tv, private val silo: Silo, private val streams: St
             "failed" -> of(Far.Pick.serializer()).let { p -> p.stream?.let { tv.failed(p.id, it) }; say(Far.Play.serializer(), Far.Play()) }
             "groups" -> say(Far.Groups.serializer(), Far.Groups(tv.categories().map { Far.Group(it.id, it.name, it.count) }))
             "group" -> say(Far.Channels.serializer(), Far.Channels(0, tv.inList(must("id")).map { exactly(it, picture) }))
+            "search" -> say(Far.Channels.serializer(), Far.Channels(0, tv.everyStream(must("q").trim(), 100).map { exactly(it, picture) }))
             "listings" -> of(Far.Wanted.serializer()).let { w -> say(Far.Listings.serializer(), Far.Listings(tv.listings(w.keys, w.from, w.until).mapValues { (_, all) -> all.map { p -> Far.Show.of(p).let { s -> s.copy(picture = s.picture?.let(picture)) } } })) }
             // As they're found: a line each time there are more, with all of them so far.
             "match" -> of(Far.Match.serializer()).let { m -> zipped { out ->
@@ -81,7 +83,7 @@ class ForTvs(private val tv: Tv, private val silo: Silo, private val streams: St
         val round = vpn.on && !s.straight && !Detour.near(s.url.toHttpUrlOrNull()?.host.orEmpty())
         // It would be no use to them, and they can say why.
         if (round && !withContext(Dispatchers.IO) { vpn.up() }) return Far.Play(shut = true)
-        return Far.Play(s.id, s.url, round)
+        return Far.Play(s.id, s.url, round, straight = s.straight)
     }
 
     private companion object { const val MOST = 256 * 1024 }

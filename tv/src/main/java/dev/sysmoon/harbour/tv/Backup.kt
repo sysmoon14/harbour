@@ -333,6 +333,7 @@ object Backup {
 
 /** Everything set up here. [logins]: with the passwords, and the links that carry them. */
 suspend fun Tv.export(from: String, logins: Boolean): LiveSetup {
+    hasPlaylists()
     val s = settings
     val hiddenGroups = s.hiddenGroups()
     val choices = db.channels().allChoices()
@@ -365,6 +366,7 @@ suspend fun Tv.export(from: String, logins: Boolean): LiveSetup {
  * something else. [pressed]: somebody asked for it, so new ones download straight away. What was here before can be had back.
  */
 suspend fun Tv.adopt(e: LiveSetup, pressed: Boolean = true, keep: Boolean = true): Adopted = moving.withLock {
+    hasPlaylists()
     val existing = db.sources().all()
     Backup.check(e, existing.size)
     if (keep && existing.isNotEmpty()) keep(e.from)
@@ -428,6 +430,7 @@ suspend fun Tv.before(): Before? = withContext(Dispatchers.IO) { kept.takeIf { i
 
 /** Puts that back. */
 suspend fun Tv.undo(): Adopted = moving.withLock {
+    hasPlaylists()
     val before = requireNotNull(before()) { "there is nothing to undo" }
     take(db.sources().all(), before.export, pressed = true).also { withContext(Dispatchers.IO) { kept.delete() } }
 }

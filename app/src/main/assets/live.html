@@ -12,6 +12,17 @@
 <div id="all" hidden>
 <p id="how"></p>
 
+<details id="d-silo"><summary><h2>Where channels come from</h2><span class="tag" id="t-silo"></span></summary><div>
+<div id="silo-off"><p>Now: the playlists set up on this TV.</p>
+<p>If Silo has live TV, this TV can have its channels instead, with everybody&#8217;s own favourites. Your playlists stay here, for if you go back.</p>
+<button id="silo-on" type="button">Take channels from Silo</button><p class="err" id="silo-x" role="alert"></p></div>
+<div id="silo-is" hidden><p id="silo-note" role="status"></p><p id="silo-none" class="err"></p>
+<div class="pair"><button id="silo-again" type="button">Look for changes now</button><button id="silo-stop" class="plain" type="button">Go back to playlists</button></div>
+<h3>What Silo can&#8217;t do</h3>
+<p>Your Harbour channels container fills in the rest: programmes you missed, a channel&#8217;s other streams, BBC iPlayer, what programmes are about, finding matches, and everything else your provider sends.</p>
+<div id="far" hidden><p id="far-note" role="status"></p><button id="far-stop" class="plain" type="button">Do without it</button></div>
+<form id="far-in"><label>Its address<input id="far-url" placeholder="192.168.1.10:8771" inputmode="url" autocapitalize="none" autocomplete="off" required></label><label>Its PIN<input id="far-pin" autocomplete="off" required></label><button>Use it</button><p class="err" role="alert"></p></form></div></div></details>
+
 <details id="d-lists"><summary><h2>Playlists</h2><span class="tag" id="t-lists"></span></summary><div>
 <div id="lists"></div>
 <button id="again" class="plain" type="button" hidden>Download everything again</button>
@@ -140,10 +151,24 @@ function at(t) { const d = new Date(t), clock = d.toLocaleTimeString('en-GB', {h
 function show(s) {
   state = s; $('gone').hidden = true;
   $('title').textContent = 'Live TV on ' + s.tv;
-  const ready = s.stage === 'READY', none = !s.sources.length, led = s.follow.name;
-  $('how').textContent = led ? 'This TV follows ' + led + ', so change things there. What you change here lasts until something changes on ' + led + '.' : none ? 'Add a playlist and your channels appear on the TV within a minute or so.' : 'Changes show on the TV straight away.';
+  const ready = s.stage === 'READY', none = !s.sources.length, led = s.follow.name, silo = s.silo.on;
+  $('how').textContent = silo ? 'Your channels come from Silo. Changes show on the TV straight away.' : led ? 'This TV follows ' + led + ', so change things there. What you change here lasts until something changes on ' + led + '.' : none ? 'Add a playlist and your channels appear on the TV within a minute or so.' : 'Changes show on the TV straight away.';
 
   const total = s.sources.reduce((a, x) => a + x.count, 0), wrong = s.sources.some(x => x.error || x.needs);
+  // What's about playlists has no place here while there are none in use.
+  for (const id of ['lists', 'vpn', 'follow', 'backup']) $('d-' + id).hidden = silo;
+  $('d-silo').hidden = !silo && !s.silo.ready; $('silo-off').hidden = silo; $('silo-is').hidden = !silo;
+  tag('t-silo', silo && !s.silo.trouble, 'Silo', silo ? 'Needs a look' : 'Playlists here');
+  if (silo) {
+    const x = s.sources[0];
+    $('silo-note').textContent = !x || x.busy && !x.count ? 'Asking Silo for your channels.' : s.silo.trouble ? s.silo.trouble + (/[.]$/.test(s.silo.trouble) ? '' : '.') + (x.count ? ' What\u2019s here is from ' + at(x.at) + '.' : '') : n(x.count) + ' channels from Silo, ' + (x.busy ? 'looking for changes now.' : 'last looked ' + at(x.at) + '.');
+    $('silo-note').className = s.silo.trouble ? 'err' : '';
+    $('silo-none').textContent = !x?.count || !s.silo.none.length ? '' : s.silo.none.join(' and ') + (s.silo.none.length > 1 ? ' have' : ' has') + ' no channels here. In Silo, give ' + (s.silo.none.length > 1 ? 'their profiles' : 'their profile') + ' a channel collection. If a child\u2019s profile has a PIN, enter it on the TV once too.';
+    $('silo-again').disabled = !!x?.busy;
+  }
+  $('far').hidden = !s.silo.far; $('far-in').hidden = !!s.silo.far;
+  $('far-note').textContent = 'Using ' + s.silo.far.replace('http://', '') + '. ' + (!s.way ? '' : s.way.old ? 'Update it: this version can\u2019t do any of that yet.' : s.way.up ? 'Its VPN is connected to ' + s.way.place + '.' : s.way.trouble ? s.way.trouble + '.' : '');
+  $('far-note').className = s.way && (s.way.trouble || s.way.old) ? 'err' : '';
   tag('t-lists', !none && !wrong, many(s.sources.length, 'playlist'), none ? 'None yet' : 'Needs a look');
   if (none && !$('d-lists').dataset.seen) { $('d-lists').open = true } $('d-lists').dataset.seen = 1;
   $('again').hidden = none;
@@ -154,7 +179,7 @@ function show(s) {
       button('Edit', 'Edit ' + x.name, async () => edit(x)));
   }));
   if (!busy($('s-region'))) options($('s-region'), listed(s.regions), $('s-region').value);
-  for (const id of ['channels', 'mine', 'groups', 'sky', 'guide', 'raw']) $('d-' + id).hidden = none;
+  for (const id of ['channels', 'mine', 'groups', 'sky', 'guide', 'raw']) $('d-' + id).hidden = none || silo && ['groups', 'sky', 'guide'].includes(id) || silo && id === 'raw' && !s.silo.far;
 
   tag('t-channels', ready, n(total), '');
   tag('t-mine', s.mine.length > 0, n(s.mine.length), 'None yet');
@@ -377,12 +402,28 @@ function streams(f) {
 slowly('raw-q', async () => { $('raw-list').value = ''; if ($('raw-q').value.trim().length > 1) streams(await call('/api/tv/lists', {q: $('raw-q').value})); else $('raw').replaceChildren() });
 on('raw-list', 'change', async e => { $('raw-q').value = ''; if (e.target.value) try { streams(await call('/api/tv/lists', {list: e.target.value})) } catch (f) { toast(why(f), true) } });
 
+// Silo's channels. What would be different is said first, as a child may have none there yet.
+
+on('silo-on', 'click', async e => {
+  const b = e.target, x = $('silo-x'); x.textContent = ''; b.disabled = true;
+  try {
+    const f = await call('/api/tv/silo', {}), without = f.children.filter(c => !c.channels), names = without.map(c => c.name).join(' and ');
+    if (f.old) throw Error('Update the Harbour channels container first');
+    if (confirm('Silo has ' + many(f.channels, 'channel') + ' for you.' + (without.length ? ' It has none that this TV can see for ' + names + ', so there\u2019d be no live TV on ' + (without.length > 1 ? 'those profiles' : 'that profile') + ' until Silo gives them some.' : '') + ' Switch to those?')) { show(await call('/api/tv/silo', {on: true})); toast('Your channels come from Silo') }
+  } catch (g) { x.textContent = why(g) }
+  b.disabled = false;
+});
+on('silo-stop', 'click', async () => { if (!confirm('This TV goes back to the playlists that were set up on it. Carry on?')) return; try { show(await call('/api/tv/silo', {on: false})); toast('Back to your playlists') } catch (f) { toast(why(f), true) } });
+on('silo-again', 'click', async () => { try { show(await call('/api/tv/source/refresh', {})) } catch (f) { toast(why(f), true) } });
+form('far-in', async () => { show(await call('/api/tv/silo', {on: true, url: $('far-url').value, pin: $('far-pin').value})); $('far-pin').value = ''; toast('Harbour channels fills in the rest') });
+on('far-stop', 'click', async () => { if (!confirm('Without it there\u2019s only what Silo can do. Carry on?')) return; try { show(await call('/api/tv/silo', {on: true, stop: true})) } catch (f) { toast(why(f), true) } });
+
 // Another TV, and backups.
 
 // The VPN. How it's going is only asked for while somebody is looking.
 form('way-in', async () => { show(await call('/api/tv/vpn', {url: $('way-url').value, pin: $('way-pin').value})); $('way-pin').value = ''; toast('Live TV goes through the VPN') });
 on('way-stop', 'click', async () => { if (!confirm('Live TV goes straight to your provider again, without the VPN. Carry on?')) return; try { show(await call('/api/tv/vpn', {stop: true})); toast('Live TV doesn\u2019t use the VPN') } catch (f) { toast(why(f), true) } });
-setInterval(() => { if ($('d-vpn').open && state?.vpn) call('/api/tv/vpn', {}).then(show).catch(() => {}) }, 5000);
+setInterval(() => { if ($('d-vpn').open && state?.vpn || $('d-silo').open && state?.silo.on && state.silo.far) call('/api/tv/vpn', {}).then(show).catch(() => {}) }, 5000);
 
 form('follow', async () => { show(await call('/api/tv/follow', {url: $('follow-url').value, pin: $('follow-pin').value})); $('follow-pin').value = ''; toast('This TV follows ' + state.follow.name) });
 on('follow-now', 'click', async () => { try { show(await call('/api/tv/follow', {now: true})) } catch (f) { toast(why(f), true) } });
@@ -408,7 +449,7 @@ on('undo', 'click', async () => { if (!confirm('Put live TV back as it was befor
 
 // Only what's opened is asked for.
 
-const once = {channels: async () => { await loadGroups(); await find() }, groups: loadGroups, child: () => child(), football: loadTeams, vpn: async () => { if (state.vpn) show(await call('/api/tv/vpn', {})) }, raw: async () => options($('raw-list'), [['', 'Choose a list'], ...(await call('/api/tv/lists')).lists.map(l => [l.id, l.name + ' (' + n(l.count) + ')'])], '')};
+const once = {channels: async () => { await loadGroups(); await find() }, groups: loadGroups, child: () => child(), football: loadTeams, vpn: async () => { if (state.vpn) show(await call('/api/tv/vpn', {})) }, silo: async () => { if (state.silo.on && state.silo.far) show(await call('/api/tv/vpn', {})) }, raw: async () => options($('raw-list'), [['', 'Choose a list'], ...(await call('/api/tv/lists')).lists.map(l => [l.id, l.name + ' (' + n(l.count) + ')'])], '')};
 for (const [id, load] of Object.entries(once)) on('d-' + id, 'toggle', e => { if (e.target.open) load().catch(f => toast(why(f), true)) });
 
 edit(null);

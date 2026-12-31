@@ -356,7 +356,7 @@ class Art(context: Context) : Pictures {
             else {
                 where.mkdirs()
                 if (url.startsWith(Steam.PICTURE)) File.createTempFile("part", null, where).let { part -> try { part.writeBytes(Hub.games.picture(url)); check(part.renameTo(file)) } finally { part.delete() } }
-                else if (!(if (channel && Way.on) Way.download(url, file, 8L * 1024 * 1024) else Net.download(url, file, 8L * 1024 * 1024) { true })) error("picture unavailable")
+                else if (!(if (channel && Way.on && !Hub.silo.own(url)) Way.download(url, file, 8L * 1024 * 1024) else Net.download(url, file, 8L * 1024 * 1024) { true })) error("picture unavailable")
                 prune(where, most)
             }
         }

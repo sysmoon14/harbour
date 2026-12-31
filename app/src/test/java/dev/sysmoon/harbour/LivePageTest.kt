@@ -266,7 +266,7 @@ class LivePageTest {
         }
         val at = "127.0.0.1:${door.port}"
         try {
-            assertEquals("That isn\u2019t the PIN for Harbour channels. It\u2019s in the container\u2019s log, unless you set your own.", wrong("/vpn", of("url" to at, "pin" to "1111")))
+            assertEquals("That isn\u2019t the PIN for Harbour channels. It\u2019s the one its own page asks for.", wrong("/vpn", of("url" to at, "pin" to "1111")))
             assertEquals("Harbour channels didn\u2019t answer there", wrong("/vpn", of("url" to "127.0.0.1:9", "pin" to "2468")))
             on = false
             assertEquals("Turn on the VPN on the page of Harbour channels first", wrong("/vpn", of("url" to at, "pin" to "2468")))
