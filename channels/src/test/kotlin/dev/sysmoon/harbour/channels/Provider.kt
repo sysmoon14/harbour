@@ -9,7 +9,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** A pretend TV provider, with the kind of login and the kind of list real ones have. */
 class Provider(port: Int = 0) {
-    class Stream(val id: Int, val name: String, val guide: String?, val category: Int)
+    /** [days]: how long there are recordings of it for. */
+    class Stream(val id: Int, val name: String, val guide: String?, val category: Int, val days: Int = 0)
     var streams = listOf(
         Stream(11, "UK: BBC ONE HD", "bbcone.uk", 1), Stream(12, "UK: BBC ONE FHD", "bbcone.uk", 1), Stream(13, "UK: BBC TWO FHD", "bbctwo.uk", 1),
         Stream(21, "UK: Sky Sports Main Event FHD", "skysportsmainevent.uk", 2), Stream(22, "UK: Sky Sports Main Event UHD", "skysportsmainevent.uk", 2),
@@ -46,7 +47,7 @@ class Provider(port: Int = 0) {
                 x.requestURI.path == "/player_api.php" && !ok -> """{"user_info":{"auth":0}}"""
                 x.requestURI.path == "/player_api.php" -> when (q["action"]) {
                     "get_live_categories" -> """[{"category_id":"1","category_name":"UK | General"},{"category_id":"2","category_name":"UK | Sports"},{"category_id":"3","category_name":"UK | Odds and ends"},{"category_id":"4","category_name":"FR | Général"},{"category_id":"5","category_name":"FR | Sports"},{"category_id":"6","category_name":"US | Events"},{"category_id":"7","category_name":"UK | Club channels"}]"""
-                    "get_live_streams" -> streams.joinToString(",", "[", "]") { """{"num":${it.id},"name":"${it.name.replace("\"", "\\\"")}","stream_type":"live","stream_id":${it.id},"stream_icon":"http://logos.example/${it.id}.png","epg_channel_id":"${it.guide.orEmpty()}","category_id":"${it.category}","tv_archive":0}""" }
+                    "get_live_streams" -> streams.joinToString(",", "[", "]") { """{"num":${it.id},"name":"${it.name.replace("\"", "\\\"")}","stream_type":"live","stream_id":${it.id},"stream_icon":"http://logos.example/${it.id}.png","epg_channel_id":"${it.guide.orEmpty()}","category_id":"${it.category}","tv_archive":${if (it.days > 0) 1 else 0},"tv_archive_duration":${it.days}}""" }
                     else -> """{"user_info":{"auth":1,"status":"Active","active_cons":"${inUse.get()}","max_connections":"2"},"server_info":{"timezone":"Europe/London"}}"""
                 }
                 x.requestURI.path == "/xmltv.php" && ok -> guide()

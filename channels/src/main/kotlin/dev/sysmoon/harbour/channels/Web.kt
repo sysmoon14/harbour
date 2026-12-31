@@ -18,7 +18,7 @@ import java.util.concurrent.Executors
 import java.util.zip.GZIPOutputStream
 
 /** Everything that comes in: the page and what it asks for, and Silo with its list, its guide and its channels. */
-class Web(port: Int, private val kept: Kept, private val silo: Silo, private val streams: Streams, private val actions: Actions, private val visits: Visits, private val vpn: Vpn, private val relay: Relay) {
+class Web(port: Int, private val kept: Kept, private val silo: Silo, private val streams: Streams, private val actions: Actions, private val visits: Visits, private val vpn: Vpn, private val relay: Relay, private val tvs: ForTvs) {
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 64)
     private val front = Front(port, { server.address.port }, { pass -> kept.guest(pass)?.also { visits.at["tv:" + it.id] = System.currentTimeMillis() } != null }, vpn::line)
     val port: Int get() = front.port
@@ -49,6 +49,9 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
         when {
             path == "/health" -> x.say(200, "text/plain", "ok")
             path.startsWith("/silo/") -> if (reading) forSilo(x, path) else x.say(405, "text/plain", "")
+            path.startsWith("/tv/") -> forTv(x, path.removePrefix("/tv/"))
+            // It's signed, so it's only ever something that was given out here.
+            path.startsWith("/through/") && reading -> passOn(x, path.removePrefix("/through/"), base(x))
             path.startsWith("/api") -> page(x, path.removePrefix("/api"))
             reading -> PAGES[path]?.let { (file, type) -> x.say(200, "$type; charset=utf-8", checkNotNull(javaClass.getResourceAsStream("/page/$file")) { "$file isn't in here" }.use { it.readBytes() }) } ?: x.say(404, "text/plain", "Not here")
             else -> x.say(405, "text/plain", "")
@@ -90,12 +93,32 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
                     Streams.Answer.Nothing -> x.say(502, "text/plain", "None of this channel's streams can be had just now")
                 }
             }
-            what.startsWith("through/") -> {
-                val url = relay.find(what.removePrefix("through/")) ?: return x.say(404, "text/plain", "Not here")
-                if (head) x.say(200, "application/octet-stream", "") else relay.pass(x, url, base(x) + "/silo/$token")
-            }
+            what.startsWith("through/") -> passOn(x, what.removePrefix("through/"), base(x) + "/silo/$token")
             else -> x.say(404, "text/plain", "Not here")
         }
+    }
+
+    private fun passOn(x: HttpExchange, what: String, base: String) {
+        val url = relay.find(what) ?: return x.say(404, "text/plain", "Not here")
+        if (x.requestMethod == "HEAD") x.say(200, "application/octet-stream", "") else relay.pass(x, url, base)
+    }
+
+    // ---- The TVs that have their channels from Silo
+
+    private suspend fun forTv(x: HttpExchange, what: String) {
+        val tv = kept.guest(x.requestHeaders.getFirst("X-Tv").orEmpty()) ?: return x.say(401, "text/plain", "This TV hasn\u2019t been let in")
+        visits.at["tv:" + tv.id] = System.currentTimeMillis()
+        val zip = "gzip" in x.requestHeaders.getFirst("Accept-Encoding").orEmpty()
+        val known = try {
+            tvs.serve(x, what, picture(base(x))) { write ->
+                x.responseHeaders.apply { set("Content-Type", if (what.endsWith(".xml")) "application/xml; charset=utf-8" else "application/json; charset=utf-8"); set("Cache-Control", "no-store"); if (zip) set("Content-Encoding", "gzip") }
+                x.sendResponseHeaders(200, 0)
+                // What's said a line at a time has to get there a line at a time.
+                val out = (if (zip) GZIPOutputStream(x.responseBody, 1 shl 16, true) else x.responseBody).bufferedWriter()
+                try { runBlocking { write(out) }; out.close() } catch (e: Exception) { Logs.w("Web", "For a TV", e); throw Cut() }
+            }
+        } catch (e: NotReady) { x.responseHeaders.set("Retry-After", "60"); return x.say(503, "text/plain", e.message.orEmpty()) } catch (e: Said) { return x.say(400, "text/plain", e.message.orEmpty()) }
+        if (!known) x.say(404, "text/plain", "Not here")
     }
 
     /** Where Silo should go for a picture. While the VPN is on, that's here for a provider's own, so that nobody goes there without it. */
@@ -117,7 +140,7 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
         if (path == "/way" || path == "/way/leave") {
             val tv = kept.guest(x.requestHeaders.getFirst("X-Tv").orEmpty()) ?: return x.json(401, error("This TV hasn\u2019t been let in"))
             if (path == "/way/leave") { if (x.requestMethod == "POST") kept.change { m -> m.copy(tvs = m.tvs - tv) }; return x.json(200, json()) }
-            return x.json(200, vpn.standing.let { json("on" to vpn.on, "up" to (it.stage == Vpn.Stage.UP), "place" to it.place, "trouble" to it.trouble) })
+            return x.json(200, vpn.standing.let { json("on" to vpn.on, "up" to (it.stage == Vpn.Stage.UP), "place" to it.place, "trouble" to it.trouble, "tv" to true) })
         }
         // What to ask of somebody who isn't in yet: to choose a PIN, or for the one there is, and where that might be found.
         if (path == "/hello") return x.json(200, kept.now.let { json("new" to it.pin.isEmpty(), "logged" to !it.chosen) })

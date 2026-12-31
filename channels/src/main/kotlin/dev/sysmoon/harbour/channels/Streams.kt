@@ -76,6 +76,9 @@ class Streams(
         return g.stream to (clock() - g.at < HELD_MS || !doubted.add(g.stream))
     }
 
+    /** Somebody has said which stream [row] is to start from, so when Silo comes back for it that isn't because the last one didn't work. */
+    @Synchronized fun afresh(row: String) { if (last?.channel == row) last = null; tried -= row }
+
     /** Changing channel, Silo has only just let go of the last one, and a provider takes a moment to notice. */
     private suspend fun free(s: ChannelEntity): Boolean {
         if (!ask()) return true

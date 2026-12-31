@@ -99,8 +99,8 @@ class Actions(private val tv: Tv, private val silo: Silo, private val games: Foo
             }
             "/vpn" -> vpn.choose(o.yes("on"), o.text("username").orEmpty().trim(), o.text("password").orEmpty(), o.text("region").orEmpty())
             "/vpn/places" -> return json("places" to withContext(Dispatchers.IO) { vpn.regions() }.map { json("id" to it.id, "label" to it.name, "country" to it.country) })
-            // Another TV is to go through here. What it's given is never said again.
-            "/welcome" -> { require(vpn.on) { "turn on the VPN on the page of Harbour channels first" }; return json("pass" to memory.welcome(o.must("name"))) }
+            // Another TV is to go through here, or to be told about its channels. What it's given is never said again.
+            "/welcome" -> { require(vpn.on || o.yes("channels")) { "turn on the VPN on the page of Harbour channels first" }; return json("pass" to memory.welcome(o.must("name"))) }
             "/pin" -> memory.choose(o.must("pin"))
             "/tv/remove" -> { val id = o.must("id"); memory.change { m -> m.copy(tvs = m.tvs.filter { it.id != id }) } }
             "/gaps" -> guide.start(GuideJobs(gaps = true))
