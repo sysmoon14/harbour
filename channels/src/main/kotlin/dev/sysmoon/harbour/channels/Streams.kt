@@ -10,8 +10,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Which of a channel's streams Silo is sent to. No picture passes through here, so whether a stream works is only known by what Silo
- * does next: it comes back for the same channel within seconds of one that doesn't.
+ * Which of a channel's streams Silo is sent to. Whether a stream works is only known by what Silo does next: it comes back for the same
+ * channel within seconds of one that doesn't.
  */
 class Streams(
     private val streams: suspend (ChannelEntity) -> List<ChannelEntity>,
@@ -24,13 +24,15 @@ class Streams(
     private val onward: suspend (url: String, agent: String?) -> String = { url, _ -> url },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    constructor(tv: Tv, ask: () -> Boolean) : this(
+    /** [round]: Silo doesn't go to the provider itself, so there's no need to find out where that would lead it. */
+    constructor(tv: Tv, round: () -> Boolean = { false }, ask: () -> Boolean) : this(
         streams = tv::streams, address = { tv.choose(Tv.EXACTLY + it.id).stream?.url },
-        usage = { tv.repository.accountUsage(it.streamUrl) }, failed = tv::failed, ask = ask, onward = Onward()::from,
+        usage = { tv.repository.accountUsage(it.streamUrl) }, failed = tv::failed, ask = ask, onward = Onward().let { o -> { url, agent -> if (round()) url else o.from(url, agent) } },
     )
 
     sealed interface Answer {
-        class Go(val url: String) : Answer
+        /** [straight]: iPlayer turns away anybody who comes by a VPN. */
+        class Go(val url: String, val straight: Boolean = false) : Answer
         /** Other TVs have every stream the provider allows. */
         data object Full : Answer
         data object Nothing : Answer
@@ -57,7 +59,7 @@ class Streams(
             val url = (address(s) ?: continue).let { if (bbc) it else onward(it, agent) }
             synchronized(this) { last = Given(row, s.id, clock()) }
             Logs.i(TAG, "${channel.displayName}: sent to ${s.name}" + if (all.size > 1) ", one of ${all.size}" else "")
-            return Answer.Go(url)
+            return Answer.Go(url, straight = bbc)
         }
         Logs.i(TAG, "${channel.displayName}: ${if (full.isEmpty()) "none of its streams can be had" else "every stream the provider allows is in use"}")
         return if (full.isEmpty()) Answer.Nothing else Answer.Full

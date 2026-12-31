@@ -43,6 +43,15 @@ jobs:
         with:
           gradle-version: 8.14.3
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: channels/tunnel/go.mod
+          cache-dependency-path: channels/tunnel/go.sum
+
+      - name: Test the tunnel
+        working-directory: channels/tunnel
+        run: go vet ./... && go test -race ./...
+
       - name: Test
         working-directory: channels
         run: gradle --console=plain test
@@ -60,6 +69,7 @@ jobs:
       - name: Try it
         run: |
           docker run -d --name it -p 8771:8771 ghcr.io/sysmoon14/harbour-channels:latest
+          docker exec it /opt/channels/tunnel </dev/null | grep '"key"'
           for i in $(seq 30); do curl -fsS http://127.0.0.1:8771/health && exit; sleep 1; done
           docker logs it; exit 1
 

@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.decodeToSequence
 import kotlinx.serialization.json.jsonObject
-import okhttp3.OkHttpClient
+import okhttp3.Call
 import okhttp3.Request
 import java.io.InputStream
 import java.net.URLEncoder
@@ -22,7 +22,7 @@ import java.net.URLEncoder
  * strings), so everything is read leniently from JsonElements, one stream at a time.
  */
 @OptIn(ExperimentalSerializationApi::class)
-class XtreamClient(private val http: OkHttpClient) {
+class XtreamClient(private val http: Call.Factory) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     data class Account(val base: String, val username: String, val password: String) {

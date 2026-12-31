@@ -6,6 +6,7 @@ import dev.sysmoon.harbour.core.LiveCards
 import dev.sysmoon.harbour.link.Follow
 import dev.sysmoon.harbour.link.FrontDoor
 import dev.sysmoon.harbour.link.OwnTv
+import dev.sysmoon.harbour.link.Way
 import dev.sysmoon.harbour.tv.Adopted
 import dev.sysmoon.harbour.tv.Backup
 import dev.sysmoon.harbour.tv.GuideJobs
@@ -148,6 +149,11 @@ class LiveActions {
                 o.optBoolean("stop") -> Follow.stop()
                 o.optBoolean("now") -> Follow.look(this)
             }
+            // The VPN in Harbour channels: to go through it, or not, or how that's going.
+            "/vpn" -> {
+                if (o.has("url")) Way.begin(o.getString("url"), o.getString("pin")) else if (o.optBoolean("stop")) Way.stop()
+                return state().apply { if (Way.on) put("way", kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Way.look() }.let { JSONObject().put("up", it.up).put("place", it.place).put("trouble", it.trouble) }) }
+            }
             "/followers" -> Follow.dismiss(o.getString("remove"))
             else -> throw IllegalArgumentException("Unknown request")
         }
@@ -235,6 +241,7 @@ class LiveActions {
             .put("reminders", JSONArray(reminders.all().map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName).put("start", it.start).put("every", it.rule != null) }))
             .put("rules", JSONArray(rules.all().map { JSONObject().put("key", it.key).put("title", it.title).put("channel", it.channelName) }))
             .put("home", homeState())
+            .put("vpn", Way.url)
             .put("undo", before?.let { JSONObject().put("at", it.at).put("from", it.from) })
             .put("follow", JSONObject().put("name", Follow.leader).put("url", Follow.url).put("at", Follow.at).put("trouble", Follow.trouble).put("followers", JSONArray(Follow.followers.map { JSONObject().put("id", it.id).put("name", it.name) })))
     }

@@ -780,6 +780,8 @@ class Viewer(private val home: Home, private val director: Director, private val
             "on" -> skip(STEP_MS)
             "back" -> skip(-STEP_MS)
             "stream" -> if (LiveCards.channel(c) == how) afresh(c)
+            // How live TV leaves the house has changed, so what's on does too.
+            LiveLink.AGAIN -> if (live.tape == null && !live.paused) afresh(c)
             "sleep" -> { bed(how.toIntOrNull() ?: 0); if (full) banner.show(airing(), if (bedtime == 0L) "Sleep timer off" else "Off in $how minutes") }
         }
         return true
@@ -1029,7 +1031,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         private const val AIM_MS = 10_000L
         private const val OFFER_MS = 5_000L
         /** Asked for from elsewhere, these needn't disturb whoever is in the menus. */
-        private val QUIET = setOf("sleep", "stop")
+        private val QUIET = setOf("sleep", "stop", LiveLink.AGAIN)
         private const val HOW = "live.picture"
         private const val MATCH = "live.match"
         /** Longer than anybody stops on a channel they're only going past. */

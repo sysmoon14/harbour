@@ -251,6 +251,56 @@ class LivePageTest {
         } finally { c.pause().stop().destroy() }
     }
 
+    @Test fun `live TV goes through the VPN in Harbour channels, or not at all`() {
+        val said = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var on = true
+        val door = PretendDoor { path, body ->
+            said += path
+            when (path) {
+                "/api/unlock" -> if (JSONObject(body).getString("pin") == "2468") 200 to """{"key":"k"}""" else 401 to """{"error":"That isn't the PIN"}"""
+                "/api/welcome" -> if (on) 200 to """{"pass":"sesame"}""" else 400 to """{"error":"Turn on the VPN on the page of Harbour channels first"}"""
+                "/api/way as sesame" -> 200 to """{"on":true,"up":$on,"place":${if (on) "\"UK London\"" else "null"},"trouble":${if (on) "null" else "\"PIA isn't answering\""}}"""
+                "/api/way/leave as sesame" -> 200 to "{}"
+                else -> null
+            }
+        }
+        val at = "127.0.0.1:${door.port}"
+        try {
+            assertEquals("That isn\u2019t the PIN for Harbour channels. It\u2019s in the container\u2019s log, unless you set your own.", wrong("/vpn", of("url" to at, "pin" to "1111")))
+            assertEquals("Harbour channels didn\u2019t answer there", wrong("/vpn", of("url" to "127.0.0.1:9", "pin" to "2468")))
+            on = false
+            assertEquals("Turn on the VPN on the page of Harbour channels first", wrong("/vpn", of("url" to at, "pin" to "2468")))
+            assertEquals("", tv().getString("vpn"))
+            on = true
+            val now = tv("/vpn", of("url" to " http://$at/ ", "pin" to "2468"))
+            assertEquals("http://$at", now.getString("vpn"))
+            assertEquals("UK London", now.getJSONObject("way").getString("place"))
+            assertFalse("What it says to be let through", "sesame" in now.toString())
+
+            // The provider has a name that only means anything at the other end.
+            tv("/source", of("name" to "Mine", "type" to "M3U", "url" to list.replace("127.0.0.1", "tv.example"), "hours" to 24))
+            until("the channels") { Hub.live.here && tv().list("sources").single().getInt("count") == names.size }
+            assertEquals(setOf("tv.example"), door.asked.map { it.substringBefore(':') }.toSet())
+            // So may what its guide says a programme looks like.
+            fun seen(scene: String) = Hub.main.post { Hub.art.shot(dev.sysmoon.harbour.core.Card("live:scene", dev.sysmoon.harbour.core.CardKind.CHANNEL, "ITV1", "", scene = scene), dev.sysmoon.harbour.ui.Cut.SMALL) }
+            seen(list.substringBeforeLast('/').replace("127.0.0.1", "pictures.example") + "/on.jpg")
+            until("its picture is asked for") { door.asked.any { it.startsWith("pictures.example:") } }
+            assertEquals("The BBC's and Sky's own go straight there", listOf(true, true, false, false), listOf("https://ichef.bbci.co.uk/images/ic/640x360/p0.jpg", "https://images.metadata.sky.com/pd-image/1/16-9/640", "http://sky.com.example/1.jpg", "http://notsky.com/1.jpg").map { dev.sysmoon.harbour.link.Art.theirs(it) })
+
+            on = false
+            door.says = "503 No VPN"
+            val had = fetched
+            assertEquals("PIA isn't answering", tv("/vpn").getJSONObject("way").getString("trouble"))
+            tv("/source/refresh", of())
+            until("it says why") { tv().list("sources").single().optString("error").contains("VPN") }
+            assertEquals("Nothing goes without it", had, fetched)
+
+            tv("/vpn", of("stop" to true))
+            assertEquals("", tv().getString("vpn"))
+            assertTrue("/api/way/leave as sesame" in said)
+        } finally { door.close() }
+    }
+
     @Test fun `another TV is let in by the PIN, and gets everything by what it was given`() {
         added()
         assertEquals(401, ask("/api/tv/copy", headers = mapOf("X-Follow" to "guess")).first)

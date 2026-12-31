@@ -28,6 +28,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -44,6 +45,8 @@ import dev.sysmoon.harbour.core.Signal
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.core.Track
+import dev.sysmoon.harbour.link.Way
+import dev.sysmoon.harbour.tv.net.Shut
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.Locale
@@ -228,7 +231,10 @@ class LivePlayer(
     override fun begin() {
         if (player != null) return
         try {
-            val http = DefaultHttpDataSource.Factory().setTransferListener(meter).setUserAgent(stream.agent).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(LATE_MS).setReadTimeoutMs(LATE_MS)
+            // By way of the VPN, if that's how live TV is to go here.
+            val round = if (stream.straight) null else Way.round
+            val http: DataSource.Factory = if (round != null) OkHttpDataSource.Factory(round.newBuilder().connectTimeout(LATE_MS.toLong(), TimeUnit.MILLISECONDS).readTimeout(LATE_MS.toLong(), TimeUnit.MILLISECONDS).build()).setTransferListener(meter).setUserAgent(stream.agent)
+                else DefaultHttpDataSource.Factory().setTransferListener(meter).setUserAgent(stream.agent).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(LATE_MS).setReadTimeoutMs(LATE_MS)
             // Channels often have no complete picture for seconds at a time, so it starts from the next best.
             val kinds = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
             val p = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
@@ -290,7 +296,7 @@ class LivePlayer(
         /** Being turned down is an answer, so it isn't asked again. Anything else gets one more go. */
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
             val why = generateSequence<Throwable>(info.exception) { it.cause }.toList()
-            if (why.any { it is Cut }) return C.TIME_UNSET
+            if (why.any { it is Cut || it is Shut }) return C.TIME_UNSET
             // Whoever is watching has it asked for again from the start, so there's no use in waiting just as long for the same thing here.
             if (!meter.reached && why.any { it is SocketTimeoutException }) return C.TIME_UNSET
             if (endless && showing) { cut = true; Log.w("Harbour", "Channel: lost its connection, ${why.last()}" + if (loud) ", with ${signal.ahead} ms in hand" else "") }
@@ -408,6 +414,7 @@ class LivePlayer(
         /** What went wrong before there was a picture. [reached] is whether anything had arrived by then. */
         fun snag(e: PlaybackException, reached: Boolean = true): Snag {
             val causes = generateSequence<Throwable>(e) { it.cause }
+            causes.firstNotNullOfOrNull { it as? Shut }?.let { return if (it.away) Snag.AWAY else Snag.SHUT }
             val code = causes.firstNotNullOfOrNull { (it as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: if (it is java.net.ProtocolException) LiveTv.code(it.message) else null }
             return if (code != null) LiveTv.refused(code)
                 else if (!reached && (e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)) Snag.UNREACHED

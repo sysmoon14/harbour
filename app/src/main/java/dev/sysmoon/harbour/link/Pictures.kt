@@ -157,7 +157,7 @@ class Art(context: Context) : Pictures {
         }
         // Silo has the same address for every size, but for its query, and this may be another size from the one on the card.
         val name = "large $cut " + from.substringBefore('?')
-        val file = save(name, from)
+        val file = if (card.kind == CardKind.CHANNEL) save(name, from, dir, 500, channel = !theirs(from)) else save(name, from)
         val real = BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeFile(file.path, this) }
         val upright = real.outHeight > real.outWidth
         // It was asked for at the size the first skin has them, and next time it won't be. That's only worth finding out once.
@@ -305,14 +305,15 @@ class Art(context: Context) : Pictures {
     fun here(url: String) = File(if ("/cover/" in url) covers else dir, name(url)).exists()
     fun file(url: String): File = save(url)
 
-    private fun save(key: String, url: String, where: File, most: Int): File {
+    /** [channel]: it's where a TV provider said, so it's fetched the way live TV is. */
+    private fun save(key: String, url: String, where: File, most: Int, channel: Boolean = false): File {
         val file = File(where, name(key))
         synchronized(doors[key.hashCode().mod(doors.size)]) {
             if (file.exists()) wanted(file)
             else {
                 where.mkdirs()
                 if (url.startsWith(Steam.PICTURE)) File.createTempFile("part", null, where).let { part -> try { part.writeBytes(Hub.games.picture(url)); check(part.renameTo(file)) } finally { part.delete() } }
-                else if (!Net.download(url, file, 8L * 1024 * 1024) { true }) error("picture unavailable")
+                else if (!(if (channel && Way.on) Way.download(url, file, 8L * 1024 * 1024) else Net.download(url, file, 8L * 1024 * 1024) { true })) error("picture unavailable")
                 prune(where, most)
             }
         }
@@ -370,7 +371,7 @@ class Art(context: Context) : Pictures {
     private fun badge(url: String, wide: Int, high: Int): Bitmap {
         // The same on a card of any shape: it's as large as it would be on one as wide as this.
         val more = maxOf(1f, minOf(wide / W.toFloat(), high / H.toFloat()) * .8f)
-        val art = software(save(url), (BADGE_W * 2 * more).toInt())
+        val art = software(save(url.substringBefore('?'), url, dir, 500, channel = true), (BADGE_W * 2 * more).toInt())
         val marks = checkNotNull(marks(art)) { "an empty badge" }
         val out = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
@@ -522,6 +523,8 @@ class Art(context: Context) : Pictures {
             return b
         }
 
+        /** Whether a programme's picture is the BBC's or Sky's own. Those aren't a TV provider's, and go straight there with the rest of what's theirs. */
+        internal fun theirs(url: String) = android.net.Uri.parse(url).host.orEmpty().let { h -> listOf("bbci.co.uk", "bbc.co.uk", "sky.com").any { h == it || h.endsWith(".$it") } }
         /** What Sky's pictures say of their size. */
         private val SKY = Regex("/16-9/\\d+$")
         /** Those that have no picture of their own to be had. */

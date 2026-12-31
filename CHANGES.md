@@ -1,5 +1,14 @@
 # Changes
 
+## 0.27.0: Live TV through a VPN, and nothing else
+
+- Live TV can go through your VPN while the rest of the TV carries on as normal. The VPN is in the Harbour channels container on your server, so there's no VPN app on the TV to get in the way of Silo, your PC or Home Assistant. It works with PIA.
+- To set it up, update the container, then enter your PIA login under **VPN** on its page. On each TV's live TV page, also under **VPN**, enter the container's address and PIN.
+- Silo's live TV goes through it too, with nothing to change in Silo.
+- If the VPN drops, live TV stops and says so until it's back. It never goes to your provider without it.
+- BBC iPlayer still goes straight there, as the BBC turns VPNs away.
+- **Set up from your phone** shows the right address when the TV has a VPN app on. It could show the VPN's own, which no phone can reach.
+
 ## 0.26.0: Three new layouts, pictures in the guide, and a song's page to leave up
 
 **Skins**

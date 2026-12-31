@@ -33,6 +33,8 @@ import dev.sysmoon.harbour.tv.undo
 import dev.sysmoon.harbour.tv.useFeeds
 import dev.sysmoon.harbour.tv.useGroups
 import dev.sysmoon.harbour.tv.useSportsGuides
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -51,7 +53,7 @@ class Visits { val at = java.util.concurrent.ConcurrentHashMap<String, Long>() }
  * Setting up the channels, for the page: everything under /api. The same rules and words as the TVs' own page. Logins go in and never
  * come out, but for a backup that was asked for with them. What takes a while is only begun here, and [state] says how it's going.
  */
-class Actions(private val tv: Tv, private val silo: Silo, private val games: Football, private val memory: Kept, private val visits: Visits) {
+class Actions(private val tv: Tv, private val silo: Silo, private val games: Football, private val memory: Kept, private val visits: Visits, private val vpn: Vpn) {
     suspend fun route(path: String, o: JsonObject): JsonElement = try { tv.act(path, o) }
         catch (e: java.io.IOException) { throw Said(tell(e)) } catch (e: IllegalArgumentException) { throw Said(tell(e)) } catch (e: IllegalStateException) { throw Said(tell(e)) }
 
@@ -95,6 +97,11 @@ class Actions(private val tv: Tv, private val silo: Silo, private val games: Foo
                 if ("football" in o) memory.change { it.copy(football = o.yes("football")) }
                 if ("competitions" in o) { settings.setCompetitions(o.texts("competitions").toSet()); games.again() }
             }
+            "/vpn" -> vpn.choose(o.yes("on"), o.text("username").orEmpty().trim(), o.text("password").orEmpty(), o.text("region").orEmpty())
+            "/vpn/places" -> return json("places" to withContext(Dispatchers.IO) { vpn.regions() }.map { json("id" to it.id, "label" to it.name, "country" to it.country) })
+            // Another TV is to go through here. What it's given is never said again.
+            "/welcome" -> { require(vpn.on) { "turn on the VPN on the page of Harbour channels first" }; return json("pass" to memory.welcome(o.must("name"))) }
+            "/tv/remove" -> { val id = o.must("id"); memory.change { m -> m.copy(tvs = m.tvs.filter { it.id != id }) } }
             "/gaps" -> guide.start(GuideJobs(gaps = true))
             "/backup" -> return Json.parseToJsonElement(Backup.write(export("the server", logins = o.yes("logins"))))
             "/restore" -> {
@@ -147,6 +154,8 @@ class Actions(private val tv: Tv, private val silo: Silo, private val games: Foo
             "football" to json("on" to memory.now.football, "looking" to games.looking, "at" to games.last?.at, "matches" to games.last?.matches, "days" to Football.DAYS,
                 "parts" to Football.Part.entries.map { p -> json("group" to p.group, "count" to extras.count { it == p }) },
                 "competitions" to Competition.entries.map { json("id" to it.name, "label" to it.label, "area" to it.area.label, "on" to (it in chosen)) }),
+            "vpn" to vpn.standing.let { v -> json("on" to vpn.on, "username" to memory.now.vpn.user, "password" to memory.now.vpn.password.isNotEmpty(), "region" to memory.now.vpn.region, "stage" to v.stage.name, "place" to v.place, "trouble" to v.trouble, "stuck" to v.stuck, "since" to v.since,
+                "tvs" to memory.now.tvs.map { json("id" to it.id, "name" to it.name, "at" to visits.at["tv:" + it.id]) }) },
             "undo" to before()?.let { json("at" to it.at, "from" to it.from) },
         )
     }
@@ -164,8 +173,9 @@ private fun jsonOf(v: Any?): JsonElement = when (v) {
     else -> JsonPrimitive(v.toString())
 }
 
-private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 private fun JsonObject.must(key: String): String = text(key) ?: throw Said("Something was missing from that: $key")
-private fun JsonObject.number(key: String): Long? = text(key)?.toLongOrNull()
-private fun JsonObject.yes(key: String): Boolean = text(key) == "true"
+internal fun JsonObject.number(key: String): Long? = text(key)?.toLongOrNull()
+internal fun JsonObject.yes(key: String): Boolean = text(key) == "true"
+internal fun JsonElement.string(): String? = (this as? JsonPrimitive)?.contentOrNull
 private fun JsonObject.texts(key: String): List<String> = (this[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }

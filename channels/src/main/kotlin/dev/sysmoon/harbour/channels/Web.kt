@@ -3,35 +3,45 @@ package dev.sysmoon.harbour.channels
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import dev.sysmoon.harbour.tv.Logs
+import dev.sysmoon.harbour.tv.net.Detour
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.zip.GZIPOutputStream
 
 /** Everything that comes in: the page and what it asks for, and Silo with its list, its guide and its channels. */
-class Web(port: Int, private val kept: Kept, private val silo: Silo, private val streams: Streams, private val actions: Actions, private val visits: Visits) {
-    private val server = HttpServer.create(InetSocketAddress(port), 64)
-    val port: Int get() = server.address.port
+class Web(port: Int, private val kept: Kept, private val silo: Silo, private val streams: Streams, private val actions: Actions, private val visits: Visits, private val vpn: Vpn, private val relay: Relay) {
+    private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 64)
+    private val front = Front(port, { server.address.port }, { pass -> kept.guest(pass)?.also { visits.at["tv:" + it.id] = System.currentTimeMillis() } != null }, vpn::line)
+    val port: Int get() = front.port
     private var wrong = 0
     private var lockedUntil = 0L
 
     fun start() {
-        server.executor = Executors.newFixedThreadPool(24) { Thread(it, "web").apply { isDaemon = true } }
+        // A channel that's passed on keeps one of these for as long as somebody watches it.
+        server.executor = Executors.newFixedThreadPool(64) { Thread(it, "web").apply { isDaemon = true } }
         server.createContext("/") { x ->
             try { runBlocking { serve(x) } }
+            // To close it would be to say that it had come to an end. Java's server drops the line instead when it's thrown this.
+            catch (e: Cut) { throw e }
             // Whoever it was has gone.
             catch (e: IOException) { }
             catch (e: Exception) { Logs.w("Web", "Couldn't answer", e); runCatching { x.sendResponseHeaders(500, -1) } }
-            finally { x.close() }
+            x.close()
         }
         server.start()
+        front.start()
     }
 
-    fun stop() = server.stop(0)
+    fun stop() { front.stop(); server.stop(0) }
 
     private suspend fun serve(x: HttpExchange) {
         val path = x.requestURI.path
@@ -55,7 +65,7 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
             what == "list.m3u" -> {
                 val all = ready(x) ?: return
                 if (!head) { visits.at["list"] = System.currentTimeMillis(); Logs.i("Silo", "Told of ${all.size} channels" + all.count { it.extra != null }.let { if (it > 0) ", $it of them for the football" else "" }) }
-                x.say(200, "audio/x-mpegurl; charset=utf-8", silo.list(all, base(x) + "/silo/$token"))
+                x.say(200, "audio/x-mpegurl; charset=utf-8", silo.list(all, base(x) + "/silo/$token") { if (vpn.on && !Detour.near(it.toHttpUrlOrNull()?.host.orEmpty())) relay.address(base(x) + "/silo/$token", it) else it })
             }
             what == "guide.xml" -> {
                 val all = ready(x) ?: return
@@ -71,12 +81,18 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
                 // Only a look, which shouldn't count as a stream that didn't work.
                 if (head) return x.say(200, "video/mp2t", "")
                 visits.at["play"] = System.currentTimeMillis()
+                // Without it no stream would work, which isn't to be held against any of them.
+                if (vpn.on && !withContext(Dispatchers.IO) { vpn.up() }) return x.say(503, "text/plain", "The VPN isn't connected")
                 when (val a = streams.open(channel, x.requestHeaders.getFirst("User-Agent"))) {
-                    is Streams.Answer.Go -> { x.responseHeaders.set("Location", a.url); x.say(302, "text/plain", "") }
+                    is Streams.Answer.Go -> { x.responseHeaders.set("Location", if (!vpn.on || a.straight || Detour.near(a.url.toHttpUrlOrNull()?.host.orEmpty())) a.url else relay.address(base(x) + "/silo/$token", a.url)); x.say(302, "text/plain", "") }
                     // How a provider says that all its streams are taken. Silo tells whoever is watching just that, and leaves what's playing alone.
                     Streams.Answer.Full -> x.say(509, "text/plain", "Every stream the provider allows is in use")
                     Streams.Answer.Nothing -> x.say(502, "text/plain", "None of this channel's streams can be had just now")
                 }
+            }
+            what.startsWith("through/") -> {
+                val url = relay.find(what.removePrefix("through/")) ?: return x.say(404, "text/plain", "Not here")
+                if (head) x.say(200, "application/octet-stream", "") else relay.pass(x, url, base(x) + "/silo/$token")
             }
             else -> x.say(404, "text/plain", "Not here")
         }
@@ -94,6 +110,12 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
     // ---- The page
 
     private suspend fun page(x: HttpExchange, path: String) {
+        // A TV that goes through here, asking how that's going, or going through here no longer.
+        if (path == "/way" || path == "/way/leave") {
+            val tv = kept.guest(x.requestHeaders.getFirst("X-Tv").orEmpty()) ?: return x.json(401, error("This TV hasn\u2019t been let in"))
+            if (path == "/way/leave") { if (x.requestMethod == "POST") kept.change { m -> m.copy(tvs = m.tvs - tv) }; return x.json(200, json()) }
+            return x.json(200, vpn.standing.let { json("on" to vpn.on, "up" to (it.stage == Vpn.Stage.UP), "place" to it.place, "trouble" to it.trouble) })
+        }
         val known = same(x.requestHeaders.getFirst("X-Key").orEmpty(), kept.now.key)
         if (!known && path != "/unlock") return x.json(401, error("Enter the PIN"))
         // Only a backup is ever big.

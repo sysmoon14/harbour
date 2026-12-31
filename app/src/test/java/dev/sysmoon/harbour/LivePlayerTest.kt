@@ -40,6 +40,7 @@ class LivePlayerTest {
     private val asked = CopyOnWriteArrayList<Asked>()
     private var server: StandIn? = null
     private var player: dev.sysmoon.harbour.bg.Clip? = null
+    private var door: PretendDoor? = null
 
     /** It has to have finished before the clock starts again for the next test: a player still closing would then wait for hours, and hold up the next one. */
     @After fun stop() {
@@ -47,6 +48,8 @@ class LivePlayerTest {
         player?.release { done.countDown() } ?: done.countDown()
         repeat(PATIENCE) { if (done.count > 0) { looper.idleFor(Duration.ofMillis(50)); done.await(20, java.util.concurrent.TimeUnit.MILLISECONDS) } }
         server?.close()
+        door?.close()
+        Hub.prefs.edit().clear().commit()
         ShadowMediaCodecList.reset()
         ShadowMediaCodec.clearCodecs()
         MediaCodecUtil.clearDecoderInfoCache()
@@ -54,13 +57,13 @@ class LivePlayerTest {
 
     private val ends = CopyOnWriteArrayList<Snag>()
 
-    private fun player(began: () -> Unit, answer: (Asked) -> Answer): LivePlayer {
+    private fun player(began: () -> Unit, straight: Boolean = false, answer: (Asked) -> Answer): LivePlayer {
         if (server == null) Later.start(looper)
         server?.close()
         val s = StandIn { asked += it; answer(it) }.also { server = it }
         val surface = Surface(SurfaceTexture(0))
         val holder = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SurfaceHolder::class.java)) { _, m, _ -> if (m.name == "getSurface") surface else null } as SurfaceHolder
-        return LivePlayer(RuntimeEnvironment.getApplication(), holder, Stream("1", "${s.url}/live/1.ts", "Harbour/0.1 (Android TV)"), {}, began, { ends += it }).also { player = it }
+        return LivePlayer(RuntimeEnvironment.getApplication(), holder, Stream("1", (if (door != null) s.url.replace("127.0.0.1", "tv.example") else s.url) + "/live/1.ts", "Harbour/0.1 (Android TV)", straight), {}, began, { ends += it }).also { player = it }
     }
 
     /** What came of playing something [answer]ed like that. */
@@ -138,6 +141,52 @@ class LivePlayerTest {
         repeat(100) { looper.idleFor(Duration.ofMillis(20)); Thread.sleep(10) }
         assertEquals(emptyList<Snag>(), ends)
         assertTrue(p.showing)
+    }
+
+    /** Live TV goes by way of Harbour channels, to a provider that nobody here could find for themselves. */
+    private fun through() = PretendDoor().also { door = it; Hub.prefs.edit().putString("way.url", "http://127.0.0.1:${it.port}").putString("way.pass", it.pass).commit() }
+
+    @Test fun `it plays by way of the VPN`() {
+        val d = through()
+        decoders()
+        val p = player({}) { Answer(200, stream = { out -> out.write(channel); out.flush(); Thread.sleep(60_000) }) }
+        p.open()
+        until(p, "a picture") { p.showing }
+        assertEquals("tv.example", d.asked.single().substringBefore(':'))
+        assertEquals("Harbour/0.1 (Android TV)", asked.single().headers["user-agent"])
+        // What was playing stops when the way there does, just as when any line breaks.
+        d.close()
+        until(p, "stopped or gone back") { ends.isNotEmpty() || asked.size > 1 || !p.showing || p.signal.ahead < 100 }
+    }
+
+    @Test fun `without the VPN it doesn't play, and that isn't the stream's fault`() {
+        through().says = "503 No VPN"
+        assertEquals(Snag.SHUT, play(Answer(200)))
+        assertEquals(0, asked.size)
+    }
+
+    @Test fun `nor when Harbour channels has gone`() {
+        through().close()
+        assertEquals(Snag.AWAY, play(Answer(200)))
+        assertEquals(0, asked.size)
+    }
+
+    @Test fun `what the provider says is still what it said`() {
+        through()
+        assertEquals(Snag.GONE, play(Answer(404)))
+        ends.clear()
+        assertEquals(Snag.FULL, play(Answer(458)))
+        ends.clear()
+        assertEquals(Snag.REFUSED, play(Answer(407)))
+    }
+
+    @Test fun `iPlayer is never gone to that way`() {
+        val d = through()
+        val p = player({}, straight = true) { Answer(200) }
+        p.open()
+        until(p, "an answer") { ends.isNotEmpty() }
+        assertEquals("nobody can find it without", 0, asked.size)
+        assertEquals(emptyList<String>(), d.asked)
     }
 
     @Test fun `a recording that breaks off is asked for again from there`() {

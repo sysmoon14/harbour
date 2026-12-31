@@ -50,6 +50,19 @@ class KeepingTest {
         assertEquals("", k.switched(Snag.FULL))
     }
 
+    @Test fun `without the VPN the same stream is waited for, and then it says why`() {
+        for ((snag, saying, sorry) in listOf(Triple(Snag.SHUT, "The VPN isn\u2019t connected. Trying again\u2026", "Live TV has stopped, as the VPN isn\u2019t connected"), Triple(Snag.AWAY, "Can\u2019t get through to Harbour channels. Trying again\u2026", "Live TV can\u2019t get through to Harbour channels"))) {
+            val k = Keeping { now }
+            val goes = generateSequence { k.after(snag) }.toList()
+            assertEquals(30_000L, goes.sumOf { it.ms })
+            assertTrue("it isn't the stream's fault", goes.none { it.other || it.afresh })
+            assertEquals(saying, goes.map { it.say }.distinct().single())
+            assertEquals(sorry, k.sorry("BBC One", snag))
+            k.steady()
+            assertNotNull("It came back, so this is another time", k.after(snag))
+        }
+    }
+
     @Test fun `a full account is given ten seconds or so`() {
         assertEquals(10_000L, List(4) { k.after(Snag.FULL)!!.ms }.sum())
         assertNull(k.after(Snag.FULL))

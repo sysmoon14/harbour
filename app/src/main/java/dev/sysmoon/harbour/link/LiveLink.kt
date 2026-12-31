@@ -304,6 +304,8 @@ class LiveLink {
         const val POPULAR = "popular"
         /** For [asked]: which channels a child has may be different, so what's on might not be one of them now. */
         const val MINE = "mine"
+        /** What's on is to be asked for again, just as it is. */
+        const val AGAIN = "again"
         private const val MATCHES = "live.matches"
     }
 }
