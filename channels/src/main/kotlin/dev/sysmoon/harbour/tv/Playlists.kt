@@ -106,7 +106,7 @@ class Playlists internal constructor(private val tv: Tv, round: () -> OkHttpClie
     /** It moves down the list for a while. */
     override suspend fun failed(id: String, stream: String) {
         val streams = ordered(tv.channel(id) ?: return)
-        if (streams.size < 2 || streams.none { it.id == stream }) return
+        if (streams.none { it.id == stream }) return
         val now = System.currentTimeMillis()
         settings.setStreamFailures(stream, StreamOrder.recordFailure(settings.streamFailures()[stream].orEmpty(), now), keepAfter = now - StreamOrder.FAILURE_WINDOW_MS)
     }

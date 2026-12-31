@@ -263,6 +263,7 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
         if (seated != null && (barred[seated] ?: 0) > now) return Tv.Choice(null, full = false)
         val other = Lineup.far(c)?.takeIf { far.here }
         val seat = seated?.let { SILO + it }
+        if (seat != null && Lineup.made(c)) return Tv.Choice(if (seat + MADE in tried) null else Tv.Playable(seat + MADE, seat + MADE, straight = true), false)
         val sharp = max != null && (StreamQuality.parse(c.name).height ?: 0) > max
         val first = seat != null && seat !in tried && (other == null || !sharp && !Lineup.bbc(c) && siloAway <= now && (picked[c.id] ?: 0) <= now)
         if (seated != null && other != null) beside[seated] = other
@@ -420,6 +421,9 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
     companion object {
         internal const val SILO = "silo:"
         private const val PLAIN = "/plain"
+        private const val MADE = "/made"
+        /** Which of the channels made from the library [stream] is, if it's one of those. See [SiloTv.tune]. */
+        fun made(stream: String): String? = stream.takeIf { it.startsWith(SILO) && it.endsWith(MADE) }?.removePrefix(SILO)?.removeSuffix(MADE)
         private const val BARRED_MS = 60_000L
         /** A channel that hasn't come in this long is one Silo can't get. */
         private const val PATIENT_MS = 10_000L

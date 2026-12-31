@@ -183,4 +183,28 @@ class ForTvsTest {
         until("It should be down") { page("").second.getValue("vpn").jsonObject.text("stage") != "UP" }
         assertEquals(true to null, play(told.first().row).let { it.shut to it.url })
     }
+
+    @Test fun theScoresAndWhatToSuggest() {
+        // One that has begun, on a channel that says so, and one for later.
+        provider.matches = listOf(Provider.Match("Arsenal", "Chelsea", 0), Provider.Match("Leeds United", "Everton", 5))
+        provider.shows = listOf(Provider.Show("skysportsmainevent.uk", 0, 2, "Live: Arsenal v Chelsea", "Premier League"))
+        add()
+        val league = Competition.entries.first().name
+        val today = java.time.LocalDate.now().toEpochDay()
+        val games = get("scores?of=$league&from=${today - 1}&days=3&age=60000", Far.Games.serializer())
+        assertEquals(setOf("Arsenal", "Leeds United"), games.games.map { it.home.name }.toSet())
+        assertEquals(null to true, games.error to games.known)
+        assertEquals(400, ask("scores?of=TIDDLYWINKS&from=$today&days=1&age=60000").use { it.code })
+        val main = row("UK: Sky Sports Main Event")
+        val ideas = get("ideas", Far.Ideas.serializer(), """{"who":"p1","follow":["$league"]}""")
+        assertEquals(listOf("BBC ONE", "BBC TWO"), ideas.big.map { id -> channels().channels.first { it.row == id }.name.removePrefix("UK: ") })
+        // The first quarter of an hour of the hour is when it's still about to begin, as far as the scores have said.
+        if (System.currentTimeMillis() % 3_600_000 < 14 * 60_000) assertEquals(listOf(main to true), ideas.sport.map { it.row to it.sure })
+        assertTrue(ideas.usual.isEmpty() && ideas.failing.isEmpty())
+        assertTrue("Nothing followed", get("ideas", Far.Ideas.serializer(), """{"who":"p1"}""").sport.isEmpty())
+        val two = row("UK: BBC TWO")
+        assertEquals("Once can happen to anybody", emptyList<String>(), get("failed", Far.Play.serializer(), """{"id":"$two","stream":"${play(two).id}"}""").let { get("ideas", Far.Ideas.serializer(), """{"who":"p1"}""").failing })
+        runBlocking { val now = System.currentTimeMillis(); it.tv.settings.setStreamFailures(play(two).id, listOf(now - 7_200_000, now - 3_600_000), keepAfter = 0) }
+        assertEquals(listOf(two), get("ideas", Far.Ideas.serializer(), """{"who":"p1"}""").failing)
+    }
 }

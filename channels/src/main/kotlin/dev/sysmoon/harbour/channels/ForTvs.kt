@@ -13,6 +13,7 @@ import dev.sysmoon.harbour.tv.data.displayName
 import dev.sysmoon.harbour.tv.data.epgKey
 import dev.sysmoon.harbour.tv.data.streamKey
 import dev.sysmoon.harbour.tv.feeds
+import dev.sysmoon.harbour.tv.football
 import dev.sysmoon.harbour.tv.inList
 import dev.sysmoon.harbour.tv.listings
 import dev.sysmoon.harbour.tv.mayHave
@@ -31,7 +32,7 @@ import java.net.URLDecoder
  * For the TVs that have their channels from Silo, whatever Silo can't say about them, or do: what was on, and what's on where Silo doesn't know,
  * recordings, iPlayer, which stream a channel starts from, everything else the provider has, and what's showing the football. See [Far].
  */
-class ForTvs(private val tv: Tv, private val silo: Silo, private val streams: Streams, private val vpn: Vpn) {
+class ForTvs(private val tv: Tv, private val silo: Silo, private val streams: Streams, private val vpn: Vpn, private val hints: Hints) {
     /** Only ever a sign of whether it's worth fetching the guide again. */
     @Volatile private var guide = System.currentTimeMillis()
     fun begin(scope: CoroutineScope) { scope.launch { tv.worked.collect { guide = maxOf(guide + 1, System.currentTimeMillis()) } } }
@@ -64,6 +65,9 @@ class ForTvs(private val tv: Tv, private val silo: Silo, private val streams: St
                     out.write(Far.json.encodeToString(Far.Leads.serializer(), Far.Leads(some.map { Far.Lead(channel(it.channel, picture), it.score, it.reason, it.group.name, it.name, it.quality, it.country) })) + "\n"); out.flush()
                 } }
             } }
+            "scores" -> say(Far.Games.serializer(), hints.games(competition(must("of")), java.time.LocalDate.ofEpochDay(whole("from")), whole("days").toInt().coerceIn(0, 31), whole("age").coerceAtLeast(30_000)))
+            "teams" -> say(Far.Teams.serializer(), Far.Teams(tv.football.teams(competition(must("of"))).map(Far.Side::of)))
+            "ideas" -> say(Far.Ideas.serializer(), hints.ideas(of(Far.Asked.serializer())))
             "showed" -> of(Far.Showed.serializer()).let { s ->
                 if (Competition.entries.any { it.name == s.competition }) tv.settings.recordFootballPicks(s.competition, s.rows.take(10).mapNotNull { tv.channel(it)?.streamKey })
                 say(Far.Play.serializer(), Far.Play())
@@ -72,6 +76,8 @@ class ForTvs(private val tv: Tv, private val silo: Silo, private val streams: St
         }
         return true
     }
+
+    private fun competition(name: String) = Competition.entries.firstOrNull { it.name == name } ?: throw Said("There\u2019s no competition called that here")
 
     private fun channel(c: ChannelEntity, picture: (String) -> String, name: String = c.displayName) =
         Far.Channel(c.id, name, c.skyNumber ?: c.number, c.skySection ?: c.groupTitle, c.epgKey, c.logo?.takeIf { it.startsWith("http") }?.let(picture), StreamQuality.parse(c.name).height, c.streamCount, c.archiveDays, BbcIplayer.isBbc(c.streamUrl))

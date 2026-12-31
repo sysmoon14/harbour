@@ -41,8 +41,12 @@
 
 <details id="d-tvs"><summary><h2>Your TVs</h2><span class="tag" id="t-tvs"></span></summary><div>
 <p>A TV with Harbour can have its channels from Silo, and what Silo can&#8217;t do from here: programmes you missed, other streams, BBC iPlayer and the whole guide. On the page you set that TV up from, open Live TV, then Where channels come from, and enter this server&#8217;s address and PIN.</p>
-<p>One with playlists of its own can send its live TV through the VPN here instead. That&#8217;s on the same page, under VPN.</p>
-<div id="vpn-tvs" class="first"></div></div></details>
+<div id="vpn-tvs" class="first"></div>
+<h3>What you usually watch</h3>
+<p>The suggestions on your TVs can include what each person tends to have on at that time of day. Silo already keeps a record of it, and it takes a key to read. In Silo, make an API key on an administrator&#8217;s account that only has admin:monitor:read. It stays here, and each TV is only told about whoever is using it.</p>
+<form id="viewing"><label>Silo&#8217;s address<input id="viewing-url" placeholder="http://192.168.1.10:8080" inputmode="url" autocapitalize="none" autocomplete="off"></label>
+<label>Key<input id="viewing-key" type="password" autocomplete="new-password"></label>
+<button>Save</button><button type="button" class="plain" id="viewing-off" hidden>Stop using it</button><p class="err" role="alert"></p></form><p id="viewing-note" role="status"></p></div></details>
 
 <details id="d-lists"><summary><h2>Playlists</h2><span class="tag" id="t-lists"></span></summary><div>
 <div id="lists"></div>
@@ -76,9 +80,9 @@
 <p id="sky-note"></p>
 <div id="sky-lost"></div><div id="sky-found"></div></div></details>
 
-<details id="d-football"><summary><h2>Football</h2><span class="tag" id="t-football"></span></summary><div>
+<details id="d-football"><summary><h2>Sport</h2><span class="tag" id="t-football"></span></summary><div>
 <p>A match is often on a channel that isn&#8217;t in your list: another country&#8217;s, a club&#8217;s own, or one your provider sets up just for that match. Harbour finds those for each match of the week ahead, and Silo can have them too.</p>
-<label class="pick first"><input type="checkbox" id="football"><span>Give Silo the football channels</span></label>
+<label class="pick first"><input type="checkbox" id="football"><span>Give Silo the sport channels</span></label>
 <p id="football-note"></p>
 <p>Some only get the teams in their name on the day. To have those in time, download your playlist every hour under Playlists, and have Silo read the list every hour.</p>
 <h3>Competitions</h3><div id="competitions"></div></div></details>
@@ -143,7 +147,12 @@ function show(s) {
   $('vpn-was').hidden = !v.lately.length;
   fill('vpn-lately', v.lately, () => v.lately.map(e => item(e.what, [small(at(e.at))])));
   tag('t-tvs', v.tvs.length, many(v.tvs.length, 'TV'), 'None yet');
-  fill('vpn-tvs', v.tvs, () => v.tvs.map(t => item(t.name, [small(t.at ? 'last here ' + when(t.at) : 'not since the server started')], button('Remove', 'Remove ' + t.name, async () => { if (confirm('Remove ' + t.name + '? If its live TV goes through the VPN, that stops until it\u2019s let in again. If its channels come from Silo, it only has what Silo can do.')) show(await call('/api/tv/remove', {id: t.id})) }))));
+  const w = s.viewing;
+  if (drawn.viewing !== (drawn.viewing = w.url || '')) $('viewing-url').value = drawn.viewing;
+  $('viewing-key').placeholder = w.on ? 'Saved. Leave empty to keep it.' : ''; $('viewing-off').hidden = !w.on;
+  $('viewing-note').textContent = !w.on ? '' : w.trouble ? w.trouble + '.' : w.at ? 'Last read ' + when(w.at) + '.' : 'It\u2019s read the next time a TV asks.';
+  $('viewing-note').className = w.on && w.trouble ? 'err' : '';
+  fill('vpn-tvs', v.tvs, () => v.tvs.map(t => item(t.name, [small(t.at ? 'last here ' + when(t.at) : 'not since the server started')], button('Remove', 'Remove ' + t.name, async () => { if (confirm('Remove ' + t.name + '? It only has what Silo can do, until it\u2019s let in again.')) show(await call('/api/tv/remove', {id: t.id})) }))));
 
   tag('t-pin', s.pin.chosen, 'Yours', 'Made up');
   $('pin-new').hidden = s.pin.fixed;
@@ -209,6 +218,8 @@ function drawVpn() {
   $('vpn-region').value = now;
 }
 async function loadPlaces() { if (!places.length) { places = (await call('/api/vpn/places')).places; const was = $('vpn-region').value; drawVpn(); if (was) $('vpn-region').value = was } }
+form('viewing', async () => { show(await call('/api/viewing', {url: $('viewing-url').value.trim(), key: $('viewing-key').value.trim()})); $('viewing-key').value = ''; toast('Saved') });
+on('viewing-off', 'click', async () => { try { show(await call('/api/viewing', {})); toast('Done') } catch (f) { toast(why(f), true) } });
 form('vpn', async () => { drawn.vpn = null; show(await call('/api/vpn', {on: $('vpn-on').checked, username: $('vpn-user').value.trim(), password: $('vpn-pass').value, region: $('vpn-region').value})); $('vpn-pass').value = ''; toast('Saved'); settled() });
 /** Whether it worked is known in a moment. */
 async function settled() { for (let i = 0; i < 20 && state.vpn.stage === 'CONNECTING'; i++) { await new Promise(r => setTimeout(r, 700)); try { show(await call('/api')) } catch { return } } }

@@ -13,6 +13,7 @@ object Lineup {
     const val SOURCE = 1L
     private const val SILO = "silo:"
     private const val FAR = "far:"
+    private const val MADE = "?made"
     /** What a channel's listings go by when nobody else has a name for it. */
     private const val KEY = "silo:"
 
@@ -22,6 +23,8 @@ object Lineup {
     fun far(c: ChannelEntity): String? = if (c.streamUrl.startsWith(FAR)) c.streamUrl.removePrefix(FAR) else c.streamUrl.substringAfter("?far=", "").substringBefore('&').ifEmpty { null }
     /** It's from iPlayer, and there's a better way to that than by Silo. */
     fun bbc(c: ChannelEntity) = c.streamUrl.endsWith("&bbc")
+    /** Somebody made it up in Silo, out of the library. Nobody else has it, and there's only the one way to play it. */
+    fun made(c: ChannelEntity) = c.streamUrl.endsWith(MADE)
     /** Silo's name for a channel whose listings go by [key], if they're only to be had from there. */
     fun listed(key: String): String? = key.takeIf { it.startsWith(KEY) }?.removePrefix(KEY)
     private fun address(id: String, far: Far.Channel?) = SILO + id + (far?.let { "?far=${it.row}" + if (it.bbc) "&bbc" else "" } ?: "")
@@ -42,7 +45,7 @@ object Lineup {
     fun rows(silo: List<SiloTv.Channel>, far: List<Far.Channel>?, before: List<ChannelEntity>, own: List<ChannelEntity>, address: (String) -> String, now: Long): List<ChannelEntity> {
         val listed = silo.mapTo(HashSet()) { it.id }
         val had = before.filter { silo(it) in listed }.associateBy { silo(it)!! }
-        val theirs = if (far != null) pair(silo, far, { it.name }, { number(it.number) }, { it.group }, { it.name }, { it.number }, { it.group })
+        val theirs = if (far != null) pair(silo.filter { !it.made }, far, { it.name }, { number(it.number) }, { it.group }, { it.name }, { it.number }, { it.group })
             else had.mapNotNull { (id, c) -> far(c)?.let { id to Far.Channel(it, c.name, c.number, c.groupTitle, c.epgKey, c.logo, StreamQuality.parse(c.name).height, c.streamCount, c.catchupDays, bbc(c)) } }.toMap()
         val taken = had.values.mapTo(HashSet()) { it.id }
         val new = silo.filter { it.id !in had }
@@ -62,7 +65,7 @@ object Lineup {
             ChannelEntity(
                 id = old?.id ?: ids[s.id] ?: Rows.channelId(SOURCE, "silo", s.id), sourceId = SOURCE,
                 name = s.name + tag(f?.lines), tvgId = f?.key ?: (KEY + s.id), logo = f?.logo ?: logo(s.logo, old?.logo, address, now),
-                groupTitle = s.group?.let { if (n == null && it in mixed) "$it (more)" else it }, streamUrl = address(s.id, f), position = i, number = n,
+                groupTitle = s.group?.let { if (n == null && it in mixed) "$it (more)" else it }, streamUrl = if (s.made) SILO + s.id + MADE else address(s.id, f), position = i, number = n,
                 catchupDays = f?.days ?: 0, rowCatchupDays = f?.days ?: 0, streamCount = f?.streams ?: 1, skyNumber = n, skySection = if (n != null) s.group else null)
         }
     }

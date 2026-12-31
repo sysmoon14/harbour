@@ -417,6 +417,8 @@ class FromSiloTest {
 
     @Test fun findingTheFootball() = runBlocking {
         provider.matches = listOf(Provider.Match("Arsenal", "Chelsea", 1))
+        // It has only just asked for the scores, and there weren't any.
+        far.tv.context.cacheDir.listFiles { f -> f.name.startsWith("football_") }!!.forEach { it.delete() }
         provider.shows = listOf(Provider.Show("skysportsmainevent.uk", 1, 2, "Live: Arsenal v Chelsea", "Premier League"), Provider.Show("une.fr", 1, 2, "Football: Arsenal - Chelsea", "Premier League"))
         settle("/source/refresh", "{}")
         val kickoff = System.currentTimeMillis() / 3_600_000 * 3_600_000 + 3_600_000
@@ -430,5 +432,37 @@ class FromSiloTest {
         assertTrue(tv.choose(une.id).stream!!.url.endsWith("/41.ts"))
         link = FarTv.Link("http://127.0.0.1:1", "no")
         assertEquals(listOf(tv.on("UK: Sky Sports Main Event").id), tv.mayHave(f, 1).toList().last().map { it.channel.id }.take(1))
+    }
+
+    @Test fun aChannelMadeFromTheLibrary() = runBlocking {
+        silo.channels += PretendSilo.Channel("films", "Film Night", "900", "Ours", made = true)
+        silo.on = { channel, _ -> if (channel == "films") "The Long Voyage" else null }
+        val tv = ready()
+        val films = tv.on("Film Night")
+        assertTrue(dev.sysmoon.harbour.tv.data.Lineup.made(films))
+        assertNull("Nobody else has it", dev.sysmoon.harbour.tv.data.Lineup.far(films))
+        assertEquals("It's in the guide with the rest", "The Long Voyage", tv.nowOn(listOf(films)).single().title)
+        val stream = tv.choose(films.id).stream!!
+        assertEquals("films", dev.sysmoon.harbour.tv.FromSilo.made(stream.url))
+        assertNull("There's only the one way to have it", tv.choose(films.id, setOf(stream.id)).stream)
+        silo.plan = { Triple("4217", 2045, 600) }
+        val slot = tv.silo.silo.tune("ann", "films")
+        assertEquals(Triple("4217", 2045.0, 600L), Triple(slot.file, slot.at, (slot.left + 500) / 1000))
+        silo.plan = { null }
+        assertEquals("no_program", runCatching { tv.silo.silo.tune("ann", "films") }.exceptionOrNull().let { (it as dev.sysmoon.harbour.tv.net.No).kind })
+        // It's still known for what it is while Harbour channels is away.
+        link = FarTv.Link("http://127.0.0.1:1", "no")
+        again(tv)
+        assertTrue(dev.sysmoon.harbour.tv.data.Lineup.made(tv.on("Film Night")))
+        // And a favourite like any other.
+        assertTrue(tv.supply.star(films, true))
+    }
+
+    @Test fun whatSiloMakesOfWhatsOn() = runBlocking {
+        val tv = ready()
+        silo.kinds = { c -> if (c == "902") "\"kind\":\"movie\",\"star_rating\":\"8.1/10\"" else null }
+        val on = tv.silo.silo.onNow(silo.channels.first().let { "ann" }).associateBy { it.channel }
+        assertEquals("movie" to 8.1, on.getValue("902").let { it.kind to it.stars })
+        assertTrue("The big channels fill it up", tv.supply.popular().any { it.why == "Widely watched" })
     }
 }

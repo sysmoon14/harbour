@@ -16,7 +16,11 @@ import kotlin.concurrent.thread
  * Silo's live TV, as far as a TV asks anything of it, answering just as the real one does. [other] is for whatever isn't about live TV: a path to a code and what to say.
  */
 class PretendSilo(private val other: (method: String, path: String, body: String) -> Pair<Int, String>? = { _, _, _ -> null }) : Closeable {
-    class Channel(val id: String, val name: String, val number: String? = null, val group: String? = null, val logo: Boolean = true)
+    class Channel(val id: String, val name: String, val number: String? = null, val group: String? = null, val logo: Boolean = true, val made: Boolean = false)
+    /** What Silo makes of whatever a channel has on now, as it would say it: `"kind":"movie"`. Nothing leaves it out. */
+    @Volatile var kinds: (channel: String) -> String? = { null }
+    /** What a channel made from the library is playing: the file, how far in, and for how much longer, in seconds. */
+    @Volatile var plan: (channel: String) -> Triple<String, Int, Int>? = { null }
     @Volatile var channels = emptyList<Channel>()
     /** Who may have what. Anybody who isn't in here has all of it. */
     val only = ConcurrentHashMap<String, Set<String>>()
@@ -101,7 +105,7 @@ class PretendSilo(private val other: (method: String, path: String, body: String
                 val at = q["cursor"]?.toIntOrNull() ?: 0
                 val some = all.drop(at).take(minOf(most, q["limit"]?.toInt() ?: 50))
                 val more = at + some.size < all.size
-                200 to """{"items":[${some.joinToString(",") { c -> """{"id":"${c.id}","name":${said(c.name)},"mode":"live","tags":[],"favorite":${c.id in favourites[who].orEmpty()},"listed":true${c.number?.let { """,
+                200 to """{"items":[${some.joinToString(",") { c -> """{"id":"${c.id}","name":${said(c.name)},"mode":"${if (c.made) "scheduled" else "live"}","tags":[],"favorite":${c.id in favourites[who].orEmpty()},"listed":true${c.number?.let { """,
 "number":"$it"""" }.orEmpty()}${c.group?.let { ""","group":${said(it)}""" }.orEmpty()}${if (c.logo) ""","logo_url":"/api/v2/tv/channel-logos/${c.id}/a1?exp=${System.currentTimeMillis() / 1000 + 86_400}&sig=${count.incrementAndGet()}"""" else ""}}""" }}],"page":{"has_more":$more${if (more) ""","next_cursor":"${at + some.size}"""" else ""}},"lineup_revision":"r","position":{"offset":$at,"total":${all.size}}}"""
             }
             bits[1] == "guide" -> {
@@ -115,6 +119,16 @@ class PretendSilo(private val other: (method: String, path: String, body: String
             }
             bits[1] == "programs" -> bits[2].split('-').let { (c, h) -> if (has(who).none { it.id == c }) refused(404, "not_found") else 200 to """{"id":"${bits[2]}","channel_id":"$c","start_at":"${Instant.ofEpochMilli(h.toLong())}","end_at":"${Instant.ofEpochMilli(h.toLong() + HOUR)}","title":${said(title.orEmpty())}${about(c)?.let { ""","description":${said(it)}""" }.orEmpty()}}""" }
             bits[1] == "favorites" -> if (has(who).none { it.id == bits[2] }) refused(404, "not_found") else { favourites.getOrPut(who) { ConcurrentHashMap.newKeySet() }.let { if (method == "PUT") it += bits[2] else it -= bits[2] }; 204 to "" }
+            bits[1] == "on-now" -> {
+                val h = System.currentTimeMillis() / HOUR * HOUR
+                val each = has(who).joinToString(",") { c -> """{"channel":{"id":"${c.id}"}""" + (on(c.id, h) ?: title)?.let { t -> ""","now":{"program":{"id":"${c.id}-$h","start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","title":${said(t)}${kinds(c.id)?.let { ",$it" }.orEmpty()}}}""" }.orEmpty() + "}" }
+                200 to """{"items":[$each],"page":{"has_more":false}}"""
+            }
+            bits[1] == "channels" && bits.last() == "tune" -> {
+                if (has(who).none { it.id == bits[2] && it.made }) return refused(404, "not_found")
+                val now = Instant.now()
+                200 to (plan(bits[2])?.let { (file, at, left) -> """{"status":"on_air","mode":"scheduled","server_time":"$now","file_id":"$file","media_item_id":"movie:$file","start_position_seconds":$at,"slot_end_at":"${now.plusSeconds(left.toLong())}"}""" } ?: """{"status":"unavailable","mode":"scheduled","server_time":"$now","reason":"no_program","retry_after_seconds":300}""")
+            }
             bits[1] == "channels" && bits.last() == "session" -> {
                 fun of(key: String) = Regex("\"$key\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1)
                 no[bits[2]]?.let { (code, kind, why) -> return refused(code, kind, why) }

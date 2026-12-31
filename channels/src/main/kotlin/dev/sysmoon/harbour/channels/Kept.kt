@@ -34,6 +34,8 @@ data class Memory(
     val signed: Vpn.Signed? = null,
     /** The TVs that go through the VPN by way of here. */
     val tvs: List<Guest> = emptyList(),
+    /** What it takes to ask Silo what everybody watches, for the suggestions. */
+    val viewing: Viewing.Key? = null,
 )
 
 /** A TV that has been let in. [id] is made from what it was given to say who it is, which isn't kept. */

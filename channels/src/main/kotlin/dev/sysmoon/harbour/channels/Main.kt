@@ -22,8 +22,9 @@ class Channels(folder: File, port: Int, pin: String? = null, vpn: (Kept) -> Vpn 
     private val relay = Relay({ kept.now.key }, this.vpn::round)
     val silo = Silo(tv, kept, football)
     private val streams = Streams(tv, round = { this.vpn.on }) { kept.now.ask }
-    private val tvs = ForTvs(tv, silo, streams, this.vpn)
-    val web = Web(port, kept, silo, streams, Actions(tv, silo, football, kept, visits, this.vpn), visits, this.vpn, relay, tvs)
+    private val viewing = Viewing(kept)
+    private val tvs = ForTvs(tv, silo, streams, this.vpn, Hints(tv, silo, viewing))
+    val web = Web(port, kept, silo, streams, Actions(tv, silo, football, kept, visits, this.vpn, viewing), visits, this.vpn, relay, tvs)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     fun start() { vpn.start(); tv.start(); tvs.begin(scope); web.start(); scope.launch { football.keepLooking() } }

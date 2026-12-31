@@ -54,7 +54,7 @@ class Visits { val at = java.util.concurrent.ConcurrentHashMap<String, Long>() }
  * Setting up the channels, for the page: everything under /api. The same rules and words as the TVs' own page. Logins go in and never
  * come out, but for a backup that was asked for with them. What takes a while is only begun here, and [state] says how it's going.
  */
-class Actions(private val tv: Tv, private val silo: Silo, private val games: Football, private val memory: Kept, private val visits: Visits, private val vpn: Vpn) {
+class Actions(private val tv: Tv, private val silo: Silo, private val games: Football, private val memory: Kept, private val visits: Visits, private val vpn: Vpn, private val viewing: Viewing) {
     suspend fun route(path: String, o: JsonObject): JsonElement = try { tv.act(path, o) }
         catch (e: java.io.IOException) { throw Said(tell(e)) } catch (e: IllegalArgumentException) { throw Said(tell(e)) } catch (e: IllegalStateException) { throw Said(tell(e)) }
 
@@ -99,6 +99,7 @@ class Actions(private val tv: Tv, private val silo: Silo, private val games: Foo
                 if ("competitions" in o) { settings.setCompetitions(o.texts("competitions").toSet()); games.again() }
             }
             "/vpn" -> vpn.choose(o.yes("on"), o.text("username").orEmpty().trim(), o.text("password").orEmpty(), o.text("region").orEmpty())
+            "/viewing" -> viewing.use(o.text("url").orEmpty(), o.text("key").orEmpty())
             "/vpn/places" -> return json("places" to withContext(Dispatchers.IO) { vpn.regions() }.map { json("id" to it.id, "label" to it.name, "country" to it.country) })
             // Another TV is to go through here, or to be told about its channels. What it's given is never said again.
             "/welcome" -> { require(vpn.on || o.yes("channels")) { "turn on the VPN on the page of Harbour channels first" }; return json("pass" to memory.welcome(o.must("name"))) }
@@ -158,6 +159,7 @@ class Actions(private val tv: Tv, private val silo: Silo, private val games: Foo
                 "competitions" to Competition.entries.map { json("id" to it.name, "label" to it.label, "area" to it.area.label, "on" to (it in chosen)) }),
             "vpn" to vpn.standing.let { v -> json("on" to vpn.on, "username" to memory.now.vpn.user, "password" to memory.now.vpn.password.isNotEmpty(), "region" to memory.now.vpn.region, "stage" to v.stage.name, "place" to v.place, "trouble" to v.trouble, "stuck" to v.stuck, "since" to v.since, "instead" to v.instead, "lately" to vpn.lately.map { json("at" to it.at, "what" to it.what) },
                 "tvs" to memory.now.tvs.map { json("id" to it.id, "name" to it.name, "at" to visits.at["tv:" + it.id]) }) },
+            "viewing" to json("on" to (memory.now.viewing != null), "url" to memory.now.viewing?.url, "at" to viewing.at, "trouble" to viewing.trouble),
             "pin" to json("chosen" to memory.now.chosen, "fixed" to memory.fixed),
             "undo" to before()?.let { json("at" to it.at, "from" to it.from) },
         )

@@ -44,7 +44,10 @@ class SiloTv(private val asks: Asks) {
     fun address(path: String) = asks.address(path)
 
     @Serializable
-    data class Channel(val id: String, val name: String, val number: String? = null, val group: String? = null, @SerialName("logo_url") val logo: String? = null, val favorite: Boolean = false, val unplayable: String? = null)
+    data class Channel(val id: String, val name: String, val number: String? = null, val group: String? = null, @SerialName("logo_url") val logo: String? = null, val favorite: Boolean = false, val unplayable: String? = null, val mode: String = "") {
+        /** One that somebody has made up out of the library. It's played as a film is, from wherever it has got to. */
+        val made get() = mode == "scheduled"
+    }
     @Serializable
     private data class Page(@SerialName("has_more") val more: Boolean = false, @SerialName("next_cursor") val next: String? = null)
     @Serializable
@@ -52,7 +55,7 @@ class SiloTv(private val asks: Asks) {
     @Serializable
     data class Can(val state: String = "", val allowed: Boolean = false, @SerialName("supported_modes") val modes: List<String> = emptyList(), @SerialName("live_direct") val direct: Boolean = false) {
         /** There's live TV in this Silo. Not everybody may have been given any of it. */
-        val live get() = state == "available" && "live" in modes
+        val live get() = state == "available" && ("live" in modes || "scheduled" in modes)
     }
 
     private suspend fun <T> get(kind: DeserializationStrategy<T>, path: String, who: String): T = runInterruptible(Dispatchers.IO) { json.decodeFromString(kind, asks.ask(path, who)) }
@@ -65,7 +68,7 @@ class SiloTv(private val asks: Asks) {
             val all = ArrayList<Channel>()
             var next: String? = null
             do {
-                val page = get(Channels.serializer(), "/tv/channels?mode=live&limit=500" + (next?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), who)
+                val page = get(Channels.serializer(), "/tv/channels?limit=500" + (next?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), who)
                 all += page.items
                 next = page.page.next.takeIf { page.page.more }
             } while (next != null && all.size < MOST)
@@ -80,7 +83,9 @@ class SiloTv(private val asks: Asks) {
     suspend fun star(who: String, channel: String, on: Boolean) { runInterruptible(Dispatchers.IO) { asks.ask("/tv/favorites/$channel", who, method = if (on) "PUT" else "DELETE") } }
 
     @Serializable
-    private data class Guide(val items: List<Line> = emptyList(), val page: Page = Page(), val end: String)
+    private data class Guide(val items: List<Line> = emptyList(), val page: Page = Page(), val end: String, val summaries: Map<String, Summary> = emptyMap())
+    @Serializable
+    private data class Summary(val overview: String? = null)
     @Serializable
     private data class Line(val channel: Only, val cells: List<Cell> = emptyList())
     @Serializable
@@ -88,7 +93,7 @@ class SiloTv(private val asks: Asks) {
     @Serializable
     private data class Cell(val status: String = "", val program: Program? = null, val block: Block? = null)
     @Serializable
-    private data class Program(val id: String = "", @SerialName("start_at") val start: String, @SerialName("end_at") val stop: String, val title: String = "", val listing: String? = null, @SerialName("image_url") val picture: String? = null, val description: String? = null)
+    private data class Program(val id: String = "", @SerialName("start_at") val start: String, @SerialName("end_at") val stop: String, val title: String = "", val listing: String? = null, @SerialName("image_url") val picture: String? = null, val description: String? = null, @SerialName("media_item_id") val item: String? = null)
     @Serializable
     private data class Block(@SerialName("start_at") val start: String, @SerialName("end_at") val stop: String)
     /** Something that's on. Without a [title] it's several, each too short for Silo to say what they are. */
@@ -107,7 +112,7 @@ class SiloTv(private val asks: Asks) {
             var next: String? = null
             // One at a time is less to ask for than everybody's, when there are only a few.
             for (one in if (wanted.size <= FEW) wanted else setOf(null)) do {
-                val page = get(Guide.serializer(), "/tv/guide?mode=live&limit=50&start=${Instant.ofEpochMilli(at)}&end=${Instant.ofEpochMilli(to)}" + (one?.let { "&channel_id=$it" } ?: "") + (next?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), who)
+                val page = get(Guide.serializer(), "/tv/guide?limit=50&start=${Instant.ofEpochMilli(at)}&end=${Instant.ofEpochMilli(to)}" + (one?.let { "&channel_id=$it" } ?: "") + (next?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), who)
                 to = minOf(to, Instant.parse(page.end).toEpochMilli())
                 for (line in page.items) if (line.channel.id in wanted) for (c in line.cells) {
                     val on = c.program?.takeIf { it.listing == null && it.title.isNotBlank() }?.let { Showing(line.channel.id, time(it.start), time(it.stop), it.title, it.picture?.let { p -> address(if ("/tv/program-images/" in p && "?" in p) "$p&w=1280" else p) }) }
@@ -127,8 +132,10 @@ class SiloTv(private val asks: Asks) {
 
     /** What the guide says about whatever [channel] has on at [at], if it says anything. */
     suspend fun about(who: String, channel: String, at: Long): String? {
-        val on = get(Guide.serializer(), "/tv/guide?mode=live&limit=1&start=${Instant.ofEpochMilli(at)}&end=${Instant.ofEpochMilli(at + 60_000)}&channel_id=$channel", who)
+        val on = get(Guide.serializer(), "/tv/guide?limit=1&include=summary&start=${Instant.ofEpochMilli(at)}&end=${Instant.ofEpochMilli(at + 60_000)}&channel_id=$channel", who)
         val p = on.items.firstOrNull { it.channel.id == channel }?.cells?.firstNotNullOfOrNull { it.program }?.takeIf { it.listing == null && it.id.isNotEmpty() } ?: return null
+        // Something out of the library is only described there.
+        p.item?.let { on.summaries[it]?.overview }?.takeIf { it.isNotBlank() }?.let { return it }
         return get(Program.serializer(), "/tv/programs/${p.id}", who).description?.takeIf { it.isNotBlank() }
     }
 
@@ -149,11 +156,23 @@ class SiloTv(private val asks: Asks) {
         val all = ArrayList<Airs>()
         var next: String? = null
         do {
-            val page = get(Now.serializer(), "/tv/on-now?mode=live&limit=100" + (next?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), who)
+            val page = get(Now.serializer(), "/tv/on-now?limit=100" + (next?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), who)
             for (i in page.items) i.now?.program?.takeIf { it.listing == null && it.title.isNotBlank() }?.let { all += Airs(i.channel.id, time(it.start), time(it.stop), it.title, it.kind, it.live, it.new, it.premiere, stars(it.stars), it.picture?.let(::address)) }
             next = page.page.next.takeIf { page.page.more }
         } while (next != null && all.size < MOST)
         return all
+    }
+
+    @Serializable
+    private data class Tuned(val status: String = "", @SerialName("server_time") val now: String, @SerialName("file_id") val file: String? = null, @SerialName("start_position_seconds") val at: Double = 0.0, @SerialName("slot_end_at") val until: String? = null, @SerialName("retry_after_seconds") val after: Int = 0)
+    /** What a channel made from the library has on: a [file], and how many seconds into it things are. It's something else after [left] milliseconds. */
+    class Slot(val file: String, val at: Double, val left: Long)
+
+    /** Where [channel] has got to, for [who]. Throws [No] when it has nothing on that they may see. */
+    fun tune(who: String, channel: String): Slot {
+        val t = json.decodeFromString(Tuned.serializer(), asks.ask("/tv/channels/$channel/tune", who, "{}", "POST"))
+        if (t.status != "on_air" || t.file == null) throw No(409, "no_program", after = t.after)
+        return Slot(t.file, t.at, t.until?.let { time(it) - time(t.now) } ?: 0)
     }
 
     // ---- Watching. Nothing from here down is for a thread that anybody is waiting on.
