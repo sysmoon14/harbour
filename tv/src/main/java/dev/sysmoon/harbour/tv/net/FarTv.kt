@@ -2,7 +2,7 @@ package dev.sysmoon.harbour.tv.net
 
 import dev.sysmoon.harbour.tv.Feed
 import dev.sysmoon.harbour.tv.Listed
-import dev.sysmoon.harbour.tv.data.ChannelRepository
+import dev.sysmoon.harbour.tv.data.Rows
 import dev.sysmoon.harbour.tv.data.Fixture
 import dev.sysmoon.harbour.tv.data.ProgrammeEntity
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +43,7 @@ class FarTv(http: OkHttpClient, private val link: () -> Link?) {
 
     private fun open(what: String, body: String? = null, client: OkHttpClient = quick): Response {
         val l = link() ?: throw Away("There\u2019s no Harbour channels to ask")
-        val r = Request.Builder().url(l.url.trimEnd('/') + "/tv/" + what).header("X-Tv", l.pass).header("User-Agent", ChannelRepository.USER_AGENT)
+        val r = Request.Builder().url(l.url.trimEnd('/') + "/tv/" + what).header("X-Tv", l.pass).header("User-Agent", Rows.USER_AGENT)
         body?.let { r.post(it.toRequestBody(JSON)) }
         val a = try { client.newCall(r.build()).execute() } catch (e: IOException) { throw Away("Harbour channels isn\u2019t answering", e) }
         if (a.isSuccessful) return a
@@ -99,6 +99,11 @@ class FarTv(http: OkHttpClient, private val link: () -> Link?) {
     }.flowOn(Dispatchers.IO)
     /** [competition] was watched on these for long enough to say that they show it. */
     suspend fun showed(competition: String, rows: List<String>) { tell(Far.Play.serializer(), "showed", Far.Showed(competition, rows), Far.Showed.serializer()) }
+
+    /** [competition]'s matches from the day that's [from] on, for [days] after that, no older than [age]. Harbour channels may have to ask for them first. */
+    suspend fun games(competition: String, from: Long, days: Int, age: Long): Far.Games = ask(Far.Games.serializer(), "scores?of=${enc(competition)}&from=$from&days=$days&age=$age")
+    suspend fun teams(competition: String): List<Far.Side> = ask(Far.Teams.serializer(), "teams?of=${enc(competition)}").teams
+    suspend fun ideas(asked: Far.Asked): Far.Ideas = tell(Far.Ideas.serializer(), "ideas", asked, Far.Asked.serializer())
 
     private companion object { val JSON = "application/json".toMediaType() }
 }

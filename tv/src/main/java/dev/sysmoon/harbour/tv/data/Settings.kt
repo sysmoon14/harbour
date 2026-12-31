@@ -66,7 +66,10 @@ data class Learnt(
     val of: Int = 0,
 )
 
-/** With [silo], the TV's channels come from there, and what was said about its own playlists is left just as it was for if it ever goes back to them. */
+/** North West HD, in Sky's own numbering. */
+internal const val DEFAULT_SKY_REGION = 45
+
+/** With [silo], the TV's channels come from there, and what was said of those it had of its own before that is left just as it was. */
 class Settings(private val context: Context, silo: Boolean = false) {
     private val store get() = context.dataStore
 
@@ -199,7 +202,7 @@ class Settings(private val context: Context, silo: Boolean = false) {
     /** Sky layout: channels numbered and grouped like a Sky box, plus any provider groups picked as extras. */
     val skyLayout: Flow<Boolean> = store.data.map { it[Keys.skyLayout] ?: false }
     suspend fun skyLayout(): Boolean = skyLayout.first()
-    suspend fun skyRegion(): Int = store.data.first()[Keys.skyRegion] ?: SkyLineup.DEFAULT_REGION
+    suspend fun skyRegion(): Int = store.data.first()[Keys.skyRegion] ?: DEFAULT_SKY_REGION
     val skyExtraGroups: Flow<Set<String>> = store.data.map { it[Keys.skyExtraGroups] ?: emptySet() }
     suspend fun skyExtraGroups(): Set<String> = skyExtraGroups.first()
     suspend fun setSky(enabled: Boolean, region: Int, extraGroups: Set<String>) = store.edit {

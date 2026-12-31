@@ -333,7 +333,6 @@ object Backup {
 
 /** Everything set up here. [logins]: with the passwords, and the links that carry them. */
 suspend fun Tv.export(from: String, logins: Boolean): LiveSetup {
-    hasPlaylists()
     val s = settings
     val hiddenGroups = s.hiddenGroups()
     val choices = db.channels().allChoices()
@@ -365,8 +364,7 @@ suspend fun Tv.export(from: String, logins: Boolean): LiveSetup {
  * Makes everything here as it is in [e]. Playlists already here are kept, and only downloaded again if the provider has to be asked for
  * something else. [pressed]: somebody asked for it, so new ones download straight away. What was here before can be had back.
  */
-suspend fun Tv.adopt(e: LiveSetup, pressed: Boolean = true, keep: Boolean = true): Adopted = moving.withLock {
-    hasPlaylists()
+suspend fun Tv.adopt(e: LiveSetup, pressed: Boolean = true, keep: Boolean = true): Adopted = playlists.moving.withLock {
     val existing = db.sources().all()
     Backup.check(e, existing.size)
     if (keep && existing.isNotEmpty()) keep(e.from)
@@ -419,18 +417,17 @@ private suspend fun Tv.take(existing: List<SourceEntity>, e: LiveSetup, pressed:
 private suspend fun Tv.keep(from: String) {
     val now = Backup.writeKept(Before(System.currentTimeMillis(), from, export("", logins = true)))
     withContext(Dispatchers.IO) {
-        val part = File(kept.path + ".part")
+        val part = File(playlists.kept.path + ".part")
         part.writeText(now)
-        check(part.renameTo(kept)) { "a copy of this TV's set-up couldn't be kept first, so nothing was changed" }
+        check(part.renameTo(playlists.kept)) { "a copy of this TV's set-up couldn't be kept first, so nothing was changed" }
     }
 }
 
 /** The set-up from before the last one was brought in, if there was one. */
-suspend fun Tv.before(): Before? = withContext(Dispatchers.IO) { kept.takeIf { it.exists() }?.let { f -> runCatching { Backup.readKept(f.readText()) }.getOrNull() } }
+suspend fun Tv.before(): Before? = withContext(Dispatchers.IO) { playlists.kept.takeIf { it.exists() }?.let { f -> runCatching { Backup.readKept(f.readText()) }.getOrNull() } }
 
 /** Puts that back. */
-suspend fun Tv.undo(): Adopted = moving.withLock {
-    hasPlaylists()
+suspend fun Tv.undo(): Adopted = playlists.moving.withLock {
     val before = requireNotNull(before()) { "there is nothing to undo" }
-    take(db.sources().all(), before.export, pressed = true).also { withContext(Dispatchers.IO) { kept.delete() } }
+    take(db.sources().all(), before.export, pressed = true).also { withContext(Dispatchers.IO) { playlists.kept.delete() } }
 }

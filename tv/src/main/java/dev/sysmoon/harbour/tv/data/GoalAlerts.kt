@@ -66,9 +66,9 @@ internal fun mayBeWatching(f: Fixture, on: NowPlaying): Boolean {
     val shown = listOfNotNull(channel, on.stream)
     val sports = shown.any { TeamNames.isSportsChannel(it) }
     // Matches are on these too, among everything else.
-    val freeToAir = shown.any { MatchFinder.FREE_TO_AIR.containsMatchIn(it.name) || MatchFinder.FREE_TO_AIR.containsMatchIn(it.displayName) }
+    val freeToAir = shown.any { Evidence.FREE_TO_AIR.containsMatchIn(it.name) || Evidence.FREE_TO_AIR.containsMatchIn(it.displayName) }
     val p = on.now ?: return sports || freeToAir
-    if (MatchFinder.listingScore(f, p, sides, onlyGame = false) > 0) return true
+    if (Evidence.listingScore(f, p, sides, onlyGame = false) > 0) return true
     val c = f.competition
     val title = TeamNames.normalise(p.title)
     val text = title + TeamNames.normalise(p.description.orEmpty())
@@ -133,7 +133,7 @@ internal class WatchedLately {
  */
 class GoalAlerts(
     private val settings: Settings,
-    private val football: FootballData,
+    private val football: Scores,
     private val playing: StateFlow<NowPlaying>,
     private val picks: FootballPicks,
     there: Flow<Boolean>,
@@ -181,7 +181,7 @@ class GoalAlerts(
                 if ((next[c] ?: 0) > now) continue
                 // A match that goes past midnight is still yesterday's.
                 val late = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).hour < 4
-                val from = FootballData.today().minusDays(if (late) 1 else 0)
+                val from = Scores.today().minusDays(if (late) 1 else 0)
                 val days = if (late) 1 else 0
                 fun mine(all: List<Fixture>) = all.filter { it.home.id in w.teams || it.away.id in w.teams }
                 try {

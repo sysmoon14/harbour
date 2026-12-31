@@ -1,0 +1,221 @@
+package dev.sysmoon.harbour.tv
+
+import android.content.Context
+import dev.sysmoon.harbour.tv.data.BbcIplayer
+import dev.sysmoon.harbour.tv.data.ChannelEntity
+import dev.sysmoon.harbour.tv.data.ChannelRepository
+import dev.sysmoon.harbour.tv.data.Fixture
+import dev.sysmoon.harbour.tv.data.FootballData
+import dev.sysmoon.harbour.tv.data.MatchFinder
+import dev.sysmoon.harbour.tv.data.SkyLineup
+import dev.sysmoon.harbour.tv.data.SkyMatcher
+import dev.sysmoon.harbour.tv.data.SourceEntity
+import dev.sysmoon.harbour.tv.data.SourceType
+import dev.sysmoon.harbour.tv.data.StreamQuality
+import dev.sysmoon.harbour.tv.data.XtreamClient
+import dev.sysmoon.harbour.tv.data.streamKey
+import dev.sysmoon.harbour.tv.net.Ways
+import dev.sysmoon.harbour.tv.play.Spare
+import dev.sysmoon.harbour.tv.play.StreamOrder
+import dev.sysmoon.harbour.tv.play.suitable
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+
+/** Live TV from the providers' playlists. [round] is the way to them when they aren't to be gone straight to, asked for each time. Nothing else goes that way: iPlayer, Sky's guide and the scores are nobody's secret. */
+fun Tv(context: Context, busy: Flow<Boolean>, there: Flow<Boolean> = flowOf(false), round: () -> OkHttpClient? = { null }) = Tv(context, busy, there, silo = false) { Playlists(it, round) }
+
+/** The channels as the providers' playlists have them. */
+class Playlists internal constructor(private val tv: Tv, round: () -> OkHttpClient?) : Supply {
+    private val db get() = tv.db
+    private val settings get() = tv.settings
+    private val bbc = BbcIplayer(tv.http)
+    internal val sky = SkyLineup(tv.http, tv.context.filesDir)
+    val repository = ChannelRepository(db, Ways(tv.http, round), settings, bbc, sky, tv.context.cacheDir)
+    override val scores = FootballData(tv.http, tv.context.cacheDir)
+    /** It goes by what has shown a match before, and that isn't there until the rest of [tv] is. */
+    val matches by lazy { MatchFinder(db, settings, sky, tv.picks) }
+    private val spare = Spare { repository.accountUsage(it) }
+
+    /** One set-up at a time takes the place of another: see [adopt]. */
+    internal val moving = Mutex()
+    internal val kept = File(tv.context.filesDir, "live-before.json")
+
+    override suspend fun work(jobs: GuideJobs) {
+        if (jobs.sources.isNotEmpty() || jobs.guides.isNotEmpty()) repository.refreshAll(jobs.sources, jobs.guides)
+        // A provider may have renamed what a child has, and the next change could be to its stream.
+        if (jobs.sources.isNotEmpty()) runCatching { tv.mend() }.onFailure { Logs.w("Tv", "What the children have", it) }
+        if (jobs.sources.isEmpty() && jobs.guides.isEmpty()) {
+            if (jobs.sky) repository.applySky()
+            if (jobs.gaps) repository.fillGuideGaps()
+        }
+    }
+
+    override suspend fun categories(): List<Listed> = repository.providerList.categories().let { all ->
+        val several = all.distinctBy { it.sourceId }.size > 1
+        all.map { Listed(Lists.source(it.sourceId, it.name), (it.name ?: "No category") + if (several) " (${it.source})" else "", it.count) }
+    }
+    override suspend fun inCategory(id: String): List<ChannelEntity> = Lists.category(id)?.let { (source, group) -> repository.providerList.streams(source, group).map { it.channel } }.orEmpty()
+    override suspend fun everyStream(q: String, limit: Int): List<ChannelEntity> = db.channels().searchAll(q, limit)
+    /** It's the TVs that suggest things: see Ideas. */
+    override suspend fun popular(): List<Popular> = emptyList()
+
+    /**
+     * A channel's streams, best first. A regional channel the Sky layout placed (ITV 1 Granada on 103) also falls back to the
+     * playlist's national and other regions' copies of it.
+     */
+    suspend fun ordered(channel: ChannelEntity): List<ChannelEntity> {
+        val row = channel.primaryId ?: channel.id
+        val own = db.channels().streamsOf(row).ifEmpty { listOf(channel) }
+        val primary = own.firstOrNull { it.primaryId == null } ?: channel
+        val backups = if (primary.skyNumber == null || SkyMatcher.regionalFamily(primary.name) == null) emptyList()
+            else withContext(Dispatchers.Default) { SkyMatcher.regionalBackups(primary, db.channels().regionalCandidates(), own.map { it.id }.toSet()) }
+        if (own.size + backups.size == 1) return own
+        return StreamOrder.order(own, backups, settings.pinnedStreams()[row], settings.streamFailures(), System.currentTimeMillis())
+    }
+
+    override suspend fun choose(id: String, tried: Set<String>, max: Int?, polite: Boolean): Tv.Choice {
+        val channel = tv.channel(id) ?: return Tv.Choice(null, full = false)
+        var full = false
+        // From the provider's own list it's that stream or nothing.
+        val all = if (id.startsWith(Tv.EXACTLY)) listOf(channel) else ordered(channel)
+        for (s in suitable(all, tried, max)) {
+            if (BbcIplayer.isBbc(s.streamUrl)) {
+                val found = withContext(Dispatchers.IO) { bbc.resolve(s.streamUrl) }
+                if (found is BbcIplayer.Resolved.Ok) return Tv.Choice(Tv.Playable(s.id, found.url, straight = true), false)
+            } else if (!polite || spare.on(s.sourceId, s.streamUrl)) return Tv.Choice(Tv.Playable(s.id, s.streamUrl), false)
+            else full = true
+        }
+        return Tv.Choice(null, full)
+    }
+
+    override suspend fun replay(id: String, start: Long, stop: Long, at: Long): Tv.Playable? {
+        val c = tv.channel(id) ?: return null
+        val all = if (id.startsWith(Tv.EXACTLY)) listOf(c) else listOf(c) + ordered(c)
+        val s = keeping(all, start, System.currentTimeMillis()) ?: return null
+        // It can only be asked for from a whole minute on.
+        val from = start + (at - start).coerceAtLeast(0) / 60_000 * 60_000
+        val url = XtreamClient.timeshiftUrl(s.streamUrl, from, stop, db.sources().get(s.sourceId)?.serverTimezone) ?: return null
+        return Tv.Playable(s.id, url)
+    }
+
+    /** It moves down the list for a while. */
+    override suspend fun failed(id: String, stream: String) {
+        val streams = ordered(tv.channel(id) ?: return)
+        if (streams.size < 2 || streams.none { it.id == stream }) return
+        val now = System.currentTimeMillis()
+        settings.setStreamFailures(stream, StreamOrder.recordFailure(settings.streamFailures()[stream].orEmpty(), now), keepAfter = now - StreamOrder.FAILURE_WINDOW_MS)
+    }
+
+    override suspend fun feeds(id: String): List<Feed> {
+        val c = tv.channel(id) ?: return emptyList()
+        val picked = settings.pinnedStreams()[c.primaryId ?: c.id]
+        val all = ordered(c)
+        val pinned = all.any { it.id == picked }
+        return all.mapIndexed { i, s -> Feed(s.id, s.name, StreamQuality.parse(s.name).label, best = i == 0 && !pinned && all.size > 1, picked = s.id == picked, archive = s.catchupDays > 0) }
+    }
+    override suspend fun pick(c: ChannelEntity, stream: String?) {
+        settings.setPinnedStream(c.primaryId ?: c.id, stream)
+        // Whatever went wrong with it before, it's been asked for.
+        if (stream != null) settings.setStreamFailures(stream, emptyList(), keepAfter = 0)
+    }
+    override suspend fun streams(c: ChannelEntity) = db.channels().streamsOf(c.primaryId ?: c.id).size.coerceAtLeast(1)
+
+    override fun mayHave(f: Fixture, together: Int) = matches.find(f, together)
+    override suspend fun looking(on: Boolean) = if (on) matches.warm() else matches.release()
+}
+
+/** Which of [streams] to ask for what was on at [start]: the first that's kept for that long, or else the one that's kept the longest. */
+internal fun keeping(streams: List<ChannelEntity>, start: Long, now: Long): ChannelEntity? =
+    streams.firstOrNull { it.catchupDays > 0 && start > now - it.catchupDays * 86_400_000L } ?: streams.filter { it.catchupDays > 0 }.maxByOrNull { it.catchupDays }
+
+// What only a set-up with playlists has.
+val Tv.playlists: Playlists get() = supply as Playlists
+val Tv.repository: ChannelRepository get() = playlists.repository
+val Tv.matches: MatchFinder get() = playlists.matches
+val Tv.football: FootballData get() = playlists.scores
+suspend fun Tv.streams(channel: ChannelEntity): List<ChannelEntity> = playlists.ordered(channel)
+
+// The playlists that Harbour channels has its channels from, and how they're laid out. What takes long is only asked for in here: GuideWork gets on with it, and says how it's going.
+
+/** What somebody typed for a playlist, put right, or why it won't do. */
+fun tidy(s: SourceEntity): SourceEntity {
+    require(s.name.isNotBlank()) { "it needs a name" }
+    require(s.type != SourceType.SILO) { "Silo isn\u2019t a playlist" }
+    if (s.type == SourceType.BBC) return s.copy(name = s.name.trim(), url = s.url.trim().takeIf { it in BbcIplayer.REGIONS } ?: BbcIplayer.DEFAULT_REGION, username = null, password = null, epgUrl = null)
+    fun link(url: String) = url.trim().let { if (it.isEmpty() || "://" in it) it else "http://$it" }
+    val url = link(s.url)
+    require(url.startsWith("http://") || url.startsWith("https://")) { "its address has to start with http:// or https://" }
+    require(s.type != SourceType.XTREAM || !s.username.isNullOrBlank()) { "it needs a username" }
+    return s.copy(name = s.name.trim(), url = url, username = s.username?.trim()?.ifEmpty { null }, epgUrl = s.epgUrl?.let(::link)?.ifEmpty { null }, refreshHours = s.refreshHours.coerceIn(1, 168))
+}
+
+/** Adds a playlist, or changes the one with its id. A password that isn't given stays as it was. Downloaded straight away if there's anything different to download. */
+suspend fun Tv.save(typed: SourceEntity): Long {
+    val s = tidy(typed)
+    if (s.id == 0L) return repository.addSource(s).also { guide.start(GuideJobs(sources = setOf(it))) }
+    val old = requireNotNull(db.sources().get(s.id)) { "that playlist isn't here any more" }
+    val new = old.copy(name = s.name, type = s.type, url = s.url, username = s.username, password = s.password?.ifEmpty { null } ?: old.password, epgUrl = s.epgUrl, refreshHours = s.refreshHours)
+    db.sources().update(new)
+    if (Backup.loadsDifferently(old, new)) guide.start(GuideJobs(sources = setOf(s.id)))
+    return s.id
+}
+
+suspend fun Tv.remove(id: Long) {
+    repository.deleteSource(id)
+    // Its channels may have had places in the Sky layout that others can take.
+    if (settings.skyLayout()) guide.start(GuideJobs(sky = true, gaps = true))
+}
+
+/** Shows only [used] of the providers' groups, and gives [own] of them their own list beside the Sky layout's. */
+suspend fun Tv.useGroups(used: Set<String>, own: Set<String>) {
+    val before = settings.hiddenGroups()
+    repository.showOnlyGroups(used)
+    settings.setSky(settings.skyLayout(), settings.skyRegion(), own)
+    if (settings.skyLayout() && settings.hiddenGroups() != before) guide.start(GuideJobs(sky = true, gaps = true))
+}
+
+suspend fun Tv.laySky(on: Boolean, region: Int) {
+    val r = region.takeIf { it in SkyLineup.REGIONS } ?: SkyLineup.DEFAULT_REGION
+    if (on == settings.skyLayout() && r == settings.skyRegion() && repository.skyReport?.error == null) return
+    settings.setSky(on, r, settings.skyExtraGroups())
+    guide.start(GuideJobs(sky = true, gaps = true))
+}
+
+/** Puts [channel] on a Sky number by hand, or leaves it to be found again. */
+suspend fun Tv.placeSky(number: Int, channel: String?) {
+    val c = channel?.let { requireNotNull(channel(it)) { "that channel isn't here any more" } }
+    val primary = c?.primaryId?.let { db.channels().get(it) } ?: c
+    settings.setSkyOverride(number, primary?.let { streamKey(it.sourceId, it.streamUrl) })
+    guide.start(GuideJobs(sky = true))
+}
+
+/** Nobody has worked the layout out since the TV came on, so what's missing from it isn't known. */
+suspend fun Tv.lookAtSky() {
+    if (settings.skyLayout() && repository.skyReport == null && !guide.underway().run { sky || sources.isNotEmpty() }) guide.start(GuideJobs(sky = true))
+}
+
+suspend fun Tv.mergeDuplicates(on: Boolean) {
+    if (on == settings.mergeDuplicates()) return
+    settings.setMergeDuplicates(on)
+    // It's done as a playlist comes in.
+    guide.start(GuideWork.everything(db.sources().all()))
+}
+
+suspend fun Tv.useFeeds(urls: List<String>) {
+    val clean = urls.map { it.trim() }.filter { it.startsWith("http://") || it.startsWith("https://") }.distinct()
+    if (clean == settings.backupEpgUrls()) return
+    settings.setBackupEpgUrls(clean)
+    guide.start(GuideJobs(gaps = true))
+}
+
+suspend fun Tv.useSportsGuides(on: Boolean) {
+    if (on == settings.sportsGuides()) return
+    settings.setSportsGuides(on)
+    guide.start(GuideJobs(gaps = true))
+}
+

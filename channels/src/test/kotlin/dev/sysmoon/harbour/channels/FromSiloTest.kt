@@ -4,6 +4,8 @@ import android.content.Context
 import dev.sysmoon.harbour.PretendSilo
 import dev.sysmoon.harbour.tv.Lists
 import dev.sysmoon.harbour.tv.Tv
+import dev.sysmoon.harbour.tv.repository
+import dev.sysmoon.harbour.tv.silo
 import dev.sysmoon.harbour.tv.categories
 import dev.sysmoon.harbour.tv.data.Competition
 import dev.sysmoon.harbour.tv.data.FootballData
@@ -101,7 +103,7 @@ class FromSiloTest {
         override val children get() = this@FromSiloTest.children
         override fun address(path: String) = silo.url + path
     }
-    private fun tv(silo: Boolean = true) = Tv(Context(home), busy = flowOf(false), from = if (silo) Tv.From(asks) { link } else null).also { open += it }
+    private fun tv(silo: Boolean = true) = (if (silo) Tv(Context(home), busy = flowOf(false), from = Tv.From(asks) { link }) else Tv(Context(home), busy = flowOf(false))).also { open += it }
     /** One that has its channels. */
     private fun ready() = tv().also { it.start(); settled(it) }
     private fun settled(tv: Tv) = until("Never got its channels") { runBlocking { tv.ready() && tv.guide.underway().none } }
@@ -218,22 +220,22 @@ class FromSiloTest {
         val url = tv.choose(tv.on("UK: BBC ONE").id).stream!!.url
         val able = SiloTv.Able(hevc = true)
         silo.slow = 2
-        val seat = tv.sit(url, "ann", "player-1", able) { true }!!
+        val seat = tv.silo.sit(url, "ann", "player-1", able) { true }!!
         assertFalse(seat.hls); assertTrue(seat.url, seat.url.startsWith(silo.url + "/api/v2/tv/live/s/")); assertTrue(seat.url.endsWith("stream.ts"))
-        assertTrue(tv.stay(seat)); assertEquals(1, silo.taken.single().beats)
+        assertTrue(tv.silo.stay(seat)); assertEquals(1, silo.taken.single().beats)
         silo.slow = 0
-        val next = tv.sit(tv.choose(tv.on("UK: BBC TWO").id).stream!!.url, "ann", "player-1", able) { true }!!
+        val next = tv.silo.sit(tv.choose(tv.on("UK: BBC TWO").id).stream!!.url, "ann", "player-1", able) { true }!!
         assertEquals("The last one is over with by itself", listOf(next.id), silo.taken.map { it.id })
-        assertFalse(tv.stay(seat))
-        tv.leave(next); assertTrue(silo.taken.isEmpty()); assertTrue(silo.asked.last(), silo.asked.last().startsWith("DELETE /tv/sessions/${next.id}?release=true"))
+        assertFalse(tv.silo.stay(seat))
+        tv.silo.leave(next); assertTrue(silo.taken.isEmpty()); assertTrue(silo.asked.last(), silo.asked.last().startsWith("DELETE /tv/sessions/${next.id}?release=true"))
         // Somebody has gone past it before it was ready.
         silo.slow = 100
         var asked = 0
-        assertNull(tv.sit(url, "ann", "player-1", able) { asked++ < 2 }); assertTrue(silo.taken.isEmpty())
+        assertNull(tv.silo.sit(url, "ann", "player-1", able) { asked++ < 2 }); assertTrue(silo.taken.isEmpty())
         silo.slow = 0
         silo.home = "home-2"
-        assertNotNull("It has been set up afresh since", tv.sit(url, "ann", "player-1", able) { true })
-        assertTrue("What it makes itself", tv.sit("$url/plain", "ann", "player-1", able) { true }!!.hls)
+        assertNotNull("It has been set up afresh since", tv.silo.sit(url, "ann", "player-1", able) { true })
+        assertTrue("What it makes itself", tv.silo.sit("$url/plain", "ann", "player-1", able) { true }!!.hls)
     }
 
     @Test fun comingBackToAChannelIsntTheFaultOfItsStream() = runBlocking {
@@ -242,7 +244,7 @@ class FromSiloTest {
         /** What Silo is sent to when it goes for it. */
         fun silo() = http.newBuilder().followRedirects(false).build().newCall(Request.Builder().url(address).build()).execute().use { it.header("Location").orEmpty().substringAfterLast('/') }
         val best = silo()
-        repeat(3) { tv.well(tv.choose(tv.on("UK: BBC ONE").id).stream!!.url); assertEquals(best, silo()) }
+        repeat(3) { tv.silo.well(tv.choose(tv.on("UK: BBC ONE").id).stream!!.url); assertEquals(best, silo()) }
         // One that doesn't come up is Silo coming back for another.
         assertNotEquals(best, silo())
     }
@@ -250,7 +252,7 @@ class FromSiloTest {
     @Test fun whenSiloSaysNo() = runBlocking {
         val tv = ready()
         val one = tv.on("UK: BBC ONE"); val two = tv.on("UK: BBC TWO")
-        suspend fun sit(id: String): Exception? { val s = tv.choose(id).stream!!; return try { tv.sit(s.url, "ann", "p", SiloTv.Able(hevc = false)) { true }; null } catch (e: Exception) { e } }
+        suspend fun sit(id: String): Exception? { val s = tv.choose(id).stream!!; return try { tv.silo.sit(s.url, "ann", "p", SiloTv.Able(hevc = false)) { true }; null } catch (e: Exception) { e } }
         silo.no[Lineup.silo(one)!!] = Triple(503, "dependency_unavailable", null)
         assertEquals("dependency_unavailable", (sit(one.id) as No).kind)
         assertNull("Silo can't get it, whichever way it's asked", was(null) { tv.choose(one.id, setOf(tv.choose(one.id).stream!!.id)).stream })

@@ -132,6 +132,30 @@ class SiloTv(private val asks: Asks) {
         return get(Program.serializer(), "/tv/programs/${p.id}", who).description?.takeIf { it.isNotBlank() }
     }
 
+    @Serializable
+    private data class Now(val items: List<Item> = emptyList(), val page: Page = Page())
+    @Serializable
+    private data class Item(val channel: Only, val now: Airing? = null)
+    @Serializable
+    private data class Airing(val program: Labelled)
+    @Serializable
+    private data class Labelled(@SerialName("start_at") val start: String, @SerialName("end_at") val stop: String, val title: String = "", val listing: String? = null, val kind: String? = null,
+        @SerialName("is_live") val live: Boolean = false, @SerialName("is_new") val new: Boolean = false, @SerialName("is_premiere") val premiere: Boolean = false, @SerialName("star_rating") val stars: String? = null, @SerialName("image_url") val picture: String? = null)
+    /** What a channel has on, and what Silo makes of it. [kind] is "movie", "series", "sports" and so on, when it can tell, and [stars] are out of ten. */
+    class Airs(val channel: String, val start: Long, val stop: Long, val title: String, val kind: String? = null, val live: Boolean = false, val new: Boolean = false, val premiere: Boolean = false, val stars: Double? = null, val picture: String? = null)
+
+    /** What's on every channel [who] has. */
+    suspend fun onNow(who: String): List<Airs> {
+        val all = ArrayList<Airs>()
+        var next: String? = null
+        do {
+            val page = get(Now.serializer(), "/tv/on-now?mode=live&limit=100" + (next?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), who)
+            for (i in page.items) i.now?.program?.takeIf { it.listing == null && it.title.isNotBlank() }?.let { all += Airs(i.channel.id, time(it.start), time(it.stop), it.title, it.kind, it.live, it.new, it.premiere, stars(it.stars), it.picture?.let(::address)) }
+            next = page.page.next.takeIf { page.page.more }
+        } while (next != null && all.size < MOST)
+        return all
+    }
+
     // ---- Watching. Nothing from here down is for a thread that anybody is waiting on.
 
     /** What this TV can do with a channel just as its source sends it. Anything it can't, Silo makes into something every TV can. */
@@ -198,6 +222,11 @@ class SiloTv(private val asks: Asks) {
     fun leave(seat: Seat) { try { asks.ask("/tv/sessions/${seat.id}?release=true", seat.who, method = "DELETE") } catch (e: No) { Unit } catch (e: IOException) { Logs.i("Silo", "Couldn\u2019t say that a channel is over with: ${e.javaClass.simpleName}") } }
 
     companion object {
+        /** "7.5/10", "3.5/5", or a bare number that's out of ten. */
+        internal fun stars(said: String?): Double? {
+            val (n, of) = (said ?: return null).split('/').map { it.trim().toDoubleOrNull() ?: return null }.let { it[0] to (it.getOrNull(1) ?: 10.0) }
+            return if (of <= 0) null else n / of * 10
+        }
         internal val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
         val AUDIO = listOf("aac", "aac_latm", "ac3", "eac3", "mp2")
         private const val HOUR = 3_600_000L

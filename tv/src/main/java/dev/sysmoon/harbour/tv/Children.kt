@@ -202,9 +202,7 @@ private suspend fun Tv.streamed(key: String): ChannelEntity? {
 internal suspend fun Tv.mend() {
     val now = settings.children().values.flatMap { it.stars.orEmpty() + it.yes + it.no }.distinct().let { all -> found(all).mapValues { (_, row) -> marked(row) } }
     if (now.all { (was, new) -> was == new }) return
-    // The TV's own channels may be wanted again one day, so Silo's don't take the place of what those were known by.
-    fun kept(was: Marked, new: Marked) = if (given == null) new else if (new.ids.any { it in was.ids }) was else Marked((new.ids + was.ids).distinct(), (new.streams + was.streams).distinct())
-    fun List<Marked>.mended() = map { m -> now[m]?.let { kept(m, it) } ?: m }
+    fun List<Marked>.mended() = map { m -> now[m]?.let { supply.marked(m, it) } ?: m }
     settings.editChildren { all -> all.mapValues { (_, c) -> c.copy(stars = c.stars?.mended(), yes = c.yes.mended(), no = c.no.mended()) } }
     afresh()
 }

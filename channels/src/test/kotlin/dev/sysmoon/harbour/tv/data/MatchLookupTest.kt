@@ -15,7 +15,7 @@ class MatchLookupTest {
     private fun score(f: Fixture, title: String, description: String? = null): Int {
         val p = ProgrammeEntity(channelKey = "k", start = kickoff - 15 * 60_000L, stop = kickoff + 120 * 60_000L, title = title, description = description, sourceId = 1)
         val sides = TeamNames.Sides(TeamNames.aliases(f.home), TeamNames.aliases(f.away))
-        return MatchFinder.listingScore(f, p, sides, onlyGame = true)
+        return Evidence.listingScore(f, p, sides, onlyGame = true)
     }
 
     private fun check(expected: Int, vararg cases: Pair<Fixture, String>) {
@@ -39,7 +39,7 @@ class MatchLookupTest {
     private val cup = match(Competition.FA_CUP, "Everton" to "Everton", "Fulham" to "Fulham")
 
     @Test fun whatGuidesCallTheTeams() = check(
-        MatchFinder.BOTH_TEAMS,
+        Evidence.BOTH_TEAMS,
         basque to "LaLiga: Athletic Bilbao v Real Sociedad", cologne to "Bundesliga: 1. FC Köln - FC Bayern München",
         gladbach to "Gladbach - Bremen", qpr to "EFL: QPR v Derby", belgrade to "Crvena zvezda - Union Saint-Gilloise",
         czech to "World Cup Qualifier: Czech Republic v Turkey", germany to "Länderspiel: Deutschland - Spanien",
@@ -68,7 +68,7 @@ class MatchLookupTest {
     )
 
     @Test fun theCompetitionByItself() = check(
-        MatchFinder.COMPETITION_ONLY,
+        Evidence.COMPETITION_ONLY,
         stoke to "Sky Bet Championship", stoke to "Live EFL Championship Football", cologne to "Bundesliga", milan to "Serie A", europe to "UEFA Champions League", cup to "Emirates FA Cup",
     )
 
@@ -110,9 +110,9 @@ class MatchLookupTest {
 
     @Test fun womensFootballIsItsOwn() {
         val f = match(Competition.WOMENS_SUPER_LEAGUE, "Arsenal Women" to "Arsenal", "Chelsea Women" to "Chelsea")
-        check(MatchFinder.BOTH_TEAMS, f to "Women's Super League: Arsenal v Chelsea", f to "Live WSL: Arsenal v Chelsea", f to "Arsenal Women v Chelsea Women")
+        check(Evidence.BOTH_TEAMS, f to "Women's Super League: Arsenal v Chelsea", f to "Live WSL: Arsenal v Chelsea", f to "Arsenal Women v Chelsea Women")
         // It doesn't say which, so it's only possible.
-        check(MatchFinder.BOTH_TEAMS_SHOW, f to "Arsenal v Chelsea")
+        check(Evidence.BOTH_TEAMS_SHOW, f to "Arsenal v Chelsea")
         check(0, f to "Super League: Leeds Rhinos v Wigan")
         assertEquals(100, name(f, "WSL 02: Arsenal v Chelsea"))
         assertEquals(62, name(f, "Arsenal v Chelsea"))
@@ -126,7 +126,7 @@ class MatchLookupTest {
         val mls = match(Competition.MLS, "Inter Miami CF" to "Inter Miami", "LAFC" to "LAFC")
         val friendly = match(Competition.FRIENDLIES, "England" to "England", "Republic of Ireland" to "Ireland")
         check(
-            MatchFinder.BOTH_TEAMS,
+            Evidence.BOTH_TEAMS,
             orient to "EFL League One: Bolton v Reading", turkey to "Süper Lig: Galatasaray - Fenerbahçe", turkey to "Turkish Super League: Galatasaray v Fenerbahce",
             old to "Live Scottish Premiership: Rangers v Celtic", mls to "MLS: Inter Miami v LAFC", friendly to "Live International Football: England v Ireland",
         )
@@ -135,9 +135,9 @@ class MatchLookupTest {
             orient to "Reading and writing with Michael Bolton", old to "Queens Park Rangers v Derby", old to "Gallagher Premiership",
             friendly to "News at Ten: England and Ireland agree", friendly to "Rugby: England v Ireland", friendly to "England v Northern Ireland U21",
         )
-        check(MatchFinder.ONE_TEAM, dundee to "Scottish Premiership: Dundee")
+        check(Evidence.ONE_TEAM, dundee to "Scottish Premiership: Dundee")
         // Not Dundee, but the only game then: perhaps ours by names that aren't known here, so it goes at the bottom.
-        check(MatchFinder.COMPETITION_ONLY, dundee to "Scottish Premiership: Dundee United v Hibs")
+        check(Evidence.COMPETITION_ONLY, dundee to "Scottish Premiership: Dundee United v Hibs")
         // Every one has its own code, and its own tab.
         assertEquals(Competition.entries.size, Competition.entries.map { it.espn }.toSet().size)
         assertEquals(Competition.entries.size, Competition.entries.map { it.label }.toSet().size)

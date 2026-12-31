@@ -7,6 +7,7 @@ import dev.sysmoon.harbour.tv.data.Finish
 import dev.sysmoon.harbour.tv.data.Fixture
 import dev.sysmoon.harbour.tv.data.MatchState
 import dev.sysmoon.harbour.tv.data.ProgrammeEntity
+import dev.sysmoon.harbour.tv.data.Scored
 import dev.sysmoon.harbour.tv.data.StreamCandidate
 import dev.sysmoon.harbour.tv.data.Team
 import kotlinx.serialization.Serializable
@@ -60,12 +61,12 @@ object Far {
     @Serializable
     data class Listings(val on: Map<String, List<Show>>)
 
-    // Football.
+    // Matches, and whatever else is played.
 
     @Serializable
-    data class Side(val id: String, val name: String, val short: String, val abbr: String) {
-        fun team() = Team(id, name, short, abbr, null)
-        companion object { fun of(t: Team) = Side(t.id, t.name, t.short, t.abbr) }
+    data class Side(val id: String, val name: String, val short: String, val abbr: String, val logo: String? = null) {
+        fun team() = Team(id, name, short, abbr, logo)
+        companion object { fun of(t: Team) = Side(t.id, t.name, t.short, t.abbr, t.logo) }
     }
     /** A match, as far as finding it goes. [together] is how many of its competition's kick off then. */
     @Serializable
@@ -84,4 +85,37 @@ object Far {
     /** Somebody has watched [competition] on these for long enough to say that they show it. */
     @Serializable
     data class Showed(val competition: String, val rows: List<String>)
+
+    @Serializable
+    data class Goal(val team: String, val by: String, val at: String? = null, val own: Boolean = false, val pen: Boolean = false)
+    /** A match as it stands. [state] and [finish] are what [MatchState] and [Finish] call them. */
+    @Serializable
+    data class Game(val id: String, val kickoff: Long, val home: Side, val away: Side, val state: String, val detail: String = "", val homeScore: String? = null, val awayScore: String? = null,
+        val on: List<String> = emptyList(), val finish: String = "FULL_TIME", val homePens: String? = null, val awayPens: String? = null, val goals: List<Goal> = emptyList(), val note: String? = null) {
+        fun fixture(c: Competition): Fixture = Fixture(id, c, kickoff, home.team(), away.team(), MatchState.entries.firstOrNull { it.name == state } ?: MatchState.UPCOMING, detail, homeScore, awayScore, on,
+            Finish.entries.firstOrNull { it.name == finish } ?: Finish.FULL_TIME, homePens, awayPens, goals.map { Scored(it.team, it.by, it.at, it.own, it.pen) }, note)
+        companion object {
+            fun of(f: Fixture) = Game(f.id, f.kickoff, Side.of(f.home), Side.of(f.away), f.state.name, f.detail, f.homeScore, f.awayScore, f.broadcasts, f.finish.name, f.homePens, f.awayPens, f.goals.map { Goal(it.teamId, it.scorer, it.minute, it.own, it.penalty) }, f.note)
+        }
+    }
+    /** What's known of one competition's matches, and what was the matter when some of it couldn't be asked for. */
+    @Serializable
+    data class Games(val games: List<Game>, val error: String? = null, val known: Boolean = true)
+    @Serializable
+    data class Teams(val teams: List<Side>)
+
+    // What to suggest.
+
+    /** Who's asking, by Silo's name for them, and which competitions and teams this TV follows. */
+    @Serializable
+    data class Asked(val who: String, val follow: List<String> = emptyList(), val teams: List<String> = emptyList())
+    /** Something that's being played, on [row]. It isn't certain unless it's [sure]. */
+    @Serializable
+    data class Playing(val row: String, val title: String, val competition: String, val sure: Boolean = true)
+    /**
+     * What Harbour channels has to say about what to put on. [usual] are Silo's names for the channels this person tends to be watching about now, and [titles] what they've
+     * watched more than once. [big] are the channels the country watches most, in order, and [failing] those that haven't been working.
+     */
+    @Serializable
+    data class Ideas(val sport: List<Playing> = emptyList(), val usual: List<String> = emptyList(), val titles: List<String> = emptyList(), val big: List<String> = emptyList(), val failing: List<String> = emptyList())
 }

@@ -305,7 +305,7 @@ class ReminderManager(private val settings: Settings, scope: CoroutineScope) {
 class ReminderRules(
     private val settings: Settings,
     private val db: TvDatabase,
-    private val football: FootballData,
+    private val football: Scores,
     scope: CoroutineScope,
     /** A guide refresh writes for minutes. */
     private val quietMs: Long = 2 * 60_000L,
@@ -377,7 +377,7 @@ class ReminderRules(
     private suspend fun lookAtFixtures() {
         val labels = settings.reminders.first().filter { it.fixtureId != null }.map { it.channelName }.toSet()
         val wanted = Competition.enabled(settings.competitions()).toSet() + Competition.entries.filter { it.label in labels }
-        follow(wanted.flatMap { c -> runCatching { football.fixtures(c, FootballData.today(), FootballData.DAYS_AHEAD) }.getOrDefault(emptyList()) })
+        follow(wanted.flatMap { c -> runCatching { football.fixtures(c, Scores.today(), Scores.DAYS_AHEAD) }.getOrDefault(emptyList()) })
     }
 
     private fun listingChanges(): Flow<Unit> = callbackFlow {

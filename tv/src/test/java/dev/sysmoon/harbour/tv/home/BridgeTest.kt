@@ -1,6 +1,8 @@
 package dev.sysmoon.harbour.tv.home
 
+import dev.sysmoon.harbour.tv.Feed
 import dev.sysmoon.harbour.tv.data.ChannelEntity
+import dev.sysmoon.harbour.tv.data.StreamQuality
 import dev.sysmoon.harbour.tv.data.MqttConfig
 import dev.sysmoon.harbour.tv.data.ProgrammeEntity
 import dev.sysmoon.harbour.tv.data.Reminder
@@ -60,7 +62,7 @@ class BridgeTest {
     @Test fun whatsOnIsSaidAndWhatsAskedForIsDone() = runBlocking {
         val now = System.currentTimeMillis()
         val playing = MutableStateFlow(NowPlaying())
-        val streams = MutableStateFlow(emptyList<ChannelEntity>())
+        val streams = MutableStateFlow(emptyList<Feed>())
         val names = MutableStateFlow(emptyList<String>())
         val sleeps = MutableStateFlow(0L)
         val due = MutableSharedFlow<Reminder>(extraBufferCapacity = 5)
@@ -86,7 +88,7 @@ class BridgeTest {
         fun choices(which: String) = json("ha-$place/select/harbour_${me.me!!.id}/$which/config")["options"]!!.jsonArray.map { it.jsonPrimitive.content }
         assertEquals(listOf(Payloads.NO_CHANNELS), choices("channel")); assertEquals(listOf(Payloads.NOTHING_ON), choices("stream"))
 
-        names.value = listOf("BBC One", "ITV 1"); streams.value = listOf(bbc, spare); sleeps.value = now + 25 * 60_000 + 5_000
+        names.value = listOf("BBC One", "ITV 1"); streams.value = listOf(bbc, spare).map { Feed(it.id, it.name, StreamQuality.parse(it.name).label, best = false, picked = false, archive = false) }; sleeps.value = now + 25 * 60_000 + 5_000
         playing.value = NowPlaying(bbc, ProgrammeEntity(channelKey = "bbc", start = now - 600_000, stop = now + 600_000, title = "News", description = null, sourceId = 1), null, PlaybackState.PLAYING, stream = spare, streamCount = 2)
         until("what's on") { json("$base/state").let { it.s("channel") == "BBC One" && it.s("sleep_minutes")!!.toInt() in 25..26 && it.s("stream_option") != "null" } }
         json("$base/state").let { assertEquals("playing", it.s("state")); assertEquals("BBC One", it.s("favourite")); assertEquals("News", it.s("programme")); assertTrue(it.s("progress")!!.toInt() in 49..50); assertEquals("harbour://tvg/BBCOne.uk", it["deep_link"]!!.jsonObject.s("url")) }

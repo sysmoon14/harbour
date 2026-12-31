@@ -1,5 +1,7 @@
 package dev.sysmoon.harbour.tv.data
 
+import dev.sysmoon.harbour.tv.Suggest
+
 /**
  * What most people are likely to be watching right now: a big match that's on, then the UK's most
  * watched channels, in that order. Nobody publishes live viewing figures for free, so this goes by
@@ -45,12 +47,11 @@ object PopularNow {
     /** A channel for each match being played whose own listing names both teams. [on] is what each channel is showing. */
     fun matches(rows: List<ChannelEntity>, on: Map<String, ProgrammeEntity>, live: List<Fixture>): List<Pick> = live.mapNotNull { f ->
         val sides = TeamNames.Sides(TeamNames.aliases(f.home), TeamNames.aliases(f.away))
-        rows.filter { c -> on[c.id]?.let { MatchFinder.listingScore(f, it, sides, onlyGame = false) } == MatchFinder.BOTH_TEAMS }.minWithOrNull(BEST)?.let { Pick(it, f) }
+        rows.filter { c -> on[c.id]?.let { Evidence.listingScore(f, it, sides, onlyGame = false) } == Evidence.BOTH_TEAMS }.minWithOrNull(BEST)?.let { Pick(it, f) }
     }
 
     /** Matches first, then the big channels that are showing something, never the same channel twice. */
     fun pick(matches: List<Pick>, channels: List<ChannelEntity>, on: Map<String, ProgrammeEntity>, most: Int): List<Pick> =
-        (matches + channels.filter { on[it.id]?.let { p -> !OFF_AIR.containsMatchIn(p.title) } == true }.map { Pick(it) }).distinctBy { it.channel.id }.take(most)
+        (matches + channels.filter { on[it.id]?.let { p -> !Suggest.OFF_AIR.containsMatchIn(p.title) } == true }.map { Pick(it) }).distinctBy { it.channel.id }.take(most)
 
-    private val OFF_AIR = Regex("""(?i)^\s*(close(down)?|off[ -]?air|teleshopping|to be announced|tba|no (programme|program|information).*|this is bbc.*|programmes? (start|resume).*|void)\s*\.?$""")
 }

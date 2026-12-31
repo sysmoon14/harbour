@@ -37,7 +37,7 @@ class FootballDataTest {
     }).build()
 
     private fun data() = FootballData(http, dir.root)
-    private val today = FootballData.today()
+    private val today = Scores.today()
     private val c = Competition.PREMIER_LEAGUE
 
     @Test fun nothingSavedIsNotTheSameAsNoMatches() = runBlocking {

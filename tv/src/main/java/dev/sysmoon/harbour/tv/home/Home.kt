@@ -1,10 +1,13 @@
 package dev.sysmoon.harbour.tv.home
 
+import dev.sysmoon.harbour.tv.Feed
 import dev.sysmoon.harbour.tv.Tv
+import dev.sysmoon.harbour.tv.feeds
+import dev.sysmoon.harbour.tv.pick
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.Competition
 import dev.sysmoon.harbour.tv.data.Fixture
-import dev.sysmoon.harbour.tv.data.FootballData
+import dev.sysmoon.harbour.tv.data.Scores
 import dev.sysmoon.harbour.tv.data.MqttConfig
 import dev.sysmoon.harbour.tv.play.StreamChoice
 import kotlinx.coroutines.CoroutineScope
@@ -55,21 +58,20 @@ interface Hands {
 
 /** This TV, for Home Assistant. */
 fun Tv.bridge(self: Self, side: Side, network: Flow<Int>, scope: CoroutineScope): Bridge {
-    val streams = playing.map { it.channel to it.stream?.id }.distinctUntilChanged { a, b -> a.first?.id == b.first?.id && a.second == b.second }.map { (c, _) -> c?.let { streams(it) }.orEmpty() }
+    val streams = playing.map { it.channel to it.stream?.id }.distinctUntilChanged { a, b -> a.first?.id == b.first?.id && a.second == b.second }.map { (c, _) -> c?.let { feeds(it.id) }.orEmpty() }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
     return Bridge(self, Facts(side.version, side.page, db.channels().observeFavourites().map { all -> all.map { it.name }.distinct() }, playing, streams, side.quality, side.sleeps, reminders.reminders, reminders.fired, nextMatch(),
         side.update, side.crash, side.events) { what, how -> asked(what, how, streams.value, side.hands) }, network)
 }
 
-private suspend fun Tv.asked(what: String, how: String, streams: List<ChannelEntity>, hands: Hands) {
+private suspend fun Tv.asked(what: String, how: String, streams: List<Feed>, hands: Hands) {
     when (what) {
         // One of yours by its very name first, as a channel may be called 5.
         "channel" -> if (how != Payloads.NO_CHANNELS) (favourites().firstOrNull { it.name == how } ?: wanted(how))?.let { hands.watch(it.id) }
         "play" -> wanted(how)?.let { hands.watch(it.id) }
         "stream" -> playing.value.channel?.let { c ->
             val to = if (how == StreamChoice.AUTOMATIC) null else (streams.getOrNull(StreamChoice.labels(streams).indexOf(how)) ?: return).id
-            settings.setPinnedStream(c.primaryId ?: c.id, to)
-            if (to != null) settings.setStreamFailures(to, emptyList(), keepAfter = 0)
+            pick(c.id, to)
             hands.retune(c.id)
         }
         "key" -> press(how)?.let(hands::press)
@@ -108,7 +110,7 @@ private fun Tv.nextMatch(): Flow<Pair<Fixture?, Int>> {
     val round = flow { while (true) { emit(Unit); delay(15 * 60_000L) } }
     return combine(settings.myTeams.distinctUntilChanged(), settings.competitions.distinctUntilChanged(), round) { teams, some, _ -> teams to some }.map { (teams, some) ->
         val now = System.currentTimeMillis()
-        val all = if (teams.isEmpty()) emptyList() else Competition.enabled(some).flatMap { c -> runCatching { football.fixtures(c, FootballData.today(), 7) }.getOrDefault(emptyList()) }
+        val all = if (teams.isEmpty()) emptyList() else Competition.enabled(some).flatMap { c -> runCatching { scores.fixtures(c, Scores.today(), 7) }.getOrDefault(emptyList()) }
         all.filter { (it.home.id in teams || it.away.id in teams) && it.isAhead(now) }.minByOrNull { it.kickoff } to teams.size
     }
 }

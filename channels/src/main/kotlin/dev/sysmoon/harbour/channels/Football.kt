@@ -4,8 +4,9 @@ import dev.sysmoon.harbour.tv.Logs
 import dev.sysmoon.harbour.tv.Tv
 import dev.sysmoon.harbour.tv.data.ChannelEntity
 import dev.sysmoon.harbour.tv.data.Competition
+import dev.sysmoon.harbour.tv.data.Evidence
 import dev.sysmoon.harbour.tv.data.Fixture
-import dev.sysmoon.harbour.tv.data.FootballData
+import dev.sysmoon.harbour.tv.data.Scores
 import dev.sysmoon.harbour.tv.data.MatchFinder
 import dev.sysmoon.harbour.tv.data.MatchState
 import dev.sysmoon.harbour.tv.data.ProgrammeEntity
@@ -13,6 +14,10 @@ import dev.sysmoon.harbour.tv.data.SportsGuides
 import dev.sysmoon.harbour.tv.data.StreamCandidate
 import dev.sysmoon.harbour.tv.data.TeamNames
 import dev.sysmoon.harbour.tv.data.displayName
+import dev.sysmoon.harbour.tv.football
+import dev.sysmoon.harbour.tv.matches
+import dev.sysmoon.harbour.tv.repository
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -22,7 +27,6 @@ import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
-import kotlin.math.abs
 
 /**
  * The channels a match could be on that aren't in the TVs' own lists: other countries', the clubs' own, and those a provider sets up
@@ -81,7 +85,7 @@ class Football(private val tv: Tv, private val kept: Kept) {
     private suspend fun look(): Boolean {
         if (!tv.ready()) return true
         val began = System.currentTimeMillis()
-        val today = FootballData.today()
+        val today = Scores.today()
         val answers = coroutineScope { Competition.enabled(tv.settings.competitions()).map { c -> async { tv.football.refresh(c, today, DAYS, scoresMaxAge = EVERY_MS / 2) } }.awaitAll() }
         answers.firstNotNullOfOrNull { it.error }?.let { Logs.w(TAG, "Couldn't update every match: ${it.message}") }
         val ahead = answers.flatMap { it.fixtures }.filter { it.isAhead(began) }
@@ -124,7 +128,7 @@ class Football(private val tv: Tv, private val kept: Kept) {
     suspend fun extras(listed: List<ChannelEntity>): List<Extra> = if (kept.now.football) found(listed) else emptyList()
 
     /** The titles of whatever matches are known. */
-    suspend fun titles(): Titles = Titles(Competition.enabled(tv.settings.competitions()).flatMap { tv.football.saved(it, FootballData.today().minusDays(2), DAYS + 2).orEmpty() })
+    suspend fun titles(): Titles = Titles(Competition.enabled(tv.settings.competitions()).flatMap { tv.football.saved(it, Scores.today().minusDays(2), DAYS + 2).orEmpty() })
 
     /** Puts the teams in a title that leaves them to the description ("Live UEFA Champions League"). Silo searches titles, and its lists have nothing else. */
     class Titles(fixtures: List<Fixture>) {
@@ -136,7 +140,7 @@ class Football(private val tv: Tv, private val kept: Kept) {
 
         fun of(p: ProgrammeEntity): String {
             // One match, from about when it starts: an afternoon of scores from every ground names them all.
-            val m = matches.filter { it.under >= p.start && it.under < p.stop && it.f.kickoff - p.start <= 90 * 60_000L && p.stop - p.start <= 4 * 3_600_000L && MatchFinder.listingScore(it.f, p, it.sides, onlyGame = false) == MatchFinder.BOTH_TEAMS }.singleOrNull() ?: return p.title
+            val m = matches.filter { it.under >= p.start && it.under < p.stop && it.f.kickoff - p.start <= 90 * 60_000L && p.stop - p.start <= 4 * 3_600_000L && Evidence.listingScore(it.f, p, it.sides, onlyGame = false) == Evidence.BOTH_TEAMS }.singleOrNull() ?: return p.title
             return if (m.sides.named(TeamNames.normalise(p.title)) { true } == TeamNames.Sides.BOTH) p.title else "${p.title.trim()}: ${m.f.title}"
         }
     }

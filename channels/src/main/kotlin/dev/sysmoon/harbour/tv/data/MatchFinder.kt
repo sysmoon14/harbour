@@ -19,20 +19,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** A stream that might show a match, with why it might. */
-data class StreamCandidate(
-    val channel: ChannelEntity, val score: Int, val reason: String, val group: Group = Group.OTHER,
-    /** What a list shows about it, worked out here once rather than each time a row is drawn. */
-    val name: String = channel.name, val quality: String? = null, val country: String? = null,
-) {
-    enum class Group(val label: String) { UK("Your UK channels"), OTHER("Other countries"), EVENT("Club & event channels") }
-    val strength: String get() = when {
-        score >= 85 -> "Best match"
-        score >= 60 -> "Likely"
-        else -> "Possible"
-    }
-}
-
 /**
  * Finds streams in the playlist that are likely to show a match, strongest evidence first, in
  * passes that each emit the list so far (the quick ones show at once):
@@ -202,13 +188,13 @@ class MatchFinder(
         for ((i, p) in programmes.withIndex()) {
             if (i % 500 == 0) currentCoroutineContext().ensureActive()
             val channels = rows.byKey[p.channelKey] ?: continue
-            val score = listingScore(f, p, sides, onlyGame = sameSlot <= 1)
+            val score = Evidence.listingScore(f, p, sides, onlyGame = sameSlot <= 1)
             if (score == 0) continue
             val label = "Guide: ${p.title} (${time.format(Date(p.start))})"
             for (ch in channels) {
                 // Another club's own channel (MUTV, LFC TV) shows its own club, whatever its guide says.
-                if (score != BOTH_TEAMS && score != BOTH_TEAMS_SHOW && TeamNames.isOtherClubChannel(ch, sides)) continue
-                if (score == COMPETITION_ONLY && (competitionOnly++ >= 25 || !TeamNames.isSportsChannel(ch))) continue
+                if (score != Evidence.BOTH_TEAMS && score != Evidence.BOTH_TEAMS_SHOW && TeamNames.isOtherClubChannel(ch, sides)) continue
+                if (score == Evidence.COMPETITION_ONLY && (competitionOnly++ >= 25 || !TeamNames.isSportsChannel(ch))) continue
                 found.add(ch, score, label)
             }
         }
@@ -294,7 +280,7 @@ class MatchFinder(
         val lineup = withContext(Dispatchers.IO) { sky.channels(settings.skyRegion()) }
         // The cups and internationals are as likely to be on BBC One or ITV1 as on a sports channel.
         val free = !f.competition.payTv
-        val sportsSids = lineup.filter { (it.genre == 7 || free && FREE_TO_AIR.containsMatchIn(it.title)) && it.sid.isNotBlank() }.associate { it.number to it.sid }
+        val sportsSids = lineup.filter { (it.genre == 7 || free && Evidence.FREE_TO_AIR.containsMatchIn(it.title)) && it.sid.isNotBlank() }.associate { it.number to it.sid }
         val bySid = HashMap<String, MutableList<ChannelEntity>>()
         for (ch in rows.list) ch.skyNumber?.let { sportsSids[it] }?.let { bySid.getOrPut(it) { ArrayList() } += ch }
         if (bySid.isEmpty()) { Logs.i(TAG, "Sky pass: no Sky-matched sports channels"); return }
@@ -310,11 +296,11 @@ class MatchFinder(
                 if (e.start > f.kickoff + 20 * 60_000L || stop < f.kickoff + 20 * 60_000L) continue
                 if (near.size < 6) near += "${channels.first().name}: ${e.title}"
                 val listing = ProgrammeEntity(channelKey = sid, start = e.start, stop = stop, title = e.title, description = e.synopsis, sourceId = 0)
-                val score = when (listingScore(f, listing, sides, onlyGame = false)) {
-                    BOTH_TEAMS -> 96
+                val score = when (Evidence.listingScore(f, listing, sides, onlyGame = false)) {
+                    Evidence.BOTH_TEAMS -> 96
                     // "Matchday Live" on a club channel names both teams but is the studio show.
-                    BOTH_TEAMS_SHOW -> BOTH_TEAMS_SHOW
-                    ONE_TEAM -> 74
+                    Evidence.BOTH_TEAMS_SHOW -> Evidence.BOTH_TEAMS_SHOW
+                    Evidence.ONE_TEAM -> 74
                     else -> continue
                 }
                 val label = "Sky guide: ${e.title} (${time.format(Date(e.start))})"
@@ -350,14 +336,6 @@ class MatchFinder(
         private const val SKY_CACHE_MS = 15 * 60_000L
         private val LONDON: java.time.ZoneId = java.time.ZoneId.of("Europe/London")
 
-        const val BOTH_TEAMS = 90
-        const val ONE_TEAM = 72
-        const val BOTH_TEAMS_SHOW = 50
-        const val COMPETITION_ONLY = 42
-
-        /** Channels anyone can watch, by Sky's names for them. */
-        val FREE_TO_AIR = Regex("""^(BBC (One|Two|Three|Scotland|ALBA)|ITV1?|ITV4|STV|UTV|S4C|Channel [45]|5|TG4|RT\u00c9? ?(One|2)|Virgin Media (One|Two))( HD|\b)""", RegexOption.IGNORE_CASE)
-
         /**
          * What a channel's own name says about [f], and why: providers rename event channels on match
          * day. Null for nothing. [text] is the name, normalised; [day] the day of the match here.
@@ -386,44 +364,6 @@ class MatchFinder(
                 eventish && dated == day -> 66 to "Event channel: ${ch.name}"
                 !eventish && !c.international && (group.contains("team") || group.contains("club")) -> 58 to "Club channel: ${ch.name}"
                 else -> null
-            }
-        }
-
-        /**
-         * How surely the listing [p] is the match [f] being shown, 0 for not at all. [onlyGame] when no
-         * other of its competition's matches kicks off then.
-         */
-        fun listingScore(f: Fixture, p: ProgrammeEntity, sides: TeamNames.Sides, onlyGame: Boolean): Int {
-            val c = f.competition
-            val title = TeamNames.normalise(p.title)
-            val text = if (p.description.isNullOrEmpty()) title else title + TeamNames.normalise(p.description)
-            val named = c.isNamed(text)
-            val who = sides.named(text) { named }
-            // Nearly every listing is out here: neither the teams nor the competition.
-            if (who == TeamNames.Sides.NONE && !named) return 0
-            // Same names, different game: basketball's El Cl\u00e1sico, darts' "Premier League", youth leagues, last year's final.
-            if (TeamNames.otherSportNorm(title, c) || (!named && TeamNames.otherSportNorm(text, c)) || TeamNames.notFirstTeam(text, c)) return 0
-            if (TeamNames.isOld(title, java.time.Instant.ofEpochMilli(f.kickoff).atZone(LONDON).year)) return 0
-            val hinted = named || c.isHinted(text)
-            // "Premier League Preview Show", "UCL Highlights"\u2026 aren't the match.
-            val show = TeamNames.isMagazineShow(title)
-            if (who == TeamNames.Sides.BOTH) return when {
-                // Two countries in the same breath is usually the news.
-                c.international && !hinted && !TeamNames.isPairing(p.title) && !TeamNames.isPairing(p.description.orEmpty()) -> 0
-                show || (c.women && !named && !TeamNames.isWomens(text)) -> BOTH_TEAMS_SHOW
-                else -> BOTH_TEAMS
-            }
-            // "Canadian Premier League", "2. Bundesliga" aren't this competition.
-            if (show || !hinted || TeamNames.otherLeague(text, c)) return 0
-            // A listing for this match starts around kick-off and lasts about a match, not a
-            // four-hour "Premier League" block. Up to an hour and a half early: many broadcasters' match
-            // block includes the build-up (Viaplay NL: "Premier League" 15:30 for a 16:30 kick-off).
-            val matchShaped = p.start in (f.kickoff - 90 * 60_000L)..(f.kickoff + 15 * 60_000L) && p.stop - p.start <= 4 * 3_600_000L
-            return when {
-                !matchShaped -> 0
-                // One of our teams against someone else is a different match (or a replay).
-                who != TeamNames.Sides.NONE -> if (TeamNames.hasVersus(text)) 0 else ONE_TEAM
-                else -> if (named && onlyGame) COMPETITION_ONLY else 0
             }
         }
     }

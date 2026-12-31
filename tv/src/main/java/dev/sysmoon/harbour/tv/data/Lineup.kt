@@ -60,7 +60,7 @@ object Lineup {
             val old = had[s.id]
             val n = number(s.number)
             ChannelEntity(
-                id = old?.id ?: ids[s.id] ?: ChannelRepository.channelId(SOURCE, "silo", s.id), sourceId = SOURCE,
+                id = old?.id ?: ids[s.id] ?: Rows.channelId(SOURCE, "silo", s.id), sourceId = SOURCE,
                 name = s.name + tag(f?.lines), tvgId = f?.key ?: (KEY + s.id), logo = f?.logo ?: logo(s.logo, old?.logo, address, now),
                 groupTitle = s.group?.let { if (n == null && it in mixed) "$it (more)" else it }, streamUrl = address(s.id, f), position = i, number = n,
                 catchupDays = f?.days ?: 0, rowCatchupDays = f?.days ?: 0, streamCount = f?.streams ?: 1, skyNumber = n, skySection = if (n != null) s.group else null)

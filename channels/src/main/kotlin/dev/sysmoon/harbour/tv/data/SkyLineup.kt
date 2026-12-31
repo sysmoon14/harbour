@@ -111,7 +111,7 @@ class SkyLineup(private val http: OkHttpClient, private val cacheDir: File) {
         /** Where Sky keeps a picture from a programme. The number is how wide, and any will do. */
         fun picture(programme: String) = "$PICTURES$programme/16-9/640"
         private const val ATLANTIS = "https://atlantis.epgsky.com/as"
-        const val DEFAULT_REGION = 45
+        const val DEFAULT_REGION = DEFAULT_SKY_REGION
 
         /** Sky's genre ids ("sg") → section names, in the order Sky's guide shows them. */
         val SECTIONS = linkedMapOf(3 to "Entertainment", 6 to "Movies", 7 to "Sports", 5 to "News", 2 to "Kids", 1 to "Shopping")

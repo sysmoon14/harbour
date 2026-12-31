@@ -1,7 +1,7 @@
 package dev.sysmoon.harbour.tv.home
 
 import dev.sysmoon.harbour.tv.Logs
-import dev.sysmoon.harbour.tv.data.ChannelEntity
+import dev.sysmoon.harbour.tv.Feed
 import dev.sysmoon.harbour.tv.data.Fixture
 import dev.sysmoon.harbour.tv.data.MqttConfig
 import dev.sysmoon.harbour.tv.data.Reminder
@@ -40,7 +40,7 @@ class Facts(
     val favourites: Flow<List<String>> = flowOf(emptyList()),
     val playing: StateFlow<NowPlaying> = MutableStateFlow(NowPlaying()),
     /** Those of the channel that's on. */
-    val streams: StateFlow<List<ChannelEntity>> = MutableStateFlow(emptyList()),
+    val streams: StateFlow<List<Feed>> = MutableStateFlow(emptyList()),
     val quality: () -> Quality? = { null },
     /** When it goes off by itself, or 0. */
     val sleeps: StateFlow<Long> = MutableStateFlow(0L),

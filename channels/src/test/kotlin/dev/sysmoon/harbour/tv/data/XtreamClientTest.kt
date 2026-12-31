@@ -69,12 +69,4 @@ class XtreamClientTest {
         assertEquals("1", read("""{"user_info":{"active_cons":1,"max_connections":null}}"""))
         for (reply in listOf("[]", "{}", """{"user_info":{"auth":0}}""", "")) assertEquals(reply, null, read(reply))
     }
-
-    // ---- Diagnostics
-
-    @Test fun catchupProbeMasksLogins() {
-        val line = "#EXTINF:-1 catchup-source=\"http://tv.example/ben smith/p%2Fa/{utc}\" url=\"http://tv.example/get.php?username=ben+smith&password=p%2Fa\",One"
-        val masked = CatchupProbe.mask(line, "ben%20smith", "p%2Fa")
-        assertTrue(masked, "ben" !in masked && "p%2Fa" !in masked && masked.endsWith(",One"))
-    }
 }

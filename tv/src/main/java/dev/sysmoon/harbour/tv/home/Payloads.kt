@@ -1,6 +1,6 @@
 package dev.sysmoon.harbour.tv.home
 
-import dev.sysmoon.harbour.tv.data.ChannelEntity
+import dev.sysmoon.harbour.tv.Feed
 import dev.sysmoon.harbour.tv.data.Fixture
 import dev.sysmoon.harbour.tv.data.Reminder
 import dev.sysmoon.harbour.tv.play.NowPlaying
@@ -101,7 +101,7 @@ class Payloads internal constructor(private val me: Known, private val prefix: S
         private fun moment(t: Long) = Instant.ofEpochMilli(t).toString()
         private fun json(map: Map<String, Any?>) = JsonObject(map.mapValues { (_, v) -> when (v) { null -> JsonNull; is JsonElement -> v; is Number -> JsonPrimitive(v); is Boolean -> JsonPrimitive(v); else -> JsonPrimitive(v.toString()) } }).toString()
 
-        fun state(s: NowPlaying, streams: List<ChannelEntity>, sleep: Int) = buildJsonObject {
+        fun state(s: NowPlaying, streams: List<Feed>, sleep: Int) = buildJsonObject {
             put("state", s.state.name.lowercase())
             put("channel", s.channel?.name)
             put("favourite", s.channel?.takeIf { it.favourite }?.name)

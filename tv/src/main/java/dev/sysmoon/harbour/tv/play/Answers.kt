@@ -1,19 +1,7 @@
 package dev.sysmoon.harbour.tv.play
 
-import dev.sysmoon.harbour.tv.data.XtreamClient
-
 /** What a provider meant by the way it turned a stream down. */
 object Answers {
-    /** What providers answer when an account is full, and one of them for a channel it won't serve. */
-    val ACCOUNT_LIMIT = setOf(407, 429, 458)
-
-    /** Whether a stream was turned down (with [code]) because the account has all the streams it may have. */
-    fun accountFull(code: Int?, usage: XtreamClient.Usage?): Boolean = when {
-        code !in ACCOUNT_LIMIT -> false
-        usage == null || usage.allowed <= 0 -> code != 407
-        else -> usage.inUse >= usage.allowed
-    }
-
     /** Plain-language reason for a playback failure; [other] when it wasn't the provider's doing. */
     fun describe(code: Int?, other: String, catchup: Boolean = false): String {
         return when (code) {

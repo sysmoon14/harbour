@@ -228,15 +228,15 @@ class FootballTest {
         fun score(title: String, description: String? = null, only: Boolean = true, startsMin: Int = -15, minutes: Int = 135): Int {
             val start = f.kickoff + startsMin * 60_000L
             val p = ProgrammeEntity(channelKey = "k", start = start, stop = start + minutes * 60_000L, title = title, description = description, sourceId = 1)
-            return MatchFinder.listingScore(f, p, sides, only)
+            return Evidence.listingScore(f, p, sides, only)
         }
-        assertEquals(MatchFinder.BOTH_TEAMS, score("Live Serie A", "Inter v Milan from San Siro"))
-        assertEquals(MatchFinder.BOTH_TEAMS, score("Inter Milan v AC Milan"))
-        assertEquals(MatchFinder.BOTH_TEAMS_SHOW, score("Serie A highlights: Inter v Milan"))
-        assertEquals(MatchFinder.ONE_TEAM, score("Serie A: Inter"))
+        assertEquals(Evidence.BOTH_TEAMS, score("Live Serie A", "Inter v Milan from San Siro"))
+        assertEquals(Evidence.BOTH_TEAMS, score("Inter Milan v AC Milan"))
+        assertEquals(Evidence.BOTH_TEAMS_SHOW, score("Serie A highlights: Inter v Milan"))
+        assertEquals(Evidence.ONE_TEAM, score("Serie A: Inter"))
         assertEquals(0, score("Serie A: Juventus v Milan"))
         assertEquals(0, score("Serie A: Inter", startsMin = -120))
-        assertEquals(MatchFinder.COMPETITION_ONLY, score("Serie A"))
+        assertEquals(Evidence.COMPETITION_ONLY, score("Serie A"))
         assertEquals(0, score("Serie A", only = false))
         assertEquals(0, score("Serie A", minutes = 300))
         assertEquals(0, score("Serie A preview show"))

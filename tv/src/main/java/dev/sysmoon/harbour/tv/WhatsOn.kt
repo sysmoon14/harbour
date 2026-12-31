@@ -17,8 +17,8 @@ data class OnNow(
     val nextPicture: String? = null,
 )
 
-/** One thing plenty of people are probably watching. [match] names it when that's why ("Leeds v Everton"), with its [competition]. */
-data class Popular(val channel: ChannelEntity, val now: OnNow, val match: String? = null, val competition: String? = null)
+/** One thing to suggest. [match] names it when that's what it is ("Leeds v Everton"), and [why] is what's to be said for it. */
+data class Popular(val channel: ChannelEntity, val now: OnNow, val match: String? = null, val why: String? = null)
 
 /** What one channel's [listings] say is on at [now]. Where guides overlap, the latest to start wins. */
 internal fun onAir(listings: List<ProgrammeEntity>, now: Long): ProgrammeEntity? = listings.filter { it.start <= now && it.stop > now }.maxByOrNull { it.start }

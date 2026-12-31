@@ -38,7 +38,7 @@ class ChannelRepositoryTest {
     }
 
     @Test fun guideRetriesBackOff() {
-        assertEquals(listOf(30L, 60L, 120L, 240L, 480L, 480L), (0..5).map { ChannelRepository.guideRetryDelay(it) / 60_000 })
+        assertEquals(listOf(30L, 60L, 120L, 240L, 480L, 480L), (0..5).map { Rows.guideRetryDelay(it) / 60_000 })
     }
 
     /** Favourites, hidden channels and backups are all kept under these, so they have to be what they have always been. */
