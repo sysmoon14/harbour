@@ -43,6 +43,8 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     fun refresh() {
         asked = clock()
         known.clear()
+        // Nothing to say about something may only have been that nobody could say it just then.
+        told.values.removeAll { it.isEmpty() }
         val on = met?.id
         work {
             val lists = it.lists()
@@ -63,6 +65,8 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
     fun forget() {
         kept.clear()
         known.clear()
+        told.clear()
+        after = ""
         extra = null
         met = null
         base = null
@@ -211,6 +215,33 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
         }
     }
 
+    /** What's said about programmes, by channel and when they start, where that doesn't come with the listings. */
+    private val told = object : LinkedHashMap<String, String>(64, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, String>) = size > MOST }
+    private var asking: Runnable? = null
+    /** What [asking] is about, until there's an answer. */
+    private var after = ""
+
+    /** What there is to say about [p]. If that has to be asked for it's nothing for now, and [changed] says when it has come. */
+    fun about(s: Station, p: Show): String {
+        val key = "${s.id} ${p.start}"
+        // The same one again, as whatever is on the screen is drawn afresh.
+        if (key == after) return ""
+        asking?.let(Hub.main::removeCallbacks)
+        after = ""
+        if (p.about.isNotEmpty()) return p.about
+        told[key]?.let { return it }
+        after = key
+        val from = telly()
+        // Not for every one that's only gone past.
+        asking = Runnable {
+            Hub.pages.execute {
+                val said = try { from.about(s.id, p.start) } catch (e: Exception) { Log.w("Harbour", "About a programme: ${e.message}"); "" }
+                Hub.main.post { if (after == key) after = ""; if (from === telly()) { told[key] = said; if (said.isNotEmpty()) changed() } }
+            }
+        }.also { Hub.main.postDelayed(it, PAUSE_MS) }
+        return ""
+    }
+
     /** A channel in the guide as a card, saying what it has on. */
     fun card(s: Station, i: Int = nav.rows.indexOf(s)): Card {
         val now = clock()
@@ -243,5 +274,6 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
         private const val FAR = 30
         private const val MOST = 800
         private const val STALE_MS = 10 * 60_000L
+        private const val PAUSE_MS = 200L
     }
 }

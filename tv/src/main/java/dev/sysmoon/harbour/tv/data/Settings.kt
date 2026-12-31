@@ -59,8 +59,11 @@ data class Learnt(
     val guides: List<String> = emptyList(),
     /** Since when it has come back about as short as it did last time, which was too short to believe. */
     val shortSince: Long = 0,
-    /** For Silo's channels, which of the guides that Harbour channels has had was read last, and for which of them. */
+    /** For Silo's channels, which of the guides that Harbour channels has had was read last for what's over with, and for which of them. */
     val guide: String = "",
+    /** When all of Silo's guide was last read, and for which channels. In between it's only the next couple of days. */
+    val whole: Long = 0,
+    val of: Int = 0,
 )
 
 /** With [silo], the TV's channels come from there, and what was said about its own playlists is left just as it was for if it ever goes back to them. */

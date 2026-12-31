@@ -136,7 +136,11 @@ class Art(context: Context) : Pictures {
             var instead = false
             val made = runCatching { shot(card, cut, from, key) }.onFailure { if (from.isNotEmpty()) android.util.Log.w("Harbour", "No large picture of ${card.title}: ${it.message}") }
                 // Not every programme that's meant to have one does, and then a channel has its own sign.
-                .recoverCatching { if (card.kind != CardKind.CHANNEL || from.isEmpty()) throw it; instead = it !is HttpFailure; shot(card, cut, "", key) }.getOrNull()
+                .recoverCatching { if (card.kind != CardKind.CHANNEL || from.isEmpty()) throw it
+                    instead = it !is HttpFailure
+                    // Silo is still fetching it for the first time.
+                    if (it is HttpFailure && (it.code == 503 || it.code == 429) && synchronized(again) { again.add("late $key") }) Hub.main.postDelayed({ shots.remove(key); Hub.changed() }, SOON_MS)
+                    shot(card, cut, "", key) }.getOrNull()
             Hub.main.post { queued.remove(key); if (made != null) { shots.put(key, made); asked.remove(key); if (instead) signs.add(key) } else failed.add(key); Hub.changed() }
         }
         queued[key] = work
@@ -529,6 +533,8 @@ class Art(context: Context) : Pictures {
     }
 
     companion object {
+        /** Before asking again for a picture that wasn't there yet. */
+        private const val SOON_MS = 5_000L
         /** Changes whenever cards are put together differently, so old ones aren't used again. */
         private const val MAKE = "1"
         /** The highlighted card is drawn 6% larger, so decode for that. */

@@ -185,6 +185,25 @@ class SiloLiveTest {
         assertEquals(emptyList<String>(), asked { t -> t.named("bbc") }.map { it.title })
     }
 
+    @Test fun `what a programme is about is asked for when somebody comes to it`() {
+        switched()
+        val guide = Hub.live.guide
+        val one = asked { t -> t.stations(Lists.ALL) }.first { it.name == "BBC One" }
+        val now = System.currentTimeMillis()
+        var shows = emptyList<dev.sysmoon.harbour.core.Show>()
+        until("the guide") { shows = asked { t -> t.listings(listOf(one.key), now, now + 6 * 3_600_000L) }[one.key].orEmpty(); shows.size > 4 }
+        assertTrue(shows.toString(), shows.all { it.title == "On Silo" && it.about.isEmpty() && it.picture.startsWith(silo.url) })
+        fun askedAfter() = silo.asked.count { "/tv/programs/" in it }
+        assertEquals("nobody has yet", 0, askedAfter())
+        // Going past some on the way to the last.
+        for (s in shows.take(4)) assertEquals("", guide.about(one, s))
+        until("what it says") { guide.about(one, shows[3]) == "Silo on 900" }
+        assertEquals("only the one that was stopped at", 1, askedAfter())
+        // It isn't a child's to ask about if the channel isn't theirs.
+        Hub.silo.choose("nelly"); until("nothing") { cards().isEmpty() }
+        assertEquals("", asked { t -> t.about(one.id, shows[2].start) })
+    }
+
     @Test fun `it says so when Silo has gone, and still has its channels`() {
         switched()
         silo.live = false
@@ -269,6 +288,17 @@ class SiloLiveTest {
         assertEquals(emptyList<Snag>(), ends)
     }
 
+    @Test fun `no picture yet is no reason to give up`() {
+        decoders()
+        silo.early.set(3)
+        silo.plays = { _, out -> out.write(channel); out.flush(); Thread.sleep(60_000) }
+        switched()
+        val one = play(id("bbc one"))
+        until("a picture in the end") { one.showing }
+        assertEquals(0, silo.early.get()); assertEquals(emptyList<Snag>(), ends); assertEquals("the one seat all along", 1, silo.seats.size)
+        gone(one)
+    }
+
     @Test fun `somebody else's seat is given up before theirs is taken`() {
         decoders()
         silo.plays = { _, out -> out.write(channel); out.flush(); Thread.sleep(60_000) }
@@ -303,6 +333,8 @@ class SiloLiveTest {
 
     @Test fun `one that never starts is late, and nobody is left waiting for it`() {
         switched()
+        // With Harbour channels there may be another way, so it isn't waited for as long as Silo would go on trying.
+        tv("/silo", of("on" to true, "url" to "127.0.0.1:${channels().port}", "pin" to "2468"))
         silo.slow = 1_000
         val p = play(id("bbc one"))
         until("given up on") { ends.isNotEmpty() }

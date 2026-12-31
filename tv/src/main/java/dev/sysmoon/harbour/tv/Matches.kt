@@ -88,7 +88,11 @@ internal suspend fun Tv.follow(on: OnScreen?) {
         val now = System.currentTimeMillis()
         val shown = if (on.tape != null) emptyList() else tidy(window(listOf(c), now, now + 6 * 3_600_000L))
         val current = on.tape ?: shown.firstOrNull { now in it.start until it.stop }
-        playing.value = NowPlaying(c, current, if (on.tape != null) null else shown.firstOrNull { it.start > now && it.start >= (current?.stop ?: now) - 60_000 }, on.state, catchup = on.tape != null, stream = s, streamCount = count)
+        val was = playing.value.now?.takeIf { it.channelKey == current?.channelKey && it.start == current.start && it.title == current.title }
+        fun say(p: ProgrammeEntity?) { playing.value = NowPlaying(c, p, if (on.tape != null) null else shown.firstOrNull { it.start > now && it.start >= (current?.stop ?: now) - 60_000 }, on.state, catchup = on.tape != null, stream = s, streamCount = count) }
+        say(current?.copy(description = current.description?.ifEmpty { null } ?: was?.description))
+        // What it's about can say which match it is, and has to be asked for by itself.
+        if (given != null && current != null && playing.value.now?.description == null) about(c.id, current.start)?.let { say(current.copy(description = it)) }
         if (on.tape != null) return
         // The next programme, or a guide that has only just come.
         delay(minOf(60_000L, (current?.stop ?: Long.MAX_VALUE) - now).coerceAtLeast(1_000))

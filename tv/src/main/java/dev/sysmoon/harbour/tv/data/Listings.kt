@@ -69,13 +69,14 @@ class ListingWriter(private val store: ListingStore, private val sourceId: Long)
      * The guide is complete: removes this source's listings it no longer has, and another
      * playlist's that a programme made longer now runs over. Those from before the guide begins
      * stay (they are the catch-up archive), and so does everything on the channels in
-     * [incomplete], for which part of the guide couldn't be fetched.
+     * [incomplete], for which part of the guide couldn't be fetched, and whatever starts from
+     * [until] on, for a guide that was only read that far.
      */
-    suspend fun finish(incomplete: Set<String> = emptySet()) {
+    suspend fun finish(incomplete: Set<String> = emptySet(), until: Long = Long.MAX_VALUE) {
         flush()
         for ((key, channel) in channels) {
             if (key in incomplete) continue
-            val gone = channel.gone()
+            val gone = channel.gone(until)
             gone.chunked(500).forEach { store.delete(key, it) }
             changes += gone.size
         }
@@ -139,10 +140,10 @@ class ListingWriter(private val store: ListingStore, private val sourceId: Long)
             }
         }
 
-        fun gone(): List<Long> = starts.indices
+        fun gone(until: Long): List<Long> = starts.indices
             .filter { i ->
                 when (marks[i].toInt() and (SEEN or MINE or PROVIDER)) {
-                    MINE -> stops[i] > first
+                    MINE -> stops[i] > first && starts[i] < until
                     // What used to follow a film that's now longer would hide it: the last to start counts as what's on.
                     PROVIDER -> longer?.any { starts[i] in it } ?: false
                     else -> false

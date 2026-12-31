@@ -149,7 +149,7 @@ class GuidePage(context: Context, private val desk: Listings, private val pictur
                 live = live,
                 head = p?.title ?: if (nav.shows.containsKey(s.key)) "No listings" else s.name,
                 times = p?.let { words.times(it, t) }.orEmpty(),
-                about = p?.about?.replace(SPACES, " ")?.trim().orEmpty(),
+                about = p?.let { desk.about(s, it) }?.replace(SPACES, " ")?.trim().orEmpty(),
                 does = Prompt.line(what.hint, if (nav.lists.size > 1) "[Back] Lists" else ""),
                 card = pictured(s, p),
                 through = if (live) (t - p!!.start).toFloat() / (p.stop - p.start).coerceAtLeast(1) else -1f)

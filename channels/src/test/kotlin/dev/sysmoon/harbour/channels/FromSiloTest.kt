@@ -16,6 +16,7 @@ import dev.sysmoon.harbour.tv.feeds
 import dev.sysmoon.harbour.tv.hide
 import dev.sysmoon.harbour.tv.inList
 import dev.sysmoon.harbour.tv.keptMatches
+import dev.sysmoon.harbour.tv.lastListing
 import dev.sysmoon.harbour.tv.lists
 import dev.sysmoon.harbour.tv.listings
 import dev.sysmoon.harbour.tv.matches
@@ -70,6 +71,7 @@ class FromSiloTest {
     @Before fun first() {
         FootballData.api = provider.scores; SportsGuides.site = "${provider.url}/nothing/"
         provider.streams = provider.streams.map { s -> if (s.id == 12) Provider.Stream(12, s.name, s.guide, s.category, days = 7) else s }
+        provider.back = 6 * 24
         val dir = folder.newFolder().also(::sky)
         far = Channels(dir, 0, "2468") { Vpn(it, pia.pia(), "${PretendPia.TUNNEL}/tunnel") }.also { it.start() }
         link = FarTv.Link("http://127.0.0.1:${far.web.port}", page("/welcome", """{"name":"Lounge","channels":true}""").text("pass")!!)
@@ -103,9 +105,11 @@ class FromSiloTest {
     /** One that has its channels. */
     private fun ready() = tv().also { it.start(); settled(it) }
     private fun settled(tv: Tv) = until("Never got its channels") { runBlocking { tv.ready() && tv.guide.underway().none } }
+    /** With Harbour channels somewhere else for the moment. */
+    private suspend fun <T> was(far: FarTv.Link?, what: suspend () -> T): T { val now = link; link = far; try { return what() } finally { link = now } }
     private fun again(tv: Tv) { asked(tv); settled(tv) }
     private fun asked(tv: Tv) = runBlocking { tv.turned().join(); until("Never done") { tv.guide.underway().none } }
-    private suspend fun Tv.about(id: String) = System.currentTimeMillis().let { now -> window(listOf(channel(id)!!), now, now + 1).single().description }
+    private suspend fun Tv.airs(id: String, at: Long = System.currentTimeMillis()) = window(listOf(channel(id)!!), at, at + 1).single()
     private fun Tv.on(name: String) = runBlocking { inList(Lists.ALL).firstOrNull { it.displayName == name } ?: db.channels().visible().first { it.displayName == name } }
 
     @Test fun silosChannelsWithAllThereIsToSayOfThem() = runBlocking {
@@ -119,16 +123,58 @@ class FromSiloTest {
         assertEquals("Its own one, without a number, has a list to itself", listOf("All channels" to 3, "Entertainment" to 2, "Sports" to 1, "Entertainment (more)" to 1), tv.lists().map { it.name to it.count })
         val lone = tv.on("Garden camera")
         assertTrue(lone.logo, lone.logo!!.startsWith(silo.url + "/api/v2/tv/channel-logos/999/"))
-        // The whole guide, with what everything is about, and as far back as there are recordings.
+        // What's on is Silo's to say, and as far back as there are recordings it's Harbour channels'.
         val now = System.currentTimeMillis()
         val on = tv.later(all[0].id)
-        assertTrue(on.size > 5); assertEquals("On bbcone.uk", tv.about(all[0].id))
+        assertTrue(on.size > 5); assertTrue(on.all { it.title == "On Silo" })
+        val current = tv.airs(all[0].id)
+        assertTrue(current.picture, current.picture!!.startsWith(silo.url + "/api/v2/tv/program-images/900-"))
+        assertEquals("What it's about is asked for by itself", listOf(null, "Silo on 900"), listOf(current.description, tv.about(all[0].id, current.start)))
+        silo.asked.clear(); tv.about(all[0].id, current.start); assertTrue("Once", silo.asked.isEmpty())
         val hour = now / 3_600_000 * 3_600_000
-        assertTrue(tv.listings(listOf("bbcone.uk"), hour - 3_000_000, hour - 1_000_000).getValue("bbcone.uk").isNotEmpty())
+        val was = tv.airs(all[0].id, hour - 5 * 86_400_000L + 60_000)
+        assertNotEquals("On Silo", was.title); assertEquals("On bbcone.uk", tv.about(all[0].id, was.start))
+        assertEquals("There's no watching this one again", emptyList<Any>(), tv.window(listOf(all[1]), hour - 5 * 86_400_000L, hour - 4 * 86_400_000L))
+        assertTrue("As far ahead as Silo goes", tv.lastListing() > now + 13 * 86_400_000L)
         assertEquals("What only Silo knows is on", "On Silo", tv.later(lone.id).first().title)
-        assertTrue("For two days", tv.later(lone.id).size >= 12)
+        assertTrue(tv.later(lone.id).size >= 12)
         // Nothing here ever went to the provider: the container does that.
         assertFalse(provider.visitors.any { it.second.contains("/live/") })
+    }
+
+    @Test fun whatSilosGuideLeavesOut() = runBlocking {
+        silo.bare = setOf("901"); silo.clips = setOf("902"); silo.about = { null }
+        val tv = ready()
+        val one = tv.on("UK: BBC ONE"); val two = tv.on("UK: BBC TWO"); val main = tv.on("UK: Sky Sports Main Event")
+        assertEquals("On Silo", tv.airs(one.id).title)
+        assertEquals("Where Silo has nothing to say about it", "On bbcone.uk", tv.about(one.id, tv.airs(one.id).start))
+        assertEquals("One it has no guide for", "On bbctwo.uk", tv.airs(two.id).description); assertTrue(tv.later(two.id).size > 5)
+        assertEquals("What each of the short ones is", "On skysportsmainevent.uk", tv.about(main.id, tv.airs(main.id).start)); assertNotEquals("Short programmes", tv.airs(main.id).title)
+        // Silo has one now.
+        silo.bare = emptySet(); again(tv)
+        assertEquals("On Silo", tv.airs(two.id).title); assertTrue(tv.later(two.id).all { it.title == "On Silo" })
+        // Nobody to ask what they are.
+        link = null; again(tv)
+        assertEquals("Short programmes", tv.airs(main.id).title); assertNull(tv.about(main.id, tv.airs(main.id).start))
+        // It's called something else now, and there's less of it.
+        silo.title = "Changed"; again(tv)
+        assertEquals("Changed", tv.airs(one.id).title)
+    }
+
+    @Test fun onlyWhatIsNewIsReadOrWritten() = runBlocking {
+        val tv = ready()
+        val one = tv.on("UK: BBC ONE").id
+        silo.asked.clear(); again(tv)
+        assertTrue("Two days of it, and not all of it again", silo.asked.count { "/tv/guide" in it } in 1..80)
+        assertFalse(silo.asked.any { it.contains("start=" + java.time.Instant.ofEpochMilli(System.currentTimeMillis() + 5 * 86_400_000L).toString().take(10)) })
+        val picture = tv.airs(one).picture
+        assertNotNull(picture)
+        again(tv); assertEquals("Its address is a different one each time, and there's no need for that", picture, tv.airs(one).picture)
+        assertTrue("What's further off is still there", tv.lastListing() > System.currentTimeMillis() + 13 * 86_400_000L)
+        assertNull("Nor is there a picture that will be no good by then", tv.airs(one, System.currentTimeMillis() + 5 * 86_400_000L).picture)
+        // One that hasn't long to go.
+        tv.db.programmes().illustrate("bbcone.uk", tv.airs(one).start, picture!!.replace(Regex("exp=\\d+"), "exp=${System.currentTimeMillis() / 1000 + 3_600}"))
+        again(tv); assertNotEquals(picture, tv.airs(one).picture); assertFalse(tv.airs(one).picture!!.contains("exp=${System.currentTimeMillis() / 1000 + 3_600}"))
     }
 
     @Test fun oneFromSiloAndTheRestFromHarbourChannels() = runBlocking {
@@ -207,6 +253,7 @@ class FromSiloTest {
         suspend fun sit(id: String): Exception? { val s = tv.choose(id).stream!!; return try { tv.sit(s.url, "ann", "p", SiloTv.Able(hevc = false)) { true }; null } catch (e: Exception) { e } }
         silo.no[Lineup.silo(one)!!] = Triple(503, "dependency_unavailable", null)
         assertEquals("dependency_unavailable", (sit(one.id) as No).kind)
+        assertNull("Silo can't get it, whichever way it's asked", was(null) { tv.choose(one.id, setOf(tv.choose(one.id).stream!!.id)).stream })
         assertTrue("There may be another way", tv.choose(one.id, setOf(tv.choose(one.id).stream!!.id)).stream!!.url.endsWith(".ts"))
         silo.no[Lineup.silo(one)!!] = Triple(409, "tv_stream_limit_reached", "source")
         assertEquals("source", (sit(one.id) as No).why)
@@ -308,11 +355,13 @@ class FromSiloTest {
         // Now it is, and it's the same channels.
         link = was; again(tv)
         assertEquals(ids, tv.inList(Lists.ALL).map { it.id })
-        assertEquals("On bbcone.uk", tv.about(ids[0]))
+        val hour = System.currentTimeMillis() / 3_600_000 * 3_600_000
+        fun recorded() = runBlocking { tv.window(listOf(tv.channel(ids[0])!!), hour - 5 * 86_400_000L, hour - 4 * 86_400_000L).size }
+        assertTrue(recorded() > 5); assertEquals("On Silo", tv.airs(ids[0]).title)
         // It has gone away for a while. What it said about them hasn't.
         link = FarTv.Link("http://127.0.0.1:1", was!!.pass); again(tv)
         assertEquals(listOf(7, 0, 0), tv.inList(Lists.ALL).map { it.rowCatchupDays })
-        assertEquals("On bbcone.uk", tv.about(ids[0]))
+        assertTrue(recorded() > 5); assertEquals("Silo on 900", tv.about(ids[0], tv.airs(ids[0]).start))
         assertTrue(Tv.seat(tv.choose(ids[0]).stream!!.url))
         // The other way about.
         link = was; silo.close(); again(tv)
@@ -368,6 +417,8 @@ class FromSiloTest {
         provider.matches = listOf(Provider.Match("Arsenal", "Chelsea", 1))
         provider.shows = listOf(Provider.Show("skysportsmainevent.uk", 1, 2, "Live: Arsenal v Chelsea", "Premier League"), Provider.Show("une.fr", 1, 2, "Football: Arsenal - Chelsea", "Premier League"))
         settle("/source/refresh", "{}")
+        val kickoff = System.currentTimeMillis() / 3_600_000 * 3_600_000 + 3_600_000
+        silo.on = { channel, start -> if (channel == "902" && start == kickoff) "Live: Arsenal v Chelsea" else null }
         val tv = ready()
         tv.matches(listOf(Competition.entries.first())) { _, _ -> }
         val f = tv.keptMatches(listOf(Competition.entries.first())).values.flatten().first()

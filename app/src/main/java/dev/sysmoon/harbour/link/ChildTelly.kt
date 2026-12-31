@@ -35,6 +35,7 @@ class ChildTelly(private val own: OwnTv, private val who: String) : Telly by own
     override fun shown(text: String) = ask { shown(text) }.map(own::found)
     override fun named(text: String) = ask { named(text) }.mapIndexed(own::card)
     override fun later(id: String) = if (theirs(id)) own.later(id) else emptyList()
+    override fun about(id: String, start: Long) = if (theirs(id)) own.about(id, start) else ""
     override fun channel(id: String) = if (theirs(id)) own.channel(id) else null
     override fun wanted(said: List<String>) = said.firstNotNullOfOrNull { s -> own.wanted(listOf(s))?.takeIf { theirs(LiveCards.channel(it)) } }
 

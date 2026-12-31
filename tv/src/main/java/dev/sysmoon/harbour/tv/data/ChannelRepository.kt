@@ -737,35 +737,77 @@ class ChannelRepository(
     private val since = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Boolean>()
 
     /**
-     * What's on Silo's channels. Harbour channels has all of the guide, with what everything is about, and for as long as there are recordings. Silo has no more than
-     * two days of titles to give at a time, which is for channels that are only its own, or while the other isn't answering.
+     * What's on Silo's channels, now and from now on, which is all Silo's to say. Harbour channels has the rest: what was on, for as long as there are
+     * recordings of it, and whatever Silo's guide leaves out. Neither has to be there for the other to be asked.
      */
     private suspend fun listGiven(src: SourceEntity, g: Given): ListingWriter? {
         val rows = db.channels().forSource(src.id)
-        val (lone, theirs) = rows.map { it.epgKey }.toSet().partition { Lineup.listed(it) != null }
         val now = System.currentTimeMillis()
+        // Two of them can have the one guide.
+        val keys = rows.distinctBy { it.epgKey }.associate { Lineup.silo(it)!! to it.epgKey }
         var writer: ListingWriter? = null
         var failed: Exception? = null
-        if (g.far.here && theirs.isNotEmpty()) try {
-            val stamp = "${g.far.channels().guide} ${theirs.sorted().hashCode()}"
-            // Reading all of it takes a while, so not when it's the same as last time.
-            if (settings.learnt(src.id).guide != stamp) {
-                writer = refreshEpg(src, listOf(""), theirs.toHashSet()) { g.far.guide() }
-                settings.learn(src.id) { it.copy(guide = stamp) }
-            }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = e }
-        val covered = if (g.far.here && failed == null) emptySet() else db.programmes().coveredKeys(now, now + 6 * HOUR).toHashSet()
-        val wanted = (lone + if (g.far.here && failed == null) emptyList() else theirs.filter { it !in covered }).toHashSet()
         val who = g.silo.whose
-        if (wanted.isNotEmpty() && who != null) {
-            val keys = rows.filter { it.epgKey in wanted }.associate { Lineup.silo(it)!! to it.epgKey }
+        if (who != null) try {
+            val was = settings.learnt(src.id)
+            val of = keys.hashCode()
+            val whole = was.of != of || now - was.whole !in 0 until 12 * HOUR
             val w = ListingWriter(db.programmes(), src.id)
-            g.silo.guide(who, now, now + 2 * DAY, keys.keys) { channel, start, stop, title -> keys[channel]?.let { w.add(ProgrammeEntity(it, start, stop, title, null, src.id)) } }
-            db.withTransaction { w.finish() }
-            if (writer == null) writer = w
-        }
+            /** Runs of programmes too short for Silo to say what each is. */
+            val short = LinkedHashMap<String, LinkedHashMap<Long, Long>>()
+            val far = g.silo.guide(who, if (whole) now - HOUR else now, now + if (whole) 14 * DAY else 2 * DAY, keys.keys) { on ->
+                val key = keys.getValue(on.channel)
+                if (on.title == null) short.getOrPut(key, ::LinkedHashMap)[on.start] = on.stop
+                // Its pictures are only good for a day. Any further off would have to be written again each time for nobody to see.
+                else w.add(ProgrammeEntity(key, on.start, on.stop, on.title, null, src.id, picture = on.picture?.takeIf { on.start < now + 2 * DAY }))
+            }
+            if (short.isNotEmpty()) {
+                val each = there(g, short.keys, now, far)
+                for ((key, runs) in short) for ((start, stop) in runs) {
+                    val these = each[key].orEmpty().filter { it.start >= start && it.stop <= stop }
+                    if (these.isEmpty()) w.add(ProgrammeEntity(key, start, stop, "Short programmes", null, src.id)) else these.forEach { w.add(it.copy(sourceId = src.id)) }
+                }
+            }
+            db.withTransaction { w.finish(until = far) }
+            if (whole) settings.learn(src.id) { it.copy(whole = now, of = of) }
+            writer = w
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = e }
+        if (g.far.here) try {
+            past(src, g, rows, now)
+            fill(g, rows, now)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Logs.w(TAG, "The rest of the guide: ${reason(e)}"); if (failed == null) failed = e }
         failed?.let { throw it }
         return writer
+    }
+
+    /** What Harbour channels has listed for [keys], or nothing while it isn't answering. */
+    private suspend fun there(g: Given, keys: Collection<String>, from: Long, until: Long): Map<String, List<ProgrammeEntity>> =
+        if (!g.far.here) emptyMap() else try { g.far.listings(keys, from, until) } catch (e: FarTv.Away) { Logs.w(TAG, "What's on, from Harbour channels: ${e.message}"); emptyMap() }
+
+    /** What can be watched again. That's a lot to read, so only when it may be different. */
+    private suspend fun past(src: SourceEntity, g: Given, rows: List<ChannelEntity>, now: Long) {
+        val days = rows.filter { it.catchupDays > 0 }.groupBy { it.epgKey }.mapValues { (_, all) -> all.maxOf { it.archiveDays } }
+        if (days.isEmpty()) return
+        val stamp = "${g.far.channels().guide} ${days.toSortedMap().hashCode()}"
+        if (settings.learnt(src.id).guide == stamp) return
+        val w = ListingWriter(db.programmes(), src.id)
+        for (some in days.keys.chunked(FEW)) for ((key, all) in g.far.listings(some, now - some.maxOf { archiveMs(days.getValue(it)) }, now))
+            all.forEach { if (it.stop <= now && it.stop > now - archiveMs(days.getValue(key))) w.add(it.copy(sourceId = src.id)) }
+        // Whatever isn't in there was on all the same.
+        db.withTransaction { w.finish(until = Long.MIN_VALUE) }
+        settings.learn(src.id) { it.copy(guide = stamp) }
+    }
+
+    /** What's on the channels Silo has no guide for, or none that says anything for the next few hours. */
+    private suspend fun fill(g: Given, rows: List<ChannelEntity>, now: Long) {
+        val dao = db.programmes()
+        val covered = dao.coveredKeys(now, now + 6 * HOUR).toHashSet()
+        val (had, bare) = rows.filter { Lineup.listed(it.epgKey) == null }.map { it.epgKey }.distinct().partition { it in covered }
+        had.chunked(CHUNK).forEach { dao.deleteKeys(BACKUP_GUIDE_SOURCE, it) }
+        if (bare.isEmpty()) return
+        val w = ListingWriter(dao, BACKUP_GUIDE_SOURCE)
+        for (some in bare.chunked(FEW)) g.far.listings(some, now, now + 7 * DAY).values.forEach { all -> all.forEach { w.add(it.copy(sourceId = BACKUP_GUIDE_SOURCE)) } }
+        db.withTransaction { w.finish() }
     }
 
     private suspend fun refreshBbcSchedules(src: SourceEntity): ListingWriter {
@@ -781,8 +823,8 @@ class ChannelRepository(
     private fun bbcRegion(src: SourceEntity) =
         src.url.takeIf { it in BbcIplayer.REGIONS } ?: BbcIplayer.DEFAULT_REGION
 
-    private suspend fun refreshEpg(src: SourceEntity, urls: List<String>, only: Set<String>? = null, open: (String) -> InputStream = ::open): ListingWriter {
-        val keys = only ?: db.channels().epgKeys(src.id).toHashSet()
+    private suspend fun refreshEpg(src: SourceEntity, urls: List<String>): ListingWriter {
+        val keys = db.channels().epgKeys(src.id).toHashSet()
         val now = System.currentTimeMillis()
         // Channels with catch-up keep their past programmes for the archive window (max 7 days).
         val archive = db.channels().catchupKeys().associate { it.epgKey to now - archiveMs(it.days) }
@@ -855,6 +897,8 @@ class ChannelRepository(
         private const val TAG = "ChannelRepository"
         /** Rows per statement: SQLite takes 999 variables. */
         private const val CHUNK = 500
+        /** Channels to ask Harbour channels about at once: a week of what was on each is a lot to say. */
+        private const val FEW = 25
         private const val HOUR = 3_600_000L
         private const val DAY = 24 * HOUR
         private const val FEED_PREFIX = "backup_epg_"

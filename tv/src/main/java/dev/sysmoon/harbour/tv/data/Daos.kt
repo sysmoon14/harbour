@@ -404,7 +404,12 @@ interface ProgrammeDao : ListingStore {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     override suspend fun insert(programmes: List<ProgrammeEntity>)
 
-    @Query("SELECT channelKey, start, stop, title, description, sourceId, picture IS NOT NULL AS pictured FROM programmes WHERE channelKey IN (:keys)")
+    /** Silo's pictures are only good for a day, so one that has half of that left may as well not be there: its guide has another address for it. */
+    @Query(
+        """SELECT channelKey, start, stop, title, description, sourceId, picture IS NOT NULL AND (picture NOT LIKE '%/tv/program-images/%exp=%'
+             OR CAST(substr(picture, instr(picture, 'exp=') + 4) AS INTEGER) > CAST(strftime('%s', 'now') AS INTEGER) + 43200) AS pictured
+           FROM programmes WHERE channelKey IN (:keys)"""
+    )
     override suspend fun stored(keys: List<String>): List<StoredListing>
 
     @Query("DELETE FROM programmes WHERE channelKey = :key AND start IN (:starts)")

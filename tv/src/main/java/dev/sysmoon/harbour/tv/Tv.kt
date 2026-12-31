@@ -114,7 +114,7 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
                 if (jobs.sky) repository.applySky()
                 if (jobs.gaps) repository.fillGuideGaps()
             }
-        } finally { _worked.tryEmit(Unit) }
+        } finally { said.clear(); _worked.tryEmit(Unit) }
     }
     private val _worked = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     /** The guide work has got somewhere: whatever is showing channels should look again. */
@@ -207,6 +207,24 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         val listings = db.programmes().searchPast(pattern, now - 7 * 86_400_000L, now, 200)
         return shown(text.trim(), listings, listings.map { it.channelKey }.distinct().chunked(400).flatMap { db.channels().visibleByEpgKeys(it) }.filter(lets), now, 12)
     }
+
+    /**
+     * What's said about whatever [id] has on, or had, that starts at [start]. Silo's guide only says so for one programme at a time, so it isn't in the listings here. Somebody
+     * is looking at it, so neither is worth much of a wait.
+     */
+    suspend fun about(id: String, start: Long): String? {
+        val c = channel(id) ?: return null
+        window(listOf(c), start, start + 1).firstOrNull { it.start == start }?.description?.takeIf { it.isNotBlank() }?.let { return it }
+        if (given == null || c.sourceId != Lineup.SOURCE) return null
+        val key = "${c.epgKey} $start"
+        said[key]?.let { return it.ifEmpty { null } }
+        var sure = true
+        val silo = given.silo.whose?.let { who -> try { withTimeoutOrNull(5_000) { given.silo.about(who, Lineup.silo(c)!!, start) } } catch (e: No) { null } catch (e: java.io.IOException) { sure = false; null } }
+        val about = silo ?: (if (Lineup.far(c) == null) null else far { listings(listOf(c.epgKey), start, start + 1) }?.values?.flatten()?.firstOrNull { it.start == start }?.description?.takeIf { it.isNotBlank() })
+        if (about != null || sure) { if (said.size > 1_000) said.clear(); said[key] = about.orEmpty() }
+        return about
+    }
+    private val said = ConcurrentHashMap<String, String>()
 
     /** Channels with [text] in their names, as they're listed. */
     suspend fun named(text: String): List<ChannelEntity> = if (text.trim().length < 2) emptyList() else db.channels().searchVisible(text.trim(), 60)
@@ -362,13 +380,15 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         } catch (e: FarTv.Away) { away = e }
         if (seat != null && !sharp) {
             if (seat !in tried) return Choice(Playable(seat, seat, straight = true), false)
-            if (seat + PLAIN !in tried) return Choice(Playable(seat + PLAIN, seat + PLAIN, straight = true), false)
+            if (seat + PLAIN !in tried && (spent[silo] ?: 0) <= now) return Choice(Playable(seat + PLAIN, seat + PLAIN, straight = true), false)
         }
         away?.let { Logs.w("Tv", "What else to play: ${it.message}") }
         return Choice(null, full = false)
     }
     /** Which channels Silo wouldn't let this TV have, and until when that's to be taken as its answer. Harbour channels isn't a way round it. */
     private val barred = ConcurrentHashMap<String, Long>()
+    /** Channels that Silo has only just had a good long go at getting hold of. Asking for one another way would be the same wait again, for the same thing. */
+    private val spent = ConcurrentHashMap<String, Long>()
     /** Until when Silo isn't worth waiting for first, having not answered. */
     @Volatile private var siloAway = 0L
     /** Channels that somebody has only just chosen a stream for. Silo gets the same one the next time it starts that channel, but not before. */
@@ -383,7 +403,13 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
     fun sit(stream: String, who: String, player: String, able: SiloTv.Able, still: () -> Boolean): SiloTv.Seat? {
         val channel = stream.removePrefix(SILO).removeSuffix(PLAIN)
         val now = System.nanoTime() / 1_000_000
-        try { return checkNotNull(given).silo.sit(who, channel, player, able, direct = !stream.endsWith(PLAIN), still).also { siloAway = 0 } } catch (e: No) {
+        try {
+            return checkNotNull(given).silo.sit(who, channel, player, able, direct = !stream.endsWith(PLAIN), still).also { s ->
+                siloAway = 0
+                if (s != null) spent -= channel else (System.nanoTime() / 1_000_000).let { if (it - now > PATIENT_MS) spent[channel] = it + AWAY_MS }
+            }
+        } catch (e: No) {
+            if (e.kind == "dependency_unavailable") spent[channel] = System.nanoTime() / 1_000_000 + AWAY_MS
             if (e.kind == "permission_denied" || e.kind == "not_found" || e.kind == "tv_stream_stopped") barred[channel] = now + BARRED_MS
             throw e
         } catch (e: java.io.IOException) { siloAway = now + AWAY_MS; throw e }
@@ -434,6 +460,8 @@ class Tv(private val context: Context, busy: Flow<Boolean>, there: Flow<Boolean>
         /** Whether [url] is a seat to be taken at Silo's with [sit], rather than something to play. */
         fun seat(url: String) = url.startsWith(SILO)
         private const val BARRED_MS = 60_000L
+        /** A channel that hasn't come in this long is one Silo can't get. */
+        private const val PATIENT_MS = 10_000L
         private const val AWAY_MS = 30_000L
     }
 }

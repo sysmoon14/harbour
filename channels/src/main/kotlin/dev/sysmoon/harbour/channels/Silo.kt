@@ -67,18 +67,15 @@ class Silo(private val tv: Tv, private val kept: Kept, private val football: Foo
         }
     }
 
-    /**
-     * Two days back, as far as Silo keeps, to as far ahead as there is. A TV may want more [days] of what has been, to look for something it can still watch, has
-     * no need of teams that aren't in a title being put there, and knows a channel by another [id].
-     */
-    suspend fun guide(channels: List<Told>, out: Writer, now: Long = System.currentTimeMillis(), days: Int = 2, titled: Boolean = true, id: (Told) -> String = { it.id }, picture: (String) -> String = { it }) {
+    /** Two days back, as far as Silo keeps, to as far ahead as there is. */
+    suspend fun guide(channels: List<Told>, out: Writer, now: Long = System.currentTimeMillis(), picture: (String) -> String = { it }) {
         out.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"Harbour\">\n")
-        for (c in channels) out.write("<channel id=\"${xml(id(c))}\"><display-name>${xml(c.name)}</display-name></channel>\n")
-        val titles = if (titled) football.titles() else null
+        for (c in channels) out.write("<channel id=\"${c.id}\"><display-name>${xml(c.name)}</display-name></channel>\n")
+        val titles = football.titles()
         for (some in channels.chunked(50)) {
-            val on = tv.listings(some.map { it.channel.epgKey }, now - days * DAY, now + 14 * DAY)
+            val on = tv.listings(some.map { it.channel.epgKey }, now - 2 * DAY, now + 14 * DAY)
             for (c in some) for (p in on[c.channel.epgKey].orEmpty()) {
-                out.write("<programme start=\"${time(p.start)}\" stop=\"${time(p.stop)}\" channel=\"${xml(id(c))}\"><title>${xml(titles?.of(p) ?: p.title)}</title>")
+                out.write("<programme start=\"${time(p.start)}\" stop=\"${time(p.stop)}\" channel=\"${c.id}\"><title>${xml(titles.of(p))}</title>")
                 p.description?.takeIf { it.isNotBlank() }?.let { out.write("<desc>${xml(it.take(5_000))}</desc>") }
                 // The provider's own, or Sky's where it has none. A TV that has its channels from here shows them.
                 p.picture?.takeIf { it.startsWith("http") }?.let { out.write("<icon src=\"${xml(picture(it))}\"/>") }

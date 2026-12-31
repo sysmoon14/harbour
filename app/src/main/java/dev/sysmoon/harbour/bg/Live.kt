@@ -19,6 +19,7 @@ import dev.sysmoon.harbour.tv.play.Skip
 import dev.sysmoon.harbour.tv.play.afterRecording
 import dev.sysmoon.harbour.tv.play.carryOnFromArchive
 import dev.sysmoon.harbour.tv.play.skipTo
+import dev.sysmoon.harbour.tv.Tv
 
 /**
  * The channel the highlight has stopped on, playing silently behind its card. Main thread.
@@ -33,6 +34,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         private set(v) { field = v; tell() }
     private var keeping = keeper()
     private val steady = Runnable { keeping.steady() }
+    /** Silo goes on trying for a good while, which is a long time to look at nothing. */
+    private val waiting = Runnable { if (watched && !showing && !paused && tape == null) said("Still waiting for a picture\u2026", false) }
     /** Something to say about a channel being watched. True when it has been given up on. */
     var said: (String, Boolean) -> Unit = { _, _ -> }
 
@@ -284,6 +287,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         if (card == null) return
         turn++
         Hub.main.removeCallbacks(again)
+        Hub.main.removeCallbacks(waiting)
         Hub.main.removeCallbacks(steady)
         Hub.main.removeCallbacks(land)
         going = null
@@ -322,8 +326,11 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     private fun tune(s: Stream) {
         val mine = turn
         tuned = true
+        Hub.main.removeCallbacks(waiting)
+        if (Tv.seat(s.url)) Hub.main.postDelayed(waiting, WAITING_MS)
         view.tune(s, began = {
             if (mine != turn) return@tune
+            Hub.main.removeCallbacks(waiting)
             showing = true
             tape?.let { if (seen != it.show) { seen = it.show; stumbles = 0 } }
             // There was another that would do, so it wasn't the connection.
@@ -341,6 +348,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         val s = stream
         Log.w("Harbour", "${c.big}: ${why.said}")
         note = "${c.big}: ${why.said}"
+        Hub.main.removeCallbacks(waiting)
         stream = null
         val was = showing
         tape?.let { return ended(c, it, why) }
@@ -434,6 +442,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         private fun keeper() = Keeping { SystemClock.elapsedRealtime() }
         /** Playing for this long, a channel has settled. */
         private const val STEADY_MS = 30_000L
+        /** Longer than a channel usually takes. */
+        private const val WAITING_MS = 6_000L
         private const val MINUTE_MS = 60_000L
         /** Played for this long, a recording is there to be played. */
         private const val WORKING_MS = 60_000L

@@ -67,13 +67,15 @@ class Provider(port: Int = 0) {
         .filter { (_, at) -> DateTimeFormatter.BASIC_ISO_DATE.format(at.atZone(ZoneOffset.UTC).toLocalDate()) == day }
         .joinToString(",", """{"events":[""", "]}") { (m, at) -> """{"id":"${m.home}","date":"$at","status":{"type":{"state":"pre","shortDetail":"Later"}},"competitions":[{"competitors":[{"homeAway":"home","team":{"id":"1","displayName":"${m.home}"}},{"homeAway":"away","team":{"id":"2","displayName":"${m.away}"}}]}]}""" }
 
+    /** How many hours of what has already been its guide has. */
+    @Volatile var back = 1
     private fun guide(): String {
         val hour = hour
         val stamp = DateTimeFormatter.ofPattern("yyyyMMddHHmmss +0000").withZone(ZoneOffset.UTC)
         val ids = streams.mapNotNull { it.guide }.distinct()
         return ids.joinToString("", "<?xml version=\"1.0\"?><tv>") { """<channel id="$it"><display-name>$it</display-name></channel>""" } +
             shows.joinToString("") { """<programme start="${stamp.format(Instant.ofEpochMilli(hour + it.from * 3_600_000L))}" stop="${stamp.format(Instant.ofEpochMilli(hour + (it.from + it.hours) * 3_600_000L))}" channel="${it.guide}"><title>${it.title}</title><desc>${it.about}</desc></programme>""" } +
-            (ids - shows.map { it.guide }.toSet()).joinToString("") { id -> (-1..30).joinToString("") { h -> """<programme start="${stamp.format(Instant.ofEpochMilli(hour + h * 3_600_000L))}" stop="${stamp.format(Instant.ofEpochMilli(hour + (h + 1) * 3_600_000L))}" channel="$id"><title>$guideTitle &amp; more $h</title><desc>On $id</desc>${pictures?.let { """<icon src="$it/$id/$h.jpg?w=1&amp;h=2"/>""" }.orEmpty()}</programme>""" } } + "</tv>"
+            (ids - shows.map { it.guide }.toSet()).joinToString("") { id -> (-back..30).joinToString("") { h -> """<programme start="${stamp.format(Instant.ofEpochMilli(hour + h * 3_600_000L))}" stop="${stamp.format(Instant.ofEpochMilli(hour + (h + 1) * 3_600_000L))}" channel="$id"><title>$guideTitle &amp; more $h</title><desc>On $id</desc>${pictures?.let { """<icon src="$it/$id/$h.jpg?w=1&amp;h=2"/>""" }.orEmpty()}</programme>""" } } + "</tv>"
     }
 
     companion object { const val USER = "somebody"; const val PASS = "s3cret-pass" }

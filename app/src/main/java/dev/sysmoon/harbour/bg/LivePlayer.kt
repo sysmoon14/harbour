@@ -236,7 +236,7 @@ class LivePlayer(
     override fun onCues(all: CueGroup) { if (loud) all.cues.let { main.post { if (!over) said(it) } } }
 
     /** Where Silo is sending this from, if it is, and that it's being asked for. */
-    private var seat: SiloTv.Seat? = null
+    @Volatile private var seat: SiloTv.Seat? = null
     private var sitting = false
     /** Whoever gave it, as they're who to say it's over with to, even if the channels have come from somewhere else since. */
     private var seats: Seats? = null
@@ -248,7 +248,8 @@ class LivePlayer(
         if (!Tv.seat(stream.url)) return begin(stream.url)
         sitting = true
         val seats = Hub.live.own.seats.also { seats = it }
-        val until = SystemClock.elapsedRealtime() + if (loud) LONGER_MS else LATE_MS.toLong()
+        // With nowhere else to have it from, it's worth waiting for as long as Silo goes on trying.
+        val until = SystemClock.elapsedRealtime() + if (!loud) LATE_MS.toLong() else if (Way.link == null) LONGEST_MS else LONGER_MS
         seats.sit(stream.url, { !over && SystemClock.elapsedRealtime() < until }) { got ->
             worker.post {
                 sitting = false
@@ -261,12 +262,20 @@ class LivePlayer(
         }
     }
 
+    private var inPieces = false
+    /** Silo has changed how it's sent since there was last something to show, so being told so again means that it's over. */
+    private var turned = false
+
     private fun begin(url: String, hls: Boolean = false) {
+        inPieces = hls
+        turned = false
         try {
             // By way of the VPN, if that's how live TV is to go here.
             val round = if (stream.straight) null else Way.round
             val http: DataSource.Factory = if (round != null) OkHttpDataSource.Factory(round.newBuilder().connectTimeout(LATE_MS.toLong(), TimeUnit.MILLISECONDS).readTimeout(LATE_MS.toLong(), TimeUnit.MILLISECONDS).build()).setTransferListener(meter).setUserAgent(stream.agent)
-                else DefaultHttpDataSource.Factory().setTransferListener(meter).setUserAgent(stream.agent).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(LATE_MS).setReadTimeoutMs(LATE_MS)
+                else DefaultHttpDataSource.Factory().setTransferListener(meter).setUserAgent(stream.agent).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(LATE_MS)
+                    // Silo waits a while for a picture to begin with, and answers when there isn't one.
+                    .setReadTimeoutMs(if (seat != null) LONGER_MS.toInt() else LATE_MS)
             // Channels often have no complete picture for seconds at a time, so it starts from the next best.
             val kinds = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
             val p = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
@@ -327,6 +336,10 @@ class LivePlayer(
 
     /** On one of the player's own threads, as is [connecting]. */
     private val errors = object : DefaultLoadErrorHandlingPolicy(1) {
+        /** Silo has said that it won't be long. If it turns out to be, [late] sees to it. */
+        @Volatile private var soon = false
+        override fun getMinimumLoadableRetryCount(kind: Int) = if (soon) Int.MAX_VALUE else super.getMinimumLoadableRetryCount(kind)
+
         /** Being turned down is an answer, so it isn't asked again. Anything else gets one more go. */
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
             val why = generateSequence<Throwable>(info.exception) { it.cause }.toList()
@@ -334,6 +347,8 @@ class LivePlayer(
             // Whoever is watching has it asked for again from the start, so there's no use in waiting just as long for the same thing here.
             if (!meter.reached && why.any { it is SocketTimeoutException }) return C.TIME_UNSET
             if (endless && showing) { cut = true; Log.w("Harbour", "Channel: lost its connection, ${why.last()}" + if (loud) ", with ${signal.ahead} ms in hand" else "") }
+            soon = seat != null && !showing && why.any { it is HttpDataSource.InvalidResponseCodeException && it.responseCode == 503 }
+            if (soon) return SOON_MS
             return if (why.any { it is HttpDataSource.InvalidResponseCodeException || it is java.net.ProtocolException }) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
     }
@@ -388,6 +403,7 @@ class LivePlayer(
             worker.postDelayed(dried, DRY_MS)
             worker.postDelayed(drier, DRIER_MS)
         }
+        if (state == Player.STATE_READY) turned = false
         if (state == Player.STATE_READY && ran > 0) { if (loud) Log.i("Harbour", "Channel: ran dry for ${SystemClock.elapsedRealtime() - ran} ms"); ran = 0 }
         if (state == Player.STATE_ENDED) finish(Snag.DROPPED)
     }
@@ -396,6 +412,11 @@ class LivePlayer(
         Log.w("Harbour", "Channel: ${e.errorCodeName}")
         // It fell too far behind what's being sent. There's nothing wrong with it, so it goes to where that has got to.
         if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player?.let { it.seekToDefaultPosition(); return it.prepare() }
+        // Silo has found that the channel needs sending another way, and has already begun to. The same address has it.
+        if (inPieces && !turned && generateSequence<Throwable>(e) { it.cause }.any { it is HttpDataSource.InvalidResponseCodeException && it.responseCode == 410 }) {
+            turned = true
+            player?.let { Log.i("Harbour", "Channel: Silo is sending it another way"); it.seekToDefaultPosition(); return it.prepare() }
+        }
         look()
         finish(if (showing) Snag.DROPPED else snag(e, meter.reached))
     }
@@ -441,6 +462,10 @@ class LivePlayer(
         const val LATE_MS = 8_000
         /** Somebody has asked for it, so it's given longer than one they were only passing. */
         private const val LONGER_MS = 12_000L
+        /** The same, for Silo to get hold of it. */
+        private const val LONGEST_MS = 30_000L
+        /** How long to leave it when Silo has asked for a moment. */
+        private const val SOON_MS = 1_000L
         /** One that has run dry needs five seconds in hand before it goes on, and live TV only arrives as fast as it happens. */
         private const val STUCK_MS = 15_000L
         /** Shorter than this is only the player catching its breath, as when its sound comes on. */

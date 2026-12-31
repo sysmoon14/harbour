@@ -4,8 +4,6 @@ import dev.sysmoon.harbour.tv.data.Competition
 import dev.sysmoon.harbour.tv.data.FootballData
 import dev.sysmoon.harbour.tv.data.SportsGuides
 import dev.sysmoon.harbour.tv.net.Far
-import dev.sysmoon.harbour.tv.parse.XmltvParser
-import dev.sysmoon.harbour.tv.parse.XmltvProgramme
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -62,7 +60,7 @@ class ForTvsTest {
     private fun play(id: String, more: String = "") = get("play?id=${java.net.URLEncoder.encode(id, "UTF-8")}$more", Far.Play.serializer())
     private fun Far.Play.end() = url?.substringAfterLast('/')
     private fun row(name: String) = channels().channels.first { it.name == name }.row
-    private fun shows(): List<XmltvProgramme> = ArrayList<XmltvProgramme>().also { all -> ask("guide.xml").use { r -> assertEquals(200, r.code); runBlocking { XmltvParser.parse(r.body!!.byteStream()) { all += it } } } }
+    private fun shows() = System.currentTimeMillis().let { now -> get("listings", Far.Listings.serializer(), """{"keys":["bbcone.uk","bbctwo.uk","skysportsmainevent.uk"],"from":${now - 7 * 86_400_000L},"until":${now + 86_400_000}}""").on }
 
     @Test fun whatSiloWasToldAndAllItWasnt() {
         assertEquals("Nothing to tell yet", 503, ask("channels").use { it.code })
@@ -81,18 +79,18 @@ class ForTvsTest {
         for (c in told.channels) assertTrue(c.name, """tvg-chno="${c.number}" group-title="${c.group}",${c.name}""" in list || """tvg-name="${c.name}"""" in list)
 
         val shows = shows()
-        assertEquals(setOf("bbcone.uk", "bbctwo.uk", "skysportsmainevent.uk"), shows.map { p -> p.channel }.toSet())
-        assertTrue(shows.all { it.description == "On ${it.channel}" })
+        assertEquals(setOf("bbcone.uk", "bbctwo.uk", "skysportsmainevent.uk"), shows.keys)
+        assertTrue(shows.all { (key, all) -> all.size > 5 && all.all { it.about == "On $key" } })
         assertEquals("It's known by the same", told.guide, channels().guide)
         provider.guideTitle = "News at Ten"
         settle("/source/refresh", "{}")
         assertTrue("There may be others now", channels().guide > told.guide)
-        assertTrue(shows().all { it.title.startsWith("News at Ten") })
+        assertTrue(shows().values.flatten().all { it.title.startsWith("News at Ten") })
     }
 
     @Test fun onlyATvThatHasBeenLetIn() {
         add()
-        for (what in listOf("channels", "guide.xml", "play?id=1", "groups")) for (p in listOf("", "guess")) assertEquals(what, 401, ask(what, pass = p).use { it.code })
+        for (what in listOf("channels", "play?id=1", "groups")) for (p in listOf("", "guess")) assertEquals(what, 401, ask(what, pass = p).use { it.code })
         assertEquals(404, ask("something").use { it.code })
         assertEquals("It says so, for a TV that has one from before", true, http.newCall(Request.Builder().url("$home/api/way").header("X-Tv", pass).build()).execute().use { Json.parseToJsonElement(it.body!!.string()).jsonObject }.yes("tv"))
         for (what in listOf("play", "replay?id=1", "group", "streams", "well")) assertEquals(what, 400, ask(what).use { it.code })
@@ -178,7 +176,7 @@ class ForTvsTest {
         add("http://tv.example:${provider.port}")
         val told = channels().channels
         assertTrue(told.first().logo, told.all { it.logo!!.startsWith("$home/through/") })
-        assertTrue(shows().all { it.picture!!.startsWith("$home/through/") })
+        assertTrue(shows().values.flatten().all { it.picture!!.startsWith("$home/through/") })
         assertTrue(play(told.first().row).let { it.round && it.url!!.startsWith("http://tv.example") })
         assertTrue("Somebody went straight there", provider.visitors.none { (from, what) -> from != PretendPia.FROM && !what.startsWith("/scores") && !what.startsWith("/nothing") })
         pia.stop()

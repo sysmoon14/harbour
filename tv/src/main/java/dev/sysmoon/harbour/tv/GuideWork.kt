@@ -126,6 +126,8 @@ class GuideWork(
     }
 
     companion object {
+        /** A download takes a few seconds, so an hour after the last look isn't quite an hour after the last download. It would wait for the next look. */
+        private const val NEARLY_MS = 5 * 60_000L
         /** What other guides fill the gaps with is for the next two days. */
         private const val GAPS_EVERY_MS = 24 * 3_600_000L
 
@@ -135,7 +137,7 @@ class GuideWork(
          * the next download, which may be a week away.
          */
         fun due(sources: List<SourceEntity>, now: Long, filled: Long): GuideJobs {
-            val (due, rest) = sources.filter { !it.needsLogin }.partition { now - it.lastRefreshed > it.refreshHours * 3_600_000L }
+            val (due, rest) = sources.filter { !it.needsLogin }.partition { now - it.lastRefreshed > it.refreshHours * 3_600_000L - NEARLY_MS }
             return GuideJobs(due.map { it.id }.toSet(), gaps = sources.isNotEmpty() && now - filled !in 0..GAPS_EVERY_MS, guides = rest.filter { it.guideRetryAt in 1..now }.map { it.id }.toSet())
         }
 

@@ -23,12 +23,24 @@ class PretendSilo(private val other: (method: String, path: String, body: String
     val favourites = ConcurrentHashMap<String, MutableSet<String>>()
     /** What's on every channel, an hour each, or nothing. */
     @Volatile var title: String? = "On Silo"
+    /** Something else that's on a channel at one time or another. */
+    @Volatile var on: (channel: String, start: Long) -> String? = { _, _ -> null }
+    /** What's said about whatever is on a channel, when it's asked about by itself. */
+    @Volatile var about: (channel: String) -> String? = { "Silo on $it" }
+    /** Channels with nothing in the guide, and those that only have things too short to say what they are. */
+    @Volatile var bare = emptySet<String>()
+    @Volatile var clips = emptySet<String>()
+    /** How far ahead its guide goes, in days, and how long its pictures are good for, in seconds. */
+    @Volatile var days = 14
+    @Volatile var lasts = 86_400
     /** Live TV is switched on. */
     @Volatile var live = true
     /** Says no to a channel: a code, what kind of no it is and, if there's one, what in particular. */
     val no = ConcurrentHashMap<String, Triple<Int, String, String?>>()
     /** How many times a new seat has to be asked after before it's ready. */
     @Volatile var slow = 0
+    /** How many times it says that there's no picture yet, once somebody has their seat. */
+    val early = AtomicInteger()
     /** Only ever hands out what it has made itself, as for a TV that can't play a channel as it comes. */
     @Volatile var plain = false
     /** Sends a channel's picture. */
@@ -64,6 +76,7 @@ class PretendSilo(private val other: (method: String, path: String, body: String
         val who = headers["x-profile-id"].orEmpty()
         Regex("/api/v2/tv/live/s/([^/]+)/(stream\\.ts|master\\.m3u8)").matchEntire(path)?.let { m ->
             val s = taken.firstOrNull { it.id == m.groupValues[1] } ?: return c.getOutputStream().write("HTTP/1.1 410 Gone\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
+            if (early.getAndUpdate { maxOf(0, it - 1) } > 0) return c.getOutputStream().write("HTTP/1.1 503 X\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
             c.getOutputStream().write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: ${if (s.direct) "video/mp2t" else "application/vnd.apple.mpegurl"}\r\n\r\n".toByteArray())
             return plays(s.channel, c.getOutputStream())
         }
@@ -97,9 +110,10 @@ class PretendSilo(private val other: (method: String, path: String, body: String
                 val until = minOf(Instant.parse(q.getValue("end")).toEpochMilli(), from + 3 * HOUR)
                 200 to """{"items":[${has(who).filter { q["channel_id"] in listOf(null, it.id) }.joinToString(",") { c ->
                     val hours = generateSequence(from / HOUR * HOUR) { it + HOUR }.takeWhile { it < until }
-                    """{"channel":{"id":"${c.id}","name":${said(c.name)},"mode":"live","tags":[],"favorite":false,"listed":true},"cells":[${hours.joinToString(",") { h -> title?.let { """{"start_at":"${Instant.ofEpochMilli(maxOf(h, from))}","end_at":"${Instant.ofEpochMilli(minOf(h + HOUR, until))}","status":"program","program":{"id":"${c.id}-$h","channel_id":"${c.id}","start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","title":${said(it)},"categories":[],"is_live":false,"is_new":false}}""" } ?: """{"start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","status":"unavailable","reason":"no_program"}""" }}]}"""
+                    """{"channel":{"id":"${c.id}","name":${said(c.name)},"mode":"live","tags":[],"favorite":false,"listed":true},"cells":[${hours.joinToString(",") { h -> if (c.id in clips) """{"start_at":"${Instant.ofEpochMilli(maxOf(h, from))}","end_at":"${Instant.ofEpochMilli(minOf(h + HOUR, until))}","status":"block","block":{"start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","program_count":20}}""" else title?.takeIf { c.id !in bare && h < System.currentTimeMillis() + days * 24 * HOUR }?.let { """{"start_at":"${Instant.ofEpochMilli(maxOf(h, from))}","end_at":"${Instant.ofEpochMilli(minOf(h + HOUR, until))}","status":"program","program":{"id":"${c.id}-$h","channel_id":"${c.id}","start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","title":${said(on(c.id, h) ?: it)},"categories":[],"is_live":false,"is_new":false,"image_url":"/api/v2/tv/program-images/${c.id}-$h/b2?exp=${System.currentTimeMillis() / 1000 + lasts}&sig=${count.incrementAndGet()}"}}""" } ?: """{"start_at":"${Instant.ofEpochMilli(h)}","end_at":"${Instant.ofEpochMilli(h + HOUR)}","status":"unavailable","reason":"no_program"}""" }}]}"""
                 }}],"page":{"has_more":false},"start":"${Instant.ofEpochMilli(from)}","end":"${Instant.ofEpochMilli(until)}","server_time":"${Instant.now()}","timezone":"UTC","utc_offsets":[],"lineup_revision":"r","position":{"offset":0,"total":1}}"""
             }
+            bits[1] == "programs" -> bits[2].split('-').let { (c, h) -> if (has(who).none { it.id == c }) refused(404, "not_found") else 200 to """{"id":"${bits[2]}","channel_id":"$c","start_at":"${Instant.ofEpochMilli(h.toLong())}","end_at":"${Instant.ofEpochMilli(h.toLong() + HOUR)}","title":${said(title.orEmpty())}${about(c)?.let { ""","description":${said(it)}""" }.orEmpty()}}""" }
             bits[1] == "favorites" -> if (has(who).none { it.id == bits[2] }) refused(404, "not_found") else { favourites.getOrPut(who) { ConcurrentHashMap.newKeySet() }.let { if (method == "PUT") it += bits[2] else it -= bits[2] }; 204 to "" }
             bits[1] == "channels" && bits.last() == "session" -> {
                 fun of(key: String) = Regex("\"$key\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1)

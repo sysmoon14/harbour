@@ -86,13 +86,21 @@ class SiloTv(private val asks: Asks) {
     @Serializable
     private data class Only(val id: String)
     @Serializable
-    private data class Cell(val status: String = "", val program: Program? = null)
+    private data class Cell(val status: String = "", val program: Program? = null, val block: Block? = null)
     @Serializable
-    private data class Program(@SerialName("start_at") val start: String, @SerialName("end_at") val stop: String, val title: String = "", val listing: String? = null)
+    private data class Program(val id: String = "", @SerialName("start_at") val start: String, @SerialName("end_at") val stop: String, val title: String = "", val listing: String? = null, @SerialName("image_url") val picture: String? = null, val description: String? = null)
+    @Serializable
+    private data class Block(@SerialName("start_at") val start: String, @SerialName("end_at") val stop: String)
+    /** Something that's on. Without a [title] it's several, each too short for Silo to say what they are. */
+    class Showing(val channel: String, val start: Long, val stop: Long, val title: String?, val picture: String?)
 
-    /** What's on [wanted] between two times, a page after another. Only what it's called and when: it keeps the rest for one programme at a time. */
-    suspend fun guide(who: String, from: Long, until: Long, wanted: Set<String>, each: suspend (channel: String, start: Long, stop: Long, title: String) -> Unit) {
+    /**
+     * What's on [wanted] between two times, a page after another. What it's about is only to be had for one programme at a time: see [about]. Silo doesn't say how far
+     * its guide goes, so a day of nothing is the end of it. Returns how far that was.
+     */
+    suspend fun guide(who: String, from: Long, until: Long, wanted: Set<String>, each: suspend (Showing) -> Unit): Long {
         var at = from
+        var last = from
         while (at < until) {
             // It says itself how much of what was asked for it has given.
             var to = minOf(at + 6 * HOUR, until)
@@ -101,12 +109,27 @@ class SiloTv(private val asks: Asks) {
             for (one in if (wanted.size <= FEW) wanted else setOf(null)) do {
                 val page = get(Guide.serializer(), "/tv/guide?mode=live&limit=50&start=${Instant.ofEpochMilli(at)}&end=${Instant.ofEpochMilli(to)}" + (one?.let { "&channel_id=$it" } ?: "") + (next?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), who)
                 to = minOf(to, Instant.parse(page.end).toEpochMilli())
-                for (line in page.items) if (line.channel.id in wanted) for (c in line.cells) c.program?.takeIf { it.listing == null && it.title.isNotBlank() }?.let { each(line.channel.id, Instant.parse(it.start).toEpochMilli(), Instant.parse(it.stop).toEpochMilli(), it.title) }
+                for (line in page.items) if (line.channel.id in wanted) for (c in line.cells) {
+                    val on = c.program?.takeIf { it.listing == null && it.title.isNotBlank() }?.let { Showing(line.channel.id, time(it.start), time(it.stop), it.title, it.picture?.let { p -> address(if ("/tv/program-images/" in p && "?" in p) "$p&w=1280" else p) }) }
+                        ?: c.block?.let { Showing(line.channel.id, time(it.start), time(it.stop), null, null) } ?: continue
+                    last = maxOf(last, on.start)
+                    each(on)
+                }
                 next = page.page.next.takeIf { page.page.more }
             } while (next != null)
-            if (to <= at) return
+            if (to <= at) return at
             at = to
+            if (at - last > 24 * HOUR) return at
         }
+        return at
+    }
+    private fun time(said: String) = Instant.parse(said).toEpochMilli()
+
+    /** What the guide says about whatever [channel] has on at [at], if it says anything. */
+    suspend fun about(who: String, channel: String, at: Long): String? {
+        val on = get(Guide.serializer(), "/tv/guide?mode=live&limit=1&start=${Instant.ofEpochMilli(at)}&end=${Instant.ofEpochMilli(at + 60_000)}&channel_id=$channel", who)
+        val p = on.items.firstOrNull { it.channel.id == channel }?.cells?.firstNotNullOfOrNull { it.program }?.takeIf { it.listing == null && it.id.isNotEmpty() } ?: return null
+        return get(Program.serializer(), "/tv/programs/${p.id}", who).description?.takeIf { it.isNotBlank() }
     }
 
     // ---- Watching. Nothing from here down is for a thread that anybody is waiting on.
@@ -181,6 +204,6 @@ class SiloTv(private val asks: Asks) {
         private const val MOST = 20_000
         private const val FEW = 6
         /** How long a channel nobody else is watching gets to start. */
-        private const val LONGEST_MS = 20_000L
+        private const val LONGEST_MS = 32_000L
     }
 }

@@ -22,7 +22,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
-import java.io.InputStream
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -60,8 +59,6 @@ class FarTv(http: OkHttpClient, private val link: () -> Link?) {
 
     /** The channels Silo has been given. */
     suspend fun channels(): Far.Channels = ask(Far.Channels.serializer(), "channels")
-    /** Everything that's on all of them, a week back and as far ahead as there is, as a TV guide's file. */
-    fun guide(): InputStream = open("guide.xml", client = patient).body!!.byteStream()
     /** Any one at all: with "=" before it, that stream rather than the channel it belongs to. */
     suspend fun channel(id: String): Far.Channel? = ask(Far.Channels.serializer(), "channel?id=${enc(id)}").channels.firstOrNull()
 
@@ -81,7 +78,7 @@ class FarTv(http: OkHttpClient, private val link: () -> Link?) {
     /** Any stream at all with [text] in its name. */
     suspend fun search(text: String): List<Far.Channel> = ask(Far.Channels.serializer(), "search?q=" + enc(text)).channels
     suspend fun group(id: String): List<Far.Channel> = ask(Far.Channels.serializer(), "group?id=${enc(id)}").channels
-    /** What's on channels that aren't among this TV's own. */
+    /** What's on channels that aren't among this TV's own, or what was on those that are. */
     suspend fun listings(keys: Collection<String>, from: Long, until: Long): Map<String, List<ProgrammeEntity>> =
         tell(Far.Listings.serializer(), "listings", Far.Wanted(keys.toList(), from, until), Far.Wanted.serializer()).on.mapValues { (key, all) -> all.map { it.on(key) } }
 

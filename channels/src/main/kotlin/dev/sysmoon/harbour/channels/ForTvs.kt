@@ -28,7 +28,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.URLDecoder
 
 /**
- * For the TVs that have their channels from Silo, whatever Silo can't say about them, or do: the whole guide with what everything is about,
+ * For the TVs that have their channels from Silo, whatever Silo can't say about them, or do: what was on, and what's on where Silo doesn't know,
  * recordings, iPlayer, which stream a channel starts from, everything else the provider has, and what's showing the football. See [Far].
  */
 class ForTvs(private val tv: Tv, private val silo: Silo, private val streams: Streams, private val vpn: Vpn) {
@@ -46,7 +46,6 @@ class ForTvs(private val tv: Tv, private val silo: Silo, private val streams: St
 
         when (what) {
             "channels" -> { val at = guide; say(Far.Channels.serializer(), Far.Channels(at, silo.channels().map { t -> channel(t.channel, picture, t.name).copy(number = t.number, group = t.section) })) }
-            "guide.xml" -> { val all = silo.channels(); zipped { silo.guide(all.distinctBy { it.channel.epgKey }, it, days = 7, titled = false, id = { t -> t.channel.epgKey }, picture = picture) } }
             // One that isn't among those, just as the provider has it.
             "channel" -> say(Far.Channels.serializer(), Far.Channels(0, listOfNotNull(tv.channel(must("id"))?.let { exactly(it, picture) })))
             "play" -> say(Far.Play.serializer(), play(tv.choose(must("id"), q["tried"].orEmpty().split(',').filter { it.isNotEmpty() }.toSet(), q["most"]?.toIntOrNull(), polite = q["polite"] == "true").let { it.stream to it.full }))

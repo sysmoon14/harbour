@@ -121,6 +121,8 @@ interface Telly {
     fun stations(list: String): List<Station> = emptyList()
     /** By [Station.key]. */
     fun listings(keys: List<String>, from: Long, until: Long): Map<String, List<Show>> = emptyMap()
+    /** What's said about what [id] has on from [start], when that didn't come with the listings. */
+    fun about(id: String, start: Long): String = ""
     /** When the listings run out. */
     fun until(): Long = 0
     fun numbered(number: Int): Station? = null
@@ -338,6 +340,7 @@ class OwnTv(private val context: Context, val fromSilo: Boolean = chosen) : Tell
     override fun station(id: String) = ask { channel(id) }?.let { if (id.startsWith(Tv.EXACTLY)) exactly(it, 0) else station(it) }
     internal fun station(c: ChannelEntity) = Station(c.id, c.shownNumber, c.displayName, c.logo.orEmpty(), c.epgKey, c.favourite, c.archiveDays, c.tvgId)
     override fun listings(keys: List<String>, from: Long, until: Long) = ask { listings(keys, from, until) }.mapValues { (_, all) -> all.map { Show(it.title, it.start, it.stop, it.description.orEmpty(), it.picture.orEmpty()) } }
+    override fun about(id: String, start: Long) = if (fromSilo) ask { about(id, start) }.orEmpty() else ""
     override fun until() = ask { lastListing() }
     override fun numbered(number: Int) = ask { numbered(number) }?.let(::station)
     override fun replay(id: String, show: Show, from: Long) = ask { replay(id, show.start, show.stop, show.start + from) }?.let(::stream)
