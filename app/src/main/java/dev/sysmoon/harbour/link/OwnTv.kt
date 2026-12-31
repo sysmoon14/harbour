@@ -187,7 +187,7 @@ class OwnTv(private val context: Context) : Telly {
     @Volatile private var starting: Job? = null
 
     /** Where things stand. Whoever is looking hears of it through [LiveLink.changed]. */
-    val stage get() = if (!Hub.silo.ready) Stage.EMPTY else come
+    val stage get() = if (!asleep && !Hub.silo.ready) Stage.EMPTY else come
     @Volatile private var come = Stage.STARTING
     /** There are channels here to watch. */
     val ready get() = stage == Stage.READY

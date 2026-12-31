@@ -59,7 +59,7 @@ data class Card(
     val then: String = "",
 ) {
     /** The same for as long as the picture is the same. Signed addresses change their query every time they are read. */
-    val picture: String get() = if (kind == CardKind.APP) "app:$target" + (if (art.isEmpty()) "" else " $art") else if (kind == CardKind.MATCH) "match:$logo" else art.substringBefore('?') + "|" + logo.substringBefore('?')
+    val picture: String get() = if (kind == CardKind.APP) "app:$target" + (if (art.isEmpty()) "" else " $art") else if (kind == CardKind.MATCH) "match:$logo|$big" else art.substringBefore('?') + "|" + logo.substringBefore('?')
 
     /** What pressing OK does. That it's about to go matters more. */
     val does: String get() = leaves?.hint ?: hint

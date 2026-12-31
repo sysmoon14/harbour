@@ -329,6 +329,7 @@ class FootballPageTest {
         fans = Fans(listOf(league, racing)); league1 = listOf(race, test)
         home()
         assertEquals(listOf("Bahrain Grand Prix", "England v India"), row.take(2).map { it.title }); assertEquals("Lap 9", row[0].now)
+        assertEquals("neither has badges, and they aren't the same picture", 2, row.take(2).map { it.picture }.distinct().size)
         key(down); pass(500); shot("sport-row")
         key(ok); assertEquals(race, nav.match); until("where it's on", 50) { nav.leads.size == 4 }; shot("sport-race")
         key(back, above, down); pass(300); shot("sport-list")

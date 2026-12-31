@@ -149,7 +149,7 @@ class ScreensTest {
         a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
         assertEquals("a release without a press does nothing", "", said(root))
         a.key(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals("nobody has signed in on this one", "Live TV comes from Silo. Sign in to it first", said(root))
+        assertEquals("the TV has only just come on", "Live TV is starting", said(root))
         assertNull(shadowOf(a).nextStartedActivity)
         looper.idleFor(Duration.ofMinutes(5))
         shot(root, "rest")
