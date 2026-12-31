@@ -1,5 +1,11 @@
 # Changes
 
+## 0.27.1: Change songs with rewind and fast-forward
+
+- The rewind and fast-forward buttons on the remote change songs, wherever you are in Harbour and over the screensaver. Before, only next and previous buttons did, and many TV remotes have neither.
+- Press a few times to go past several songs. In other apps the buttons do it too, unless the app uses them itself.
+- With a channel playing in the corner, they leave the music it paused alone.
+
 ## 0.27.0: Live TV through a VPN, and nothing else
 
 - Live TV can go through your VPN while the rest of the TV carries on as normal. The VPN is in the Harbour channels container on your server, so there's no VPN app on the TV to get in the way of Silo, your PC or Home Assistant. It works with PIA.

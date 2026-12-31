@@ -633,7 +633,9 @@ class HomeActivity : Activity() {
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_STOP -> if (viewer.small) { if (down) viewer.stop(); return true } else if (Hub.music.here() != null) { if (down) Hub.music.stop(); return true }
-            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PAUSE -> if (Hub.music.here() != null) { if (down && e.repeatCount == 0) Hub.music.key(e.keyCode); return true }
+            // With a channel in the corner there's music only if it was stopped for that, and this isn't asking for it back.
+            in MusicLink.ON, in MusicLink.BACK -> if (viewer.small) return true else if (Hub.music.here() != null) { if (down && e.repeatCount == 0) Hub.music.key(e.keyCode); return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> if (Hub.music.here() != null) { if (down && e.repeatCount == 0) Hub.music.key(e.keyCode); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 // On a record's page it means the record, unless there's music on: then it's that, as it always is.
                 if (record.open && !song.open && !chooser.open && !question.open && Hub.music.here()?.on != true) { if (down && e.repeatCount == 0) record.play(); return true }

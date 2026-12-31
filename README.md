@@ -430,7 +430,7 @@ What you choose plays from the account of whoever's row it's in. To play it from
 * Up shows what's next. OK on a song jumps to it, and holding OK has moving it, playing it next and taking it out. Above the songs are shuffle, repeat and clear.
 * The artist is behind the song, in a picture from Music Assistant. When there's more than one of them it changes every 20 seconds, and each song starts with a different one, up to eight for each artist. They move slowly while the song plays, and stay still while you're looking at what's next.
 * Music Assistant looks for the pictures the first time an artist in your library is played, so they may take a few minutes to turn up. It gets them from fanart.tv and TheAudioDB, which are on unless you've turned them off there. Without any, the colours of the album's cover are used. Turning off **Matching backgrounds** turns these off too.
-* The buttons for playing and skipping on the remote work anywhere in the menus, and over the screensaver.
+* The buttons for playing and skipping on the remote work anywhere in the menus, and over the screensaver. If yours has rewind and fast-forward instead, they go to the song before and the next one.
 * Leave it open and it stays up for as long as the music plays. The hints go after a while, and the words move about a little so that nothing marks the screen. Anywhere else, or once the music is paused or over, the screensaver starts as usual. That has the song in its corner, and the TV stays on while the music does.
 * Search finds music too. Say "play" and a name to start it straight away, or "play Slow Weather in the kitchen" to start it there.
 

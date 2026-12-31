@@ -375,6 +375,34 @@ class MusicScreensTest {
         key(back); assertFalse(the<Browse>().open); assertTrue(the<MusicCard>().up)
     }
 
+    @Test fun `with a channel in the corner they don't start the music it stopped`() {
+        home(); key(play); begun(); music.make("BBC One"); music.giveWay("BBC One"); until("paused") { ma.tv.state == "paused" }; wait(600)
+        val viewer = of<Any>(a, "viewer"); val small = viewer.javaClass.getDeclaredField("small").apply { isAccessible = true }
+        ma.asked.clear(); small.set(viewer, true)
+        key(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_NEXT)
+        small.set(viewer, false); wait(1_500)
+        assertEquals("paused", ma.tv.state); assertEquals("Paper Lanterns", music.here()!!.song.title); assertTrue(ma.asked.toString(), ma.asked.none { "play" in it.substringBefore(" ").substringAfter("/") })
+    }
+
+    /** Few TVs' remotes have a button for the next song. They have the arrows for winding a film on and back. */
+    @Test fun `the arrows for winding on and back change songs wherever they are`() {
+        val on = KeyEvent.KEYCODE_MEDIA_FAST_FORWARD; val back = KeyEvent.KEYCODE_MEDIA_REWIND
+        home(); key(on); wait(600); assertTrue("nothing's on, so there's nothing to change", ma.asked.none { "player_queues/play" in it || "cmd/next" in it })
+        key(play); begun()
+        fun song() = music.here()!!.song.title
+        // The menus, a list of songs, the settings and the song's own page.
+        key(on); assertEquals("at once", "Slack Water", song()); until("it plays") { ma.tv.at == 1 }
+        key(back); assertEquals("Paper Lanterns", song()); until("the first again") { ma.tv.at == 0 }
+        page.show(music.tune(Hub.cards(Hub.MUSIC).first { it.title == "Summer BBQ" })!!); key(on); assertEquals("Slack Water", song()); assertTrue(page.open); until("over a record") { ma.tv.at == 1 }; page.close()
+        key(KeyEvent.KEYCODE_MENU); assertTrue(the<Chooser>().open); key(on); assertEquals("Everything the Lighthouse Knew About Us", song()); assertTrue(the<Chooser>().open); until("over the settings") { ma.tv.at == 2 }; key(this.back)
+        // Held down it's still one press, and a few quick ones land on the last.
+        val t = android.os.SystemClock.uptimeMillis(); for (n in 0..20) a.dispatchKeyEvent(KeyEvent(t, t + n * 50, KeyEvent.ACTION_DOWN, on, n)); a.dispatchKeyEvent(KeyEvent(t, t + 1_050, KeyEvent.ACTION_UP, on, 0))
+        assertEquals("Low Sun", song()); until("held") { ma.tv.at == 3 }
+        ma.began.clear(); key(on, on); assertEquals("The Long Way Home", song()); wait(1_500); assertEquals(listOf("The Long Way Home"), ma.began.toList())
+        // The pictures needn't end for it.
+        Hub.onRest!!(); wait(1_600); key(back); assertEquals("Harbour Lights", song()); assertEquals("still there", View.VISIBLE, the<Rest>().visibility); until("over the pictures") { ma.tv.at == 4 }
+    }
+
     @Test fun `left alone, the pictures have the song by them`() {
         home(); key(play); begun()
         Hub.onRest!!(); wait(1_600)

@@ -642,8 +642,8 @@ class MusicLink(private val context: Context) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> toggle(s)
             KeyEvent.KEYCODE_MEDIA_PLAY -> if (!s.on) carryOn(s)
             KeyEvent.KEYCODE_MEDIA_PAUSE -> if (s.on) toggle(s)
-            KeyEvent.KEYCODE_MEDIA_NEXT -> next(s)
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> previous(s)
+            in ON -> next(s)
+            in BACK -> previous(s)
             KeyEvent.KEYCODE_MEDIA_STOP -> stop(s)
             else -> return false
         }
@@ -1137,6 +1137,9 @@ class MusicLink(private val context: Context) {
         /** Where Music Assistant is, on the machine it's on. */
         @JvmField var PORT = 8095
         const val NOBODY = "Music Assistant isn't answering"
+        /** Most remotes that go with a TV have only the arrows for winding on and back. For music they mean the next song and the last one. */
+        val ON = setOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD)
+        val BACK = setOf(KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD)
         private const val OUT = "out"
         /** How many songs of a playlist are asked for at a time. */
         const val LOT = 100
