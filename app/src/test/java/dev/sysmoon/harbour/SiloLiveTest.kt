@@ -48,7 +48,8 @@ class SiloLiveTest {
 
     @Before fun start() {
         Later.start(looper)
-        library = StandIn { r -> Answer(200, stream = { out -> out.write(channel); out.flush(); Thread.sleep(60_000) }) }
+        // What there is of it, and then nothing worth having, but the line isn't dead.
+        library = StandIn { r -> Answer(200, stream = { out -> out.write(channel); repeat(120) { out.write(NOTHING); out.flush(); Thread.sleep(500) } }) }
         silo = PretendSilo { method, path, body ->
             when {
                 path == "/api/v2/profiles" -> 200 to people
@@ -361,5 +362,10 @@ class SiloLiveTest {
         val none = play(id("film night"))
         until("nothing on") { ends.isNotEmpty() }
         assertEquals("$ends", 1, ends.size); gone(none)
+    }
+
+    private companion object {
+        /** A packet with nothing in it. */
+        val NOTHING = ByteArray(188) { i -> when (i) { 0 -> 0x47; 1 -> 0x1F; 2 -> 0xFF; 3 -> 0x10; else -> 0xFF }.toByte() }
     }
 }

@@ -31,6 +31,7 @@ import dev.sysmoon.harbour.tv.net.SiloTv
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -50,9 +51,10 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
 
     /** What this TV had of its own, from before its channels were Silo's. [stars] and [hidden] are the ids of favourites and of those hidden one at a time. */
     private class Own(val rows: List<ChannelEntity>, val stars: Set<String>, val hidden: Set<String>)
-    private suspend fun own(): Own {
+    /** Seen through once it has begun: closing a database that's still being opened leaves each waiting for the other. */
+    private suspend fun own(): Own = withContext(NonCancellable) {
         val was = TvDatabase.create(tv.context) { emptySet() }
-        try { return was.channels().run { Own(allPrimaries(), favourites().mapTo(HashSet()) { it.id }, observeHiddenChannels().first().mapTo(HashSet()) { it.id }) } } finally { was.close() }
+        try { was.channels().run { Own(allPrimaries(), favourites().mapTo(HashSet()) { it.id }, observeHiddenChannels().first().mapTo(HashSet()) { it.id }) } } finally { was.close() }
     }
 
     override suspend fun begin() {

@@ -99,7 +99,13 @@ class Tv internal constructor(internal val context: Context, busy: Flow<Boolean>
     }
 
     /** Lets go of everything, for another to take its place. Whatever was being done is let finish what it's in the middle of, but not for long. */
-    fun close() { scope.cancel(); runBlocking { withTimeoutOrNull(2_000) { scope.coroutineContext.job.join() } }; db.close() }
+    fun close() {
+        scope.cancel()
+        runBlocking { withTimeoutOrNull(2_000) { scope.coroutineContext.job.join() } }
+        // It may have been stopped while it was still being opened, and closing it then would have each waiting for the other.
+        runCatching { db.openHelper.writableDatabase }
+        db.close()
+    }
 
     /** Somebody else is using the TV, or has shown who they are, and the channels and favourites are to be theirs. */
     fun turned() = scope.launch { supply.turned(); db.sources().all().firstOrNull()?.let { guide.start(GuideJobs(sources = setOf(it.id))) } }
