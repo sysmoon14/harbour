@@ -201,20 +201,27 @@ class Art(context: Context) : Pictures {
         return out
     }
 
-    private val hoping = HashMap<String, ArrayList<() -> Unit>>()
-    /** A record's cover, large enough for the page that's about it, or [small] for one of a list. Whoever asks hears when it lands. */
+    private val hoping = HashMap<String, LinkedHashSet<() -> Unit>>()
+    /** A record's cover, large enough for the page that's about it, or [small] for one of a list. Whoever asks hears when it lands, and hears it once, however often they asked. */
     fun cover(address: String, small: Boolean = false, landed: () -> Unit): Bitmap? {
         val key = (if (small) "small " else "cover ") + address.substringBefore('?')
         tall.get(key)?.let { return it }
         if (key in failed) return null
         hoping[key]?.let { it += landed; return null }
-        hoping[key] = arrayListOf(landed)
+        hoping[key] = linkedSetOf(landed)
         Hub.pictures.execute {
-            val b = runCatching { (if (small) COVER / 5 else COVER).let { decode(save(address), it, it) } }.getOrNull()
+            val b = runCatching { if (small) decode(little(address), COVER / 5, COVER / 5) else decode(save(address), COVER, COVER) }.getOrNull()
             Hub.main.post { if (b != null) tall.put(key, b) else failed.add(key); hoping.remove(key)?.forEach { it() } }
         }
         return null
     }
+
+    /** On a worker. The large one will do if it's here already. Otherwise it's fetched small, and kept apart: a playlist can have a thousand of them, and they mustn't cost the home screen its own. */
+    private fun little(address: String): File {
+        val plain = address.substringBefore('?')
+        return if (File(dir, name(plain)).exists()) save(address) else save("small $plain", address, tunes, TUNES)
+    }
+    private val tunes = File(context.cacheDir, "tunes")
 
     /** Nobody is going through the library any more. */
     fun shelved() = tall.evictAll()
@@ -499,6 +506,7 @@ class Art(context: Context) : Pictures {
         private const val POSTERS = 700
         /** The same for games, which should all be there. */
         private const val COVERS = 2_500
+        private const val TUNES = 1_000
         const val LOGO_W = 640
         /** A picture for behind everything. */
         const val WIDE = 1280

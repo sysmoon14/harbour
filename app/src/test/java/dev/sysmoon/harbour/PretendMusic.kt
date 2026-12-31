@@ -23,7 +23,7 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
     val no = HashMap<String, String>()
     @Volatile private var talks = CopyOnWriteArrayList<Talk>()
 
-    class Record(val kind: String, val id: Int, val title: String, val by: String = "", val songs: List<String> = emptyList()) { val uri get() = "spotify://$kind/$id" }
+    class Record(val kind: String, val id: Int, val title: String, val by: String = "", @Volatile var songs: List<String> = emptyList()) { val uri get() = "spotify://$kind/$id" }
     private val songs = listOf("Paper Lanterns", "Slack Water", "Everything the Lighthouse Knew About Us", "Low Sun", "Harbour Lights", "The Long Way Home", "Weather Station", "Salt", "Small Hours")
     val liked = Record("playlist", 1, "Liked Songs", "", songs); val barbecue = Record("playlist", 2, "Summer BBQ", "", songs.reversed()); val slowWeather = Record("album", 3, "Slow Weather", "The Low Tide", songs)
     val all = listOf(liked, barbecue, slowWeather, Record("album", 4, "Tidelands", "Marsh & Fen", songs), Record("playlist", 5, "Low Tide, Late", "", songs), Record("artist", 6, "The Low Tide", "", songs), Record("album", 7, "Night Ferry", "Anna Quill", songs),
@@ -46,6 +46,12 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
     /** Which of them there are, and which can't be fetched. */
     @Volatile var scenes = listOf(20)
     @Volatile var broken = emptySet<Int>()
+    /** Every picture that was fetched, as it was asked for. */
+    val fetched = CopyOnWriteArrayList<String>()
+    /** The first of the songs' three pictures. These are records' too. */
+    @Volatile var covers = 3
+    /** Songs that are there and can't be played. */
+    @Volatile var withdrawn = emptySet<String>()
     /** Who asked for it to play, each time. */
     val starters = CopyOnWriteArrayList<String>()
 
@@ -54,7 +60,7 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
             x.path == "/auth/login" -> JSONObject(x.body).getJSONObject("credentials").let { c -> if (c.getString("password") == "right") Answer(200, """{"success":true,"token":"t-${c.getString("username")}","user":{}}""") else Answer(401, "{}") }
             x.path == "/auth/me" -> x.headers["authorization"].orEmpty().removePrefix("Bearer t-").let { n -> if (n.isEmpty() || "Bearer" in n) Answer(401) else Answer(200, """{"user_id":"u-$n","username":"$n","display_name":null}""") }
             x.path == "/info" -> Answer(200, """{"server_id":"x","server_version":"2.11.0","schema_version":30}""")
-            x.path.startsWith("/imageproxy/") -> x.path.substringAfterLast('/').toInt().let { if (it in broken) Answer(404) else Answer(200, file = paint(it)) }
+            x.path.startsWith("/imageproxy/") -> { fetched += "${x.path}?${x.query}"; x.path.substringAfterLast('/').toInt().let { if (it in broken) Answer(404) else Answer(200, file = paint(it)) } }
             x.path == "/ws" -> Answer(101, talk = ::talk)
             // The same questions one at a time, from anybody, without a line of their own.
             x.path == "/api" -> {
@@ -178,9 +184,9 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
     }
     private var made = 0
 
-    private fun track(i: Int, s: String) = JSONObject().put("media_type", "track").put("uri", "spotify://track/${100 + i}").put("name", s).put("version", "").put("artists", JSONArray().put(artist(if (i == 4) "Anna Quill" else "The Low Tide"))).put("duration", 201 + i * 13)
+    private fun track(i: Int, s: String) = JSONObject().put("media_type", "track").put("uri", "spotify://track/${100 + i}").put("name", s).put("version", "").put("is_playable", s !in withdrawn).put("artists", JSONArray().put(artist(if (i == 4) "Anna Quill" else "The Low Tide"))).put("duration", 201 + i * 13)
         .put("album", JSONObject().put("media_type", "album").put("uri", slowWeather.uri).put("name", slowWeather.title))
-        .put("image", JSONObject().put("type", "thumb").put("path", "x").put("proxy_id", "${3 + i % 3}"))
+        .put("image", JSONObject().put("type", "thumb").put("path", "x").put("proxy_id", "${covers + i % 3}"))
     private fun artist(name: String) = JSONObject().put("name", name).apply { if (name == "The Low Tide") put("media_type", "artist").put("uri", "spotify://artist/6") }
     /** Playlists go on for longer than anybody asks for at once. */
     @Volatile var long = false
