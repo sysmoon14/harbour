@@ -14,18 +14,33 @@ import kotlin.concurrent.withLock
 
 /**
  * The VPN, for as long as it's turned on: signing in, a server, and the tunnel to it, which is a program of its own (see ../tunnel). If
- * any of it goes, it's all begun again. Whoever needs it meanwhile waits a little, and is then told that it isn't there. Nobody is ever
- * let past without it.
+ * any of it goes, it's all begun again: with another server in the same place, and then with others in the same country, until the one
+ * that was chosen is back. Whoever needs it meanwhile waits a little, and is then told that it isn't there. Nobody is ever let past
+ * without it.
  */
-class Vpn(private val kept: Kept, private val pia: Pia = Pia(), private val program: String = System.getenv("TUNNEL") ?: "/opt/channels/tunnel") {
+class Vpn(private val kept: Kept, private val pia: Pia = Pia(), private val program: String = System.getenv("TUNNEL") ?: "/opt/channels/tunnel", private val backMs: Long = 10 * 60_000L) {
+    /** [country] is where [region] was when last heard of, for when PIA no longer has it. */
     @Serializable
-    data class Choice(val on: Boolean = false, val user: String = "", val password: String = "", val region: String = "")
+    data class Choice(val on: Boolean = false, val user: String = "", val password: String = "", val region: String = "", val country: String = "")
+    /** What a login was good for, [at] a time. */
+    @Serializable
+    data class Signed(val token: String, val at: Long)
 
     enum class Stage { OFF, CONNECTING, UP, DOWN }
-    /** [place] is where its other end is, and [trouble] what last went wrong, if it isn't up. [stuck]: it's for somebody to put right. */
-    class Standing(val stage: Stage, val place: String? = null, val trouble: String? = null, val stuck: Boolean = false) { val since = System.currentTimeMillis() }
+    /** [place] is where its other end is, [instead] of where it was meant to be if that couldn't be had, and [trouble] what last went wrong, if it isn't up. [stuck]: it's for somebody to put right. */
+    class Standing(val stage: Stage, val place: String? = null, val trouble: String? = null, val stuck: Boolean = false, val instead: String? = null) { val since = System.currentTimeMillis() }
     @Volatile var standing = Standing(Stage.OFF)
         private set
+
+    /** What has become of it, the last of it first. */
+    class Event(val at: Long, val what: String)
+    @Volatile var lately = emptyList<Event>()
+        private set
+    private fun note(what: String, bad: Boolean = false) {
+        if (bad) Logs.w(TAG, what) else Logs.i(TAG, what)
+        // The same thing again and again is only worth saying once.
+        if (lately.firstOrNull()?.what != what) lately = (listOf(Event(System.currentTimeMillis(), what)) + lately).take(12)
+    }
 
     val on get() = kept.now.vpn.on
     private val detour = Detour(::door)
@@ -44,20 +59,21 @@ class Vpn(private val kept: Kept, private val pia: Pia = Pia(), private val prog
     /** It's no use trying again until something is changed. */
     private var hopeless = false
     private val keeper = thread(start = false, name = "vpn", isDaemon = true, block = ::keep)
+    private val upkeep = thread(start = false, name = "vpn upkeep", isDaemon = true, block = ::prepare)
 
-    fun start() = keeper.start()
-    fun stop() { lock.withLock { over = true; tunnel?.close(); news.signalAll() }; keeper.join(2_000) }
+    fun start() { pia.file = kept.beside("places.json"); keeper.start(); upkeep.start() }
+    fun stop() { lock.withLock { over = true; tunnel?.close(); news.signalAll() }; upkeep.interrupt(); keeper.join(2_000) }
 
     /** Something about it is different. An empty password is the one there was, but not for somebody else's login. */
     fun choose(on: Boolean, user: String, password: String, region: String) {
         val was = kept.now.vpn
-        val new = Choice(on, user, password.ifEmpty { if (user == was.user) was.password else "" }, region)
+        val new = Choice(on, user, password.ifEmpty { if (user == was.user) was.password else "" }, region, if (region == was.region) was.country else "")
         if (on) {
             require(new.user.isNotEmpty()) { "enter your PIA username" }
             require(new.password.isNotEmpty()) { "enter your PIA password" }
             require(new.region.isNotEmpty()) { "choose where to connect to" }
         }
-        kept.change { it.copy(vpn = new) }
+        kept.change { it.copy(vpn = new, signed = it.signed.takeIf { new.user == was.user && new.password == was.password }) }
         lock.withLock { if (new != was || hopeless) { turn++; standing = Standing(if (on) Stage.CONNECTING else Stage.OFF) }; news.signalAll() }
     }
 
@@ -80,38 +96,109 @@ class Vpn(private val kept: Kept, private val pia: Pia = Pia(), private val prog
         @Suppress("UNREACHABLE_CODE") error("")
     }
 
+    /** One of PIA's servers, and where it is. [own]: that's where they asked for. */
+    private class Place(val region: Pia.Region, val server: Pia.Server, val own: Boolean)
+    /** How it ended. [lasted]: it had been well for a while. [server]: the one that let us down, if one did. */
+    private class End(val lasted: Boolean, val server: String? = null)
+    /** Those that have let us down since it was last all well. */
+    private val bad = HashSet<String>()
+
     private fun keep() {
-        var goes = 0
+        // How often it has all been in vain, one time after another.
+        var rounds = 0
+        fun pause() = PAUSES[minOf(rounds++, PAUSES.size - 1)]
         while (true) {
             val (mine, want) = lock.withLock { if (over) return; wanted = false; hopeless = false; turn to kept.now.vpn }
-            if (!want.on) { say(mine, Standing(Stage.OFF)); goes = 0; rest(mine, null); continue }
+            if (!want.on) { say(mine, Standing(Stage.OFF)); bad.clear(); rounds = 0; rest(mine, null); continue }
             say(mine, Standing(Stage.CONNECTING, trouble = standing.trouble))
             try {
-                val (t, place) = connect(want, goes)
-                t.use {
-                    val began = System.nanoTime()
-                    lock.withLock { if (turn == mine && !over) { tunnel = t; standing = Standing(Stage.UP, place); news.signalAll() } }
-                    Logs.i(TAG, "Connected to $place")
-                    val why = t.last { lock.withLock { turn == mine && !over } }
-                    lock.withLock { tunnel = null }
-                    if (why != null) Logs.w(TAG, "$why. Connecting again")
-                    // One that never lasts isn't to be tried over and over without a pause.
-                    goes = if (System.nanoTime() - began > SETTLED_NS) 0 else goes + 1
+                val all = places(want)
+                signIn(want)
+                var to = all.firstOrNull { it.server.name !in bad } ?: run { bad.clear(); all.first() }
+                var t = try { reach(want, to) } catch (e: Refused) { throw e } catch (e: IOException) {
+                    bad += to.server.name
+                    if (all.all { it.server.name in bad }) throw if (all.size == 1) e else IOException("None of PIA\u2019s servers there is answering")
+                    // There's another to try, and somebody may be waiting.
+                    Logs.w(TAG, "${e.message}. Trying another")
+                    continue
                 }
-                if (goes > 1) rest(mine, PAUSES[minOf(goes, PAUSES.size) - 1])
+                // If it was everything that had gone, and not only where they chose, that's back now too.
+                if (!to.own && (rounds > 0 || bad.size > OWN)) all.firstOrNull { it.own }?.let { o -> try { val better = reach(want, o); t.close(); t = better; to = o } catch (e: IOException) { } }
+                val end = stay(mine, want, to, t)
+                if (end.lasted) { bad.clear(); rounds = 0 }
+                // One that never lasts, and that's nobody's fault but ours, isn't to be begun over and over without a pause.
+                if (end.server != null) bad += end.server else if (!end.lasted) rest(mine, pause())
             } catch (e: Exception) {
                 // Whatever it was, there has to be another go.
-                lock.withLock { tunnel = null }
-                if (e is IOException) Logs.w(TAG, e.message.orEmpty()) else Logs.w(TAG, "The VPN stumbled", e)
-                lock.withLock { hopeless = e is Refused }
-                say(mine, Standing(Stage.DOWN, trouble = if (e is IOException) e.message else "The VPN stumbled", stuck = e is Refused))
-                rest(mine, if (e is Refused) LONG_MS else PAUSES[minOf(goes, PAUSES.size - 1)])
-                goes++
+                val what = if (e is IOException) e.message.orEmpty() else "The VPN stumbled".also { Logs.w(TAG, it, e) }
+                note(what, bad = true)
+                lock.withLock { tunnel = null; hopeless = e is Refused }
+                say(mine, Standing(Stage.DOWN, trouble = what, stuck = e is Refused))
+                bad.clear()
+                if (e !is Refused && pia.age() > STALE_LIST_MS) thread(name = "vpn list", isDaemon = true) { runCatching { pia.ask() } }
+                rest(mine, if (e is Refused) LONG_MS else pause())
             }
         }
     }
 
+    private fun still(mine: Int) = lock.withLock { turn == mine && !over }
     private fun say(mine: Int, s: Standing) = lock.withLock { if (turn == mine && !over) standing = s; news.signalAll() }
+
+    /** Has everybody go by way of [begun], and stays until that's over. From somewhere else than they chose, it goes back there once it can and nobody would notice. */
+    private fun stay(mine: Int, want: Choice, first: Place, begun: Tunnel): End {
+        var to = first
+        var t = begun
+        val began = System.nanoTime()
+        try {
+            while (true) {
+                val chosen = if (to.own) null else pia.known().firstOrNull { it.id == want.region }?.name ?: "the place you chose"
+                lock.withLock { if (turn == mine && !over) { tunnel = t; standing = Standing(Stage.UP, to.region.name, instead = chosen); news.signalAll() } }
+                note("Connected to ${to.region.name}" + if (chosen == null) "" else ", as $chosen isn\u2019t answering")
+                var better: Pair<Place, Tunnel>? = null
+                while (better == null) {
+                    val due = System.nanoTime() + backMs * 1_000_000
+                    val why = t.last { still(mine) && (to.own || t.open > 0 || System.nanoTime() < due) }
+                    if (!still(mine)) return End(lasted = true)
+                    if (why != null) {
+                        note(if (t.quiet) "PIA\u2019s server ${to.server.name} stopped answering" else why, bad = true)
+                        return End(System.nanoTime() - began > SETTLED_NS, to.server.name.takeIf { _ -> t.quiet })
+                    }
+                    better = home(want)
+                    // That took a moment, and somebody may have come meanwhile.
+                    if (t.open > 0) { better?.second?.close(); better = null }
+                }
+                val old = t
+                to = better.first; t = better.second
+                // Whoever comes next goes by the new one. If somebody has just got onto the old one, it's theirs until they've finished.
+                lock.withLock { tunnel = t }
+                thread(name = "vpn before", isDaemon = true) { old.use { Thread.sleep(TOLD_MS); it.last { it.open > 0 && still(mine) } } }
+            }
+        } finally { lock.withLock { tunnel = null }; t.close() }
+    }
+
+    /** Where they chose, if that's to be had again. */
+    private fun home(want: Choice): Pair<Place, Tunnel>? {
+        runCatching { pia.ask() }
+        for (p in try { places(want) } catch (e: IOException) { return null }) if (p.own) try { return p to reach(want, p) } catch (e: IOException) { }
+        return null
+    }
+
+    /**
+     * Where to try, and in what order: where they chose, then everywhere else in the same country, and then whatever else there is where
+     * they chose. PIA has more than one name for some of its buildings, so those that are somewhere else altogether come first.
+     */
+    private fun places(c: Choice): List<Place> {
+        val all = pia.known()
+        val own = all.firstOrNull { it.id == c.region }
+        val country = own?.country ?: c.country
+        if (own != null && own.country != c.country) kept.change { if (it.vpn.region == c.region) it.copy(vpn = it.vpn.copy(country = own.country)) else it }
+        fun building(s: Pia.Server) = s.ip.substringBeforeLast('.')
+        val near = own?.servers.orEmpty().map(::building).toSet()
+        val others = if (country.isEmpty()) emptyList() else all.filter { it.country == country && it.id != c.region }.sortedBy { r -> r.servers.any { building(it) in near } }
+        val mine = own?.servers.orEmpty().map { Place(own!!, it, own = true) }
+        val rest = (0 until (others.maxOfOrNull { it.servers.size } ?: 0)).flatMap { n -> others.mapNotNull { r -> r.servers.getOrNull(n)?.let { Place(r, it, own = false) } } }
+        return (mine.take(OWN) + rest.filter { r -> mine.none { it.server.name == r.server.name } } + mine.drop(OWN)).distinctBy { it.server.name }.ifEmpty { throw Refused("PIA has nothing there any more. Choose somewhere else") }
+    }
 
     /** For [ms], or for good if that's null, unless something changes. If somebody is waiting it's only for a moment. */
     private fun rest(mine: Int, ms: Long?) = lock.withLock {
@@ -124,27 +211,39 @@ class Vpn(private val kept: Kept, private val pia: Pia = Pia(), private val prog
         }
     }
 
-    private class Pass(val user: String, val password: String, val token: String) { val at = System.nanoTime() }
-    private var pass: Pass? = null
-    private fun token(c: Choice): String = (pass?.takeIf { it.user == c.user && it.password == c.password && System.nanoTime() - it.at < TOKEN_NS } ?: Pass(c.user, c.password, pia.token(c.user, c.password)).also { pass = it }).token
+    private fun age(s: Signed) = (System.currentTimeMillis() - s.at).let { if (it < 0) Long.MAX_VALUE else it }
+    /** What PIA gives for the login, which is good for a day. */
+    private fun signIn(c: Choice): Signed = kept.now.signed?.takeIf { age(it) < TOKEN_MS } ?: sign(c)
+    private fun sign(c: Choice): Signed = Signed(pia.token(c.user, c.password), System.currentTimeMillis()).also { s -> kept.change { if (it.vpn.user == c.user && it.vpn.password == c.password) it.copy(signed = s) else it } }
 
-    /** The one after the last each time, as that one may be the trouble. */
-    private fun connect(c: Choice, goes: Int): Pair<Tunnel, String> {
-        val region = pia.regions().firstOrNull { it.id == c.region } ?: throw Refused("PIA has nothing there any more. Choose somewhere else")
-        val to = region.servers[goes % region.servers.size]
+    /** Sees to it that there's always a list and a login in hand, so that connecting again needs nothing but a server. */
+    private fun prepare() {
+        try {
+            while (true) {
+                var wait = 60_000L
+                val c = kept.now.vpn
+                if (c.on) try {
+                    if (pia.age() > FRESH_MS) pia.ask()
+                    if (standing.stage == Stage.UP && kept.now.signed?.let { age(it) > RENEW_MS } == true) sign(c)
+                } catch (e: IOException) { Logs.w(TAG, "${e.message}. It isn\u2019t needed yet"); wait = 20 * 60_000L }
+                Thread.sleep(wait)
+            }
+        } catch (e: InterruptedException) { }
+    }
+
+    private fun reach(c: Choice, to: Place): Tunnel {
         val t = Tunnel(program)
         try {
-            val token = token(c)
-            val granted = try { pia.register(to, token, t.key) } catch (e: Refused) {
+            val had = signIn(c)
+            val granted = try { pia.register(to.server, had.token, t.key) } catch (e: Refused) {
                 // Tokens run out. If it's a new one it isn't that, and asking for another each time would only have PIA lock the account.
-                if (System.nanoTime() - checkNotNull(pass).at < NEW_NS) throw IOException(e.message)
-                pass = null
-                val another = token(c)
-                try { pia.register(to, another, t.key) } catch (again: Refused) { throw IOException(again.message) }
+                if (age(had) < NEW_MS) throw IOException(e.message)
+                val another = sign(c)
+                try { pia.register(to.server, another.token, t.key) } catch (again: Refused) { throw IOException(again.message) }
             }
             t.go(granted)
-            if (!t.met(MEET_MS)) throw IOException("PIA\u2019s server ${to.name} let us in and then said nothing")
-            return t to region.name
+            if (!t.met(MEET_MS)) throw IOException("PIA\u2019s server ${to.server.name} let us in and then said nothing")
+            return t
         } catch (e: Exception) { t.close(); throw e }
     }
 
@@ -159,6 +258,12 @@ class Vpn(private val kept: Kept, private val pia: Pia = Pia(), private val prog
         /** When it last heard from the other end for certain, in milliseconds, or 0 if it hasn't yet. */
         @Volatile private var seen = 0L
         @Volatile private var silent = false
+        /** How many are using it, as it last said. */
+        @Volatile var open = 0L
+            private set
+        /** It ended because nobody at the other end was answering. */
+        @Volatile var quiet = false
+            private set
 
         init { thread(name = "vpn errors", isDaemon = true) { runCatching { process.errorStream.bufferedReader().forEachLine { Logs.w(TAG, it) } } } }
 
@@ -172,6 +277,7 @@ class Vpn(private val kept: Kept, private val pia: Pia = Pia(), private val prog
                 while (true) {
                     val o = said() ?: break
                     o.number("seen")?.let { if (it > 0) seen = it * 1_000 }
+                    o.number("open")?.let { open = it }
                     if (o.yes("silent")) silent = true
                 }
             }
@@ -187,7 +293,7 @@ class Vpn(private val kept: Kept, private val pia: Pia = Pia(), private val prog
         fun last(wanted: () -> Boolean): String? {
             while (wanted()) {
                 if (!process.isAlive) return "The VPN\u2019s own program stopped"
-                if (silent || System.currentTimeMillis() - seen > STALE_MS) return "The VPN has gone quiet"
+                if (silent || System.currentTimeMillis() - seen > STALE_MS) { quiet = true; return "The VPN has gone quiet" }
                 Thread.sleep(250)
             }
             return null
@@ -203,11 +309,18 @@ class Vpn(private val kept: Kept, private val pia: Pia = Pia(), private val prog
         const val MEET_MS = 5_000L
         const val STALE_MS = 200_000L
         const val HURRY_MS = 2_000L
+        /** By then a tunnel has said that somebody is on it. */
+        const val TOLD_MS = 1_500L
         const val LONG_MS = 15 * 60_000L
         const val SETTLED_NS = 60_000_000_000L
         /** They're good for a day. */
-        const val TOKEN_NS = 20 * 3_600_000_000_000L
-        const val NEW_NS = 10 * 60_000_000_000L
+        const val TOKEN_MS = 23 * 3_600_000L
+        const val RENEW_MS = 8 * 3_600_000L
+        const val NEW_MS = 10 * 60_000L
+        const val FRESH_MS = 3 * 3_600_000L
+        const val STALE_LIST_MS = 5 * 60_000L
+        /** How many are tried where they chose before it's tried elsewhere. If two in one building don't answer, it's hardly ever only them. */
+        const val OWN = 2
         val PAUSES = longArrayOf(1_000, 3_000, 10_000, 30_000, 60_000)
     }
 }

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.27.1: Live TV waits longer for the VPN
+
+- If the VPN or your server is away for a while, a channel that's on goes on trying for ten minutes, and starts again by itself. It used to give up after about half a minute.
+- Update the Harbour channels container too. It now connects again faster, and in more cases. If the place you chose isn't answering, it uses another in the same country until it's back. You can choose its PIN on its page, which also shows what the VPN has been doing.
+
 ## 0.27.0: Live TV through a VPN, and nothing else
 
 - Live TV can go through your VPN while the rest of the TV carries on as normal. The VPN is in the Harbour channels container on your server, so there's no VPN app on the TV to get in the way of Silo, your PC or Home Assistant. It works with PIA.
