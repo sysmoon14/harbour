@@ -131,7 +131,7 @@ class RealMusicLinkTest {
         println("$his $hers"); assertTrue("from different accounts", his != hers && his.startsWith("spotify") && hers.startsWith("spotify"))
         // An album: its songs, and one of them, from either account.
         val album = row("$one's albums").first { it.from == "spotify" }
-        var songs: List<dev.sysmoon.harbour.core.Tune>? = null; music.inside(album) { l, wrong -> songs = l; assertNull(wrong) }; until("songs") { songs != null }; assertTrue("${songs!!.size}", songs!!.size > 3)
+        var songs: List<dev.sysmoon.harbour.core.Tune>? = null; music.inside(album) { l, wrong -> songs = l?.songs; assertNull(wrong) }; until("songs") { songs != null }; assertTrue("${songs!!.size}", songs!!.size > 3)
         val picks = music.picks(album); assertEquals(listOf("$one's Spotify", "$two's Spotify"), picks.map { it.name })
         for ((i, from) in listOf(his, hers).withIndex()) {
             music.play(MusicLink.Wish(album, from = songs!![2]).by(picks[i].user)); assertEquals("said at once", songs!![2].title, music.here()!!.song.title); played()
@@ -140,12 +140,12 @@ class RealMusicLinkTest {
         // Who made it, their best, and everything else of theirs.
         var full: dev.sysmoon.harbour.core.Tune? = null; music.about(album) { full = it }; until("more of it") { full != null }
         val artist = full!!.artist!!; var best: List<dev.sysmoon.harbour.core.Tune>? = null; var records: List<dev.sysmoon.harbour.core.Tune>? = null
-        music.inside(artist) { l, _ -> best = l }; music.albums(artist) { records = it }; until("theirs") { best != null && records != null }
+        music.inside(artist) { l, _ -> best = l?.songs }; music.albums(artist) { records = it }; until("theirs") { best != null && records != null }
         println("${artist.title}: ${best!!.map { it.title }} ${records!!.map { "${it.title} ${it.year}" }}")
         assertTrue(best!!.isNotEmpty()); assertTrue("more than is in the library", records!!.size > 1); assertEquals(records!!.map { it.year }.sortedDescending(), records!!.map { it.year })
         music.play(MusicLink.Wish(artist, songs = best!!.drop(1)).by(picks[1].user)); played(); assertEquals(best!![1].title, music.here()!!.song.title); assertEquals(hers, account().first)
         // A playlist's songs, and one that's only just been found.
-        songs = null; music.inside(lists(two)[0]) { l, _ -> songs = l }; until("list") { songs != null }; assertTrue(songs!!.isNotEmpty())
+        songs = null; music.inside(lists(two)[0]) { l, _ -> songs = l?.songs }; until("list") { songs != null }; assertTrue(songs!!.isNotEmpty())
         var found: List<dev.sysmoon.harbour.core.Tune>? = null; music.find(artist.title) { found = it }; until("found") { found != null }; assertTrue(found.toString(), found!!.any { it.kind == "artist" && it.title == artist.title })
         // Busy in another room, so it's a question, with the other one as an answer.
         val there = music.speakers.first { it.name == "Hall Tablet" }.id
@@ -199,7 +199,7 @@ class RealMusicLinkTest {
         assumeTrue(System.getenv("MUSIC_ALSO").orEmpty().isNotEmpty())
         until("playlists") { Hub.shelves[Hub.MUSIC].any { it.title.endsWith("laylists") && it.cards.isNotEmpty() } }
         val list = Hub.shelves[Hub.MUSIC].first { it.title.endsWith("laylists") }.cards.map { music.tune(it)!! }.first { it.kind == "playlist" && it.from == "spotify" }
-        var songs: List<dev.sysmoon.harbour.core.Tune>? = null; music.inside(list) { l, _ -> songs = l }; until("what's in it") { songs != null }; val all = songs!!.map { it.title }; println("${list.title}: $all")
+        var songs: List<dev.sysmoon.harbour.core.Tune>? = null; music.inside(list) { l, _ -> songs = l?.songs }; until("what's in it") { songs != null }; val all = songs!!.map { it.title }; println("${list.title}: $all")
         fun here() = music.here()!!
         fun coming() = music.here()?.let { music.ready(it.lead); music.coming(it) }.orEmpty().map { it.title }
         music.play(MusicLink.Wish(list, shuffle = true)); until("shuffled") { !here().starting && here().shuffled && Loudspeaker.sounding && coming().size > 3 }; println("shuffled: ${coming()}")

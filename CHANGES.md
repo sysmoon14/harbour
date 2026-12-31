@@ -24,6 +24,19 @@
 
 - If the VPN or your server is away for a while, a channel that's on goes on trying for ten minutes, and starts again by itself. It used to give up after about half a minute.
 - Update the Harbour channels container too. It now connects again faster, and in more cases. If the place you chose isn't answering, it uses another in the same country until it's back. You can choose its PIN on its page, which also shows what the VPN has been doing.
+## 0.27.1: Change songs with rewind and fast-forward, and quicker playlists
+
+- The rewind and fast-forward buttons on the remote change songs, wherever you are in Harbour and over the screensaver. Before, only next and previous buttons did, and many TV remotes have neither.
+- Press a few times to go past several songs. In other apps the buttons do it too, unless the app uses them itself.
+- With a channel playing in the corner, they leave the music it paused alone.
+
+**Playlists, albums and artists**
+
+- Going back to one you've opened shows its songs straight away. If it has been more than a minute, Harbour checks for changes while you look, and the highlight stays on the song it was on.
+- Going down a long list takes much less work for the TV, so it keeps up better.
+- The small covers in a list are fetched small, and only once each.
+- A long playlist no longer stops early when some of its songs can't be played.
+- The first time you open a playlist it still takes a second or two, while Music Assistant fetches it from Spotify.
 
 ## 0.27.0: Live TV through a VPN, and nothing else
 

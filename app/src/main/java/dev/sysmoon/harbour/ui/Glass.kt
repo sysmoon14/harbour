@@ -25,6 +25,9 @@ object Glass {
     private var stamp: Bitmap? = null
     private var aerial = false
     private val watching = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+    /** Goes up by one whenever it looks different, for whoever keeps what they drew with it. */
+    var turn = 0
+        private set
 
     private val through = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val frost = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -51,6 +54,7 @@ object Glass {
         }
         through.shader = shader
         frost.shader = shader
+        turn++
         watching.forEach { it.invalidate() }
     }
 
@@ -58,6 +62,7 @@ object Glass {
     fun moving(on: Boolean) {
         if (on == aerial) return
         aerial = on
+        turn++
         watching.forEach { it.invalidate() }
     }
 

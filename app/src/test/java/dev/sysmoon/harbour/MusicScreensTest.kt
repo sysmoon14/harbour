@@ -101,7 +101,7 @@ class MusicScreensTest {
         android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(File(Hub.app.cacheDir, "warm.png").apply { writeBytes(paint(1, 2, 2)) })).recycle()
         Later.start(looper)
         dev.sysmoon.harbour.ui.Glass.behind(null)
-        val art = (0..12).map { paint(it) }
+        val art = (0..15).map { paint(it) }
         val wide = (0..4).map { b -> lazy { scene(b) } }
         ma = PretendMusic { if (it >= 20) wide[it - 20].value else art[it] }
         File(Hub.app.cacheDir, "behind").deleteRecursively()
@@ -375,6 +375,34 @@ class MusicScreensTest {
         key(back); assertFalse(the<Browse>().open); assertTrue(the<MusicCard>().up)
     }
 
+    @Test fun `with a channel in the corner they don't start the music it stopped`() {
+        home(); key(play); begun(); music.make("BBC One"); music.giveWay("BBC One"); until("paused") { ma.tv.state == "paused" }; wait(600)
+        val viewer = of<Any>(a, "viewer"); val small = viewer.javaClass.getDeclaredField("small").apply { isAccessible = true }
+        ma.asked.clear(); small.set(viewer, true)
+        key(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_NEXT)
+        small.set(viewer, false); wait(1_500)
+        assertEquals("paused", ma.tv.state); assertEquals("Paper Lanterns", music.here()!!.song.title); assertTrue(ma.asked.toString(), ma.asked.none { "play" in it.substringBefore(" ").substringAfter("/") })
+    }
+
+    /** Few TVs' remotes have a button for the next song. They have the arrows for winding a film on and back. */
+    @Test fun `the arrows for winding on and back change songs wherever they are`() {
+        val on = KeyEvent.KEYCODE_MEDIA_FAST_FORWARD; val back = KeyEvent.KEYCODE_MEDIA_REWIND
+        home(); key(on); wait(600); assertTrue("nothing's on, so there's nothing to change", ma.asked.none { "player_queues/play" in it || "cmd/next" in it })
+        key(play); begun()
+        fun song() = music.here()!!.song.title
+        // The menus, a list of songs, the settings and the song's own page.
+        key(on); assertEquals("at once", "Slack Water", song()); until("it plays") { ma.tv.at == 1 }
+        key(back); assertEquals("Paper Lanterns", song()); until("the first again") { ma.tv.at == 0 }
+        page.show(music.tune(Hub.cards(Hub.MUSIC).first { it.title == "Summer BBQ" })!!); key(on); assertEquals("Slack Water", song()); assertTrue(page.open); until("over a record") { ma.tv.at == 1 }; page.close()
+        key(KeyEvent.KEYCODE_MENU); assertTrue(the<Chooser>().open); key(on); assertEquals("Everything the Lighthouse Knew About Us", song()); assertTrue(the<Chooser>().open); until("over the settings") { ma.tv.at == 2 }; key(this.back)
+        // Held down it's still one press, and a few quick ones land on the last.
+        val t = android.os.SystemClock.uptimeMillis(); for (n in 0..20) a.dispatchKeyEvent(KeyEvent(t, t + n * 50, KeyEvent.ACTION_DOWN, on, n)); a.dispatchKeyEvent(KeyEvent(t, t + 1_050, KeyEvent.ACTION_UP, on, 0))
+        assertEquals("Low Sun", song()); until("held") { ma.tv.at == 3 }
+        ma.began.clear(); key(on, on); assertEquals("The Long Way Home", song()); wait(1_500); assertEquals(listOf("The Long Way Home"), ma.began.toList())
+        // The pictures needn't end for it.
+        Hub.onRest!!(); wait(1_600); key(back); assertEquals("Harbour Lights", song()); assertEquals("still there", View.VISIBLE, the<Rest>().visibility); until("over the pictures") { ma.tv.at == 4 }
+    }
+
     @Test fun `left alone, the pictures have the song by them`() {
         home(); key(play); begun()
         Hub.onRest!!(); wait(1_600)
@@ -501,6 +529,89 @@ class MusicScreensTest {
         ma.no["music/playlists/playlist_tracks"] = "Spotify isn't available"
         home(); key(ok); until("why") { of<List<*>>(page, "pile").last()!!.let { l -> l.javaClass.getDeclaredField("wrong").apply { isAccessible = true }.get(l) } == "Spotify isn't available" }; shot("record-wrong")
         key(right, right); assertFalse("there's nothing there to go to", page.listing); key(back); assertFalse(page.open)
+    }
+
+    /** Everything that was asked about what's up has come back, and it's kept. */
+    private fun answered() = music.known(page.tune!!)?.second == false
+    private fun asks(what: String) = ma.asked.count { it.startsWith("music/$what ") }
+    private fun at() = of<List<*>>(page, "pile").last()!!.let { l -> l.javaClass.getDeclaredField("at").apply { isAccessible = true }.get(l) }
+    private fun names() = rows().map { it!!.javaClass.getMethod("getTitle").invoke(it) as String }
+
+    @Test fun `a record that has been opened is there at once the next time, and is asked for again only after a while`() {
+        home(); key(ok); assertEquals("Liked Songs", page.tune!!.title); assertEquals(0, rows().size); until("songs") { rows().size == 9 }; assertEquals(1, asks("playlists/playlist_tracks"))
+        key(back); ma.slow = 400; key(ok); assertEquals("without waiting for anybody", 9, rows().size); wait(600); assertEquals(1, asks("playlists/playlist_tracks"))
+        // A song has gone in at the top since, and one has come out. The highlight stays on its own.
+        key(right, right, down, down, down, down); assertEquals("Harbour Lights", page.picked!!.title); key(back); assertFalse(page.open)
+        looper.idleFor(Duration.ofSeconds(61)); ma.liked.songs = listOf("Small Hours") + ma.liked.songs.dropLast(1) - "Slack Water" - "Low Sun"; key(ok)
+        assertEquals("as it was, meanwhile", 9, rows().size); key(right, right, down, down, down, down); assertEquals("Harbour Lights", page.picked!!.title)
+        until("what's in it now") { names() == ma.liked.songs }; assertEquals("Harbour Lights", page.picked!!.title); assertEquals(3, at()); assertEquals(2, asks("playlists/playlist_tracks"))
+        // Nobody answers, which is no reason to take it away.
+        key(back); looper.idleFor(Duration.ofSeconds(61)); ma.no["music/playlists/playlist_tracks"] = "Spotify isn't available"; key(ok); wait(900); assertEquals(3, asks("playlists/playlist_tracks")); assertEquals(7, rows().size)
+        // What's gone is gone, and the highlight is on something.
+        key(back); ma.no.clear(); ma.slow = 0; key(ok); until("again") { asks("playlists/playlist_tracks") == 4 && answered() }; key(right, right); repeat(6) { key(down) }; assertEquals("Salt", page.picked!!.title); key(back)
+        looper.idleFor(Duration.ofSeconds(61)); ma.slow = 300; ma.liked.songs = ma.liked.songs.take(2); key(ok); key(right, right); repeat(6) { key(down) }; until("fewer") { rows().size == 2 }; assertEquals(1, at())
+    }
+
+    @Test fun `an artist's songs and albums are both there at once, and signing out leaves nothing of theirs`() {
+        home(); key(down); repeat(6) { if (of<HomeNav>(a, "nav").shelf < 2) key(down) }; key(ok); until("songs") { rows().size == 9 }; key(down); key(ok); assertEquals("The Low Tide", page.tune!!.title); until("best") { rows().size == 5 && answered() }
+        key(right, right); repeat(6) { key(down) }; assertEquals("Tidelands", page.picked!!.title); val years = page.picked!!.year
+        key(back, back); assertFalse(page.open); ma.asked.clear(); key(ok); assertEquals(9, rows().size); key(down); key(ok); assertEquals(5, rows().size)
+        key(right, right); repeat(6) { key(down) }; assertEquals("Tidelands", page.picked!!.title); assertEquals(years, page.picked!!.year); wait(300); assertEquals("nothing is asked for", emptyList<String>(), ma.asked.filter { "tracks" in it || "artist_albums" in it })
+        val t = page.tune!!; assertTrue(music.known(t) != null); music.leave("ben"); assertNull(music.known(t))
+    }
+
+    @Test fun `songs that can't be played don't end a playlist early, nor have any there twice`() {
+        ma.long = true; ma.withdrawn = setOf("Salt", "Low Sun")
+        val all = List(250) { ma.liked.songs[it % 9] }.filter { it !in ma.withdrawn }
+        home(); key(ok); until("songs") { rows().isNotEmpty() }; assertEquals(all.take(rows().size), names()); assertTrue("${rows().size}", rows().size < 100); shot("record-withdrawn")
+        key(right, right); repeat(all.size + 5) { key(down); if (it % 20 == 0) wait(120) }; until("all of them") { rows().size == all.size }; assertEquals(all, names())
+        // It's kept as far as they got, and asked for again as far as that in one go.
+        key(back); key(ok); assertEquals(all, names()); key(back); looper.idleFor(Duration.ofSeconds(61)); ma.asked.clear(); key(ok); until("again") { asks("playlists/playlist_tracks") == 1 && answered() }
+        assertEquals(all, names()); assertEquals(1, asks("playlists/playlist_tracks")); assertTrue(ma.asked.toString(), "\"limit\":250" in ma.asked.first { "playlist_tracks" in it })
+    }
+
+    @Test fun `the covers in a list are fetched small, and once each`() {
+        File(Hub.app.cacheDir, "tunes").deleteRecursively(); File(Hub.app.cacheDir, "pictures").deleteRecursively(); Hub.art.trim()
+        ma.covers = 13; home(); key(ok); until("songs") { rows().size == 9 }; repeat(4) { shot("record-small"); wait(200) }
+        assertEquals((13..15).map { "/imageproxy/$it?size=160&fmt=jpg" }, ma.fetched.filter { it.substringBefore('?').substringAfterLast('/').toInt() >= 13 }.sorted())
+        // Songs with the pictures of records that have been seen already have nothing to fetch.
+        ma.covers = 3; key(back); shot("record-small-home"); music.trim(); ma.fetched.clear(); key(ok); until("songs") { rows().size == 9 }; repeat(3) { shot("record-small"); wait(200) }; assertEquals(emptyList<String>(), ma.fetched.filter { "size=160" in it })
+    }
+
+    /** By way of the code a TV draws with, as in FadesTest: there's no graphics chip here to keep anything, so this is how it looks and not how quick it is. */
+    @Test @Config(sdk = [34]) fun `a list looks the same kept as it does drawn, wherever it is and whatever has changed`() {
+        ma.long = true
+        home(); key(ok); until("songs") { rows().size == 100 }; val page = page
+        fun drawn() = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).also { page.draw(Canvas(it)) }
+        val view = a.window.decorView; view.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY)); view.layout(0, 0, 1920, 1080)
+        val node = android.graphics.RenderNode("root").apply { setPosition(0, 0, 1920, 1080) }
+        android.media.ImageReader.newInstance(1920, 1080, android.graphics.PixelFormat.RGBA_8888, 2).use { screen ->
+            val chip = android.graphics.HardwareRenderer().apply { setSurface(screen.surface); setContentRoot(node) }
+            fun shown(): Bitmap {
+                try { page.draw(node.beginRecording()) } finally { node.endRecording() }
+                assertEquals(android.graphics.HardwareRenderer.SYNC_OK, chip.createRenderRequest().setWaitForPresent(true).syncAndDraw())
+                return screen.acquireNextImage().use { i -> Bitmap.createBitmap(i.planes[0].rowStride / 4, 1080, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(i.planes[0].buffer) } }
+            }
+            fun apart(x: Bitmap, y: Bitmap): Int { var most = 0; for (v in 0 until 1080 step 5) for (u in 0 until 1920 step 3) { val p = x.getPixel(u, v); val q = y.getPixel(u, v); most = maxOf(most, Math.abs(Color.red(p) - Color.red(q)), Math.abs(Color.green(p) - Color.green(q)), Math.abs(Color.blue(p) - Color.blue(q))) }; return most }
+            var n = 0
+            fun same(what: String) {
+                val x = shown(); val y = drawn(); val far = apart(x, y)
+                if (far > 2) { File("build/screens").mkdirs(); for ((w, b) in listOf("kept" to x, "drawn" to y)) File("build/screens/apart-$w.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+                assertTrue("$what: $far", far <= 2); n++
+            }
+            fun settle() = repeat(6) { shown(); wait(100) }
+            settle(); same("just opened")
+            fun kept(on: Any) = of<android.graphics.RenderNode>(on, "node").hasDisplayList()
+            assertTrue(kept(of(page, "side"))); assertTrue(of<Map<Int, Any>>(page, "strips").values.count { kept(of(it, "kept")) } >= 9)
+            key(down); settle(); same("another button"); key(right, right); settle(); same("into the list")
+            repeat(14) { key(down) }; settle(); same("down it"); repeat(9) { key(down) }; shown(); looper.idleFor(Duration.ofMillis(60)); val moving = shown(); assertTrue("it's moving", apart(moving, shown()) >= 0); settle(); same("further")
+            key(play); until("playing") { music.here()?.let { it.on && !it.starting } == true }; if (the<NowPage>().open) key(back); settle(); same("something's on"); music.toggle(music.here()!!); until("paused") { music.here()?.on == false }; settle(); same("and paused")
+            Kit.dress(true); page.dress(); settle(); same("in other colours"); Kit.dress(false); page.dress(); settle(); same("and back")
+            key(ok, holdMs = 700); val list = the<Chooser>(); until("the artist") { if (list.picked?.id != "artist") key(down); list.picked?.id == "artist" }; key(ok); until("theirs") { rows().size == 5 }; settle(); same("whoever made it"); key(right, right); repeat(6) { key(down) }; settle(); same("their albums")
+            key(back); settle(); same("back again"); assertEquals(12, n)
+            key(back); assertFalse(page.open); repeat(8) { shown(); wait(100) }; assertEquals("nothing is kept for a page that's closed", 0, of<Map<*, *>>(page, "strips").size); assertFalse(kept(of(page, "side")))
+            chip.destroy()
+        }
     }
 
     // Going through songs, and changing what's to come.

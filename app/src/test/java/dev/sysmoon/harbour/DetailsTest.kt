@@ -155,6 +155,8 @@ class DetailsTest {
         silo = StandIn(on = ::answer)
         Hub.askWho = false
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", silo.url).putString("silo.access", "t").putString("silo.refresh", "r").putString("silo.profile", "dad").commit()
+        // The last test's would do for the rows this one waits for.
+        Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
         Hub.silo.loadProfiles()
         until("signed in") { Hub.silo.profiles.size == 2 }
         c = Robolectric.buildActivity(HomeActivity::class.java).setup()

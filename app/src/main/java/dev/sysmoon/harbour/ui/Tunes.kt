@@ -22,30 +22,39 @@ import dev.sysmoon.harbour.link.MusicLink
 
 // Everything drawn about music, but for its cards: those are cards like any other.
 
-/** A cover, square, with its corners taken off. The one before it stays until this one is here, unless that takes too long. */
+/** A cover, square, with its corners taken off, or [small] for one of a list. The one before it stays until this one is here, unless that takes too long. */
 class Cover(private val view: View, private val small: Boolean = false) {
     private var art = NONE
     private var wanted = NONE
     private var since = 0L
+    /** It will be looked at again when it's too late to go on waiting. */
+    private var late = false
     private var bitmap: Bitmap? = null
+    private val landed = { view.invalidate() }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val plate = Kit.fill(0xFF1B2F4A.toInt())
-    private val note = Kit.stroke(Kit.MUTED, 1.6f)
+    /** For when there's nothing to show, which with a list of them is seldom. */
+    private val plate by lazy(LazyThreadSafetyMode.NONE) { Kit.fill(0xFF1B2F4A.toInt()) }
+    private val note by lazy(LazyThreadSafetyMode.NONE) { Kit.stroke(Kit.MUTED, 1.6f) }
     private val fit = Matrix()
 
-    fun draw(c: Canvas, address: String, x: Float, y: Float, size: Float, r: Float, seen: Float = 1f) {
+    /** Asks for [address] if it isn't here. What there is to draw until it is comes back, or null for none. */
+    fun look(address: String): Bitmap? {
         if (address != art) {
-            if (address != wanted) { wanted = address; since = SystemClock.uptimeMillis() }
-            val b = if (address.isEmpty()) null else Hub.art.cover(address, small) { view.invalidate() }
+            if (address != wanted) { wanted = address; since = SystemClock.uptimeMillis(); late = false }
+            val b = if (address.isEmpty()) null else Hub.art.cover(address, small, landed)
             val left = 2_500 - (SystemClock.uptimeMillis() - since)
             if (b != null || address.isEmpty() || left <= 0) {
                 bitmap = b
                 paint.shader = b?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
                 // One that's only late is still looked for.
                 if (b != null || address.isEmpty()) art = address
-            } else view.postInvalidateDelayed(left)
+            } else if (!late) { late = true; view.postInvalidateDelayed(left) }
         }
-        val b = bitmap
+        return bitmap
+    }
+
+    fun draw(c: Canvas, address: String, x: Float, y: Float, size: Float, r: Float, seen: Float = 1f) {
+        val b = look(address)
         val a = (255 * seen).toInt()
         if (b == null) {
             plate.alpha = a; note.alpha = a

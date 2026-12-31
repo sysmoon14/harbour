@@ -106,6 +106,7 @@ class MusicLink(private val context: Context) {
             val there = all[person].orEmpty()
             voices(all + (person to if (there.any { it.user == v.user }) there.map { if (it.user == v.user) v else it } else there + v))
             out -= v.user
+            trim()
             restart()
         }
     }
@@ -116,6 +117,7 @@ class MusicLink(private val context: Context) {
         voices(voices + (person to stay))
         for (v in go) if (everyone.none { it.user == v.user }) { Hub.drop(file(v.user)); shelves.remove(v.user) }
         Hub.drop(file(person))
+        trim()
         restart()
     }
 
@@ -642,8 +644,8 @@ class MusicLink(private val context: Context) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> toggle(s)
             KeyEvent.KEYCODE_MEDIA_PLAY -> if (!s.on) carryOn(s)
             KeyEvent.KEYCODE_MEDIA_PAUSE -> if (s.on) toggle(s)
-            KeyEvent.KEYCODE_MEDIA_NEXT -> next(s)
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> previous(s)
+            in ON -> next(s)
+            in BACK -> previous(s)
             KeyEvent.KEYCODE_MEDIA_STOP -> stop(s)
             else -> return false
         }
@@ -1080,13 +1082,33 @@ class MusicLink(private val context: Context) {
 
     // What's inside something.
 
-    /** Some of the songs of [t], from [from], or an artist's best. Null when nobody answers, with why. */
-    fun inside(t: Tune, from: Int = 0, got: (List<Tune>?, String?) -> Unit) = origin(t) { at, id ->
-        val back = { r: Any?, wrong: String? -> got((r as? JSONArray)?.let { Tune.list(it, t.whose) }, wrong) }
+    /** What's in a record, as far as it has been asked for: up to [far] along it, which can be more than there are [songs], as some can't be played. [whole]: there's no more. */
+    data class Inside(val songs: List<Tune> = emptyList(), val far: Int = 0, val whole: Boolean = false, val albums: List<Tune> = emptyList(),
+        /** The record itself, if there was more to say of it than its card did. */
+        val more: Tune? = null)
+    private class Looked(val inside: Inside, val at: Long)
+    /** Those looked inside lately, so that going back to one is at once. */
+    private val looked = LinkedHashMap<String, Looked>(16, .75f, true)
+    private fun spot(t: Tune) = "${t.reader} ${t.whose} ${t.uri}"
+
+    /** What was in [t] when it was last looked at, if that was lately, and whether that's too long ago to go by without asking. */
+    fun known(t: Tune): Pair<Inside, Boolean>? = looked[spot(t)]?.let { it.inside to (SystemClock.uptimeMillis() - it.at > ANEW_MS) }
+
+    /** Someone who goes a long way down a list has it kept only as it was near the top: all of it would be a lot to ask for again. */
+    fun keep(t: Tune, i: Inside) {
+        if (i.far > KEPT) return
+        looked[spot(t)] = Looked(i, SystemClock.uptimeMillis())
+        while (looked.size > 1 && (looked.size > 40 || looked.values.sumOf { it.inside.songs.size } > 6 * KEPT)) looked.remove(looked.keys.first())
+    }
+    fun trim() = looked.clear()
+
+    /** [many] of the songs of [t], from [from], or an artist's best. Null when nobody answers, with why. */
+    fun inside(t: Tune, from: Int = 0, many: Int = LOT, got: (Inside?, String?) -> Unit) = origin(t) { at, id ->
+        val back = { r: Any?, wrong: String? -> got((r as? JSONArray)?.let { Inside(Tune.list(it, t.whose), from + it.length(), t.kind != "playlist" || it.length() < many) }, wrong) }
         when (t.kind) {
-            "album" -> if (from > 0) got(emptyList(), null) else askAs(t.reader, "music/albums/album_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, then = back)
-            "playlist" -> askAs(t.reader, "music/playlists/playlist_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to LOT, "offset" to from, then = back)
-            else -> if (from > 0) got(emptyList(), null) else askAs(t.reader, "music/artists/top_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to FOUND, then = back)
+            "album" -> if (from > 0) got(Inside(whole = true), null) else askAs(t.reader, "music/albums/album_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, then = back)
+            "playlist" -> askAs(t.reader, "music/playlists/playlist_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to many, "offset" to from, then = back)
+            else -> if (from > 0) got(Inside(whole = true), null) else askAs(t.reader, "music/artists/top_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to FOUND, then = back)
         }
     }
 
@@ -1106,7 +1128,8 @@ class MusicLink(private val context: Context) {
     }
     private val origins = HashMap<String, Pair<String, String>>()
 
-    fun picture(art: String): String = if (art.startsWith(Tune.PROXY)) "$url$art?size=512&fmt=jpg" else art
+    /** Where to fetch a picture from. A [small] one is for a list, and a fifth of the size to fetch. */
+    fun picture(art: String, small: Boolean = false): String = if (art.startsWith(Tune.PROXY)) "$url$art?size=${if (small) 160 else 512}&fmt=jpg" else art
 
     // Looking for something.
 
@@ -1137,9 +1160,16 @@ class MusicLink(private val context: Context) {
         /** Where Music Assistant is, on the machine it's on. */
         @JvmField var PORT = 8095
         const val NOBODY = "Music Assistant isn't answering"
+        /** Most remotes that go with a TV have only the arrows for winding on and back. For music they mean the next song and the last one. */
+        val ON = setOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD)
+        val BACK = setOf(KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD)
         private const val OUT = "out"
         /** How many songs of a playlist are asked for at a time. */
         const val LOT = 100
+        /** How far down a list is kept, for going back to it. */
+        private const val KEPT = 500
+        /** After this long what's in something is asked for again when it's opened, in case it has changed. What it was is there meanwhile. */
+        private const val ANEW_MS = 60_000L
         /** How many of what has been played are kept to go back to. */
         private const val BEFORE = 20
         /** Presses closer together than this are one going past a few songs. */
