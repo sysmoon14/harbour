@@ -62,6 +62,13 @@ class PretendSilo(private val other: (method: String, path: String, body: String
     val asked = CopyOnWriteArrayList<String>()
     class Seat(val id: String, val who: String, val channel: String, val player: String, val direct: Boolean) { @Volatile var looks = 0; @Volatile var beats = 0; @Volatile var over = false }
     val seats = CopyOnWriteArrayList<Seat>()
+    /** How many seconds it keeps for whoever has it in pieces, and since when it has. */
+    @Volatile var keeps = 1800
+    @Volatile var keptSince = 0L
+    /** One of the pieces, by its number. Without this there are none, and [plays] is all there is. */
+    @Volatile var piece: ((Int) -> ByteArray)? = null
+    /** What it says when asked for one in pieces, if that's no. */
+    @Volatile var noPieces: Triple<Int, String, String>? = null
     /** Those being watched now. */
     val taken get() = seats.filter { !it.over }
     private val count = AtomicInteger()
@@ -83,9 +90,16 @@ class PretendSilo(private val other: (method: String, path: String, body: String
         val headers = head.lines().drop(1).filter { ':' in it }.associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
         val body = String(from.readNBytes(headers["content-length"]?.toInt() ?: 0))
         val who = headers["x-profile-id"].orEmpty()
-        Regex("/api/v2/tv/live/s/([^/]+)/(stream\\.ts|master\\.m3u8)").matchEntire(path)?.let { m ->
+        Regex("/api/v2/tv/live/s/([^/]+)/(stream\\.ts|master\\.m3u8|piece\\d+\\.ts)").matchEntire(path)?.let { m ->
             val s = taken.firstOrNull { it.id == m.groupValues[1] } ?: return c.getOutputStream().write("HTTP/1.1 410 Gone\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
             if (early.getAndUpdate { maxOf(0, it - 1) } > 0) return c.getOutputStream().write("HTTP/1.1 503 X\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
+            piece?.takeIf { !s.direct }?.let { cut ->
+                // A second to each, from when it began until now.
+                val n = Regex("piece(\\d+)").find(m.groupValues[2])?.groupValues?.get(1)?.toInt()
+                val bytes = if (n != null) cut(n) else ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n" + (0 until ((System.currentTimeMillis() - keptSince) / 1000).toInt()).joinToString("") { "#EXT-X-DISCONTINUITY\n#EXTINF:1.0,\npiece$it.ts\n" }).toByteArray()
+                asked += "$method ${m.groupValues[2]}"
+                return c.getOutputStream().write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: ${if (n != null) "video/mp2t" else "application/vnd.apple.mpegurl"}\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray() + bytes)
+            }
             c.getOutputStream().write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: ${if (s.direct) "video/mp2t" else "application/vnd.apple.mpegurl"}\r\n\r\n".toByteArray())
             return plays(s.channel, c.getOutputStream())
         }
@@ -143,6 +157,7 @@ class PretendSilo(private val other: (method: String, path: String, body: String
                 if (has(who).none { it.id == bits[2] }) return refused(404, "not_found")
                 if (of("installation_id") != home) return refused(409, "playback_installation_changed")
                 if ("\"h264\"" in body.substringBefore("\"direct\"")) return refused(422, "validation_failed", "invalid_enum")
+                if ("\"direct\"" !in body) noPieces?.let { (code, kind, why) -> return refused(code, kind, why) }
                 // Whatever else that player had is over with.
                 taken.filter { it.player == of("player_instance_id") }.forEach { it.over = true }
                 val s = Seat("s${count.incrementAndGet()}", who, bits[2], of("player_instance_id")!!, direct = "\"direct\"" in body && !plain)
@@ -165,7 +180,7 @@ class PretendSilo(private val other: (method: String, path: String, body: String
     private fun session(s: Seat): String {
         val ready = s.looks >= slow
         val state = if (s.over) "ended" else if (ready) "ready" else "starting"
-        return """{"id":"${s.id}","channel_id":"${s.channel}","mode":"live","state":"$state","expires_at":"${Instant.now().plusSeconds(45)}","heartbeat_interval_seconds":15,"master_url":"${if (ready && !s.direct) "/api/v2/tv/live/s/${s.id}/master.m3u8" else ""}"${if (ready) ""","delivery":"${if (s.direct) "direct" else "hls"}"""" else ""}${if (ready && s.direct) ""","stream_url":"/api/v2/tv/live/s/${s.id}/stream.ts"""" else ""}${if (s.over) ""","end_reason":"stopped"""" else ""},"timeshift_window_seconds":1800,"inventory":{"captions":[]}}"""
+        return """{"id":"${s.id}","channel_id":"${s.channel}","mode":"live","state":"$state","expires_at":"${Instant.now().plusSeconds(45)}","heartbeat_interval_seconds":15,"master_url":"${if (ready && !s.direct) "/api/v2/tv/live/s/${s.id}/master.m3u8" else ""}"${if (ready) ""","delivery":"${if (s.direct) "direct" else "hls"}"""" else ""}${if (ready && s.direct) ""","stream_url":"/api/v2/tv/live/s/${s.id}/stream.ts"""" else ""}${if (s.over) ""","end_reason":"stopped"""" else ""},"timeshift_window_seconds":$keeps${if (!s.direct && keptSince > 0) ""","window_start":"${Instant.ofEpochMilli(keptSince)}"""" else ""},"inventory":{"captions":[]}}"""
     }
     private fun said(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 

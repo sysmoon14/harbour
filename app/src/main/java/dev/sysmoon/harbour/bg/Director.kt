@@ -170,7 +170,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         if (card.id != spent) spent = null
         // What's next after a song isn't known until it's playing, and its picture can be on its way by then.
         if (card == stopped) { if (card.kind == CardKind.MUSIC && row != was) settle(); return }
-        if (card.id != stopped?.id && !live.watched) { hush(); live.since = SystemClock.uptimeMillis() }
+        if (card.id != stopped?.id && !live.watched) { hush(); live.arrived = SystemClock.uptimeMillis() }
         stopped = card
         settle()
     }
@@ -311,7 +311,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
         store.refill({ !running })
         if (follow) scenery.start()
         enough = false
-        live.since = SystemClock.uptimeMillis()
+        live.arrived = SystemClock.uptimeMillis()
         if (Live.on) Hub.main.postDelayed(tooLong, LONGEST_MS)
         settle()
     }

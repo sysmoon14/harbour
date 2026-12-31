@@ -1,5 +1,20 @@
 # Changes
 
+## 0.32.0: Rewind from Silo, collections, and rows in your own order
+
+**Live TV**
+
+- Silo records the channel you're on once you've been there ten seconds, so you can pause and rewind on any channel, not only those with catch-up. It goes back to when you got there, up to the limit set in Silo.
+- The bar shows how far back you can go. What Silo has recorded is solid, your provider's catch-up is fainter, and there's a mark where one changes to the other. When you're behind, it shows where live is too.
+- Left and right skip while it's paused, as well as when you're behind.
+- Silo counts the recording as a second stream for that TV. If you limit streams in Silo and that gets in the way, there's a switch under **Live TV** in settings.
+- The channel collections you've made in Silo are groups in the guide, and have rows on the home screen.
+
+**Home screen**
+
+- **Rows on the home screen**, in settings, lets each person move, hide and bring back the rows on any tab.
+- Changes to Silo's own rows are saved in Silo, so they're the same wherever that person watches. The rest are kept on the TV.
+
 ## 0.31.0: Live TV from Silo, other sports, and better suggestions
 
 There was no 0.30.0: what was going to be in it is here.

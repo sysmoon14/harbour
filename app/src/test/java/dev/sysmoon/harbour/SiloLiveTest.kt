@@ -13,6 +13,7 @@ import dev.sysmoon.harbour.link.OwnTv
 import dev.sysmoon.harbour.link.Way
 import dev.sysmoon.harbour.setup.SetupPage
 import dev.sysmoon.harbour.tv.Lists
+import dev.sysmoon.harbour.tv.FromSilo
 import dev.sysmoon.harbour.tv.Tv
 import org.json.JSONObject
 import org.junit.After
@@ -220,13 +221,13 @@ class SiloLiveTest {
 
     private var player: LivePlayer? = null
     private val ends = CopyOnWriteArrayList<Snag>()
-    private fun play(id: String, loud: Boolean = true): LivePlayer {
+    private fun play(id: String, loud: Boolean = true, url: String? = null): LivePlayer {
         val surface = Surface(SurfaceTexture(0))
         val holder = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SurfaceHolder::class.java)) { _, m, _ -> if (m.name == "getSurface") surface else null } as SurfaceHolder
         val (stream, snag) = asked { t -> t.stream(id, emptyList(), true, null) }
         assertNull(snag)
         assertTrue(Tv.seat(stream!!.url)); assertTrue("Silo is on this network", stream.straight)
-        return LivePlayer(RuntimeEnvironment.getApplication(), holder, stream, {}, {}, { ends += it }).also { player = it; it.loud(loud); it.open() }
+        return LivePlayer(RuntimeEnvironment.getApplication(), holder, if (url == null) stream else stream.copy(url = url), {}, {}, { ends += it }).also { player = it; it.loud(loud); it.open() }
     }
     private fun id(name: String) = tv("/channels", of("q" to name, "group" to "")).list("channels").single().getString("id")
     private fun gone(p: LivePlayer) { val done = java.util.concurrent.CountDownLatch(1); p.release { done.countDown() }; until("let go") { done.count == 0L }; player = null }
@@ -307,6 +308,48 @@ class SiloLiveTest {
         silo.slow = 5
         repeat(4) { gone(play(id(if (it % 2 == 0) "itv1" else "bbc one"))) }
         until("none of those either") { silo.taken.isEmpty() }
+    }
+
+    // ---- What Silo keeps
+
+    @Test fun `what Silo keeps is there to go back in, from a seat of its own`() {
+        decoders()
+        silo.plays = { _, out -> out.write(channel); out.flush(); Thread.sleep(60_000) }
+        silo.piece = { channel }
+        val began = System.currentTimeMillis() - 600_000; silo.keptSince = began
+        switched()
+        val seats = Hub.live.own.seats
+        val one = play(id("bbc one")); until("a picture") { one.showing }
+        seats.keep("silo:900"); until("it's being kept") { seats.since("silo:900") == began }
+        assertEquals(listOf(true, false), silo.taken.map { it.direct }); assertEquals("a player each, or one would be the end of the other", 2, silo.taken.map { it.player }.distinct().size)
+        assertNull("not for another", seats.since("silo:901"))
+        gone(one); until("only what's kept is left") { silo.taken.map { it.direct } == listOf(false) }
+        val at = began + 300_000
+        val back = play(id("bbc one"), url = FromSilo.kept("silo:900", at)); until("a picture from then") { back.showing }
+        until("it knows when that was") { back.moment > 0 }
+        assertTrue("${back.moment - at} out", back.moment - at in -5_000..15_000)
+        assertTrue("from the right place", silo.asked.first { "piece" in it }.let { Regex("\\d+").find(it)!!.value.toInt() } in 295..305)
+        back.goTo(at + 200_000); until("and on to later") { silo.asked.any { it == "GET piece500.ts" } }
+        gone(back); assertEquals("it's still kept once that's over", 1, silo.taken.size)
+        // Another channel has it let go of first, as there may only be the one stream to give.
+        val two = play(id("itv1")); until("the other") { two.showing }; assertEquals(listOf("901"), silo.taken.map { it.channel }); assertNull(seats.since("silo:900"))
+        gone(two); until("nobody is watching") { silo.taken.isEmpty() }; assertEquals(emptyList<Snag>(), ends)
+    }
+
+    @Test fun `Silo may not keep any, and then what's on is none the worse for it`() {
+        decoders()
+        silo.plays = { _, out -> out.write(channel); out.flush(); Thread.sleep(60_000) }
+        silo.keptSince = System.currentTimeMillis() - 60_000
+        switched()
+        val seats = Hub.live.own.seats
+        val one = play(id("bbc one")); until("a picture") { one.showing }
+        silo.noPieces = Triple(409, "limit_reached", "limit_account")
+        fun asks() = silo.asked.count { it.startsWith("POST /tv/channels/900/session") }
+        seats.keep("silo:900"); until("it has said no") { asks() == 2 }; Thread.sleep(300); assertNull(seats.since("silo:900")); assertTrue(one.showing); assertEquals("asked the once", 2, asks())
+        seats.keep(null); silo.noPieces = null; silo.keeps = 0
+        seats.keep("silo:900"); until("nothing for them, so it isn't held on to") { silo.seats.size == 2 && silo.taken.size == 1 }
+        seats.keep(null); seats.keep("silo:900"); Thread.sleep(300); assertEquals("and that's known from then on", 2, silo.seats.size)
+        assertTrue(one.showing); gone(one); assertEquals(emptyList<Snag>(), ends)
     }
 
     // ---- A channel made from the library

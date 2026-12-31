@@ -91,6 +91,7 @@ They're all under **Films & shows**.
 
 * **Carry on**, the first row, is what each person is part way through. It's only there when there's something in it.
 * Under that are the rows Silo's own home screen has, in its order, including your collections. Down goes to the next row. If Silo doesn't put your collections there, Harbour adds a row of them after the first.
+* **Rows on the home screen**, in settings, changes any tab's rows for whoever is watching. Left and right move a row up and down, and OK hides it or brings it back. Changes to Silo's own rows are saved in Silo, so that person sees the same everywhere. The rest are kept on the TV.
 * **See all**, at the end of a row, has the rest of it, where Silo has more than it shows there.
 * OK on a film or a show opens its page. OK again plays it, or carries on where you left off. The remote's play button does that straight from the row. For a show it waits until Silo says which episode is next, and never guesses.
 * Hold OK on one for the quick things: resume, from the start, shuffle, mark as watched, your watchlist, your favourites and Carry on. **Not interested** has Silo suggest less like it.
@@ -365,7 +366,10 @@ OK on a channel moves the menus away and turns its sound on. If it was already p
 | Home | The menus, with the channel still going in a corner. Home again fills the screen with it |
 | Back | Clears whatever is in front of the channel. With nothing there, the same as Home, and Back again straight away stops it |
 
-* With Harbour channels, and if your provider has catch-up for a channel, which means it keeps the last few days of it, you can pause, wind back, and start what's on from the beginning. Harbour records nothing itself. While you're behind, left and right skip half a minute and down returns to what's on now.
+* Once you've been on a channel for ten seconds, Silo records it for you to pause and rewind. It goes back to when you got there, up to the limit set in Silo, which is half an hour unless you've changed it. The remote's rewind button goes back, or pause and use left and right.
+* Before that, it's your provider's catch-up, if the channel has it and you have Harbour channels. It keeps the last few days, and you can start what's on from the beginning. On the bar, what Silo has recorded is solid, catch-up is fainter, and there's a mark where one changes to the other.
+* While you're behind, left and right skip and down goes back to live. Another channel, or going back into catch-up, ends the recording.
+* Silo counts the recording as a second stream for that TV. If you limit how many streams people have in Silo and that gets in the way, turn off **Record what you're watching, to rewind** under **Live TV** in settings. Children's profiles have no recording, as Silo doesn't allow it.
 * The corner picture can be reached from the top of the menus. OK opens it and Back stops it. Opening a film or another app stops it too.
 * A phone's remote, a voice or Home Assistant can pause it, stop it and change it, and see what it's showing, as with any other player on the TV.
 * A channel that stops, or whose picture freezes while the sound carries on, is started again, then its other streams are tried. If it's the connection that has gone, the last picture stays there while Harbour keeps asking, for about a minute. If your TV account's streams are all in use it goes on trying for ten seconds.

@@ -440,6 +440,13 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
         private const val MADE = "/made"
         /** Which of the channels made from the library [stream] is, if it's one of those. See [SiloTv.tune]. */
         fun made(stream: String): String? = stream.takeIf { it.startsWith(SILO) && it.endsWith(MADE) }?.removePrefix(SILO)?.removeSuffix(MADE)
+        private const val KEPT = "/kept/"
+        /** What Silo has kept of the channel at [stream], from the moment [at]. */
+        fun kept(stream: String, at: Long) = stream.removeSuffix(PLAIN) + KEPT + at
+        /** Which moment that was, if [stream] is one of those. */
+        fun moment(stream: String): Long? = stream.takeIf { it.startsWith(SILO) && KEPT in it }?.substringAfterLast(KEPT)?.toLongOrNull()
+        /** The channel itself, whichever way it's asked for. Null for one that Silo doesn't keep any of: from elsewhere, or made from the library. */
+        fun channel(stream: String): String? = stream.takeIf { it.startsWith(SILO) && !it.endsWith(MADE) }?.removePrefix(SILO)?.substringBefore(KEPT)?.removeSuffix(PLAIN)
         private const val BARRED_MS = 60_000L
         /** A channel that hasn't come in this long is one Silo can't get. */
         private const val PATIENT_MS = 10_000L

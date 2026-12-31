@@ -194,13 +194,21 @@ class SiloTv(private val asks: Asks) {
     /** What this TV can do with a channel just as its source sends it. Anything it can't, Silo makes into something every TV can. */
     class Able(val hevc: Boolean, val mpeg2: Boolean = true, val hdr: List<String> = emptyList(), val audio: List<String> = AUDIO, val width: Int = 3840, val height: Int = 2160)
     /** A seat in front of a channel. It's kept by saying so every [beat] seconds, and given up with [leave]. */
-    class Seat(val id: String, val who: String, val url: String, val hls: Boolean, val beat: Int)
+    class Seat(val id: String, val who: String, val url: String, val hls: Boolean, val beat: Int) {
+        /** How many seconds of it Silo keeps for whoever has it, and the earliest moment there is so far. Nothing, for one that comes just as it is. */
+        @Volatile var keeps = 0
+            internal set
+        @Volatile var since = 0L
+            internal set
+        internal fun heard(s: Session) = apply { if (hls) { keeps = s.window; s.begins?.let { at -> runCatching { Instant.parse(at).toEpochMilli() }.getOrNull()?.let { since = it } } } }
+    }
 
     @Serializable
-    private data class Session(val id: String, val state: String, val delivery: String? = null, @SerialName("master_url") val master: String = "", @SerialName("stream_url") val stream: String? = null,
-        @SerialName("heartbeat_interval_seconds") val beat: Int = 15, @SerialName("end_reason") val end: String? = null, val refusal: Refusal? = null)
+    internal data class Session(val id: String, val state: String, val delivery: String? = null, @SerialName("master_url") val master: String = "", @SerialName("stream_url") val stream: String? = null,
+        @SerialName("heartbeat_interval_seconds") val beat: Int = 15, @SerialName("end_reason") val end: String? = null, val refusal: Refusal? = null,
+        @SerialName("timeshift_window_seconds") val window: Int = 0, @SerialName("window_start") val begins: String? = null)
     @Serializable
-    private data class Refusal(val type: String = "", val code: String? = null, @SerialName("retry_after_seconds") val after: Int = 0)
+    internal data class Refusal(val type: String = "", val code: String? = null, @SerialName("retry_after_seconds") val after: Int = 0)
     @Serializable
     private data class Start(@SerialName("installation_id") val home: String, @SerialName("player_instance_id") val player: String, @SerialName("attempt_id") val attempt: String, @SerialName("client_capabilities") val able: Abilities)
     @Serializable
@@ -236,7 +244,7 @@ class SiloTv(private val asks: Asks) {
             while (true) {
                 if (!still()) return null
                 when (s.state) {
-                    "ready" -> return Seat(s.id, who, asks.address(s.stream?.takeIf { s.delivery == "direct" } ?: s.master), hls = s.delivery != "direct", beat = s.beat.coerceIn(5, 60)).also { given = true }
+                    "ready" -> return Seat(s.id, who, asks.address(s.stream?.takeIf { s.delivery == "direct" } ?: s.master), hls = s.delivery != "direct", beat = s.beat.coerceIn(5, 60)).heard(s).also { given = true }
                     "ended" -> throw No(409, s.refusal?.type ?: "ended", s.refusal?.code ?: s.end.orEmpty(), s.refusal?.after ?: 0)
                 }
                 val waited = (System.nanoTime() - began) / 1_000_000
@@ -249,7 +257,7 @@ class SiloTv(private val asks: Asks) {
     }
 
     /** Still watching. False once the seat has gone. */
-    fun stay(seat: Seat, paused: Boolean = false): Boolean = try { asks.ask("/tv/sessions/${seat.id}/heartbeat", seat.who, "{\"is_paused\":$paused}", "POST"); true } catch (e: No) { e.code !in 400..499 || e.code == 401 || e.code == 429 }
+    fun stay(seat: Seat, paused: Boolean = false): Boolean = try { asks.ask("/tv/sessions/${seat.id}/heartbeat", seat.who, "{\"is_paused\":$paused}", "POST").let { said -> runCatching { seat.heard(json.decodeFromString(Session.serializer(), said)) } }; true } catch (e: No) { e.code !in 400..499 || e.code == 401 || e.code == 429 }
 
     /** Lets go of it, and of the provider's stream straight away unless somebody else is watching. */
     fun leave(seat: Seat) { try { asks.ask("/tv/sessions/${seat.id}?release=true", seat.who, method = "DELETE") } catch (e: No) { Unit } catch (e: IOException) { Logs.i("Silo", "Couldn\u2019t say that a channel is over with: ${e.javaClass.simpleName}") } }

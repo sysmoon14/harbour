@@ -73,6 +73,8 @@ class WatchingTest {
         override var at = 0L
         override var reach = 0L
         override var coming = true
+        override var moment = 0L
+        override fun goTo(moment: Long) { this.moment = moment }
         val sought = ArrayList<Long>()
         override fun seek(to: Long) { sought += to; at = to }
         var heard = ""
@@ -106,7 +108,7 @@ class WatchingTest {
             asked += id + (if (chosen) " chosen" else "") + tried.joinToString("") { " -$it" }
             if (full) return null to Snag.FULL
             val s = streams(id).firstOrNull { it !in tried && (chosen && most == null || it !in sharp) } ?: return null to Snag.NONE
-            return Stream(s, "http://tv/$s.ts", "Harbour") to null
+            return Stream(s, if (keeps) "silo:$id" else "http://tv/$s.ts", "Harbour") to null
         }
         override fun failed(id: String, stream: String) { turnedDown += stream }
         override fun find(text: String) = emptyList<LiveCards.Found>()
@@ -137,6 +139,10 @@ class WatchingTest {
     /** When one programme ends and the next begins, if that isn't to be on the hour. */
     @Volatile private var edge = 0L
     @Volatile private var recorded = true
+    /** They come from Silo, which keeps them. What it has been asked to keep, one after another, and since when it has. */
+    @Volatile private var keeps = false
+    private val kept = ArrayList<String?>()
+    private var keptSince: Long? = null
     private val many = listOf("bbc1" to "BBC One", "itv1" to "ITV1", "c4" to "Channel 4").mapIndexed { i, (id, name) -> Station(id, 101 + i, name, archive = if (i == 0) 7 else 0) } + (1..40).map { Station("ch$it", 200 + it, "Channel number $it", archive = if (it == 20) 7 else 0) }
     private lateinit var c: ActivityController<HomeActivity>
     private val a get() = c.get()
@@ -152,6 +158,7 @@ class WatchingTest {
         Hub.askWho = false
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").commit()
         Hub.live.pretend = telly
+        Live.keeper = object : Live.Keeper { override fun keep(stream: String?) { kept += stream }; override fun since(stream: String) = keptSince?.takeIf { kept.lastOrNull() == stream } }
         Live.on = true
         bare()
     }
@@ -160,6 +167,7 @@ class WatchingTest {
         if (::c.isInitialized) c.pause().stop().destroy()
         Hub.live.pretend = null
         Backdrop.make = ::LivePlayer
+        Live.keeper = Live.seats()
         Live.on = false
         Hub.prefs.edit().clear().commit()
     }
@@ -1073,6 +1081,58 @@ class WatchingTest {
         until("it's on", 50) { played.last().stream.id == "ch7-1" }; played.last().picture()
         key(KeyEvent.KEYCODE_GUIDE); repeat(4) { key(down) }; goHome(); assertTrue(corner.up)
         key(KeyEvent.KEYCODE_CHANNEL_UP); until("the next one along", 50) { played.last().stream.id == "ch8-1" }
+    }
+
+    private fun its() = its<dev.sysmoon.harbour.live.Viewer>("viewer").let { v -> v.javaClass.getDeclaredMethod("airing", Card::class.java).apply { isAccessible = true }.invoke(v, v.on) as dev.sysmoon.harbour.ui.Airing }
+    private val rewind = KeyEvent.KEYCODE_MEDIA_REWIND; private val on = KeyEvent.KEYCODE_MEDIA_FAST_FORWARD; private val toggle = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+    private fun near(what: String, at: Long, is_: Long) = assertTrue("$what: ${(is_ - at) / 1000} s out", kotlin.math.abs(is_ - at) < 5_000)
+    private fun moment(p: Pretend) = p.stream.url.substringAfterLast("/kept/").toLong()
+
+    @Test fun `it goes back in what Silo has kept, and before that in the provider's`() {
+        guided = true; keeps = true; edge = System.currentTimeMillis() + 30 * 60_000L
+        watching(); until("its listings") { nav.rows.isNotEmpty() && nav.shows.isNotEmpty() }
+        assertEquals("not for one they've only just come to", emptyList<String?>(), kept.filterNotNull()); pass(10_000); assertEquals(listOf("silo:bbc1"), kept.filterNotNull())
+        val now = System.currentTimeMillis(); keptSince = now - 10 * 60_000
+        key(ok); if (!banner.up) key(ok); shot("kept-live")
+        key(rewind, rewind, rewind, rewind); assertEquals("only once they've stopped", 1, played.size)
+        until("what Silo has", 50) { played.size == 2 }; val back = played[1]; assertEquals("kept", back.stream.id); near("two minutes back", now - 120_000, moment(back)); assertTrue(asked.none { "again" in it })
+        assertEquals("still being kept", "silo:bbc1", kept.last()); back.picture(); back.moment = now - 120_000
+        key(ok); if (!banner.up) key(ok); assertEquals("2 min behind", its().mark); shot("kept-back")
+        // Within it there's nothing to ask for, and left and right do it too.
+        key(left, left); until("back a bit more", 50) { back.moment < now - 170_000 }; near("three minutes", now - 180_000, back.moment); key(right); until("on", 50) { back.moment > now - 170_000 }; assertEquals(2, played.size)
+        // Pausing there is as long as they like, while it's kept.
+        key(toggle); assertTrue(back.held); pass(200_000); back.coming = false; key(toggle); assertFalse("it's still got it", back.held); assertEquals(2, played.size)
+        // Further than that is the provider's, and then only that, as it may only send the one.
+        repeat(18) { key(rewind) }; until("the provider's", 50) { played.size == 3 }; assertEquals("bbc1-tape", played[2].stream.id); pass(100); assertNull(kept.last()); played[2].picture()
+        key(down); until("back to live", 50) { played.size == 4 }; assertEquals("silo:bbc1", played[3].stream.url); played[3].picture(); pass(11_000); assertEquals("and kept again", "silo:bbc1", kept.last())
+        // All the way on is what's on now.
+        key(rewind, rewind); until("back once more", 50) { played.size == 5 }; played[4].picture(); played[4].moment = System.currentTimeMillis() - 60_000
+        key(on, on); until("caught up", 50) { played.size == 6 }; assertEquals("silo:bbc1", played[5].stream.url)
+        key(KeyEvent.KEYCODE_CHANNEL_UP); pass(1_000); assertNull("another channel, so it's over with", kept.last())
+    }
+
+    @Test fun `with only what Silo has kept, that's as far back as it goes`() {
+        keeps = true; watching(); key(KeyEvent.KEYCODE_CHANNEL_UP); until("one without a recording", 50) { played.size == 2 }; played[1].picture(); pass(11_000)
+        assertEquals("silo:itv1", kept.last()); key(rewind); pass(500); assertEquals("nothing kept yet", 2, played.size); assertTrue(banner.note.contains("rewound"))
+        val since = System.currentTimeMillis() - 60_000; keptSince = since
+        repeat(6) { key(rewind) }; until("as far as there is", 50) { played.size == 3 }; assertEquals(since, moment(played[2])); played[2].picture(); played[2].moment = since
+        // It trips up twice, and after that it's what's on now.
+        played[2].trouble(Snag.DROPPED); until("again", 50) { played.size == 4 }; near("from there", since, moment(played[3])); played[3].picture(); played[3].trouble(Snag.DROPPED); until("and again", 50) { played.size == 5 }; assertEquals("kept", played[4].stream.id)
+        played[4].trouble(Snag.DROPPED); until("live", 50) { played.size == 6 }; assertEquals("silo:itv1", played[5].stream.url); assertTrue(Hub.watching); played[5].picture()
+        // Left for so long that where they were has gone.
+        key(rewind); until("back", 50) { played.size == 7 }; played[6].picture(); played[6].moment = System.currentTimeMillis() - 30_000; key(toggle); keptSince = System.currentTimeMillis(); key(toggle)
+        until("only what's on now is left", 50) { played.size == 8 }; assertEquals("silo:itv1", played[7].stream.url)
+    }
+
+    @Test fun `stopped for a while, it carries on from what Silo has kept, and none is if that's off`() {
+        guided = true; keeps = true; watching(); until("its listings") { nav.rows.isNotEmpty() && nav.shows.isNotEmpty() }; pass(10_000); keptSince = System.currentTimeMillis() - 600_000
+        val at = System.currentTimeMillis(); key(toggle); assertTrue("Skip" in banner.note); pass(120_000); played[0].coming = false; key(toggle)
+        until("what's kept", 50) { played.size == 2 }; assertEquals("kept", played[1].stream.id); near("where they left it", at, moment(played[1])); played[1].picture()
+        // From the beginning is the provider's unless Silo goes back that far.
+        key(KeyEvent.KEYCODE_MEDIA_PREVIOUS); until("the start", 50) { played.size == 3 }; assertEquals("bbc1-tape", played[2].stream.id); played[2].picture(); key(down); until("live", 50) { played.size == 4 }; played[3].picture(); pass(11_000)
+        keptSince = System.currentTimeMillis() - 2 * HOUR; key(KeyEvent.KEYCODE_MEDIA_PREVIOUS); until("the start, from Silo", 50) { played.size == 5 }; assertEquals("kept", played[4].stream.id)
+        key(down); until("live again", 50) { played.size == 6 }; played[5].picture(); Live.remembers = false
+        key(KeyEvent.KEYCODE_CHANNEL_UP); until("another", 50) { played.size == 7 }; played[6].picture(); pass(30_000); assertNull(kept.last())
     }
 
     @Test fun `paused until its programme is over, it carries on with that one`() {

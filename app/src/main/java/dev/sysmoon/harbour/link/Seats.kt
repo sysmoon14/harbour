@@ -44,7 +44,8 @@ internal class SiloAsks(private val silo: SiloLink) : Asks {
  * Something to play, and what has to be let go of afterwards: a [seat] in front of a channel, or a [reel], where the channel is made from the library.
  * What a reel plays is a film like any other, so it begins [from] so many milliseconds into it, and there are [left] more until the channel moves on to something else.
  */
-class Place internal constructor(val url: String, val hls: Boolean, internal val who: String, internal val seat: SiloTv.Seat? = null, internal val reel: Reel? = null, val from: Long = 0, val left: Long = 0) {
+class Place internal constructor(val url: String, val hls: Boolean, internal val who: String, internal val seat: SiloTv.Seat? = null, internal val reel: Reel? = null, val from: Long = 0, val left: Long = 0,
+    /** It's what Silo has kept, so it can be gone back in, and it isn't given up with whatever is playing it. */ val kept: Boolean = false) {
     /** [at] is how many seconds into it things were when it [began]. */
     internal class Reel(val session: String, val attempt: Attempt, var at: Double, var began: Long)
     val made get() = reel != null
@@ -72,6 +73,38 @@ class Seats(private val context: Context, private val silo: SiloLink, private va
         SiloTv.Able(hevc != null, hdr = if (hevc != null && 10 in hevc.depths) listOf("hdr10", "hlg") else emptyList())
     }
 
+    // What Silo keeps of a channel while somebody watches, to go back in. It only does that for one it sends in pieces, which takes longer to start and
+    // has less sound. So the channel comes just as it is, and there's a second seat in front of it, for what's kept. The provider still only sends the one.
+
+    private val keeper = one("seat for what's kept")
+    private class Kept(val channel: String, val seat: SiloTv.Seat) { var beat: ScheduledFuture<*>? = null }
+    @Volatile private var kept: Kept? = null
+    @Volatile private var wanted: String? = null
+    /** Whoever Silo keeps nothing for, which goes for a child. */
+    private val none = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Has the channel at [stream] kept from here on, or none. Nobody is told if it can't be: it's only that there's no going back. */
+    fun keep(stream: String?) {
+        val channel = stream?.let(FromSilo::channel)
+        if (channel == wanted) return
+        wanted = channel
+        runCatching { keeper.execute {
+            if (kept?.channel != wanted) forget()
+            val who = silo.watching ?: return@execute
+            if (channel == null || channel != wanted || kept != null || who in none) return@execute
+            val seat = runCatching { tv().silo.silo.sit(who, channel, "harbour-kept-" + silo.deviceId(), able, direct = false) { wanted == channel } }.onFailure { Log.i("Harbour", "Silo isn\u2019t keeping this channel: ${it.message}") }.getOrNull() ?: return@execute
+            if (seat.keeps <= 0) none += who
+            if (seat.keeps <= 0 || wanted != channel) return@execute tv().silo.leave(seat)
+            val k = Kept(channel, seat)
+            kept = k
+            // Straight away as well, as it can't say how far back it goes until there's some of it.
+            k.beat = beats.scheduleWithFixedDelay({ if (runCatching { !tv().silo.stay(seat, held) }.getOrDefault(false)) { if (kept === k) kept = null; throw IllegalStateException("It has gone, so that's that") } }, 2, minOf(seat.beat, 10).toLong(), TimeUnit.SECONDS)
+        } }
+    }
+    /** The earliest moment there is of the channel at [stream], or null when none of it is kept. */
+    fun since(stream: String): Long? = kept?.takeIf { it.channel == FromSilo.channel(stream) }?.seat?.since?.takeIf { it > 0 }
+    private fun forget() = synchronized(this) { kept.also { kept = null } }?.let { it.beat?.cancel(false); runCatching { tv().silo.leave(it.seat) } }
+
     /** Takes a seat at [stream], for as long as it's [still] wanted, and says how that went on a thread of its own. It's nothing at all if it wasn't wanted by then. */
     fun sit(stream: String, still: () -> Boolean, then: (Result<Place?>) -> Unit) {
         try { turns.execute {
@@ -81,6 +114,13 @@ class Seats(private val context: Context, private val silo: SiloLink, private va
                 // Silo only knows that the last one is over with if it was the same person's.
                 // And one that's made from the library is somewhere else altogether.
                 val made = FromSilo.made(stream)
+                FromSilo.moment(stream)?.let { at ->
+                    val k = kept?.takeIf { it.channel == FromSilo.channel(stream) && it.seat.who == who } ?: throw No(410, "tv_session_ended")
+                    held = false
+                    return@runCatching Place(k.seat.url, true, who, seat = k.seat, from = (at - k.seat.since).coerceAtLeast(EDGE_MS), kept = true)
+                }
+                // A provider with only the one stream to give can't give another until everybody has left the last.
+                if (kept != null && kept?.channel != FromSilo.channel(stream)) forget()
                 now?.let { if (it.who != who || it.made || made != null) go(it) }
                 val began = SystemClock.elapsedRealtime()
                 if (made != null) return@runCatching roll(made, who, still)?.also { p ->
@@ -142,12 +182,14 @@ class Seats(private val context: Context, private val silo: SiloLink, private va
     private fun go(p: Place) { beat?.cancel(false); beat = null; now = null; runCatching { p.seat?.let { tv().silo.leave(it) } ?: p.reel!!.let { r -> SiloAsks(silo).ask("/playback/${r.session}", p.who, synchronized(r) { r.attempt.stop(r.at) }.toString(), "DELETE") } }.onFailure { Log.w("Harbour", "Letting go of a channel: ${it.message}") } }
 
     /** The engine is about to be another one. */
-    fun close() { runCatching { turns.execute { now?.let(::go) } }; turns.shutdown(); beats.shutdown() }
+    fun close() { wanted = null; runCatching { turns.execute { now?.let(::go); forget() } }; turns.shutdown(); keeper.shutdown(); beats.shutdown() }
 
     private companion object {
         const val SOON_MS = 400L
         /** Seconds between saying that it's still being watched. */
         const val TELL = 10L
         const val NEARLY_MS = 3_000L
+        /** What's kept goes from its far end as more of it comes. */
+        const val EDGE_MS = 5_000L
     }
 }

@@ -93,6 +93,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
             if (k != null && some) Choice("idle", "Ask if you\u2019re still watching", if (k.idle == 0) "Never" else if (k.idle == 1) "After an hour" else "After ${k.idle} hours", turns = true) else null,
             if (k != null && some) Choice("matches", "Sport on the home screen", if (Hub.live.matchRow) "On" else "Off", turns = true) else null,
             Choice("behind", "Play channels as you browse", if (Live.on) "On" else "Off", turns = true),
+            Choice("keep", "Record what you\u2019re watching, to rewind", if (Live.remembers) "On" else "Off", turns = true),
             Choice("phone", "Change live TV from your phone"))
     }
 
@@ -104,6 +105,7 @@ class LiveSettings(private val chooser: Chooser, private val say: (String) -> Un
                 "phone" -> { chooser.close(); phone() }
                 "matches" -> { Hub.live.matchRow = !Hub.live.matchRow; chooser.update(rows()) }
                 "behind" -> { Live.on = !Live.on; previews(); chooser.update(rows()) }
+                "keep" -> { Live.remembers = !Live.remembers; chooser.update(rows()) }
                 "bells" -> chooser.show(BELLS, "Reminders", "[OK] Remove", Chooser.Shape.LIST, known?.bells.orEmpty().ifEmpty { NO_BELLS })
                 "hidden" -> chooser.show(HIDDEN, "Hidden channels", "[OK] Bring back", Chooser.Shape.LIST, known?.hidden.orEmpty())
                 "idle" -> known?.let { k ->

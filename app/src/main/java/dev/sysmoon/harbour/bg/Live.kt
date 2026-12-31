@@ -19,6 +19,7 @@ import dev.sysmoon.harbour.tv.play.Skip
 import dev.sysmoon.harbour.tv.play.afterRecording
 import dev.sysmoon.harbour.tv.play.carryOnFromArchive
 import dev.sysmoon.harbour.tv.play.skipTo
+import dev.sysmoon.harbour.tv.FromSilo
 import dev.sysmoon.harbour.tv.Tv
 
 /**
@@ -67,7 +68,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     init { view.dry = ::ranDry }
 
     /** When the highlight got here, for timing how long the picture takes. */
-    var since = 0L
+    var arrived = 0L
     var showing = false
         private set(v) { field = v; tell() }
 
@@ -81,6 +82,36 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     class Tape(val show: Show, val base: Long, val carried: Boolean) { val since = SystemClock.elapsedRealtime() }
     var tape: Tape? = null
         private set(v) { field = v; tell() }
+    /** It's what Silo has kept of the channel while they've been watching, rather than what's on now. */
+    var kept = false
+        private set(v) { field = v; tell() }
+    private var keptAt = 0L
+    private var keptSince = 0L
+    /** It isn't what's on now. */
+    val past get() = tape != null || kept
+    /** Has what's on kept for going back in, for as long as somebody is watching it. */
+    interface Keeper {
+        fun keep(stream: String?)
+        fun since(stream: String): Long?
+    }
+    /** The channel that's being kept, and where from. */
+    private var keeps: Pair<String, String>? = null
+    private var settling: String? = null
+    private val settle = Runnable {
+        settling = null
+        val c = card; val s = stream
+        if (remembers && c != null && s != null && watched && !past && FromSilo.channel(s.url) != null) { keeps = c.id to s.url; keeper.keep(s.url) }
+    }
+    /** What's kept is only while it's this channel, and never beside the provider's own recording, which may be all the provider will send. */
+    private fun mind() {
+        val c = card?.takeIf { watched && tape == null }
+        if (c == null || c.id != settling) { settling = null; Hub.main.removeCallbacks(settle) }
+        if (keeps != null && keeps?.first != c?.id) { keeps = null; keeper.keep(null) }
+        if (c != null && keeps == null && settling == null && showing) { settling = c.id; Hub.main.postDelayed(settle, SETTLED_MS) }
+    }
+    /** The earliest moment of what's on that Silo has, or null. */
+    val since: Long? get() = keeps?.let { (id, url) -> if (id == card?.id) keeper.since(url) else null }
+
     /** Stopped where it is until they're back, and when that was if it's live. */
     var paused = false
         private set(v) { field = v; tell() }
@@ -88,8 +119,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     private var heldSince = 0L
     /** It was let go of, or gave up, while nobody was there. */
     private var lost = false
-    private var kept = 0L
-    /** Where a skip that's on its way will land, in milliseconds from the start. */
+    private var heldPlace = 0L
+    /** The moment that a skip that's on its way will land on. */
     var going: Long? = null
         private set
     private var skipping: (() -> Unit)? = null
@@ -102,14 +133,15 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     private var wentAt = 0L
 
     /** How far into [Tape.show] it has got. */
-    val place: Long get() = tape?.let { t -> (if (lost) kept else t.base + (view.clip?.at ?: 0)).coerceIn(0, t.show.stop - t.show.start) } ?: 0
+    val place: Long get() = tape?.let { t -> (if (lost) heldPlace else t.base + (view.clip?.at ?: 0)).coerceIn(0, t.show.stop - t.show.start) } ?: 0
     /** The moment on the screen. */
-    val moment: Long get() = tape?.let { it.show.start + place } ?: if (paused) heldAt else System.currentTimeMillis()
+    val moment: Long get() = tape?.let { it.show.start + place } ?: if (paused) heldAt else if (kept) view.clip?.moment?.takeIf { it > 0 } ?: keptAt else System.currentTimeMillis()
 
     // Goals, the picks for a match and Home Assistant all go by what's on. Several of these change at a time, so they're told once it has settled.
     private data class Told(val channel: String, val stream: String?, val state: PlaybackState, val tape: Show?)
     private var told: Told? = null
     private val telling = Runnable {
+        mind()
         val c = card
         val next = if (c == null || !watched) null else Told(LiveCards.channel(c), stream?.id, if (paused) PlaybackState.PAUSED else if (showing) PlaybackState.PLAYING else PlaybackState.BUFFERING, tape?.show)
         if (next != told) { told = next; Hub.live.onScreen(next?.channel, next?.stream, next?.state ?: PlaybackState.IDLE, next?.tape) }
@@ -136,7 +168,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
 
     /** Puts it on, with its sound. One already playing behind its card carries on where it is. */
     fun watch(next: Card) {
-        if (!with(next) || tape != null || paused) { if (card != null) stop(); card = next; since = SystemClock.uptimeMillis() }
+        if (!with(next) || past || paused) { if (card != null) stop(); card = next; arrived = SystemClock.uptimeMillis() }
         Hub.main.removeCallbacks(again)
         keeping = keeper()
         watched = true
@@ -161,7 +193,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         Hub.main.removeCallbacks(steady)
         // Behind the menus the TV isn't switched into HDR, or given 4K to play. If the channel has another stream that one takes over.
         // And only what's on now belongs there.
-        if (!Live.on || view.grand || tape != null || paused) stop()
+        if (!Live.on || view.grand || past || paused) stop()
     }
 
     // What has been shown already, and stopping where it is.
@@ -170,7 +202,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     fun replay(next: Card, show: Show, from: Long = 0, carried: Boolean = false, say: String = "") {
         if (card != null) stop()
         card = next
-        since = 0
+        arrived = 0
         keeping = keeper()
         watched = true
         wanted = true
@@ -186,6 +218,42 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         }
     }
 
+    /** Plays what Silo has kept of what's on, from the moment [at]. False when it hasn't any. */
+    fun recall(at: Long, say: String = ""): Boolean {
+        val c = card ?: return false
+        val url = keeps?.takeIf { it.first == c.id }?.second ?: return false
+        val first = since ?: return false
+        stop()
+        card = c
+        arrived = 0
+        keeping = keeper()
+        watched = true
+        wanted = true
+        view.loud = true
+        kept = true
+        keptAt = maxOf(at, first)
+        keptSince = SystemClock.elapsedRealtime()
+        if (say.isNotEmpty()) said(say, false)
+        turn++
+        val s = Stream(KEPT, FromSilo.kept(url, keptAt), "Harbour", straight = true)
+        stream = s
+        tune(s)
+        return true
+    }
+
+    /** What's kept has stopped short. It's gone back to, a couple of times, and after that it's what's on now. */
+    private fun slipped() {
+        val at = moment
+        showing = false
+        view.drop()
+        if (paused) { lost = true; return }
+        if (SystemClock.elapsedRealtime() - keptSince >= WORKING_MS) stumbles = 0
+        if (stumbles++ >= 2 || since == null) { stumbles = 0; return back("The recording stopped. This is live.") }
+        val mine = ++turn
+        keptAt = at
+        Hub.main.postDelayed({ if (mine == turn && !recall(at)) back() }, STUMBLE_MS)
+    }
+
     /** To what's on now. */
     fun back(say: String = "Back to live") { val c = card ?: return; watch(c); if (say.isNotEmpty()) said(say, false) }
 
@@ -197,7 +265,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         if (showing) wentAt = now
         showing = false
         view.drop()
-        if (paused) { kept = at; lost = true; return }
+        if (paused) { heldPlace = at; lost = true; return }
         if (played >= WORKING_MS) stumbles = 0
         // It has been playing, and there's more of it to come, so it's the provider that has tripped up. It's asked again, a couple of times.
         val left = minOf(t.show.stop, System.currentTimeMillis()) - t.show.start - at
@@ -227,9 +295,9 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
 
     fun pause() {
         if (!watched || paused || card == null) return
+        heldAt = moment
         paused = true
         lost = false
-        heldAt = System.currentTimeMillis()
         heldSince = SystemClock.elapsedRealtime()
         view.clip?.hold(true)
     }
@@ -245,30 +313,41 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         val clip = view.clip
         val away = SystemClock.elapsedRealtime() - heldSince
         val t = tape
-        if (t != null) return if (lost || clip == null) replay(c, t.show, kept) else clip.hold(false)
-        val over = lost || clip == null || carryOnFromArchive(away, clip.coming)
+        if (t != null) return if (lost || clip == null) replay(c, t.show, heldPlace) else clip.hold(false)
+        // What Silo has kept goes from its far end, so if they've been long enough where they were has gone.
+        val still = since?.let { heldAt >= it + SPARE_MS } == true
+        val over = lost || clip == null || if (kept) !still else carryOnFromArchive(away, clip.coming)
+        if (over && still && recall(heldAt)) return
         if (over && show != null && heldAt in show.start until show.stop) return replay(c, show, heldAt - show.start, carried = true, say = "Resuming")
+        if (over && kept) return back("Paused for longer than is kept. This is live.")
         if (lost || clip == null) return back()
         clip.hold(false)
     }
 
     /**
-     * On by so many milliseconds, or back. Presses add up, and only the place they stop at is asked for. [show] is what's on now, if it can
-     * be watched again. False when there's nowhere to go.
+     * On by so many milliseconds, or back. Presses add up, and only the place they stop at is asked for. What Silo has kept comes first, and before that
+     * it's the provider's recording: [show] is what was on at a moment, if it can be watched again. False when there's nowhere to go.
      */
-    fun skip(by: Long, show: Show?): Boolean {
+    fun skip(by: Long, show: (Long) -> Show?): Boolean {
         val c = card ?: return false
         val t = tape
-        val what = t?.show ?: show ?: return false
+        if (t == null && by > 0 && !kept && !paused) return false
+        val first = if (t == null) since else null
+        if (first != null) {
+            val now = System.currentTimeMillis()
+            val to = (going ?: moment) + by
+            if (to >= first || show(to) == null) return land(maxOf(to, first).coerceAtMost(now)) { at -> if (at >= now - LIVE_MS) back() else if (kept && !lost && view.clip != null) { keptAt = at; view.clip!!.goTo(at); if (paused) heldAt = at } else if (!recall(at)) back() }
+        }
+        val what = t?.show ?: show(if (first != null) (going ?: moment) + by else moment) ?: return false
         if (t == null && by > 0) return false
-        val here = if (t != null) place else (if (paused) heldAt else System.currentTimeMillis()) - what.start
+        val here = if (t != null) place else moment - what.start
         val length = what.stop - what.start
-        val to = ((going ?: here) + by).coerceAtLeast(0)
+        val to = ((going?.minus(what.start) ?: here) + by).coerceAtLeast(0)
         val clip = view.clip
         // What the TV already has of it is there at once. For anywhere else it's asked for afresh: jumping about in the provider's own
         // file can take it so long that the picture never comes back.
         val within = t != null && clip != null && !lost && to - t.base in clip.at..clip.reach - SPARE_MS
-        going = minOf(to, length)
+        going = what.start + minOf(to, length)
         stumbles = 0
         Hub.main.removeCallbacks(land)
         skipping = {
@@ -279,6 +358,14 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
             }
         }
         if (within) land.run() else Hub.main.postDelayed(land, GATHER_MS)
+        return true
+    }
+    private fun land(at: Long, go: (Long) -> Unit): Boolean {
+        going = at
+        stumbles = 0
+        Hub.main.removeCallbacks(land)
+        skipping = { go(at) }
+        Hub.main.postDelayed(land, GATHER_MS)
         return true
     }
 
@@ -293,6 +380,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         going = null
         skipping = null
         tape = null
+        kept = false
         paused = false
         lost = false
         card = null
@@ -337,8 +425,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
             card?.let { c -> for (d in doubts) if (d.id != s.id) Hub.live.failed(c, d) }
             doubts.clear()
             if (watched) { Hub.main.removeCallbacks(steady); Hub.main.postDelayed(steady, STEADY_MS) }
-            if (since > 0) starts.add((SystemClock.uptimeMillis() - since).toFloat())
-            since = 0
+            if (arrived > 0) starts.add((SystemClock.uptimeMillis() - arrived).toFloat())
+            arrived = 0
             changed()
         }, ended = { why -> if (mine == turn) trouble(why) })
     }
@@ -352,13 +440,14 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         stream = null
         val was = showing
         tape?.let { return ended(c, it, why) }
+        if (kept) return slipped()
         // Nobody is there to see it. What to do about it can wait until they're back.
         if (paused) { lost = true; showing = false; return view.drop() }
         if (watched) return persist(why, c, s)
         letGo()
         if (why == Snag.GONE && s != null) Hub.live.failed(c, s)
         val next = rules.after(why, c.id, before)
-        if (next == null) { stop(); since = 0; return changed() }
+        if (next == null) { stop(); arrived = 0; return changed() }
         before += why
         if (next.other && s != null) tried += s.id
         turn++
@@ -373,7 +462,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
     private fun ranDry(still: Boolean) {
         val c = card ?: return
         val s = stream ?: return
-        if (!watched || paused || tape != null || seenTo == turn) return
+        if (!watched || paused || past || seenTo == turn) return
         val lines = lines()
         if (!supply.ranDry(lines, still)) return
         val mine = turn
@@ -456,6 +545,21 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         private const val STUMBLE_MS = 700L
         /** Between asking again for one that can't be reached. */
         private const val WAIT_MS = 2_000L
+        /** On for this long, it's what they're watching, rather than somewhere they've stopped on the way. */
+        private const val SETTLED_MS = 10_000L
+        /** This near to now is now. */
+        private const val LIVE_MS = 15_000L
+        /** What the stream that Silo has kept is called. */
+        const val KEPT = "kept"
+        var keeper: Keeper = seats()
+        internal fun seats() = object : Keeper {
+            override fun keep(stream: String?) { if (stream != null || Hub.live.own.seated) Hub.live.own.seats.keep(stream) }
+            override fun since(stream: String) = Hub.live.own.seats.since(stream)
+        }
+        /** Silo keeps what they're watching, to go back in. For Silo that's a second stream, which counts where people may only have so many. */
+        var remembers: Boolean
+            get() = Hub.prefs.getBoolean("live.keep", true)
+            set(v) { Hub.prefs.edit().putBoolean("live.keep", v).apply() }
         private const val LET_GO_MS = 300L
         /** It's the way there that has gone. */
         private val WAY = setOf(Snag.SHUT, Snag.AWAY)

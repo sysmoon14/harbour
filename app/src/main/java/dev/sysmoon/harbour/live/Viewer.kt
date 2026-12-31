@@ -373,19 +373,22 @@ class Viewer(private val home: Home, private val director: Director, private val
     private fun held(card: Card): Show? = left?.takeIf { live.paused && live.tape == null && live.with(card) }
 
     /** What's on the screen, if it could be watched from the start: what's on now, or was when it was paused. */
-    private fun again(card: Card): Show? = (held(card) ?: listed(card).first)?.takeIf { (station(card)?.archive ?: 0) > 0 }
+    private fun again(card: Card, at: Long = live.moment.takeIf { live.with(card) } ?: System.currentTimeMillis()): Show? = (held(card)?.takeIf { at < it.stop && at >= it.start } ?: listed(card, at).first)?.takeIf { (station(card)?.archive ?: 0) > 0 }
+    /** It can be gone back in, one way or the other. */
+    private fun rewinds(card: Card) = live.since != null || again(card) != null
 
     private fun airing(card: Card? = on): Airing {
         val c = checkNotNull(card)
         val mine = live.with(c)
         val tape = live.tape.takeIf { mine }
-        val at = if (mine) live.going?.let { (tape?.show ?: again(c))?.start?.plus(it) } ?: live.moment else System.currentTimeMillis()
+        val at = if (mine) live.going ?: live.moment else System.currentTimeMillis()
         val (now, next) = if (tape != null) tape.show to null else listed(c, at).let { (now, next) -> (now ?: held(c)) to next }
         val badges = if (mine && director.onAir) backdrop.clip?.signal?.badges.orEmpty() else emptyList()
-        val mark = if (mine && live.paused) "Paused" else if (tape == null) "" else System.currentTimeMillis().let { t -> if (t < tape.show.stop) "Recording" else desk.nav.words.whenIs(tape.show, t).replaceFirstChar(Char::uppercase) }
+        val kept = if (mine && tape == null) live.since ?: 0 else 0
+        val mark = if (mine && live.paused) "Paused" else if (mine && live.kept) ((System.currentTimeMillis() - at + 30_000) / 60_000).let { if (it < 1) "Just behind" else "$it min behind" } else if (tape == null) "" else System.currentTimeMillis().let { t -> if (t < tape.show.stop) "Recording" else desk.nav.words.whenIs(tape.show, t).replaceFirstChar(Char::uppercase) }
         return Airing(c, station(c)?.number ?: c.number, now?.title.orEmpty(), now?.start ?: 0, now?.stop ?: 0, next?.title.orEmpty(), next?.start ?: 0, badges, at, mark,
-            if (c.id == aim?.id) "[OK] Watch   [Back] Stay on ${on?.let { it.big.ifEmpty { it.title } }}" else if (tape != null) "[Left][Right] Skip   [Down] Back to live   Hold [OK] More"
-            else "[Up][Down] Channel   [Right] On now   Hold [OK] More")
+            if (c.id == aim?.id) "[OK] Watch   [Back] Stay on ${on?.let { it.big.ifEmpty { it.title } }}" else if (tape != null || mine && live.kept) "[Left][Right] Skip   [Down] Back to live   Hold [OK] More"
+            else "[Up][Down] Channel   [Right] On now   Hold [OK] More", kept, kept > 0 && (station(c)?.archive ?: 0) > 0, System.currentTimeMillis())
     }
 
     /** What was last said about what's on, which goes for as long as it has no picture. */
@@ -543,14 +546,16 @@ class Viewer(private val home: Home, private val director: Director, private val
             drop()
             if (dir == Dir.LEFT || e.keyCode in BACK) return true
         }
-        val taped = live.tape != null
+        val taped = live.past
+        // Stopped where it is, left is back from there, if there is any going back.
+        val winds = taped || live.paused && aim == null && on?.let(::rewinds) == true
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> look(1)
             KeyEvent.KEYCODE_DPAD_DOWN -> if (taped && aim == null) { if (first) live.back() } else look(-1)
             KeyEvent.KEYCODE_CHANNEL_UP -> hop(1)
             KeyEvent.KEYCODE_CHANNEL_DOWN -> hop(-1)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (taped) skip(STEP_MS) else if (first) row()
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (taped) skip(-STEP_MS) else if (first) swap()
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (winds) skip(STEP_MS) else if (first) row()
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (winds) skip(-STEP_MS) else if (first) swap()
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> if (first && !bared()) back()
             KeyEvent.KEYCODE_MEDIA_STOP -> if (first) stop()
             KeyEvent.KEYCODE_INFO -> if (first) { if (banner.up) banner.away() else banner.show(airing()) }
@@ -602,16 +607,19 @@ class Viewer(private val home: Home, private val director: Director, private val
 
     private fun pause() {
         if (!live.paused) { live.pause(); left = on?.let { listed(it, live.moment).first } }
-        banner.show(airing(), "[OK] Resume", stays = true)
+        banner.show(airing(), if (on?.let(::rewinds) == true) "[OK] Resume   [Left][Right] Skip" else "[OK] Resume", stays = true)
     }
     private fun resume() { live.resume(on?.let(::again)); if (live.tape?.carried != true) banner.show(airing()) }
     private fun skip(by: Long) {
         val c = on ?: return
-        if (live.skip(by, again(c))) banner.show(airing(), stays = live.going != null)
+        if (live.skip(by) { again(c, it) }) banner.show(airing(), stays = live.going != null)
         else banner.show(airing(), if (by > 0) "You\u2019re watching live" else "This channel can\u2019t be rewound")
     }
     private fun restart() {
         val c = on ?: return
+        // From where Silo has it, if that's from the start, as that's there at once.
+        val now = live.tape?.show ?: held(c) ?: listed(c, live.moment).first
+        if (live.tape == null && now != null && live.since?.let { it <= now.start || again(c) == null } == true && live.recall(now.start)) return banner.show(airing(), stays = true)
         val show = live.tape?.show ?: again(c) ?: return banner.show(airing(), "This channel can\u2019t be rewound")
         live.replay(c, show)
         banner.show(airing(), stays = true)
@@ -626,8 +634,8 @@ class Viewer(private val home: Home, private val director: Director, private val
         val clip = backdrop.clip
         val tape = live.tape
         return listOfNotNull(
-            if (tape != null || again(c) != null) Choice("start", "From the beginning") else null,
-            if (tape != null) Choice("now", "What\u2019s on now") else null,
+            if (tape != null || rewinds(c)) Choice("start", "From the beginning") else null,
+            if (live.past) Choice("now", "What\u2019s on now") else null,
             if (clip?.words.isNullOrEmpty()) null else Choice("words", "Subtitles", clip?.words?.firstOrNull { it.on }?.name ?: "Off"),
             if ((clip?.sounds?.size ?: 0) > 1) Choice("sound", "Sound", clip?.sounds?.firstOrNull { it.on }?.name.orEmpty()) else null,
             Choice("picture", "Picture", backdrop.how.label),
@@ -772,7 +780,7 @@ class Viewer(private val home: Home, private val director: Director, private val
             "up" -> hop(1)
             "down" -> hop(-1)
             "previous_channel" -> swap()
-            "live" -> if (live.tape != null || live.paused) live.back()
+            "live" -> if (live.past || live.paused) live.back()
             "stop" -> off()
             "pause" -> if (live.paused) resume() else pause()
             "play" -> if (live.paused) resume()
@@ -781,7 +789,7 @@ class Viewer(private val home: Home, private val director: Director, private val
             "back" -> skip(-STEP_MS)
             "stream" -> if (LiveCards.channel(c) == how) afresh(c)
             // How live TV leaves the house has changed, so what's on does too.
-            LiveLink.AGAIN -> if (live.tape == null && !live.paused) afresh(c)
+            LiveLink.AGAIN -> if (!live.past && !live.paused) afresh(c)
             "sleep" -> { bed(how.toIntOrNull() ?: 0); if (full) banner.show(airing(), if (bedtime == 0L) "Sleep timer off" else "Off in $how minutes") }
         }
         return true
@@ -893,7 +901,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         val show = nav.show
         val card = desk.card(s)
         when (nav.words.does(show, s, System.currentTimeMillis(), if (show == null) GuideWords.Bell.NONE else Hub.live.bell(s.id, show.start))) {
-            GuideWords.Does.WATCH -> { if (on?.id == card.id && live.tape == null) { if (small) { shutPage(); grow() } else shut() } else watch(card) }
+            GuideWords.Does.WATCH -> { if (on?.id == card.id && !live.past) { if (small) { shutPage(); grow() } else shut() } else watch(card) }
             GuideWords.Does.REPLAY -> replay(card, show!!)
             GuideWords.Does.REMIND -> remind(card, show!!, on = true, every = false)
             GuideWords.Does.ALWAYS -> remind(card, show!!, on = true, every = true)
@@ -932,7 +940,7 @@ class Viewer(private val home: Home, private val director: Director, private val
         val m = fixtures.nav.match ?: return
         val card = fixtures.card(id) ?: return
         fixtures.chose(m)
-        if (on?.id == card.id && live.tape == null) { fromMatch = true; if (small) { shutPage(); grow() } else shut() } else {
+        if (on?.id == card.id && !live.past) { fromMatch = true; if (small) { shutPage(); grow() } else shut() } else {
             watch(card, fixtures.cards(), match = true)
         }
     }

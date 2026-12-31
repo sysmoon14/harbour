@@ -12,7 +12,10 @@ import dev.sysmoon.harbour.core.Card
  * milliseconds. [at] is the moment on the screen, which isn't now if it's something shown earlier, or paused.
  */
 class Airing(val card: Card, val number: Int = 0, val title: String = "", val start: Long = 0, val stop: Long = 0, val next: String = "", val nextAt: Long = 0,
-    val badges: List<String> = emptyList(), val at: Long = 0, val mark: String = "", val hint: String = "") {
+    val badges: List<String> = emptyList(), val at: Long = 0, val mark: String = "", val hint: String = "",
+    /** The earliest moment Silo has kept, if it has any, whether the provider has what was before that, and the moment it is now. */ val since: Long = 0, val before: Boolean = false, val now: Long = 0) {
+    /** How far along something was, or is. */
+    fun along(t: Long) = if (stop > start) ((t - start).toFloat() / (stop - start)).coerceIn(0f, 1f) else 0f
     val id get() = card.id
     val name get() = card.big.ifEmpty { card.title }
     val through get() = if (stop > start && at > 0) ((at - start).toFloat() / (stop - start)).coerceIn(0f, 1f) else -1f
@@ -30,6 +33,8 @@ class Banner(context: Context, private val pictures: Pictures, private val clock
     private val track = Kit.fill(0x42FFFFFF)
     private val done = Kit.fill(Kit.LIVE)
     private val knob = Kit.fill(Kit.TEXT)
+    private val rest = Kit.fill(0xFFD5DDE6.toInt())
+    private val small = Kit.text(Kit.strong, 20f, 0xFFD5DDE6.toInt())
     private val shade = Fall(520f, 1080f, false, listOf(0x0004080F, 0xBD04080F, 0xF204080F), listOf(0f, .46f, .8f))
     private val badges = Badges()
     private val box = RectF()
@@ -65,8 +70,9 @@ class Banner(context: Context, private val pictures: Pictures, private val clock
         removeCallbacks(hide)
         if (!stays) postDelayed(hide, STAYS_MS)
         invalidate()
-        if (visibility == View.VISIBLE && alpha == 1f) return
+        // It may only just have been told to go, and not have started.
         animate().cancel()
+        if (visibility == View.VISIBLE && alpha == 1f) return
         visibility = View.VISIBLE
         // One picture of it to fade, rather than all of it drawn again for every frame.
         animate().alpha(1f).setDuration(110).withLayer()
@@ -130,7 +136,7 @@ class Banner(context: Context, private val pictures: Pictures, private val clock
         val far = it.through
         if (far >= 0f) {
             c.slab(96f, 946f, 1824f, 954f, 4f, 4f, track)
-            c.slab(96f, 946f, 96f + 1728f * far, 954f, 4f, 4f, done)
+            if (it.since > 0) reach(c, it) else c.slab(96f, 946f, 96f + 1728f * far, 954f, 4f, 4f, done)
             if (it.mark.isNotEmpty()) c.drawCircle(96f + 1728f * far, 950f, 11f, knob)
             c.drawText(clock(it.start), 96f, 1000f, strong)
             strong.textAlign = Paint.Align.RIGHT
@@ -143,5 +149,29 @@ class Banner(context: Context, private val pictures: Pictures, private val clock
         meta.textAlign = Paint.Align.LEFT
     }
 
-    private companion object { const val STAYS_MS = 4_500L }
+    /**
+     * What there is to go back to. Silo's own is solid, and there at once. The provider's is fainter, as it takes a moment to come, and there's none of
+     * it where the line is empty. It's red as far as they've got, and there's a mark where one takes over from the other, and another at now.
+     */
+    private fun reach(c: Canvas, it: Airing) {
+        val at = it.through; val now = it.along(it.now); val since = it.along(it.since)
+        fun part(from: Float, to: Float, strong: Boolean) {
+            fun some(a: Float, b: Float, p: Paint) { if (b > a) { p.alpha = if (strong) 255 else FAINT; c.drawRect(96f + 1728f * a, 946f, 96f + 1728f * b, 954f, p); p.alpha = 255 } }
+            some(from, minOf(to, at), done); some(maxOf(from, at), to, rest)
+        }
+        if (it.before) part(0f, minOf(since, now), false)
+        part(since, now, true)
+        val there = 96f + 1728f * since
+        if (since > 0f) c.drawRect(there - 1.5f, 940f, there + 1.5f, 960f, knob)
+        val live = 96f + 1728f * now
+        val behind = it.now - it.at > BEHIND_MS && it.now < it.stop
+        val says = "Live"
+        if (behind) { c.drawRect(live - 1.5f, 940f, live + 1.5f, 960f, knob); c.drawText(says, (live - small.measureText(says) / 2f).coerceIn(96f, 1824f - small.measureText(says)), 934f, small) }
+        // Said only where there's room for it, between that and the other end.
+        val end = if (behind) live - small.measureText(says) / 2f - 16f else live
+        if (end - there > small.measureText("Recorded") + 8f) c.drawText("Recorded", there + if (since > 0f) 10f else 0f, 934f, small)
+        if (it.before && there - 96f > small.measureText("Catch-up") + 16f) c.drawText("Catch-up", there - 10f - small.measureText("Catch-up"), 934f, small)
+    }
+
+    private companion object { /** Of what the provider has. */ const val FAINT = 100; const val BEHIND_MS = 20_000L; const val STAYS_MS = 4_500L }
 }

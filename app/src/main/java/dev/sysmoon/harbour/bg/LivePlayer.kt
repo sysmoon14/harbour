@@ -102,6 +102,10 @@ abstract class Clip(protected val holder: SurfaceHolder) : SurfaceHolder.Callbac
     /** More of it is still coming. */
     open val coming: Boolean get() = true
     open fun seek(to: Long) = Unit
+    /** The moment on the screen, by the clock, where it's what Silo has kept of a channel. 0 is that it can't be known. */
+    open val moment: Long get() = 0
+    /** To another moment of that. */
+    open fun goTo(moment: Long) = Unit
     open val sounds: List<Track> get() = emptyList()
     open val words: List<Track> get() = emptyList()
     open fun hear(track: String) = Unit
@@ -193,12 +197,18 @@ class LivePlayer(
         at = p.currentPosition.coerceAtLeast(0)
         reach = if (p.isCurrentMediaItemSeekable && !p.isCurrentMediaItemLive && p.duration > 0) p.bufferedPosition else 0
         coming = p.isLoading
+        moment = moment(p)
         val v = p.videoFormat
         val a = p.audioFormat
         signal = Signal(p.videoSize.width, p.videoSize.height, v?.frameRate?.takeIf { it > 0 } ?: beat.rate, meter.rate(), ColorInfo.isTransferHdr(v?.colorInfo),
             v?.sampleMimeType?.let(::codec).orEmpty(), a?.sampleMimeType?.let(::codec).orEmpty(), a?.channelCount?.takeIf { it > 0 } ?: 0, p.videoDecoderCounters?.droppedBufferCount ?: 0, p.totalBufferedDuration)
         if (loud && frozen(p)) { Log.w("Harbour", "Channel: the picture has frozen"); finish(Snag.DROPPED) }
     }
+    /** The end of what's kept is as good as now, so that's what the rest of it goes by: nothing in it says when it was. */
+    @Volatile override var moment = 0L
+        private set
+    private fun moment(p: ExoPlayer) = if (seat?.kept == true && p.duration > 0) System.currentTimeMillis() - (p.duration - p.currentPosition).coerceAtLeast(0) else 0
+    override fun goTo(moment: Long) { worker.post { player?.takeIf { !over }?.let { p -> val now = moment(p); if (now > 0) { p.seekTo((p.currentPosition + moment - now).coerceIn(BEGIN_MS, maxOf(BEGIN_MS, p.duration - END_MS))); this.moment = moment } } } }
     private val stuck = Stuck(FROZEN_MS)
     /** The sound has carried on without it, which isn't an error to anybody but whoever is watching. */
     private fun frozen(p: ExoPlayer): Boolean {
@@ -325,7 +335,7 @@ class LivePlayer(
             p.setVideoFrameMetadataListener { at, _, _, _ -> beat.next(at) }
             val item = MediaItem.Builder().setUri(url).apply { if (hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
             val made = seat?.takeIf { it.made }
-            if (made == null) p.setMediaItem(item) else {
+            if (seat?.kept == true) p.setMediaItem(item, from) else if (made == null) p.setMediaItem(item) else {
                 p.setMediaItem(item, from)
                 begunAt = SystemClock.elapsedRealtime()
                 overAt = begunAt + made.left
@@ -363,7 +373,7 @@ class LivePlayer(
         worker.removeCallbacks(onward)
         player?.release()
         player = null
-        seat?.let { if (!judged && !it.made) seats?.well(stream.url); seats?.leave(it) }
+        seat?.let { if (!judged && !it.made && !it.kept) seats?.well(stream.url); seats?.leave(it) }
         seat = null
     }
 
@@ -430,7 +440,7 @@ class LivePlayer(
 
     override fun onRenderedFirstFrame() {
         worker.removeCallbacks(late)
-        if (seat?.made == false && !judged) { judged = true; seats?.well(stream.url) }
+        if (seat?.made == false && seat?.kept == false && !judged) { judged = true; seats?.well(stream.url) }
         main.post { if (!over && !showing) { showing = true; onFirstFrame() } }
     }
 
@@ -455,7 +465,7 @@ class LivePlayer(
     override fun onPlayerError(e: PlaybackException) {
         Log.w("Harbour", "Channel: ${e.errorCodeName}")
         // It fell too far behind what's being sent. There's nothing wrong with it, so it goes to where that has got to.
-        if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player?.let { it.seekToDefaultPosition(); return it.prepare() }
+        if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player?.let { if (seat?.kept == true) it.seekTo(BEGIN_MS) else it.seekToDefaultPosition(); return it.prepare() }
         // Silo has found that the channel needs sending another way, and has already begun to. The same address has it.
         if (inPieces && !turned && generateSequence<Throwable>(e) { it.cause }.any { it is HttpDataSource.InvalidResponseCodeException && it.responseCode == 410 }) {
             turned = true
@@ -475,6 +485,9 @@ class LivePlayer(
         private val SOUND = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
 
         private const val LOOK_MS = 1_000L
+        /** As near either end of what's kept as it's safe to go. */
+        private const val BEGIN_MS = 5_000L
+        private const val END_MS = 6_000L
         /** This much sound without a new picture. */
         private const val FROZEN_MS = 6_000L
         /** Something from the library that's over as soon as this isn't worth asking for again. */

@@ -218,7 +218,8 @@ class OwnTv(private val context: Context) : Telly {
 
     /** For watching what's Silo's to give. */
     val seats by lazy { seated = true; Seats(context, Hub.silo) { tv } }
-    @Volatile private var seated = false
+    @Volatile internal var seated = false
+        private set
 
     /** Whose channels these are, and which children could be asked about, when that was last said. */
     @Volatile private var known: Any? = null
@@ -402,7 +403,7 @@ class OwnTv(private val context: Context) : Telly {
         /** Goes before a child whose lists have been chosen, rather than only a channel or two. */
         private const val CHOSEN = "+"
         /** Rows on the home screen, and channels in each. The guide has the rest. */
-        internal const val ROWS = 16
+        internal const val ROWS = 24
         internal const val EACH = 16
         private const val QUIET_MS = 30_000L
         private const val LONGEST_MS = 20_000L
