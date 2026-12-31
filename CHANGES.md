@@ -1,5 +1,29 @@
 # Changes
 
+## 0.29.1: Music search doesn't wait for playlists
+
+**Searching for music**
+
+- Songs, artists and albums come up as soon as they're found. They used to wait for playlists, which Spotify can take four seconds or more over.
+- Playlists have a row of their own, under your films. They're looked for about a second after you stop typing, so a long name no longer has several searches queueing up.
+- Everything in your Music Assistant library that matches is there almost at once. It used to be only the last 40 things you'd played, and 40 each of your playlists and albums.
+- While anything is still being looked for, the screen says **Still searching**, and which part of it that is. If nothing is found, or Music Assistant isn't answering, it says that instead.
+- Each row of music has its place from the start, so nothing moves under the highlight when the rest arrives.
+- Saying "play" and the exact name of a song, artist or album no longer waits for playlists either.
+
+**Opening a playlist**
+
+- A long one that isn't yours has up to a minute to load, and says it's still loading. It used to give up after 12 to 15 seconds with **Music Assistant isn't answering**.
+- If you go back before it's here and open it again, it isn't asked for twice.
+
+**Two people on one profile**
+
+- Looking for the second person's music no longer holds up a film's page.
+
+**Artists**
+
+- One from your library is looked up once when you open it, instead of twice.
+
 ## 0.29.0: Catch me up, what was just said, and answers about the story
 
 These come from Silo, which calls them **Understory**, and stay hidden until you turn them on there. You need Silo 0.24 or later. In Silo, go to **Admin**, **AI Services**, and turn on **Understory**. That's all it takes to have what was just said. For the other two, choose a text provider on the same page, and turn on **Understory** for each library you want them for. That provider is sent subtitles and your questions, and may charge for it.

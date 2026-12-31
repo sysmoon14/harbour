@@ -365,6 +365,70 @@ class MusicScreensTest {
         } finally { shut.countDown() }
     }
 
+    /** Every search, without what was only asked of their library: its words, and whether it was for playlists. */
+    private fun sought() = ma.asked.filter { it.startsWith("music/search ") }.map { org.json.JSONObject(it.removePrefix("music/search ")) }.filter { !it.has("providers") }.map { it.getString("search_query") to ("playlist" in it.getString("media_types")) }
+    private fun Browse.groups() = of<List<Pair<String, List<Card>>>>(this, "groups")
+    private fun Browse.group(name: String) = groups().firstOrNull { it.first == name }?.second?.map { it.title }
+    private fun Browse.note() = of<String>(this, "note")
+    /** How far down the screen the highlighted card is. */
+    private fun Browse.spot(): Float = javaClass.getDeclaredMethod("top", Int::class.java).apply { isAccessible = true }.invoke(this, cards.indexOf(picked!!)) as Float - of<dev.sysmoon.harbour.ui.Glide>(this, "scroll").target
+    private fun seek(words: String): Browse { key(KeyEvent.KEYCODE_SEARCH); words.forEach { key(if (it == ' ') KeyEvent.KEYCODE_SPACE else KeyEvent.KEYCODE_A + (it - 'a')) }; wait(300); return the() }
+
+    @Test fun `songs don't wait for playlists, and a search says it's still looking until they're here`() {
+        ma.late = 2_500; home(); val b = seek("low")
+        until("songs and films") { b.group("Music")?.contains("Low Sun") == true && b.cards.any { it.kind == CardKind.TITLE } }
+        assertEquals("they have their place already", emptyList<String>(), b.group("Playlists")); assertTrue(b.busy); assertTrue(b.note(), b.note().endsWith("results \u00b7 Still searching for playlists\u2026")); shot("music-search-waiting")
+        // On to a film, which stays where it is when the playlists come.
+        repeat(6) { key(right) }; assertFalse(b.typing); key(down); val on = b.picked!!; assertEquals(CardKind.TITLE, on.kind); val at = b.spot()
+        until("playlists") { b.group("Playlists") == listOf("Low Light", "Slow Sunday") }; assertEquals(on.id, b.picked!!.id); assertEquals(at, b.spot()); assertFalse(b.busy); assertTrue(b.note(), b.note().endsWith(" results")); shot("music-search-lists")
+        key(down); assertEquals("Low Light", b.picked!!.title); key(ok); assertTrue(page.open); assertEquals("Low Light", page.tune!!.title)
+    }
+
+    @Test fun `music has its place before it's here, so a film that's being looked at stays where it is`() {
+        ma.slow = 1_200; home(); val b = seek("lante")
+        until("films") { b.cards.any { it.kind == CardKind.TITLE } }; assertEquals("none of theirs", emptyList<String>(), b.group("Music")); assertTrue(b.note(), b.note().endsWith("Still searching for music\u2026")); shot("music-search-first")
+        repeat(7) { key(right) }; val on = b.picked!!; assertEquals("The Tide Turns", on.title); val at = b.spot()
+        until("all of it") { !b.busy }; assertEquals(listOf("Lanterns", "Paper Lanterns"), b.group("Music")); assertEquals(on.id, b.picked!!.id); assertEquals(at, b.spot())
+        // Along the music, what's there stays in its place too.
+        ma.slow = 0; ma.late = 0; val c = seek("low"); until("some") { c.cards.any { it.kind == CardKind.MUSIC } }; repeat(6) { if (c.typing) key(right) }; key(right); val song = c.picked!!; assertEquals(CardKind.MUSIC, song.kind); val place = c.cards.indexOf(song)
+        until("all of it") { !c.busy }; assertEquals(song.id, c.picked!!.id); assertEquals(place, c.cards.indexOf(song))
+    }
+
+    @Test fun `playlists are asked for once the typing has stopped, and not for every letter`() {
+        home(); val b = the<Browse>(); key(KeyEvent.KEYCODE_SEARCH)
+        for (c in "low li") { key(if (c == ' ') KeyEvent.KEYCODE_SPACE else KeyEvent.KEYCODE_A + (c - 'a')); wait(400) }
+        until("found") { b.group("Playlists") == listOf("Low Light") }
+        assertEquals("songs as they type", listOf("lo", "low", "low l", "low li"), sought().filter { !it.second }.map { it.first }.distinct() - "low "); assertEquals(listOf("low li"), sought().filter { it.second }.map { it.first })
+        // Closed before the second is up, and there's nobody left to want them.
+        key(back, back); key(back, back); assertFalse(b.open); seek("tide"); while (b.open) key(back); wait(1_500); assertTrue(sought().none { it == "tide" to true })
+    }
+
+    @Test fun `all of their library is there at once, and not only what's on the shelves`() {
+        ma.deep = listOf(PretendMusic.Record("album", 40, "Tideway Sessions", "Fen", at = "library")); ma.late = 3_000; home(); val b = seek("tidew")
+        until("it") { b.group("Music") == listOf("Tideway Sessions") }; assertTrue(b.busy)
+        assertTrue(ma.asked.any { "\"providers\":[\"library\"]" in it })
+    }
+
+    @Test fun `with nothing to show for it, or nobody answering, it says which`() {
+        ma.no["music/search"] = "Spotify isn't available"; home(); val b = seek("dawn"); until("films") { b.group("Films and shows") != null }
+        until("that it can't") { !b.busy }; val said = of<Map<String, Browse.Place>>(b, "places"); assertEquals(listOf("Spotify isn't available", "Spotify isn't available"), listOf("Music", "Playlists").map { said[it]!!.none }); shot("music-search-wrong")
+        ma.no.clear(); seek("zzz"); until("nothing") { !b.busy }; assertEquals("No playlists found", of<Map<String, Browse.Place>>(b, "places")["Playlists"]!!.none); assertTrue(b.note(), b.note().endsWith("2 results")); shot("music-search-none")
+        // With nobody there at all there's no row that waits for them.
+        while (b.open) key(back); ma.close(); until("down") { !music.up }; seek("dawn"); until("films") { b.cards.any { it.kind == CardKind.TITLE } }; assertNull(b.group("Playlists")); assertEquals("2 results \u00b7 Music Assistant isn't answering", b.note())
+    }
+
+    @Test fun `playlists that come while they're looking inside something else are there when they're back`() {
+        ma.late = 1_500; home(); val b = seek("low"); until("songs") { b.group("Music")?.isNotEmpty() == true && b.note().endsWith("playlists\u2026") }; wait(900)
+        b.aside(); assertFalse(b.open); wait(2_500); assertFalse(b.open)
+        a.javaClass.getDeclaredMethod("regain").apply { isAccessible = true }.invoke(a); assertTrue(b.open); assertEquals(listOf("Low Light", "Slow Sunday"), b.group("Playlists")); assertFalse(b.busy)
+    }
+
+    @Test fun `something said by its name doesn't wait to hear about playlists`() {
+        var got = ""; fun say(words: String) { got = ""; ma.asked.clear(); music.fetch(music.order(words)!!) { t, _ -> got = t.title }; until(words) { got.isNotEmpty() } }
+        say("play Slow Weather"); assertEquals("Slow Weather", got); assertEquals(listOf("Slow Weather" to false), sought())
+        say("play Low Light"); assertEquals("Low Light", got); assertEquals(listOf(false, true), sought().map { it.second })
+    }
+
     @Test fun `the menu and search buttons work from a song's page`() {
         home(); key(play); begun(); key(ok); val page = the<NowPage>(); val menu = the<Chooser>(); assertTrue(page.open)
         key(KeyEvent.KEYCODE_MENU); assertTrue(menu.open); assertEquals("settings", menu.kind); shot("music-now-settings")
@@ -550,6 +614,20 @@ class MusicScreensTest {
         // What's gone is gone, and the highlight is on something.
         key(back); ma.no.clear(); ma.slow = 0; key(ok); until("again") { asks("playlists/playlist_tracks") == 4 && answered() }; key(right, right); repeat(6) { key(down) }; assertEquals("Salt", page.picked!!.title); key(back)
         looper.idleFor(Duration.ofSeconds(61)); ma.slow = 300; ma.liked.songs = ma.liked.songs.take(2); key(ok); key(right, right); repeat(6) { key(down) }; until("fewer") { rows().size == 2 }; assertEquals(1, at())
+    }
+
+    @Test fun `a playlist that takes a while says it's still loading, and is asked for only once`() {
+        ma.late = 3_000; home(); fun said() = page.javaClass.getDeclaredMethod("waiting", of<List<*>>(page, "pile").last()!!.javaClass).apply { isAccessible = true }.invoke(page, of<List<*>>(page, "pile").last()!!)
+        key(ok); assertEquals("Liked Songs", page.tune!!.title); assertEquals("One moment", said())
+        // Longer than anything else is given.
+        looper.idleFor(Duration.ofSeconds(25)); assertEquals(0, rows().size); assertEquals("Still loading. A long playlist can take a minute the first time", said()); shot("record-loading")
+        // Away and back before it's here.
+        key(back); assertFalse(page.open); wait(300); key(ok); assertTrue(page.open); until("songs") { rows().size == 9 }; assertEquals(1, asks("playlists/playlist_tracks"))
+    }
+
+    @Test fun `an artist from their library is looked up once, for both what's theirs`() {
+        ma.deep = listOf(PretendMusic.Record("artist", 41, "Lowland Choir", at = "library")); home(); val b = seek("lowla"); until("them") { b.group("Music") == listOf("Lowland Choir") }
+        repeat(6) { if (b.typing) key(right) }; assertEquals("Lowland Choir", b.picked!!.title); key(ok); until("songs") { rows().size == 5 && answered() }; assertEquals(1, asks("item_by_uri")); assertEquals(1, asks("artists/top_tracks")); assertEquals(1, asks("artists/artist_albums"))
     }
 
     @Test fun `an artist's songs and albums are both there at once, and signing out leaves nothing of theirs`() {
@@ -801,6 +879,14 @@ class MusicScreensTest {
         // It's still all there with nobody answering, and gone when she has.
         val f = dev.sysmoon.harbour.link.MusicLink(Hub.app); f.restore(); until("kept") { f.javaClass.getDeclaredField("shelves").apply { isAccessible = true }.get(f).let { (it as Map<*, *>).size >= 2 } }
         music.leave("ben", "u-alex"); until("only his") { Hub.shelves[Hub.MUSIC].map { it.title } == listOf("", "Playlists", "Albums") }; assertFalse(File(Hub.app.filesDir, "music.u_alex.json").exists())
+    }
+
+    @Test fun `hers is looked for apart from the films, and never keeps them waiting`() {
+        both(); Hub.prefs.edit().putString("music.last.ben", "u-alex").commit(); ma.late = 2_500; ma.asker.clear(); home(); val b = seek("low")
+        until("songs") { b.group("Music")?.contains("Low Sun") == true }; assertEquals("Alex's Spotify", b.cards.first { it.title == "Low Sun" }.source)
+        fun busy(on: java.util.concurrent.ExecutorService) = (on as java.util.concurrent.ThreadPoolExecutor).activeCount
+        until("playlists are being looked for") { ma.asker.count { it == "alex music/search" } == 3 }; assertEquals(1, busy(Hub.records)); assertEquals(0, busy(Hub.pages))
+        until("they're here") { b.group("Playlists") == listOf("Low Light", "Slow Sunday") }; assertTrue(b.groups().first { it.first == "Playlists" }.second.all { it.source == "Alex's Spotify" })
     }
 
     @Test fun `whose account is a choice, and a busy one says so`() {

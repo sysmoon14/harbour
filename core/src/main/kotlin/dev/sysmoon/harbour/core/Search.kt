@@ -20,23 +20,30 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
     private var lines = intArrayOf(0)
     /** How many across each is. */
     private var wide = intArrayOf(columns)
-    val row get() = row(at)
-    val rows get() = if (count == 0) 0 else row(count - 1) + 1
+    /** How many lines each has room for. */
+    private var deep = intArrayOf(0)
+    val row get() = if (count == 0) 0 else row(at)
+    val rows get() = lines.last() + deep.last()
 
     /** The group a result is in. An empty one has none. */
     fun group(i: Int): Int = starts.indices.last { starts[it] <= i }
     fun line(group: Int) = lines[group]
+    fun deep(group: Int) = deep[group]
     fun row(i: Int) = group(i).let { lines[it] + (i - starts[it]) / wide[it] }
     fun column(i: Int) = group(i).let { (i - starts[it]) % wide[it] }
 
-    /** New results, so many in each group. The highlight goes to [to], unless it is on the letters: then it stays there. [across] is for groups that aren't all as wide. */
-    fun results(vararg sizes: Int, to: Int = 0, across: IntArray? = null) {
+    /**
+     * New results, so many in each group. The highlight goes to [to], unless it is on the letters: then it stays there. [across] is for groups that aren't all as wide,
+     * and [least] for ones that have room for so many lines whatever is in them: what's still to come has its place, and moves nothing when it's here.
+     */
+    fun results(vararg sizes: Int, to: Int = 0, across: IntArray? = null, least: IntArray? = null) {
         starts = IntArray(sizes.size)
         lines = IntArray(sizes.size)
         wide = across ?: IntArray(sizes.size) { columns }
+        deep = IntArray(sizes.size) { maxOf((sizes[it] + wide[it] - 1) / wide[it], least?.get(it) ?: 0) }
         for (g in 1 until sizes.size) {
             starts[g] = starts[g - 1] + sizes[g - 1]
-            lines[g] = lines[g - 1] + (sizes[g - 1] + wide[g - 1] - 1) / wide[g - 1]
+            lines[g] = lines[g - 1] + deep[g - 1]
         }
         val n = sizes.sum()
         count = n
@@ -85,8 +92,9 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
             Dir.RIGHT -> if (at + 1 < count && row(at + 1) == row) at + 1 else at
             // The one above or below, or the last one of a shorter row.
             Dir.UP, Dir.DOWN -> {
-                val to = row + if (dir == Dir.UP) -1 else 1
-                val near = (0 until count).filter { row(it) == to }
+                // Past any line that has nothing on it yet.
+                val lines = (0 until count).groupBy(::row)
+                val near = lines[if (dir == Dir.UP) lines.keys.filter { it < row }.maxOrNull() else lines.keys.filter { it > row }.minOrNull()].orEmpty()
                 // Where they aren't as wide, whichever is nearest underneath.
                 val across = near.firstOrNull()?.let { wide[group(it)] } ?: return false
                 val from = wide[group(at)]

@@ -146,7 +146,7 @@ class RealMusicLinkTest {
         music.play(MusicLink.Wish(artist, songs = best!!.drop(1)).by(picks[1].user)); played(); assertEquals(best!![1].title, music.here()!!.song.title); assertEquals(hers, account().first)
         // A playlist's songs, and one that's only just been found.
         songs = null; music.inside(lists(two)[0]) { l, _ -> songs = l?.songs }; until("list") { songs != null }; assertTrue(songs!!.isNotEmpty())
-        var found: List<dev.sysmoon.harbour.core.Tune>? = null; music.find(artist.title) { found = it }; until("found") { found != null }; assertTrue(found.toString(), found!!.any { it.kind == "artist" && it.title == artist.title })
+        var found: List<dev.sysmoon.harbour.core.Tune>? = null; music.find(artist.title, dev.sysmoon.harbour.core.Tune.SONGS) { l, _ -> found = l }; until("found") { found != null }; assertTrue(found.toString(), found!!.any { it.kind == "artist" && it.title == artist.title })
         // Busy in another room, so it's a question, with the other one as an answer.
         val there = music.speakers.first { it.name == "Hall Tablet" }.id
         music.stop(); wait(800); music.play(MusicLink.Wish(lists(one)[0]), there); until("in the hall") { music.on(there)?.on == true }; wait(500)

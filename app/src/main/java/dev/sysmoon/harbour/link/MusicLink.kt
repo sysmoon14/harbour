@@ -249,29 +249,42 @@ class MusicLink(private val context: Context) {
         a.then(if (a.parts.length() > 0 && r is JSONArray) a.parts.apply { for (i in 0 until r.length()) put(r.get(i)) } else r.takeIf { it != JSONObject.NULL }, null)
     }
 
-    /** Asks for something. If the line is only just coming up it's asked as soon as it is. [then] hears what came of it, or why nothing did. */
-    private fun ask(what: String, vararg args: Pair<String, Any?>, then: (Any?, String?) -> Unit = { _, wrong -> if (wrong != null) say(wrong) }) {
+    /** Asks for something. If the line is only just coming up it's asked as soon as it is. [then] hears what came of it, or why nothing did, after [patience] if nobody has said. */
+    private fun ask(what: String, vararg args: Pair<String, Any?>, patience: Int = 0, then: (Any?, String?) -> Unit = { _, wrong -> if (wrong != null) say(wrong) }) {
         val id = "h${++questions}"
         val o = JSONObject().put("message_id", id).put("command", what).put("args", JSONObject().apply { args.forEach { (k, v) -> if (v != null) put(k, v) } })
         val a = Asking(o.toString(), "/cmd/" in what || what.startsWith("player_queues/") && what != "player_queues/all" && what != "player_queues/items", then)
         asking[id] = a
         if (up) send(a)
-        Hub.main.postDelayed({ asking.remove(id)?.then?.invoke(null, NOBODY) }, 15_000)
+        Hub.main.postDelayed({ asking.remove(id)?.then?.invoke(null, NOBODY) }, if (patience > 0) patience.toLong() else 15_000L)
     }
 
-    /** The same, but asked by [user], as only they can ask for what's theirs. The line is somebody's already, so anybody else asks by themselves. */
-    private fun askAs(user: String, what: String, vararg args: Pair<String, Any?>, then: (Any?, String?) -> Unit = { _, wrong -> if (wrong != null) say(wrong) }) {
-        val v = everyone.firstOrNull { it.user == user }?.takeIf { it.token != voice } ?: return ask(what, *args, then = then)
+    /**
+     * The same, but asked by [user], as only they can ask for what's theirs. The line is somebody's already, so anybody else asks by themselves.
+     * If it has to wait its turn, and by then it's no longer wanted, it isn't asked and [then] hears nothing.
+     */
+    private fun askAs(user: String, what: String, vararg args: Pair<String, Any?>, patience: Int = 0, still: () -> Boolean = { true }, then: (Any?, String?) -> Unit = { _, wrong -> if (wrong != null) say(wrong) }) {
+        val v = everyone.firstOrNull { it.user == user }?.takeIf { it.token != voice } ?: return ask(what, *args, patience = patience, then = then)
         val o = JSONObject().put("message_id", "h").put("command", what).put("args", JSONObject().apply { args.forEach { (k, x) -> if (x != null) put(k, x) } })
         val at = url
-        Hub.pages.execute {
+        Hub.records.execute {
+            if (!still()) return@execute
             var said: Any? = null
             var wrong: String? = null
-            try { said = JSONTokener(Net.text("$at/api", mapOf("Authorization" to "Bearer ${v.token}"), o, why = true)).nextValue().takeIf { it != JSONObject.NULL } }
+            try { said = JSONTokener(Net.text("$at/api", mapOf("Authorization" to "Bearer ${v.token}"), o, readTimeout = if (patience > 0) patience else 12_000, why = true)).nextValue().takeIf { it != JSONObject.NULL } }
             catch (e: HttpFailure) { wrong = if (e.code == 401) OUT else runCatching { JSONObject(e.said).getString("details") }.getOrDefault("").ifEmpty { "Music Assistant said no" } }
             catch (e: Exception) { wrong = NOBODY }
             Hub.main.post { if (wrong == OUT) { out += user; then(null, again(v)) } else { if (wrong == null) out -= user; then(said, wrong) } }
         }
+    }
+    /** What has been asked for and hasn't come yet, with everyone who's waiting for it. */
+    private val due = HashMap<String, ArrayList<(Any?, String?) -> Unit>>()
+    /** The same again, unless it has been asked for already and is on its way. Then it's heard of when that comes: asking twice would only take longer. */
+    private fun askOnce(user: String, what: String, vararg args: Pair<String, Any?>, patience: Int = 0, then: (Any?, String?) -> Unit) {
+        val which = "$user $what ${args.toList()}"
+        due[which]?.let { it += then; return }
+        due[which] = arrayListOf(then)
+        askAs(user, what, *args, patience = patience) { r, wrong -> due.remove(which)?.forEach { it(r, wrong) } }
     }
     /** Whose way in has stopped working. The line says so for whoever it's kept open for. */
     private val out = HashSet<String>()
@@ -1107,7 +1120,8 @@ class MusicLink(private val context: Context) {
         val back = { r: Any?, wrong: String? -> got((r as? JSONArray)?.let { Inside(Tune.list(it, t.whose), from + it.length(), t.kind != "playlist" || it.length() < many) }, wrong) }
         when (t.kind) {
             "album" -> if (from > 0) got(Inside(whole = true), null) else askAs(t.reader, "music/albums/album_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, then = back)
-            "playlist" -> askAs(t.reader, "music/playlists/playlist_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to many, "offset" to from, then = back)
+            // Music Assistant has to have all of it before it says anything of it. For a long one that isn't theirs, Spotify can make that most of a minute, the first time.
+            "playlist" -> askOnce(t.reader, "music/playlists/playlist_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to many, "offset" to from, patience = LONG_MS, then = back)
             else -> if (from > 0) got(Inside(whole = true), null) else askAs(t.reader, "music/artists/top_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to FOUND, then = back)
         }
     }
@@ -1118,13 +1132,13 @@ class MusicLink(private val context: Context) {
     }
 
     /** All there is to say of [t], when all there was before was its name. */
-    fun about(t: Tune, got: (Tune) -> Unit) { askAs(t.reader, "music/item_by_uri", "uri" to t.uri) { r, _ -> (r as? JSONObject)?.let { Tune.of(it, t.whose) }?.let(got) } }
+    fun about(t: Tune, got: (Tune) -> Unit) { askOnce(t.reader, "music/item_by_uri", "uri" to t.uri) { r, _ -> (r as? JSONObject)?.let { Tune.of(it, t.whose) }?.let(got) } }
 
     /** The library has only those records of an artist's that are in it, so they're looked up where they came from. Anything else is asked for as it is. */
     private fun origin(t: Tune, then: (String, String) -> Unit) {
         if (t.kind != "artist" || t.at != "library") return then(t.at, t.id)
         origins[t.uri]?.let { (at, id) -> return then(at, id) }
-        askAs(t.reader, "music/item_by_uri", "uri" to t.uri) { r, _ -> val o = (r as? JSONObject)?.let(Tune::origin)?.also { origins[t.uri] = it } ?: (t.at to t.id); then(o.first, o.second) }
+        askOnce(t.reader, "music/item_by_uri", "uri" to t.uri) { r, _ -> val o = (r as? JSONObject)?.let(Tune::origin)?.also { origins[t.uri] = it } ?: (t.at to t.id); then(o.first, o.second) }
     }
     private val origins = HashMap<String, Pair<String, String>>()
 
@@ -1136,20 +1150,40 @@ class MusicLink(private val context: Context) {
     /** What's theirs already, at once. */
     fun mine(words: String): List<Tune> = Tune.among(words, stock().distinctBy { it.uri }).take(FOUND)
     private fun stock() = if (!here) emptyList() else ours.sortedBy { it.user != lastly() }.mapNotNull { shelves[it.user] }.let { l -> l.flatMap { it.last } + l.flatMap { it.lists } + l.flatMap { it.albums } }
-    /** And then everything else. Null when nobody answered. */
-    fun find(words: String, got: (List<Tune>?) -> Unit) {
-        if (!here || !up) return got(null)
+    /**
+     * Everything that answers to [words] in all of their libraries, and not only on the shelves. Music Assistant has those itself, so it's a moment.
+     * With two people here [got] hears of each one's as it comes, with any there were before it.
+     */
+    fun theirs(words: String, still: () -> Boolean, got: (List<Tune>) -> Unit) {
+        if (!here || !up) return
+        val who = ours.sortedBy { it.user != lastly() }
+        val found = arrayOfNulls<List<Tune>>(who.size)
+        who.forEachIndexed { i, v -> askAs(v.user, "music/search", "search_query" to words, "limit" to FOUND, "media_types" to JSONArray(Tune.KINDS), "providers" to JSONArray(listOf("library")), still = still) { r, _ ->
+            found[i] = (r as? JSONObject)?.let { Tune.found(words, it, v.user) } ?: return@askAs
+            got(found.toList().filterNotNull().flatten().distinctBy { it.uri })
+        } }
+    }
+    /** And then everything there is of some [kinds]. Playlists can take Spotify seconds, and Music Assistant answers for all it's asked at once, so they're asked for apart from the rest. Null when nobody answered, with why. */
+    fun find(words: String, kinds: List<String>, still: () -> Boolean = { true }, got: (List<Tune>?, String?) -> Unit) {
+        if (!here || !up) return got(null, NOBODY)
         // Everything there is, is there for everybody, so it's whoever played something last who looks.
         val user = (ours.firstOrNull { it.user == lastly() } ?: ours[0]).user
-        askAs(user, "music/search", "search_query" to words, "limit" to 6, "media_types" to JSONArray(Tune.KINDS)) { r, _ -> got((r as? JSONObject)?.let { Tune.found(words, it, user).take(FOUND) }) }
+        askAs(user, "music/search", "search_query" to words, "limit" to 6, "media_types" to JSONArray(kinds), still = still) { r, wrong -> got((r as? JSONObject)?.let { Tune.found(words, it, user).take(FOUND) }, wrong) }
     }
 
     /** "Play Slow Weather in the kitchen": what they want and where, or null if it wasn't an order. */
     fun order(said: String): Request? = if (here) Request.of(said, music.all) else null
     /** What was asked for, once it has been found, and which other room it's for. */
-    fun fetch(r: Request, got: (Tune, String?) -> Unit) = find(r.words) { found ->
-        val t = found?.firstOrNull() ?: mine(r.words).firstOrNull() ?: return@find say(if (found == null) NOBODY else "Nothing called \u201c${r.words}\u201d")
-        got(t, r.where?.takeIf { it != me })
+    fun fetch(r: Request, got: (Tune, String?) -> Unit) {
+        fun play(found: List<Tune>?, wrong: String?) {
+            val t = found?.firstOrNull() ?: mine(r.words).firstOrNull() ?: return say(if (found == null) wrong ?: NOBODY else "Nothing called \u201c${r.words}\u201d")
+            got(t, r.where?.takeIf { it != me })
+        }
+        // Something that's called exactly that is what they meant. Only without one is it worth waiting to hear about playlists.
+        find(r.words, Tune.SONGS) { songs, wrong ->
+            if (songs == null || songs.firstOrNull()?.let { Tune.plain(it.title) == Tune.plain(r.words) } == true) play(songs, wrong)
+            else find(r.words, Tune.LISTS) { lists, _ -> play(Tune.best(r.words, songs + lists.orEmpty()), null) }
+        }
     }
     /** Something of theirs they could say, and somewhere to say it for. */
     val saying: String? get() = ours.firstOrNull()?.let { shelves[it.user] }?.takeIf { here }?.let { it.albums.firstOrNull() ?: it.lists.firstOrNull() }?.let { t -> "play ${t.title}" + speakers.firstNotNullOfOrNull { Rooms.of(it.name) }?.let { " in $it" }.orEmpty() }
@@ -1166,6 +1200,8 @@ class MusicLink(private val context: Context) {
         private const val OUT = "out"
         /** How many songs of a playlist are asked for at a time. */
         const val LOT = 100
+        /** How long somebody who has opened a playlist is kept waiting for it before they're told nobody is answering. */
+        private const val LONG_MS = 60_000
         /** How far down a list is kept, for going back to it. */
         private const val KEPT = 500
         /** After this long what's in something is asked for again when it's opened, in case it has changed. What it was is there meanwhile. */

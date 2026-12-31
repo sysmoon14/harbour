@@ -174,6 +174,8 @@ object Hub {
     val gaming: ExecutorService = pool(2, "gaming", Process.THREAD_PRIORITY_DEFAULT)
     /** What's said to Music Assistant. One at a time, so it hears things in the order they were pressed. */
     val tunes: ExecutorService = pool(1, "tunes", Process.THREAD_PRIORITY_DEFAULT)
+    /** What Music Assistant is asked for whoever the line isn't open for. A playlist can take it most of a minute, and a film's page has nothing to do with that. */
+    val records: ExecutorService = pool(4, "records", Process.THREAD_PRIORITY_DEFAULT)
     /** Finding pictures for behind a child's cards. */
     val scenery: ExecutorService = pool(1, "scenery")
     /** Reading one back: someone is looking at the screen. */

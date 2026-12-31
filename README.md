@@ -453,6 +453,7 @@ What you choose plays from the account of whoever's row it's in. To play it from
 * The buttons for playing and skipping on the remote work anywhere in the menus, and over the screensaver. If yours has rewind and fast-forward instead, they go to the song before and the next one.
 * Leave it open and it stays up for as long as the music plays. The hints go after a while, and the words move about a little so that nothing marks the screen. Anywhere else, or once the music is paused or over, the screensaver starts as usual. That has the song in its corner, and the TV stays on while the music does.
 * Search finds music too. Say "play" and a name to start it straight away, or "play Slow Weather in the kitchen" to start it there.
+* What's in your own library comes up first, then songs, artists and albums. Playlists have a row of their own that fills in last, as Spotify can take a few seconds over them. They're looked for once you've stopped typing, and it says **Still searching** until they're here.
 
 Films, live TV, games and other apps have the sound first. The music pauses and doesn't start again by itself: Play carries on from the same place.
 
@@ -475,6 +476,7 @@ Turn on Spotify Connect in Music Assistant and choose this TV as its speaker. Th
 * The gear, then **Music**, has **Play ahead by**, for a TV that's a little behind the other rooms because of a soundbar or amplifier. Turn it up until they match.
 * **Speakers to offer** leaves out any you'd never choose, such as a TV's own speaker when it plays through a soundbar.
 * If Music Assistant isn't answering, what you chose plays as soon as it does. Back forgets it.
+* A long playlist that isn't yours can take up to a minute to open the first time. Music Assistant reads all of it before it shows any, and Spotify makes everyone who uses Music Assistant share how fast it can. If you go back while it's loading, it carries on, so it's quicker when you return.
 
 ## Games from your PC
 
