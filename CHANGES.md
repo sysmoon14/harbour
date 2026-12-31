@@ -1,5 +1,30 @@
 # Changes
 
+## 0.29.0: Catch me up, what was just said, and answers about the story
+
+These come from Silo, which calls them **Understory**, and stay hidden until you turn them on there. In Silo, go to **Admin**, **AI Services**, and turn on **Understory**. That's all it takes to have what was just said. For the other two, choose a text provider on the same page, and turn on **Understory** for each library you want them for. That provider is sent subtitles and your questions, and may charge for it.
+
+**While you watch**
+
+- Pause, and the last few lines anybody spoke are beside the title. They're straight from the subtitles, with no AI. Left goes back to hear them again. They stay away while subtitles are on.
+- **Ask about the story**, under Down, answers a question while the film waits. Say it or spell it out. The answer goes no further than you've got to.
+- **Catch me up** is there as well: this episode so far, and the ones before it.
+- **Just said on the pause screen**, in the TV's settings and on the phone page, turns the first of those off on that TV.
+
+**A title's page**
+
+- **Catch me up**, next to Resume, goes over the episodes before this one, or how the last series ended if you're starting a new one, and then this one as far as you've got. Each skin has its own layout for it.
+- Nothing is written until somebody asks for it. The first time can take a minute, and then Silo keeps it.
+
+**A child's profile**
+
+- What was just said and **Catch me up** are there. Asking questions isn't.
+
+**Films and shows**
+
+- **From the beginning**, **From the start** and **Check again** have their own arrow back. They'd been drawn with the one that means repeat.
+- If a film is started for somebody else while one is on, from Silo's phone app for example, all of the player changes to that person's look. Some of it used to stay in the last person's colours.
+
 ## 0.28.0: Carry on joins Films & shows, trailers in Harbour, and a VPN that looks after itself
 
 **Films & shows**

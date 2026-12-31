@@ -55,7 +55,7 @@ A TV can be the one that tries new versions: turn on **Get new versions early on
 | **Focus** | One large picture at a time on black, lit by its own colours. Apps are in a grid |
 | **Gallery** | Tall pictures in rows. The one you're on opens out with a bright ring round it, and the tabs are down the left |
 
-The home screen, the TV guide, a title's page and the room's controls are laid out afresh in each. Other pages stay where they were, and change their colours and lettering. In Focus and Gallery, a channel you stop on plays inside its own picture.
+The home screen, the TV guide, a title's page, **Catch me up** and the room's controls are laid out afresh in each. Other pages stay where they were, and change their colours and lettering. In Focus and Gallery, a channel you stop on plays inside its own picture.
 
 Each TV has its own skin. A child's profile has its own look and keeps it.
 
@@ -74,6 +74,7 @@ Put a PIN on every grown-up's profile in Silo. Without one a child can simply ch
 * **Settings** aren't there: no gear, and the Menu button does nothing. Change things from a grown-up's profile, or on the phone page. If nobody has entered a PIN yet, the settings ask for one.
 * **Asking for films and shows** goes by Silo. If it lets that child ask, they can in Harbour, and whatever Silo does about approval and limits is the same.
 * **A title's page** has nothing on it that leads out of Harbour, and neither does search.
+* **Questions about a film's story** aren't there, as nobody can say what the answer will be. What was just said and **Catch me up** are.
 * **Channels** can be limited to the ones you choose, and they have their own favourites: see [Children's channels](#childrens-channels).
 * **Apps** are the ones on their row. Moving one is up to them, but **Choose apps** asks for a grown-up's PIN, and once the row is their own, anything installed later stays off it until you add it. Silo's own tile is worth taking off, as it opens as whoever used Silo last.
 * **Heating** isn't among their controls. The lights and the rest still are.
@@ -125,6 +126,7 @@ It needs a Silo recent enough to answer these questions. If it isn't, or it's of
 ### A title's page
 
 * The top says what it is, with buttons to play it, start again from the beginning, watch the trailer, put it on your watchlist or mark it as watched. Three dots after those have the rest, when there is any: put it on a card, mark the episode as watched, or take it off Carry on.
+* **Catch me up**, next to Resume, goes over what has happened before you carry on. It has to be turned on in Silo first: see [If you've lost the thread](#if-youve-lost-the-thread).
 * The heart makes it a favourite. The star gives it up to five stars: left and right change them by a half, and OK saves. None at all takes your rating off.
 * Down goes through the episodes of a show, the cast and crew, the rest of a film's box set, the extras, more like it, and the details. Back goes to the top, and then to where you were.
 * A show opens at the episode you're on. Up from the episodes chooses another series. One with a name goes by that.
@@ -156,7 +158,7 @@ The magnifying glass at the top, or the remote's search button. Results come as 
 
 From three letters on, **People** has whoever goes by that name. OK shows their films and shows, newest first, with the same buttons as **Browse everything**, and Back returns to the search. Silo finds a film by who's in it too, so anything really called what you typed comes before the people, and the rest after them, under **Also in your library**. It needs a recent enough Silo, and isn't on a child's screen.
 
-To speak, press the microphone under the letters and wait for **Listening**. The words appear as you say them. Android asks the first time whether Harbour may use the microphone. Harbour only listens while the microphone is lit, keeps nothing, and leaves turning speech into words to the TV's own voice service, which is usually Google's.
+To speak, press the microphone under the letters and wait for **Listening**. The words appear as you say them. Android asks the first time whether Harbour may use the microphone. Harbour only listens while the microphone is lit, keeps nothing, and leaves turning speech into words to the TV's own voice service, which is usually Google's. Asking about a film's story uses it the same way.
 
 Under those, **On TV** is what the guide has by that name, on now, coming up, or already shown on a channel with catch-up. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. A child gets it only once you've chosen their lists of channels, and then only from those.
 
@@ -172,12 +174,28 @@ They play in Harbour's own player, always on the profile you chose. Silo decides
 * With a free key from TMDB, OK on someone shows what they're best known for first, whether or not you have it. [Setting that up](#what-you-know-them-from) takes a minute.
 * With Immich at home, pausing also works out who is in the scene and puts them first. [Setting that up](#whos-in-the-scene) takes a minute.
 * Down, or holding OK, has subtitles, sound, the next episode, a sleep timer, other versions, and going back to the beginning. A subtitles button on the remote goes straight to the subtitles.
+* Pausing can show what was just said, and Down can catch you up on the story or answer a question about it: see [If you've lost the thread](#if-youve-lost-the-thread).
 
 ### Subtitles
 
 * They come on by themselves when the sound isn't in your language. That's the language set for subtitles in Silo, or the TV's if there isn't one. If the file doesn't say what the sound is, they stay off.
 * When it is in your language, only subtitles for the foreign parts come on. Turn those off, and that show remembers.
 * Any you choose carry on to the next episode. For a show in another language they're remembered for next time, and so is having them off. For one in your language they're only for now.
+
+### If you've lost the thread
+
+Silo can show what was just said, catch you up on a story, and answer questions about it. None of it is in Harbour until it's turned on in Silo:
+
+1. In Silo, go to **Admin**, **AI Services**, and turn on **Understory**. That's all it takes to have what was just said.
+2. For the other two, choose a text provider on the same page. Then turn on **Understory** in the settings of each library you want them for.
+
+They appear in Harbour within ten minutes, or when you next come back to the home screen.
+
+* **What was just said** comes up beside the title whenever you pause: the last few lines anybody spoke, straight from the subtitles, with no AI. Left goes back to hear them again. They stay away while subtitles are on, or while there's an intro to skip or a next episode to go to. **Just said on the pause screen**, under the gear, turns them off on that TV.
+* **Catch me up** is on a title's page, and under Down while it plays. It goes over the episodes before this one, or how the last series ended if you're starting a new one, and then this one as far as you've got. A film has it once you're a few minutes in.
+* **Ask about the story** is under Down as well. Say your question or spell it out, and the film waits for the answer. That goes no further than you've got to, and has the lines it came from underneath.
+* Recaps and answers are written by AI, so they can get things wrong. For those, Silo sends its text provider the subtitles, what the episodes are about, and your questions. The provider may charge for it, so nothing is written until somebody asks. Silo keeps a recap once it's written.
+* It all goes by the subtitles. If a film has none that Silo can read, there's nothing to show.
 
 ### How each person likes it
 
