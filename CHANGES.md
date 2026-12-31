@@ -20,6 +20,10 @@
 - **Gallery**: whatever you're on has a bright ring and a glow round it.
 - **Gallery**: a card opens out from the picture it already had. Before, it changed from a poster to another picture as it opened.
 - **Today** has gone. A TV that was using it goes back to **Harbour**.
+## 0.27.1: Live TV waits longer for the VPN
+
+- If the VPN or your server is away for a while, a channel that's on goes on trying for ten minutes, and starts again by itself. It used to give up after about half a minute.
+- Update the Harbour channels container too. It now connects again faster, and in more cases. If the place you chose isn't answering, it uses another in the same country until it's back. You can choose its PIN on its page, which also shows what the VPN has been doing.
 
 ## 0.27.0: Live TV through a VPN, and nothing else
 

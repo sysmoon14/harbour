@@ -1,5 +1,6 @@
 package dev.sysmoon.harbour.channels
 
+import dev.sysmoon.harbour.tv.Logs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -8,9 +9,12 @@ import okhttp3.HttpUrl
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -35,20 +39,36 @@ class Pia(private val login: String = "https://www.privateinternetaccess.com/api
 
     private val http = OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
     /** For the servers themselves, which are known by PIA's own certificate and nobody else's. */
-    private val safe = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).connectTimeout(4, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).run {
+    private val safe = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).connectTimeout(2_500, TimeUnit.MILLISECONDS).readTimeout(4, TimeUnit.SECONDS).run {
         val known = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null); setCertificateEntry("pia", ca) }
         val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(known) }.trustManagers.filterIsInstance<X509TrustManager>().single()
         sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory, trust)
             .hostnameVerifier { name, session -> (session.peerCertificates.firstOrNull() as? X509Certificate)?.let { called(it, name) } == true }.build()
     }
 
-    private var had: Pair<Long, List<Region>>? = null
+    /** Where the list is kept, for a day when it can't be had. */
+    @Volatile var file: File? = null
+    @Volatile private var had: Pair<Long, List<Region>>? = null
+    private val one = Any()
+
     /** Everywhere it has servers. What was heard a while ago will do if nobody answers now. */
-    @Synchronized fun regions(): List<Region> {
-        val now = System.nanoTime() / 1_000_000
-        had?.let { (at, all) -> if (now - at < KEPT_MS) return all }
-        return try { read(get(list)).also { had = now to it } } catch (e: IOException) { had?.second ?: throw IOException("PIA\u2019s list of servers can\u2019t be reached") }
+    fun regions(): List<Region> = if (age() < KEPT_MS) checkNotNull(had).second else try { ask() } catch (e: IOException) { old() ?: throw e }
+    /** The same, from whenever it was last heard. That's as good for finding a server, and nobody has to wait for it. */
+    fun known(): List<Region> = old() ?: ask()
+    /** How long ago it was heard, in milliseconds. */
+    fun age(): Long = had?.let { System.nanoTime() / 1_000_000 - it.first } ?: Long.MAX_VALUE
+
+    /** Asks for it now. */
+    fun ask(): List<Region> = synchronized(one) {
+        try {
+            val said = get(list)
+            read(said).also { all ->
+                had = System.nanoTime() / 1_000_000 to all
+                file?.let { f -> try { val part = File(f.path + ".part"); part.writeText(said); Files.move(part.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING) } catch (e: IOException) { Logs.w("Vpn", "PIA\u2019s list couldn\u2019t be kept: ${e.message}") } }
+            }
+        } catch (e: IOException) { throw IOException("PIA\u2019s list of servers can\u2019t be reached") }
     }
+    private fun old(): List<Region>? = had?.second ?: try { file?.takeIf { it.exists() }?.let { read(it.readText()) } } catch (e: IOException) { null }
 
     /** Good for a day. */
     fun token(user: String, password: String): String {

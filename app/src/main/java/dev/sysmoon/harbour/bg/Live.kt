@@ -200,7 +200,7 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         val left = minOf(t.show.stop, System.currentTimeMillis()) - t.show.start - at
         if (t.show == seen && left > END_MS) {
             // With no connection what's on now wouldn't play either, so their place is kept for as long as that would be waited for.
-            val waiting = (why == Snag.UNREACHED || why in WAY) && now - wentAt < Keeping.WORTH_MS
+            val waiting = why == Snag.UNREACHED && now - wentAt < Keeping.WORTH_MS || why in WAY && now - wentAt < Keeping.PATIENT_MS
             if (!waiting && stumbles++ >= 2) return back("The recording kept stopping. This is live.")
             val mine = ++turn
             Hub.main.postDelayed({ if (mine == turn) replay(c, t.show, at, t.carried, if (waiting) Keeping.lost(why) else "") }, if (waiting) WAIT_MS else STUMBLE_MS)

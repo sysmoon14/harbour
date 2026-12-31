@@ -76,6 +76,10 @@ func run(in io.Reader, out io.Writer) error {
 	go func() { io.Copy(io.Discard, lines); close(gone) }()
 	// Somebody is waiting for the first word from the other end. After that it's only to see that it's still there.
 	pause := 100 * time.Millisecond
+	var p pulse
+	greeted := time.Now()
+	var told time.Time
+	var last standing
 	for {
 		select {
 		case <-gone:
@@ -83,10 +87,22 @@ func run(in io.Reader, out io.Writer) error {
 		case <-time.After(pause):
 		}
 		s := t.now()
-		if s.Seen > 0 {
-			pause = 2 * time.Second
-		}
 		s.Open = d.open.Load()
-		say(s)
+		if s.Seen > 0 {
+			pause = 500 * time.Millisecond
+			switch p.next(s, time.Now()) {
+			case ask:
+				go t.ask()
+			case lost:
+				say(map[string]any{"silent": true})
+			}
+		} else if time.Since(greeted) >= time.Second {
+			greeted = time.Now()
+			t.greet()
+		}
+		if s.Seen != last.Seen || s.Open != last.Open || time.Since(told) >= 2*time.Second {
+			told, last = time.Now(), s
+			say(s)
+		}
 	}
 }

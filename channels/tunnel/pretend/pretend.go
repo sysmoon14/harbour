@@ -56,10 +56,14 @@ func Start() (*Server, error) {
 	}
 	port := free.LocalAddr().(*net.UDPAddr).Port
 	free.Close()
-	if err := dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n", hex.EncodeToString(k.Bytes()), port)); err != nil {
+	if err := dev.IpcSet(fmt.Sprintf("private_key=%s\n", hex.EncodeToString(k.Bytes()))); err != nil {
 		return nil, err
 	}
 	if err := dev.Up(); err != nil {
+		return nil, err
+	}
+	// Only once it's up. It comes up by itself as well, and where there's no IPv6 it then forgets the port it was given.
+	if err := dev.IpcSet(fmt.Sprintf("listen_port=%d\n", port)); err != nil {
 		return nil, err
 	}
 	s := &Server{Key: base64.StdEncoding.EncodeToString(k.PublicKey().Bytes()), Endpoint: fmt.Sprintf("127.0.0.1:%d", port), dev: dev, net: inside, opened: map[int]bool{}}

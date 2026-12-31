@@ -53,8 +53,10 @@ class KeepingTest {
     @Test fun `without the VPN the same stream is waited for, and then it says why`() {
         for ((snag, saying, sorry) in listOf(Triple(Snag.SHUT, "The VPN isn\u2019t connected. Trying again\u2026", "Live TV has stopped, as the VPN isn\u2019t connected"), Triple(Snag.AWAY, "Can\u2019t get through to Harbour channels. Trying again\u2026", "Live TV can\u2019t get through to Harbour channels"))) {
             val k = Keeping { now }
-            val goes = generateSequence { k.after(snag) }.toList()
-            assertEquals(30_000L, goes.sumOf { it.ms })
+            val goes = generateSequence { k.after(snag)?.also { now += it.ms } }.toList()
+            assertTrue("The internet can be gone for minutes", goes.sumOf { it.ms } in 600_000L..610_000L)
+            assertEquals("to begin with it's asked often", 30_000L, goes.take(15).sumOf { it.ms })
+            assertTrue("and Home Assistant needn't hear of each", k.weary)
             assertTrue("it isn't the stream's fault", goes.none { it.other || it.afresh })
             assertEquals(saying, goes.map { it.say }.distinct().single())
             assertEquals(sorry, k.sorry("BBC One", snag))

@@ -373,7 +373,8 @@ A VPN app on the TV takes everything on it, and then Silo, your PC and Home Assi
 2. On each TV's live TV page, under **VPN**, enter the container's address and PIN.
 
 * What goes through it is everything between the TV and your provider: channels, catch-up, playlists, the guide and its pictures, and channel badges. BBC iPlayer goes straight there, as the BBC turns VPNs away, and so does a playlist on your own network.
-* If the VPN or the server is down, live TV stops, says which it is, and goes on trying for a while. It never goes without the VPN until you choose **Stop using it**.
+* If the VPN or the server is down, live TV stops, says which it is, and goes on trying for ten minutes. It never goes without the VPN until you choose **Stop using it**.
+* The container connects again by itself, elsewhere in the same country if it has to. A channel that's on plays what the TV has in hand meanwhile, and then starts again.
 * The TV keeps its own channels, guide and favourites. A TV that follows this one has to be given the VPN on its own page.
 
 ### In Home Assistant
