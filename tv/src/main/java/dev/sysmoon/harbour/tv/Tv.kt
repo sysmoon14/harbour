@@ -103,7 +103,7 @@ class Tv internal constructor(internal val context: Context, busy: Flow<Boolean>
         scope.cancel()
         runBlocking { withTimeoutOrNull(2_000) { scope.coroutineContext.job.join() } }
         // It may have been stopped while it was still being opened, and closing it then would have each waiting for the other.
-        runCatching { db.openHelper.writableDatabase }
+        runCatching { runBlocking { db.sources().all() } }
         db.close()
     }
 
