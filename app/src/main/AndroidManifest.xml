@@ -83,6 +83,17 @@
             android:screenOrientation="landscape"
             android:taskAffinity="dev.sysmoon.harbour.player"
             android:theme="@style/Harbour.Film" />
+        <!-- Trailers from YouTube. The web page they're in is on its own too, and so are its cookies. -->
+        <activity
+            android:name=".play.TrailerActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|colorMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":trailer"
+            android:screenOrientation="landscape"
+            android:taskAffinity="dev.sysmoon.harbour.trailer"
+            android:theme="@style/Harbour.Film" />
         <!-- Games from a PC, on their own for the same reasons. -->
         <activity
             android:name=".game.GameActivity"

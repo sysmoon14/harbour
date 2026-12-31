@@ -37,6 +37,11 @@
 - The small covers in a list are fetched small, and only once each.
 - A long playlist no longer stops early when some of its songs can't be played.
 - The first time you open a playlist it still takes a second or two, while Music Assistant fetches it from Spotify.
+## 0.27.1: Trailers that stay in Harbour
+
+- A trailer or an extra that's on YouTube now plays in Harbour. It used to open the YouTube app, which could ask you to sign in.
+- It has the controls a film has: OK pauses, left and right skip, and Back returns to the page you were on.
+- If YouTube won't let a trailer play outside its own app, the **Trailer** button tries the film's others. If none will play, it says so.
 
 ## 0.27.0: Live TV through a VPN, and nothing else
 

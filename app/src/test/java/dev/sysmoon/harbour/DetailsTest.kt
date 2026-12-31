@@ -16,6 +16,7 @@ import dev.sysmoon.harbour.core.Wanted
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.play.Bill
 import dev.sysmoon.harbour.play.PlayerActivity
+import dev.sysmoon.harbour.play.TrailerActivity
 import dev.sysmoon.harbour.ui.Chooser
 import dev.sysmoon.harbour.ui.DetailsPage
 import dev.sysmoon.harbour.ui.DetailsPage.Kind
@@ -65,6 +66,8 @@ class DetailsTest {
     @Volatile private var next = 7
     /** Waits on the server for as long as an answer is to be late. */
     @Volatile private var hold: (Asked) -> Unit = {}
+    /** Silo has no trailer of its own for the film, and knows of some on YouTube. */
+    @Volatile private var tubes = false
     /** The one of the third series they've watched. */
     @Volatile private var watched = 0
     @Volatile private var listed = false
@@ -106,7 +109,7 @@ class DetailsTest {
 
     private fun about(id: String): String? = when (id) {
         "lantern" -> lantern.dropLast(1) + ""","overview":"A lighthouse keeper's daughter finds a boat with nobody in it, and goes to sea to find out whose it was. What she brings back changes everyone in the village.","rating_imdb":7.4,"advisory_age":8,"advisory_source":"commonsense","rating_rt_critic":91,"release_date":"2021-10-08","studios":["Longshore Films"],"countries":["GB"],"user_state":{"in_watchlist":$listed$opinions}${if (rated > 0) ""","user_rating":$rated""" else ""},$people,$versions,
-            "extras":[{"content_id":"x1","kind":"behind_the_scenes","title":"Building the lighthouse","duration_seconds":900,"still_url":"/api/v2/art/x1.jpg?sig=1"},{"content_id":"x2","kind":"trailer","title":"Trailer","duration_seconds":140}],"videos":[{"site":"YouTube","site_key":"abc-DEF_123","kind":"Featurette","name":"Meet the keeper"}]}"""
+            "extras":[{"content_id":"x1","kind":"behind_the_scenes","title":"Building the lighthouse","duration_seconds":900,"still_url":"/api/v2/art/x1.jpg?sig=1"}${if (tubes) "" else """,{"content_id":"x2","kind":"trailer","title":"Trailer","duration_seconds":140}"""}],"videos":[${if (tubes) """{"site":"YouTube","site_key":"first-1","kind":"trailer","name":"Official Trailer"},""" else ""}{"site":"YouTube","site_key":"abc-DEF_123","kind":"Featurette","name":"Meet the keeper"}${if (tubes) """,{"site":"YouTube","site_key":"second_2","kind":"teaser","name":"Teaser"}""" else ""}]}"""
         "snow" -> item("snow", "movie", "Snowbound", 2019, ""","overview":"A train stops in the snow.",$people""")
         "harbour" -> item("harbour", "series", "Harbour Lights", 2023, ""","season_count":2,"play_content_id":"s2e$next","overview":"Everyone in the village has a reason to watch the sea.","first_air_date":"2023-02-05","networks":["BBC One"],"user_state":{"in_watchlist":$listed$opinions}${if (rated > 0) ""","user_rating":$rated""" else ""},$people""")
         "bare" -> item("bare", "series", "Nothing Yet", 2024, ""","overview":"It hasn't started.",$people""")
@@ -479,12 +482,19 @@ class DetailsTest {
         key(back); rest(); assertFalse(page.open)
     }
 
-    @Test fun `off to YouTube and back is still them, but Home from there could be anybody`() {
-        filmPage(); row(Kind.EXTRAS); key(right, right); assertEquals("abc-DEF_123", (page.pick as Pick.Look).extra.tube); key(ok)
-        assertTrue(started().any { "abc-DEF_123" in it.dataString.orEmpty() })
-        c.pause().stop(); c.start().resume(); rest(); assertTrue(page.open); assertFalse(chooser.open)
+    @Test fun `one that's on YouTube plays here, and coming back is still them`() {
+        filmPage(); row(Kind.EXTRAS); key(right, right); assertEquals("abc-DEF_123", (page.pick as Pick.Look).extra.tube); shot("details-extras"); key(ok)
+        val i = started().single(); assertEquals("no other app", TrailerActivity::class.java.name, i.component!!.className); assertNull(i.data)
+        assertEquals(listOf("abc-DEF_123"), i.getStringArrayExtra("names")!!.toList()); assertEquals("Meet the keeper", i.getStringExtra("title")); assertEquals("The Lantern \u00b7 Featurette", i.getStringExtra("line"))
+        c.pause().stop(); c.start().resume(); rest(); assertTrue(page.open); assertFalse(chooser.open); assertEquals("and nothing is left over the page", 1f, page.alpha)
         rest(2_000); key(ok); c.pause().stop(); c.start().resume(); c.newIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)); rest()
-        assertTrue(chooser.open); assertEquals("who", chooser.kind); assertFalse(page.open)
+        assertFalse("Home is the home screen, as it is from a film", page.open || chooser.open)
+    }
+
+    @Test fun `with no trailer of its own there may be several to try`() {
+        tubes = true; filmPage(); assertTrue("Trailer" in names); key(right, right); assertEquals("trailer", on); key(ok)
+        val i = started().single(); assertEquals(TrailerActivity::class.java.name, i.component!!.className)
+        assertEquals("and nothing that isn't a trailer", listOf("first-1", "second_2"), i.getStringArrayExtra("names")!!.toList()); assertEquals("Official Trailer", i.getStringExtra("title"))
     }
 
     @Test fun `taking a show off Carry on goes by where it is now`() {

@@ -131,7 +131,9 @@ It needs a Silo recent enough to answer these questions. If it isn't, or it's of
 * Episodes that haven't been on yet are greyed out after the rest, with when they're on. So are any from the last two weeks that aren't here yet. Silo has to know when they're on, and be recent enough to say.
 * OK on someone in it shows what else they've been in, as it does while a film is playing.
 * If you have more than one copy of a film, the details are where to choose which to play.
-* A trailer or an extra Silo has plays in Harbour. One it only knows from YouTube opens there, and has the film's own picture until then, so nothing is fetched from YouTube just by looking.
+* Trailers and extras play in Harbour. If Silo has none of its own, they come from YouTube, without its app or an account. OK pauses, left and right skip, and Back returns to the page.
+* One from YouTube has the film's own picture on the page, so nothing is fetched from YouTube just by looking. YouTube can put an advert in front of one. If it won't let a trailer play outside YouTube, Harbour tries the film's others, and says so if none will.
+* Playing one from YouTube needs Android System WebView, which nearly every TV has already.
 * A child has the same page, without YouTube, ratings, marking as watched or the details.
 
 ### Leaving soon

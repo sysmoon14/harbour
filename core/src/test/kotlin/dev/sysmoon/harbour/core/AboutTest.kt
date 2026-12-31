@@ -48,7 +48,7 @@ class AboutTest {
     }
 
     @Test fun `extras that are here, and only what they lack from YouTube`() {
-        assertEquals(listOf("Trailer" to "1 min", "Making it" to "Behind the scenes \u00b7 32 min", "The gate" to "Clip \u00b7 On YouTube"), film.extras.map { it.title to it.line })
+        assertEquals(listOf("Trailer" to "1 min", "Making it" to "Behind the scenes \u00b7 32 min", "The gate" to "Clip \u00b7 From YouTube"), film.extras.map { it.title to it.line })
         assertEquals("$base/s/x2", film.extras[1].still)
         val tube = about("""{"content_id":"f3","type":"movie","title":"T","videos":[{"kind":"trailer","site":"YouTube","site_key":"abc-1","name":"Official trailer"}]}""").extras.single()
         assertEquals("abc-1", tube.tube); assertTrue(tube.trailer)
