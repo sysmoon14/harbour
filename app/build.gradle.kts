@@ -53,6 +53,17 @@ android {
         it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
         // So a failure on GitHub says why in the log.
         it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        // GitHub shares them out between machines: -Ppart=1 and so on are the long ones, by how long they take, and "rest" is every other, so a new one is never left out.
+        val parts = listOf(
+            listOf("WatchingTest", "LivePlayerTest"),
+            listOf("MusicScreensTest", "NightTest"),
+            listOf("PlayerTest", "TellingTest", "DetailsTest", "LayoutsTest", "LibraryScreensTest", "SiloLiveTest"),
+        )
+        when (val part = providers.gradleProperty("part").orNull) {
+            null -> Unit
+            "rest" -> parts.flatten().forEach { name -> it.filter.excludeTestsMatching("*.$name") }
+            else -> parts[part.toInt() - 1].forEach { name -> it.filter.includeTestsMatching("*.$name") }
+        }
     }
     packaging.resources.excludes += setOf("org/bouncycastle/pqc/**", "META-INF/versions/**", "META-INF/*.kotlin_module", "kotlin/**", "DebugProbesKt.bin", "META-INF/LICENSE.md")
 }
