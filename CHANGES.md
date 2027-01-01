@@ -1,5 +1,13 @@
 # Changes
 
+## Harbour channels: changing channel without asking first
+
+Only the container has to be updated.
+
+- The container no longer asks your provider whether a stream is free before each channel. That could hold a channel up for three seconds and then refuse it, as a provider can be slow to notice that you've left the last one. Silo still keeps to its own limit.
+- If you have TVs that don't go through Silo, turn on **Leave TVs that don't go through Silo alone**, under **Silo** on the container's page. It's off after this update, even if you had it on.
+- With it on, the log says how many streams your provider counted when it refuses a channel.
+
 ## Harbour channels: the BBC from iPlayer first
 
 Only the container has to be updated.
