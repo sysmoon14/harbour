@@ -477,6 +477,25 @@ class FromSiloTest {
         assertTrue(tv.supply.star(films, true))
     }
 
+    @Test fun channelsMadeInSiloHaveAListOfTheirOwn() = runBlocking {
+        // Silo never has one in a group.
+        silo.channels += listOf(PretendSilo.Channel("films", "Film Night", "900", null, made = true), PretendSilo.Channel("toons", "Toons", "901", null, made = true))
+        silo.only["kid"] = setOf("900", "toons")
+        val tv = ready()
+        val id = Lists.collection(Lists.VIRTUAL)
+        fun Tv.virtual() = runBlocking { inList(id).map { it.displayName } }
+        assertEquals("On the home screen, before the groups", "Virtual channels" to listOf("Film Night", "Toons"), tv.shelves(1, 8).single().let { (l, c) -> l.name to c.map { it.displayName } })
+        assertEquals("A child has only what they've been given", listOf("Toons"), tv.theirs("kid").inList(id).map { it.displayName })
+        // Somebody has put one somewhere, and a TV that has only just learnt to ask doesn't wait until it's due.
+        silo.bunches = { who -> if (who == "kid") emptyList() else listOf(PretendSilo.Bunch("f", "Cinema", listOf("films"))) }
+        tv.settings.setAsked(0); tv.close(); open -= tv
+        val next = tv().also { it.start() }
+        until("It never asked") { next.virtual() == listOf("Toons") }
+        assertEquals(listOf("Cinema", "Virtual channels"), next.shelves(2, 8).map { it.first.name })
+        silo.bunches = { listOf(PretendSilo.Bunch("f", "Cinema", listOf("films", "toons"))) }; settled(next); again(next)
+        assertTrue("With none left over there's no list", next.lists().none { it.id == id })
+    }
+
     @Test fun whatSiloMakesOfWhatsOn() = runBlocking {
         // Whatever time it is here, everything is half way through, which is too late to start on the film.
         silo.past = Math.floorMod(System.currentTimeMillis() - 30 * 60_000, 3_600_000L)

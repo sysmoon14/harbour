@@ -20,6 +20,8 @@ object Lists {
     private const val GROUP = "group:"
     private const val COLLECTION = "collection:"
     private const val SOURCE = "source:"
+    /** In place of Silo's name for a collection: the channels made there that are in none. */
+    internal const val VIRTUAL = "virtual"
     /** More than anyone goes through, and a playlist can have tens of thousands. */
     const val MOST = 2_000
 

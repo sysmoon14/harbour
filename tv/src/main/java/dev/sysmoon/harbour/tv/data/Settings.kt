@@ -114,6 +114,7 @@ class Settings(private val context: Context, silo: Boolean = false) {
         val stars = stringPreferencesKey("silo_stars")
         val given = stringPreferencesKey("silo_children")
         val collected = stringPreferencesKey("silo_collections")
+        val asked = longPreferencesKey("silo_asked")
     }
 
     /** By the playlist's id. All of it can be learnt again, so it's in no backup. */
@@ -294,6 +295,9 @@ class Settings(private val context: Context, silo: Boolean = false) {
     /** The collections each person has in Silo. Whoever's channels the TV has are under "". */
     suspend fun collected(): Map<String, List<Collected>> = store.data.first()[Keys.collected]?.let { runCatching { json.decodeFromString(collectedMap, it) }.getOrNull() } ?: emptyMap()
     suspend fun setCollected(all: Map<String, List<Collected>>) = store.edit { it[Keys.collected] = json.encodeToString(collectedMap, all) }
+    /** Which things Silo has been asked for about its channels: a later version may have more to ask. */
+    suspend fun asked(): Long = store.data.first()[Keys.asked] ?: 0
+    suspend fun setAsked(which: Long) = store.edit { it[Keys.asked] = which }
     suspend fun setGiven(given: Map<String, Set<String>>) = store.edit { it[Keys.given] = json.encodeToString(givenMap, given) }
 
     val mqtt: Flow<MqttConfig> = store.data.map { it[Keys.mqtt] }.distinctUntilChanged().map { kept -> kept?.let { runCatching { json.decodeFromString(MqttConfig.serializer(), it) }.getOrNull() } ?: MqttConfig() }

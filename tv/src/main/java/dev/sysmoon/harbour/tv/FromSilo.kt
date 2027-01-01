@@ -59,7 +59,11 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
     }
 
     override suspend fun begin() {
-        if (tv.ready()) return
+        if (tv.ready()) {
+            // What a version before this never asked for shouldn't wait hours for the next time they're due.
+            if (settings.asked() != ASKS) db.sources().get(Lineup.SOURCE)?.let { tv.guide.start(GuideJobs(sources = setOf(it.id))) }
+            return
+        }
         // There's nothing to show until it has been asked for.
         val id = db.sources().all().firstOrNull()?.id ?: db.sources().insert(SourceEntity(id = Lineup.SOURCE, name = "Silo", type = SourceType.SILO, url = "", refreshHours = 2))
         tv.guide.start(GuideJobs(sources = setOf(id)))
@@ -119,7 +123,7 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
         settings.setSky(true, settings.skyRegion(), Lineup.extras(rows))
         children()
         val changed = write(rows, who, starred)
-        collections(who, rows)
+        if (collections(who, rows)) settings.setAsked(ASKS)
         tellStars()
         return changed
     }
@@ -140,16 +144,24 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
         if (now != before) settings.setGiven(now)
     }
 
-    /** What has been put together in Silo, for [who] and for each child. Whatever can't be asked for now stays as it was. */
-    private suspend fun collections(who: String, rows: List<ChannelEntity>) {
+    /** What has been put together in Silo, for [who] and for each child. Whatever can't be asked for now stays as it was, and then it's false.
+     * Silo never has a channel made there in a group, so those that nobody has put anywhere have a list of their own. */
+    private suspend fun collections(who: String, rows: List<ChannelEntity>): Boolean {
         val ids = rows.associate { Lineup.silo(it)!! to it.id }
         val before = settings.collected()
+        val made = rows.filter(Lineup::made)
+        val given = settings.given()
         suspend fun of(person: String): List<Collected>? = try {
-            silo.collections(person).map { c -> Collected(c.id, c.name, c.channels.mapNotNull(ids::get)) }.filter { it.name.isNotBlank() && it.channels.isNotEmpty() }
+            val put = silo.collections(person).map { c -> Collected(c.id, c.name, c.channels.mapNotNull(ids::get)) }.filter { it.name.isNotBlank() && it.channels.isNotEmpty() }
+            val placed = put.flatMapTo(HashSet()) { it.channels }
+            val left = made.filter { it.id !in placed && (person == who || Lineup.silo(it) in given[person].orEmpty()) }
+            put + if (left.isEmpty()) emptyList() else listOf(Collected(Lists.VIRTUAL, "Virtual channels", left.map { it.id }))
         } catch (e: CancellationException) { throw e } catch (e: Exception) { Logs.w("Silo", "Its collections: ${Rows.reason(e)}"); null }
-        val mine = of(who) ?: before[who].orEmpty()
+        val said = of(who)
+        val mine = said ?: before[who].orEmpty()
         val now = mapOf("" to mine, who to mine) + silo.children.associateWith { of(it) ?: before[it].orEmpty() }
         if (now != before) settings.setCollected(now)
+        return said != null
     }
 
     /** True if anything is different. */
@@ -436,6 +448,8 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
 
     companion object {
         internal const val SILO = "silo:"
+        /** One more whenever there's something new to ask about the channels. */
+        private const val ASKS = 1L
         private const val PLAIN = "/plain"
         private const val MADE = "/made"
         /** Which of the channels made from the library [stream] is, if it's one of those. See [SiloTv.tune]. */

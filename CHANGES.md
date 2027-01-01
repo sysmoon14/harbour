@@ -1,5 +1,11 @@
 # Changes
 
+## 0.32.1: A row for virtual channels
+
+- The virtual channels you've made in Silo have a row on the home screen and a group in the guide, called **Virtual channels**. Any that you've put in one of Silo's collections are in that collection's row instead.
+- After an update that has more to ask Silo about its channels, such as its collections, a TV asks as soon as it starts. It could take two hours before.
+- The player always has a series' name, if it has one. It sometimes said "Series 2" instead.
+
 ## 0.32.0: Rewind from Silo, collections, and rows in your own order
 
 **Live TV**
