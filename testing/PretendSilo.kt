@@ -81,7 +81,7 @@ class PretendSilo(private val other: (method: String, path: String, body: String
     /** It's there, but it never answers. */
     @Volatile var asleep = false
 
-    init { thread(isDaemon = true) { while (true) { val c = runCatching { socket.accept() }.getOrNull() ?: break; lines += c; thread(isDaemon = true) { runCatching { c.use(::serve) }; lines -= c } } } }
+    private val door = thread(isDaemon = true) { while (true) { val c = runCatching { socket.accept() }.getOrNull() ?: break; if (socket.isClosed) { c.close(); break }; lines += c; thread(isDaemon = true) { runCatching { c.use(::serve) }; lines -= c } } }
 
     private fun serve(c: Socket) {
         val from = c.getInputStream()
@@ -187,7 +187,8 @@ class PretendSilo(private val other: (method: String, path: String, body: String
     }
     private fun said(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-    override fun close() { socket.close(); lines.forEach { runCatching { it.close() } } }
+    /** Whoever is at the door may still let one more in after it's shut, so it isn't gone until they are. */
+    override fun close() { socket.close(); door.join(5_000); lines.forEach { runCatching { it.close() } } }
 
     private companion object { const val HOUR = 3_600_000L }
 }

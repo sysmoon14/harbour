@@ -19,6 +19,7 @@ import dev.sysmoon.harbour.tv.listings
 import dev.sysmoon.harbour.tv.mayHave
 import dev.sysmoon.harbour.tv.net.Detour
 import dev.sysmoon.harbour.tv.net.Far
+import dev.sysmoon.harbour.tv.playlists
 import dev.sysmoon.harbour.tv.pick
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +47,10 @@ class ForTvs(private val tv: Tv, private val silo: Silo, private val streams: St
         fun <T> say(kind: KSerializer<T>, it: T) = zipped { out -> out.write(Far.json.encodeToString(kind, it)) }
 
         when (what) {
-            "channels" -> { val at = guide; say(Far.Channels.serializer(), Far.Channels(at, silo.channels().map { t -> channel(t.channel, picture, t.name).copy(number = t.number, group = t.section) })) }
+            "channels" -> { val at = guide; say(Far.Channels.serializer(), Far.Channels(at, tv.db.channels().iplayer().let { theirs -> silo.channels().map { t ->
+                val (also, first) = tv.playlists.iplayer(t.channel, theirs)
+                channel(t.channel, picture, t.name).let { it.copy(number = t.number, group = t.section, streams = it.streams + if (also) 1 else 0, bbc = first) }
+            } })) }
             // One that isn't among those, just as the provider has it.
             "channel" -> say(Far.Channels.serializer(), Far.Channels(0, listOfNotNull(tv.channel(must("id"))?.let { exactly(it, picture) })))
             "play" -> say(Far.Play.serializer(), play(tv.choose(must("id"), q["tried"].orEmpty().split(',').filter { it.isNotEmpty() }.toSet(), q["most"]?.toIntOrNull(), polite = q["polite"] == "true").let { it.stream to it.full }))

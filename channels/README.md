@@ -120,6 +120,7 @@ Before it sends Silo to a stream, the container asks your provider how many are 
 * If the container can't read your provider, it goes on with the list it has.
 * Its own settings are in `channels.json` in that folder, with the ones before them in `channels.json.last`. If a power cut damages the first, it goes back to the second and says so in its log.
 * BBC iPlayer channels only work in the UK, need a TV Licence, and may not play in Silo.
+* With BBC iPlayer added under **Playlists**, your TVs play the BBC's channels from there, at the numbers they already have, and use none of your provider's streams for them. If iPlayer won't play, they go on to your provider's. 101 is the region you chose for iPlayer. Catch-up is still your provider's. Silo can't record a channel that plays this way, so rewinding one needs your provider's catch-up. Silo's own apps get your provider's stream first, and iPlayer's if that won't do. To have your provider's on a TV, choose it from the channel's streams. Hiding the BBC iPlayer group turns this off.
 
 ## Working on it
 

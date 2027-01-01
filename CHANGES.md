@@ -1,5 +1,13 @@
 # Changes
 
+## Harbour channels: the BBC from iPlayer first
+
+Only the container has to be updated.
+
+- If you've added BBC iPlayer to the container, TVs now play the BBC's channels from there first, at their usual numbers, and go on to your provider's if it won't play. Before, 101 was always your provider's.
+- That uses none of your provider's streams. 101 is the region you chose for iPlayer.
+- Silo can't record a channel that plays this way, so rewinding one needs your provider's catch-up. To go back to your provider's, choose it from the channel's streams.
+
 ## 0.34.0: Radio from any music
 
 **Music**

@@ -1,5 +1,6 @@
 package dev.sysmoon.harbour.channels
 
+import dev.sysmoon.harbour.tv.data.BbcIplayer
 import dev.sysmoon.harbour.tv.data.Competition
 import dev.sysmoon.harbour.tv.data.FootballData
 import dev.sysmoon.harbour.tv.data.SportsGuides
@@ -109,6 +110,59 @@ class ForTvsTest {
         assertEquals("Nobody is waiting for it, and others are watching", true to null, play(main, "&polite=true").let { it.full to it.url })
         assertEquals("22.ts", play(main).end())
         assertNull(play("nothing").url)
+    }
+
+    /** iPlayer, as far as anybody here can tell. [says] is what it has for each of its services. */
+    private fun iplayer(says: (String) -> String?, then: () -> Unit) {
+        val real = BbcIplayer.selector to BbcIplayer.listings
+        BbcIplayer.selector = provider.url; BbcIplayer.listings = "${provider.url}/nothing"
+        provider.videos["/asn/1/"] = { x ->
+            val service = x.requestURI.path.substringAfter("/vpid/").substringBefore('/')
+            val body = (says(service)?.let { """{"media":[{"kind":"video","bitrate":"5000","connection":[{"transferFormat":"hls","priority":"1","href":"$it"}]}]}""" } ?: """{"result":"geolocation"}""").toByteArray()
+            x.sendResponseHeaders(200, body.size.toLong()); x.responseBody.use { it.write(body) }
+        }
+        try {
+            add(); settle("/source", """{"name":"BBC iPlayer","type":"BBC","url":"bbc_one_north_west","hours":12}"""); then()
+        } finally { real.let { (selector, listings) -> BbcIplayer.selector = selector; BbcIplayer.listings = listings } }
+    }
+
+    @Test fun theBbcsOwnComeFromIplayer() = iplayer({ "https://bbc.example/$it.m3u8" }) {
+        val told = channels().channels
+        assertEquals("They're where they were", listOf("UK: BBC ONE" to 101, "UK: BBC TWO" to 102, "UK: Sky Sports Main Event" to 401), told.map { it.name to it.number })
+        assertEquals("And a TV knows to come here for them", listOf(true, true, false), told.map { it.bbc })
+        assertEquals(listOf(3, 2, 2), told.map { it.streams })
+        val (one, two) = told
+        provider.inUse.set(2)
+        val p = play(one.row, "&polite=true")
+        assertEquals("None of the provider's are used for it", "https://bbc.example/bbc_one_north_west.m3u8", p.url)
+        assertTrue(p.straight && !p.round)
+        provider.inUse.set(0)
+        assertEquals("bbc_two_hd.m3u8", play(two.row).end())
+        assertEquals("The provider's are there if it won't play", "12.ts", play(one.row, "&tried=${p.id}").end())
+        assertEquals(listOf("BBC iPlayer", "1080p", "720p"), get("streams?id=${one.row}", Far.Streams.serializer()).streams.map { it.quality })
+
+        // Silo may not be able to play it.
+        val list = http.newCall(Request.Builder().url("$home/silo/${it.kept.now.token}/list.m3u").build()).execute().use { it.body!!.string() }
+        val silo = Regex("""channel-id="([^"]+)".* tvg-name="UK: BBC TWO"""").find(list)!!.groupValues[1]
+        fun silo() = http.newCall(Request.Builder().url("$home/silo/${it.kept.now.token}/play/$silo").build()).execute().use { it.header("Location")!!.substringAfterLast('/') }
+        assertEquals("13.ts", silo())
+        assertEquals("But it's better than nothing", "bbc_two_hd.m3u8", silo())
+
+        // Somebody would sooner have the provider's, and that's by way of Silo like any other.
+        val hd = get("streams?id=${one.row}", Far.Streams.serializer()).streams.last()
+        get("pick", Far.Streams.serializer(), """{"id":"${one.row}","stream":"${hd.id}"}""")
+        assertEquals("11.ts", play(one.row).end())
+        assertFalse(channels().channels.first().bbc)
+    }
+
+    @Test fun withoutIplayerItIsTheProviders() = iplayer({ null }) {
+        val one = channels().channels.first()
+        fun asked() = provider.visitors.count { "/mediaselector/" in it.second }
+        assertEquals("12.ts", play(one.row).end())
+        val so = asked()
+        assertTrue(so > 0)
+        assertEquals("12.ts", play(one.row).end())
+        assertEquals("Nobody waits for it to say no again", so, asked())
     }
 
     @Test fun aRecording() {
