@@ -149,7 +149,7 @@ class SiloTv(private val asks: Asks) {
         val on = get(Guide.serializer(), "/tv/guide?limit=1&include=summary&start=${Instant.ofEpochMilli(at)}&end=${Instant.ofEpochMilli(at + 60_000)}&channel_id=$channel", who)
         val p = on.items.firstOrNull { it.channel.id == channel }?.cells?.firstNotNullOfOrNull { it.program }?.takeIf { it.listing == null && it.id.isNotEmpty() } ?: return null
         // Something out of the library is only described there.
-        p.item?.let { on.summaries[it]?.overview }?.takeIf { it.isNotBlank() }?.let { return it }
+        p.item?.let { on.summaries[it]?.overview }?.takeIf { it.isNotBlank() }?.let { return whole(it) }
         return get(Program.serializer(), "/tv/programs/${p.id}", who).description?.takeIf { it.isNotBlank() }
     }
 
@@ -267,6 +267,13 @@ class SiloTv(private val asks: Asks) {
         internal fun stars(said: String?): Double? {
             val (n, of) = (said ?: return null).split('/').map { it.trim().toDoubleOrNull() ?: return null }.let { it[0] to (it.getOrNull(1) ?: 10.0) }
             return if (of <= 0) null else n / of * 10
+        }
+        /** Silo cuts a long description off after this many letters, often in the middle of a word. */
+        private const val CUT = 280
+        /** [said], up to its last whole word if it was cut. */
+        internal fun whole(said: String): String {
+            if (said.length < CUT || said.trimEnd().last() in ".!?\u2026\"\u201d\u2019)") return said.trim()
+            return (if (said.last().isWhitespace()) said else said.substringBeforeLast(' ')).trim().trimEnd(',', ';', ':', '-', '\u2013', '\u2014', ' ') + "\u2026"
         }
         internal val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
         val AUDIO = listOf("aac", "aac_latm", "ac3", "eac3", "mp2")

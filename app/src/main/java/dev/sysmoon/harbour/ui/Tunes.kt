@@ -516,7 +516,7 @@ class Speakers(context: Context) : Layer(context) {
     private val name = Kit.text(Kit.strong, 28f, Kit.TEXT)
     private val sub = Kit.text(Kit.body, 22f, Kit.MUTED)
     private val hint = Kit.text(Kit.body, 24f, Kit.MUTED)
-    private val body = Kit.fill(0xFB08101D.toInt()).apply { setShadowLayer(60f, -20f, 0f, 0x9904080F.toInt()) }
+    private val body = Kit.fill(0xFF08101D.toInt()).apply { setShadowLayer(60f, -20f, 0f, 0x9904080F.toInt()) }
     private val lit = Kit.fill(Kit.LIT)
     private val disc = Kit.fill(Kit.GOLD)
     private val rim = Kit.stroke(0xFF8D9BB0.toInt(), 3f)

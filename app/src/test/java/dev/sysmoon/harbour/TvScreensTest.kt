@@ -316,7 +316,7 @@ class TvScreensTest {
         val said = java.util.concurrent.CopyOnWriteArrayList<String>()
         Hub.updates.install { said += it }
         until("it gives up") { said.size == 2 }
-        assertEquals(listOf("Fetching Harbour 99.1.0", "Couldn't fetch the update. Try again later."), said)
+        assertEquals(listOf("Fetching Harbour 99.1.0. It closes to update, then comes back.", "Couldn't fetch the update. Try again later."), said)
         assertEquals(0, installer.mySessions.size)
         assertEquals("and nothing is kept", 0, File(a.cacheDir, "update").listFiles()!!.size)
     }

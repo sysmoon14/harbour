@@ -16,6 +16,29 @@ Only the container has to be updated.
 - That uses none of your provider's streams. 101 is the region you chose for iPlayer.
 - Silo can't record a channel that plays this way, so rewinding one needs your provider's catch-up. To go back to your provider's, choose it from the channel's streams.
 
+## 0.35.0: Small fixes
+
+**Films & shows**
+
+- A show's specials are no longer counted as one of its series.
+- Subtitles don't say the same country twice, as in "Portuguese (Brazil) · Brazilian".
+
+**Live TV**
+
+- What a programme is about no longer stops in the middle of a word when it's too long for Silo's guide.
+
+**A child's screen**
+
+- The time and the weather can be read over a pale picture. Each picture is fetched again the first time it's needed after this update.
+
+**Updating**
+
+- Harbour says that it closes to update, and then comes back.
+
+**Music**
+
+- The speakers' list no longer lets what's behind it show through.
+
 ## 0.34.0: Radio from any music
 
 **Music**

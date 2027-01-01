@@ -146,6 +146,9 @@ data class About(
 ) {
     val show get() = type == "series" || type == "season"
 
+    /** With only its real series counted, now that they're [known]. Silo counts the specials as one. */
+    fun counted(known: List<Series>) = if (known.isEmpty()) this else copy(series = known.count { !it.specials })
+
     /** The line under its name. [brief] is for where there's less room. */
     fun facts(brief: Boolean = false): String = listOf(
         if (year > 0) "$year" else "",

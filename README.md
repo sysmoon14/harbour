@@ -109,7 +109,7 @@ They're all under **Films & shows**.
 
 ### Going through everything
 
-**Browse everything** is the card at the front of the first row in Films & shows. The highlight starts on the title after it, so it's one press left. It opens your films, with TV shows, Collections and Your lists beside them at the top.
+**Browse everything** is the card at the front of the first row of your library in Films & shows, which is under **Carry on** if that's there. The highlight starts on the title after it, so it's one press left. It opens your films, with TV shows, Collections and Your lists beside them at the top.
 
 * The buttons under those choose what's shown: genre, decade, age rating, only what this person hasn't seen, and only 4K. The posters change as you choose, and the top says how many are left. **Clear** takes it all off.
 * With more than one genre, **Any of these** is everything with at least one of them, and **All of these** only what has every one.
