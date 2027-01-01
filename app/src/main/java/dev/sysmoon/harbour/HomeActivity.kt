@@ -1776,12 +1776,15 @@ class HomeActivity : Activity() {
         chooser.show("tune", card.title, t.line, Chooser.Shape.LIST, listOfNotNull(
             if (t.opens && !own) Choice("open", "Open") else null,
             Choice("play", "Play"),
-            if (t.opens) Choice("mix", "Shuffle") else null) + Hub.music.picks(t).filter { it.user != here?.user }.map { Choice(FROM + it.user, "Play from ${it.name}", it.busy?.let { b -> "Playing ${b.where}" }.orEmpty()) } + listOfNotNull(
-            if (on && t.kind != "radio") Choice("next", "Play it next") else null,
-            if (on && t.kind != "radio") Choice("end", "Add it to the end") else null,
+            if (t.opens && !t.endless) Choice("mix", "Shuffle") else null) + Hub.music.picks(t).filter { it.user != here?.user }.map { Choice(FROM + it.user, "Play from ${it.name}", it.busy?.let { b -> "Playing ${b.where}" }.orEmpty()) } + listOfNotNull(
+            if (on && t.kind != "radio" && !t.endless) Choice("next", "Play it next") else null,
+            if (on && t.kind != "radio" && !t.endless) Choice("end", "Add it to the end") else null,
             t.album?.takeIf { it.uri != record.tune?.uri || !record.open }?.let { Choice("album", "Go to the album", it.title) },
-            t.artist?.takeIf { it.uri != record.tune?.uri || !record.open }?.let { Choice("artist", "Go to the artist", it.title) }))
+            t.artist?.takeIf { it.uri != record.tune?.uri || !record.open }?.let { Choice("artist", "Go to the artist", it.title) }) + radios(t))
     }
+
+    /** Songs like [t], to play or to look at first. */
+    private fun radios(t: Tune?) = if (t?.seeds != true) emptyList() else t.what.lowercase().let { listOf(Choice("radio", "Play $it radio", "Similar songs, without an end"), Choice("view", "View $it radio")) }
 
     /** Holding OK over the song that's on, or one that's coming. */
     private fun lineOf() {
@@ -1795,7 +1798,7 @@ class HomeActivity : Activity() {
             if (song.ahead) Choice("last", "Move it to the end") else null,
             if (song.ahead) Choice("out", "Take it out") else null,
             t?.album?.let { Choice("album", "Go to the album", it.title) },
-            t?.artist?.let { Choice("artist", "Go to the artist", it.title) })
+            t?.artist?.let { Choice("artist", "Go to the artist", it.title) }) + radios(t)
         if (all.isEmpty()) return
         lined = s to one
         chooser.show("line", one.title, one.by, Chooser.Shape.LIST, all)
@@ -1812,6 +1815,8 @@ class HomeActivity : Activity() {
             "out" -> Hub.music.remove(s, one)
             "album" -> to(one.tune?.album)
             "artist" -> to(one.tune?.artist)
+            "radio" -> one.tune?.let { put(MusicLink.Wish(it.copy(from = it.from.ifEmpty { one.from }).radio())) }
+            "view" -> to(one.tune?.radio())
         }
     }
 
@@ -1826,6 +1831,8 @@ class HomeActivity : Activity() {
             "end" -> Hub.music.add(t, next = false)
             "album" -> with(t.album)
             "artist" -> with(t.artist)
+            "radio" -> put(MusicLink.Wish(t.radio()))
+            "view" -> read(t.radio())
             else -> if (what.startsWith(FROM)) put(MusicLink.Wish(t).by(what.removePrefix(FROM)))
         }
     }

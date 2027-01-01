@@ -72,6 +72,17 @@ class MusicTest {
         assertEquals(listOf("Summer BBQ"), Tune.list(a).map { it.title })
     }
 
+    @Test fun `there's a radio of anything but a station, and it has what it's like in its address`() {
+        val song = Tune("spotify--ab://track/7x", "track", "Salt", "The Low Tide", from = "spotify", whose = "ben")
+        val r = song.radio()
+        assertEquals("radio_playlist://playlist/spotify--ab://track/7x", r.uri); assertEquals("radio_playlist", r.at); assertEquals("spotify--ab://track/7x", r.id); assertEquals("Salt radio", r.title); assertEquals("Radio", r.what)
+        assertTrue(r.endless); assertTrue(r.opens); assertTrue(song.seeds); assertFalse(r.seeds); assertFalse(Tune("library://radio/1", "radio", "Harbour FM").seeds); assertEquals("ben", r.whose); assertEquals("spotify", r.from)
+        // It's the same one when Music Assistant speaks of it, by another name, and what it's from is still not known.
+        val said = Tune.of(JSONObject("""{"uri":"${r.uri}","name":"Salt Endless Mix","media_type":"playlist","provider":"radio_playlist"}"""))!!
+        assertEquals("Salt radio", said.title); assertEquals("", said.from); assertEquals(r.id, said.id)
+        assertEquals("Salt radio", Music.song(JSONObject("""{"queue_item_id":"1","name":"Low Sun","origin":{"container":{"name":"Salt Endless Mix","uri":"${r.uri}"}}}"""))!!.list)
+    }
+
     @Test fun `a search puts what was asked for first, and mixes the rest`() {
         fun one(kind: String, name: String, by: String = "") = """{"name":"$name","uri":"$kind/$name","media_type":"$kind","artists":[{"name":"$by"}]}"""
         val found = Tune.found("low tide", JSONObject("""{"artists":[${one("artist", "The Low Tide")}],"albums":[${one("album", "Slow Weather", "The Low Tide")},${one("album", "Low Tide")}],"tracks":[${one("track", "Paper Lanterns", "The Low Tide")}],"playlists":[${one("playlist", "Low Tide, Late")}],"radio":[],"genres":[{"name":"x"}]}"""))

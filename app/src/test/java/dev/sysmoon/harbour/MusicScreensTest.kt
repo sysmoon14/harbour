@@ -490,7 +490,7 @@ class MusicScreensTest {
     @Test fun `holding OK has the rest of what can be done, and settings have the speakers`() {
         home(); key(play); begun(); key(right); key(ok, holdMs = 700)
         val list = the<Chooser>()
-        assertTrue(list.open); assertEquals(5, list.count); shot("music-hold")
+        assertTrue(list.open); assertEquals(7, list.count); shot("music-hold")
         key(down, down, down, ok); until("next") { ma.tv.songs[1].getString("name") == "Small Hours" }
         until("said") { of<String>(the<Toast>(), "text").contains("Summer BBQ is next") }
         key(KeyEvent.KEYCODE_MENU); assertTrue(list.open)
@@ -576,6 +576,32 @@ class MusicScreensTest {
         key(back); assertEquals("Liked Songs", page.tune!!.title); assertEquals("Slack Water", page.picked!!.title)
         repeat(75) { key(down) }; until("more of them") { rows().size == 200 }; repeat(100) { key(down) }; until("all of them") { rows().size == 250 }; repeat(90) { key(down) }; assertEquals(249, of<List<*>>(page, "pile").last()!!.let { l -> l.javaClass.getDeclaredField("at").apply { isAccessible = true }.get(l) })
         shot("record-playlist-end")
+    }
+
+    private fun hold(what: String) { val list = the<Chooser>(); if (!list.open) key(ok, holdMs = 700); assertTrue(list.open); repeat(20) { if (list.picked?.id != what) key(down) }; assertEquals(what, list.picked?.id) }
+
+    @Test fun `holding OK plays songs like a playlist's, or like the one that's on`() {
+        home(); hold("radio"); assertEquals("Play playlist radio", the<Chooser>().picked!!.label); shot("radio-hold"); ma.asked.clear(); key(ok)
+        assertEquals("Liked Songs radio", music.here()!!.song.title); until("it") { music.here()?.let { it.on && !it.starting } == true }
+        assertTrue(ma.asked.toString(), ma.asked.any { it.startsWith("player_queues/play_media") && org.json.JSONObject(it.substringAfter(' ')).getString("media") == "radio_playlist://playlist/spotify://playlist/1" })
+        assertEquals("Ben's music \u00b7 Liked Songs radio", music.here()!!.whose)
+        // The card for it is the way to the song's own page.
+        ma.put(ma.tv, ma.liked, "ben"); until("the list") { music.here()?.song?.list == "Liked Songs" }; key(ok); assertTrue(the<NowPage>().open); val on = music.here()!!.song.title
+        hold("radio"); assertEquals("Play song radio", the<Chooser>().picked!!.label); key(ok); until("songs like it") { music.here()?.let { it.on && !it.starting && it.song.list == "$on radio" } == true }
+        // There's no sound here to say it has begun, so it's paused, which the page does hear of.
+        key(ok); until("the page has it") { the<NowPage>().now?.let { !it.starting && it.song.list == "$on radio" } == true }; hold("view"); key(ok); assertFalse(the<NowPage>().open); assertTrue(page.open); assertTrue(page.tune!!.endless); until("songs") { rows().size == 6 }
+    }
+
+    @Test fun `a radio that's looked at first plays the songs that were there, and has others another time`() {
+        home(); hold("view"); key(ok); assertEquals("Liked Songs radio", page.tune!!.title); assertNull("nothing plays yet", music.here()); until("songs") { rows().size == 6 && answered() }; val seen = names(); shot("radio-page")
+        key(ok); playing(seen[0]); until("those, in order") { there() == seen }; assertEquals("Ben's music \u00b7 Liked Songs radio", music.here()!!.whose); key(back)
+        key(right, right); key(down, down); key(ok); playing(seen[2]); until("the rest") { there() == seen.drop(2) }; key(back)
+        // The same while it's being gone in and out of, and after a while it's asked again and never changes under them.
+        key(back); hold("view"); key(ok); assertEquals(seen, names()); key(back); looper.idleFor(Duration.ofSeconds(61)); hold("view"); key(ok); assertEquals(0, rows().size); until("others") { rows().size == 6 }; assertNotEquals(seen, names())
+        // Or one that doesn't stop.
+        ma.asked.clear(); key(right, ok); until("it") { ma.asked.any { it.startsWith("player_queues/play_media") && "radio_playlist://playlist/" in org.json.JSONObject(it.substringAfter(' ')).getString("media") } }; key(back)
+        // There's no radio of a radio.
+        key(ok, holdMs = 700); val list = the<Chooser>(); assertTrue(list.open); val all = of<List<dev.sysmoon.harbour.ui.Choice>>(list, "choices").map { it.id }; assertFalse("$all", "radio" in all || "mix" in all || "next" in all)
     }
 
     @Test fun `a song chosen after a shuffle has the rest in order, and its page opens as it does for any other`() {
@@ -858,6 +884,13 @@ class MusicScreensTest {
         assertEquals("Alex's Spotify", Hub.shelves[Hub.MUSIC][0].cards.take(2).single { it.title == "Running" }.source)
         key(ok); assertEquals("Running", page.tune!!.title); until("songs") { rows().size == 6 }; key(down); key(ok); assertEquals("whose", list.kind); until("Ben") { if (list.picked?.label != "Ben's Spotify") key(up); list.picked?.label == "Ben's Spotify" }; key(ok); assertFalse(list.open); shot("two-list-his")
         key(up); key(right, right); key(down, down); assertEquals("The Long Way Home", page.picked!!.title); key(ok); playing("The Long Way Home"); assertEquals("ben", ma.starters.last()); until("the rest") { there() == listOf("The Long Way Home", "Weather Station", "Salt", "Small Hours") }
+    }
+
+    @Test fun `the radio of somebody's own playlist is looked up by them, whoever's account plays it`() {
+        both(); home(); at(2); hold("view"); key(ok); assertEquals("Running radio", page.tune!!.title); until("songs") { rows().size == 6 }
+        key(down); key(ok); val list = the<Chooser>(); assertEquals("whose", list.kind); until("Ben") { if (list.picked?.label != "Ben's Spotify") key(up); list.picked?.label == "Ben's Spotify" }; key(ok); key(up)
+        ma.starters.clear(); ma.asked.clear(); key(right, ok); until("it") { ma.starters.size == 2 && there().size == 6 }; assertTrue(ma.starters.all { it == "ben" }); assertTrue(ma.asked.none { it.startsWith("player_queues/play_media") && "radio_playlist" in it })
+        assertEquals("Ben's music \u00b7 Running radio", music.here()!!.whose)
     }
 
     private fun both() {

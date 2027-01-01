@@ -351,7 +351,7 @@ class MusicLink(private val context: Context) {
     fun listen(on: () -> Unit) { watchers += on }
     fun forget(on: () -> Unit) { watchers -= on }
 
-    /** Something to put on: all of [tune], or from one of its songs on, or a few songs that aren't a list of anybody's, the first being [tune]. */
+    /** Something to put on: all of [tune], or from one of its songs on, or a few songs that aren't a list of anybody's, the first being [tune]. A radio's [songs] are the ones they've seen, as it would have others if it were asked again. */
     data class Wish(val tune: Tune, val shuffle: Boolean = false, val from: Tune? = null, val songs: List<Tune> = emptyList()) {
         /** What it's called by whoever pressed it. */
         val title get() = (from ?: tune).title
@@ -573,7 +573,7 @@ class MusicLink(private val context: Context) {
             if (asked === a) asked = null
             say(if (wrong == NOBODY) wrong else "${w.title} won't play. $wrong"); said()
         }
-        Hub.main.postDelayed({ if (asked === a) { asked = null; if (me?.let(music::on)?.on != true) say("${w.title} didn't start"); said() } }, 20_000)
+        Hub.main.postDelayed({ if (asked === a) { asked = null; if (me?.let(music::on)?.on != true) say("${w.title} didn't start"); said() } }, if (w.tune.endless) LONG_MS.toLong() else 20_000L)
     }
 
     /** Songs that were sent one by one don't say what list they're from. */
@@ -586,19 +586,27 @@ class MusicLink(private val context: Context) {
         val option = "option" to "replace"
         // Said either way. Left unsaid, a playlist would still be shuffled because the last one was.
         val mixed = "shuffle" to w.shuffle
-        if (t.kind != "playlist" || t.reader == t.whose) return askAs(t.whose, "player_queues/play_media", "queue_id" to lead, "media" to if (w.songs.isEmpty()) t.uri else JSONArray(w.songs.map { it.uri }), option, mixed, "start_item" to w.from?.id) { _, wrong -> then(wrong) }
-        // What's in somebody's own playlist is only for them to see. So they look, and the other account is given the songs, a few first as each is looked up before any is played.
-        askAs(t.reader, "music/playlists/playlist_tracks", "item_id" to t.id, "provider_instance_id_or_domain" to t.at, "limit" to if (w.shuffle) 1_000 else MANY, "offset" to 0) { r, wrong ->
-            if (asked !== a && a.room == null) return@askAs
-            val all = (r as? JSONArray)?.let { Tune.list(it, t.whose) } ?: return@askAs then(wrong ?: "It's empty")
-            val from = w.from?.let { f -> all.indexOfFirst { it.uri == f.uri }.coerceAtLeast(0) } ?: 0
-            val some = (if (w.shuffle) all.shuffled() else all.drop(from)).take(MANY)
-            if (some.isEmpty()) return@askAs then("It's empty")
+        // Songs sent along with their radio would be mixed in with others of it, so when they've seen which there are it's those and no more.
+        val seen = t.endless && w.songs.isNotEmpty()
+        // Anybody can have the radio of anything but somebody's own playlist.
+        val theirs = t.kind == "playlist" && t.reader != t.whose && (!t.endless || "://playlist/" in t.seed)
+        if (!seen && !theirs) return askAs(t.whose, "player_queues/play_media", "queue_id" to lead, "media" to if (w.songs.isEmpty()) t.uri else JSONArray(w.songs.map { it.uri }), option, mixed, "start_item" to w.from?.id, patience = if (t.endless) LONG_MS else 0) { _, wrong -> then(wrong) }
+        fun each(some: List<Tune>) {
             lent = Lent(lead, t, some.mapTo(HashSet()) { it.title })
             askAs(t.whose, "player_queues/play_media", "queue_id" to lead, "media" to JSONArray(some.take(FEW).map { it.uri }), option, "shuffle" to false) { _, no ->
                 then(no)
                 if (no == null && some.size > FEW) askAs(t.whose, "player_queues/play_media", "queue_id" to lead, "media" to JSONArray(some.drop(FEW).map { it.uri }), "option" to "add") { _, _ -> }
             }
+        }
+        if (seen) return each(w.songs.take(MANY))
+        // What's in somebody's own playlist is only for them to see. So they look, and the other account is given the songs, a few first as each is looked up before any is played.
+        askAs(t.reader, "music/playlists/playlist_tracks", "item_id" to t.id, "provider_instance_id_or_domain" to t.at, "limit" to if (w.shuffle) 1_000 else MANY, "offset" to 0, patience = if (t.endless) LONG_MS else 0) { r, wrong ->
+            if (asked !== a && a.room == null) return@askAs
+            val all = (r as? JSONArray)?.let { Tune.list(it, t.whose) } ?: return@askAs then(wrong ?: "It's empty")
+            val from = w.from?.let { f -> all.indexOfFirst { it.uri == f.uri }.coerceAtLeast(0) } ?: 0
+            val some = (if (w.shuffle) all.shuffled() else all.drop(from)).take(MANY)
+            if (some.isEmpty()) return@askAs then("It's empty")
+            each(some)
         }
     }
 
@@ -1106,6 +1114,8 @@ class MusicLink(private val context: Context) {
 
     /** What was in [t] when it was last looked at, if that was lately, and whether that's too long ago to go by without asking. */
     fun known(t: Tune): Pair<Inside, Boolean>? = looked[spot(t)]?.let { it.inside to (SystemClock.uptimeMillis() - it.at > ANEW_MS) }
+        // A radio has other songs every time it's asked, and they'd all change while they were being read.
+        ?.takeIf { (_, old) -> !t.endless || !old }
 
     /** Someone who goes a long way down a list has it kept only as it was near the top: all of it would be a lot to ask for again. */
     fun keep(t: Tune, i: Inside) {
@@ -1117,7 +1127,7 @@ class MusicLink(private val context: Context) {
 
     /** [many] of the songs of [t], from [from], or an artist's best. Null when nobody answers, with why. */
     fun inside(t: Tune, from: Int = 0, many: Int = LOT, got: (Inside?, String?) -> Unit) = origin(t) { at, id ->
-        val back = { r: Any?, wrong: String? -> got((r as? JSONArray)?.let { Inside(Tune.list(it, t.whose), from + it.length(), t.kind != "playlist" || it.length() < many) }, wrong) }
+        val back = { r: Any?, wrong: String? -> got((r as? JSONArray)?.let { Inside(Tune.list(it, t.whose), from + it.length(), t.kind != "playlist" || t.endless || it.length() < many) }, wrong) }
         when (t.kind) {
             "album" -> if (from > 0) got(Inside(whole = true), null) else askAs(t.reader, "music/albums/album_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, then = back)
             // Music Assistant has to have all of it before it says anything of it. For a long one that isn't theirs, Spotify can make that most of a minute, the first time.

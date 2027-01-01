@@ -1,5 +1,12 @@
 # Changes
 
+## 0.34.0: Radio from any music
+
+**Music**
+
+- Hold OK on a song, album, artist or playlist to play its radio: similar songs, chosen by Music Assistant, that go on until you stop them. It's there for the song that's playing too.
+- Or view the radio first. Play has the songs you can see, and **Endless** has one that doesn't stop.
+
 ## 0.33.0: Your channels' own logos, over the picture
 
 **Live TV**
