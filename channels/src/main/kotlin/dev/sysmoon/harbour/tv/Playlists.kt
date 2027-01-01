@@ -72,17 +72,29 @@ class Playlists internal constructor(private val tv: Tv, round: () -> OkHttpClie
 
     /**
      * A channel's streams, best first. A regional channel the Sky layout placed (ITV 1 Granada on 103) also falls back to the
-     * playlist's national and other regions' copies of it.
+     * playlist's national and other regions' copies of it. One of the BBC's starts from iPlayer, if that has been added: it's the BBC's own picture, and
+     * none of the provider's streams are used for it. [silo] may not be able to play that, so there it's only for when the provider's won't do.
      */
-    suspend fun ordered(channel: ChannelEntity): List<ChannelEntity> {
+    suspend fun ordered(channel: ChannelEntity, silo: Boolean = false): List<ChannelEntity> {
         val row = channel.primaryId ?: channel.id
         val own = db.channels().streamsOf(row).ifEmpty { listOf(channel) }
         val primary = own.firstOrNull { it.primaryId == null } ?: channel
+        val iplayer = BbcIplayer.same(primary, db.channels().iplayer())
         val backups = if (primary.skyNumber == null || SkyMatcher.regionalFamily(primary.name) == null) emptyList()
-            else withContext(Dispatchers.Default) { SkyMatcher.regionalBackups(primary, db.channels().regionalCandidates(), own.map { it.id }.toSet()) }
-        if (own.size + backups.size == 1) return own
-        return StreamOrder.order(own, backups, settings.pinnedStreams()[row], settings.streamFailures(), System.currentTimeMillis())
+            else withContext(Dispatchers.Default) { SkyMatcher.regionalBackups(primary, db.channels().regionalCandidates(), (own + listOfNotNull(iplayer)).map { it.id }.toSet()) }
+        if (own.size + backups.size == 1 && iplayer == null) return own
+        val first = if (silo) own else listOfNotNull(iplayer) + own
+        return StreamOrder.order(first, if (silo) listOfNotNull(iplayer) + backups else backups, settings.pinnedStreams()[row], settings.streamFailures(), System.currentTimeMillis())
     }
+
+    /** Whether the same channel is on iPlayer, and whether that's what it starts from. */
+    suspend fun iplayer(c: ChannelEntity, theirs: List<ChannelEntity>): Pair<Boolean, Boolean> = when {
+        BbcIplayer.isBbc(c.streamUrl) -> false to true
+        BbcIplayer.same(c, theirs) == null -> false to false
+        else -> true to BbcIplayer.isBbc(ordered(c).first().streamUrl)
+    }
+    /** Until when iPlayer isn't worth asking for a stream again, having not had it. Nobody should have to wait for that each time they come to a channel. */
+    private val without = ConcurrentHashMap<String, Long>()
 
     override suspend fun choose(id: String, tried: Set<String>, max: Int?, polite: Boolean): Tv.Choice {
         val channel = tv.channel(id) ?: return Tv.Choice(null, full = false)
@@ -91,8 +103,11 @@ class Playlists internal constructor(private val tv: Tv, round: () -> OkHttpClie
         val all = if (id.startsWith(Tv.EXACTLY)) listOf(channel) else ordered(channel)
         for (s in suitable(all, tried, max)) {
             if (BbcIplayer.isBbc(s.streamUrl)) {
+                if (all.size > 1 && (without[s.id] ?: 0) > System.currentTimeMillis()) continue
                 val found = withContext(Dispatchers.IO) { bbc.resolve(s.streamUrl) }
                 if (found is BbcIplayer.Resolved.Ok) return Tv.Choice(Tv.Playable(s.id, found.url, straight = true), false)
+                if (found is BbcIplayer.Resolved.Failed) Logs.w("Tv", "${s.name} from iPlayer: ${found.reason}")
+                without[s.id] = System.currentTimeMillis() + 5 * 60_000
             } else if (!polite || spare.on(s.sourceId, s.streamUrl)) return Tv.Choice(Tv.Playable(s.id, s.streamUrl), false)
             else full = true
         }
@@ -147,7 +162,7 @@ class Playlists internal constructor(private val tv: Tv, round: () -> OkHttpClie
         val picked = settings.pinnedStreams()[c.primaryId ?: c.id]
         val all = ordered(c)
         val pinned = all.any { it.id == picked }
-        return all.mapIndexed { i, s -> Feed(s.id, s.name, StreamQuality.parse(s.name).label, best = i == 0 && !pinned && all.size > 1, picked = s.id == picked, archive = s.catchupDays > 0) }
+        return all.mapIndexed { i, s -> Feed(s.id, s.name, if (BbcIplayer.isBbc(s.streamUrl)) BbcIplayer.GROUP else StreamQuality.parse(s.name).label, best = i == 0 && !pinned && all.size > 1, picked = s.id == picked, archive = s.catchupDays > 0) }
     }
     override suspend fun pick(c: ChannelEntity, stream: String?) {
         settings.setPinnedStream(c.primaryId ?: c.id, stream)
@@ -169,7 +184,7 @@ val Tv.playlists: Playlists get() = supply as Playlists
 val Tv.repository: ChannelRepository get() = playlists.repository
 val Tv.matches: MatchFinder get() = playlists.matches
 val Tv.football: FootballData get() = playlists.scores
-suspend fun Tv.streams(channel: ChannelEntity): List<ChannelEntity> = playlists.ordered(channel)
+suspend fun Tv.streams(channel: ChannelEntity): List<ChannelEntity> = playlists.ordered(channel, silo = true)
 
 // The playlists that Harbour channels has its channels from, and how they're laid out. What takes long is only asked for in here: GuideWork gets on with it, and says how it's going.
 

@@ -257,6 +257,10 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE hidden = 0 AND (name LIKE '%ITV%' OR name LIKE '%BBC%' OR name LIKE '%STV%' OR name LIKE '%UTV%')")
     suspend fun regionalCandidates(): List<ChannelEntity>
 
+    /** iPlayer's own channels, where somebody has added them. */
+    @Query("SELECT * FROM channels WHERE hidden = 0 AND primaryId IS NULL AND streamUrl LIKE 'bbc:%' ORDER BY sourceId, position")
+    suspend fun iplayer(): List<ChannelEntity>
+
     // ---- Provider list (every stream as the source sends it; see ProviderList)
     /** A source's rows in playlist order, for a source not yet refreshed with ProviderList in place. */
     @Query("SELECT id, groupTitle FROM channels WHERE sourceId = :sourceId ORDER BY position, primaryId IS NOT NULL")

@@ -16,6 +16,7 @@ import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.util.concurrent.TimeUnit
 
 /**
  * BBC iPlayer live channels as an opt-in source. Unofficial: uses the same public
@@ -28,6 +29,8 @@ import java.time.ZoneId
  */
 @OptIn(ExperimentalSerializationApi::class)
 class BbcIplayer(private val http: OkHttpClient) {
+    /** Somebody is waiting for a picture, and there may be another way to get them one. */
+    private val quick = http.newBuilder().callTimeout(CALL_MS, TimeUnit.MILLISECONDS).build()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     data class BbcChannel(
@@ -86,8 +89,10 @@ class BbcIplayer(private val http: OkHttpClient) {
     fun resolve(pseudoUrl: String): Resolved {
         val services = pseudoUrl.removePrefix(SCHEME).split(',').filter { it.isNotBlank() }
         var lastReason = "No BBC services listed"
+        val began = System.nanoTime()
         for (service in services) {
             for (platform in PLATFORMS) {
+                if (System.nanoTime() - began > CALL_MS * 1_000_000) return Resolved.Failed(lastReason)
                 val result = runCatching { select(service, platform) }
                     .getOrElse { Resolved.Failed(it.message ?: it.javaClass.simpleName) }
                 when (result) {
@@ -100,9 +105,9 @@ class BbcIplayer(private val http: OkHttpClient) {
     }
 
     private fun select(service: String, platform: String): Resolved {
-        val url = "https://open.live.bbc.co.uk/mediaselector/6/select/version/2.0/mediaset/$platform" +
+        val url = "$selector/mediaselector/6/select/version/2.0/mediaset/$platform" +
             "/vpid/$service/format/json/atk/${atk(service)}/asn/1/"
-        val body = http.newCall(Request.Builder().url(url).header("User-Agent", BROWSER_UA).build())
+        val body = quick.newCall(Request.Builder().url(url).header("User-Agent", BROWSER_UA).build())
             .execute().use { r -> r.body?.byteStream()?.let { json.decodeFromStream<JsonElement>(it) } }
             ?: return Resolved.Failed("Empty response")
         val obj = body as? JsonObject ?: return Resolved.Failed("Unexpected response")
@@ -147,7 +152,7 @@ class BbcIplayer(private val http: OkHttpClient) {
     }
 
     private fun schedule(ch: BbcChannel, day: LocalDate, sourceId: Long): List<ProgrammeEntity> {
-        val url = "https://ibl.api.bbci.co.uk/ibl/v1/channels/${ch.scheduleId}/schedule/$day"
+        val url = "$listings/ibl/v1/channels/${ch.scheduleId}/schedule/$day"
         val root = http.newCall(Request.Builder().url(url).header("User-Agent", BROWSER_UA).build())
             .execute().use { r ->
                 if (!r.isSuccessful) error("HTTP ${r.code}")
@@ -238,5 +243,29 @@ class BbcIplayer(private val http: OkHttpClient) {
         ).associateBy { it.id }
 
         fun isBbc(url: String) = url.startsWith(SCHEME)
+
+        /** Where the BBC says what there is to play, and what's on. Only tests change them. */
+        @Volatile var selector = "https://open.live.bbc.co.uk"
+        @Volatile var listings = "https://ibl.api.bbci.co.uk"
+        private const val CALL_MS = 4_000L
+
+        /** What else providers call them. iPlayer only has England's BBC Two. */
+        private val ALSO = mapOf("bbctwoengland" to "bbctwo", "bbcnewschannel" to "bbcnews", "bbcnews24" to "bbcnews", "bbcnewsuk" to "bbcnews")
+        private val COUNTRY = Regex("\\.([a-z]{2})$")
+
+        /**
+         * Which of iPlayer's channels, [theirs], is the same as a provider's [c], if any is. BBC One is whichever region was chosen for iPlayer when [c] doesn't
+         * say which it is, or is the one on 101. Another region's, asked for by name, is left as it is.
+         */
+        fun same(c: ChannelEntity, theirs: List<ChannelEntity>): ChannelEntity? {
+            if (theirs.isEmpty() || isBbc(c.streamUrl)) return null
+            // Other countries have a BBC News of their own.
+            if (COUNTRY.find(c.tvgId.orEmpty().trim().lowercase())?.let { it.groupValues[1] != "uk" } == true) return null
+            val key = SkyMatcher.canon(c.name).removePrefix("uk").let { ALSO[it] ?: it }
+            theirs.firstOrNull { SkyMatcher.canon(it.name) == key }?.let { return it }
+            val any = key == ONE || c.skyNumber == 101 && key.startsWith(ONE) && !key.endsWith("plus1")
+            return if (any) theirs.firstOrNull { SkyMatcher.canon(it.name).startsWith(ONE) } else null
+        }
+        private const val ONE = "bbcone"
     }
 }
