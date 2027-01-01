@@ -17,12 +17,20 @@ data class Tune(
     /** The same, played from [user]'s account. It's still whoever's it was to look inside. */
     fun by(user: String) = copy(whose = user, seer = reader.takeIf { it != user }.orEmpty())
     val reader get() = seer.ifEmpty { whose }
-    val what get() = when (kind) { "track" -> "Song"; "radio" -> "Station"; else -> kind.replaceFirstChar { it.uppercase() } }
+    val what get() = if (endless) "Radio" else when (kind) { "track" -> "Song"; "radio" -> "Station"; else -> kind.replaceFirstChar { it.uppercase() } }
     /** It has a page: there's more to it than playing it. */
     val opens get() = kind == "album" || kind == "playlist" || kind == "artist"
     /** What it's called where it's from, and where that is: "library" and "12", or "spotify--ab" and what Spotify calls it. */
     val at get() = uri.substringBefore("://")
-    val id get() = uri.substringAfterLast('/')
+    val id get() = if (endless) seed else uri.substringAfterLast('/')
+    /** Songs like some other music's, which Music Assistant chooses, and goes on choosing for as long as it plays. To Harbour it's a playlist, and its address has in it the address of what it's like. */
+    val endless get() = uri.startsWith(ENDLESS)
+    /** The address of what it's like. */
+    val seed get() = uri.removePrefix(ENDLESS)
+    /** There can be a radio of it: of anything but a station, or what is one already. */
+    val seeds get() = !endless && (kind == "track" || opens)
+    /** Songs like this. It's from wherever this is, and the same people can see it. */
+    fun radio() = Tune(ENDLESS + uri, "playlist", title + RADIO, by, art, from, artist = if (kind == "artist") this else artist, whose = whose, seer = seer)
     /** Under its name. */
     val line get() = listOf(what, by).filter { it.isNotEmpty() }.joinToString(" · ")
 
@@ -36,6 +44,10 @@ data class Tune(
         val KINDS = SONGS + LISTS
         /** Where something is from, when it hasn't said: that it's in the library is no answer. */
         val UNSAID = setOf("", "library")
+        private const val ENDLESS = "radio_playlist://playlist/"
+        private const val RADIO = " radio"
+        /** What Music Assistant puts after the name of one. */
+        private const val THEIRS = " Endless Mix"
 
         fun kept(json: String, whose: String = ""): List<Tune> = runCatching { JSONArray(json).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { kept(it, whose) } }.getOrDefault(emptyList())
         private fun kept(o: JSONObject, whose: String): Tune = Tune(o.getString("uri"), o.getString("kind"), o.getString("title"), o.optString("by"), o.optString("art"), o.optString("from"), o.optInt("seconds"), o.optInt("year"),
@@ -45,10 +57,15 @@ data class Tune(
         fun of(o: JSONObject, whose: String = ""): Tune? {
             val kind = o.said("media_type"); val uri = o.said("uri")
             if (kind !in KINDS || uri.isEmpty() || !o.optBoolean("is_playable", true)) return null
+            // Where its songs come from isn't said.
+            if (uri.startsWith(ENDLESS)) return Tune(uri, kind, called(uri, o.said("name")), art = picture(o), whose = whose)
             val from = o.optJSONArray("provider_mappings")?.optJSONObject(0)?.said("provider_domain").orEmpty().ifEmpty { o.said("provider").substringBefore("--") }
             return Tune(uri, kind, o.said("name") + o.said("version").let { if (it.isEmpty() || kind == "playlist") "" else " ($it)" }, by(o), picture(o), from, o.optDouble("duration", 0.0).let { if (it.isNaN()) 0 else it.toInt() }, if (o.isNull("year")) 0 else o.optInt("year"),
                 o.optJSONArray("artists").objects().firstOrNull { it.said("media_type") == "artist" }?.let { of(it, whose) }, o.optJSONObject("album")?.takeIf { it.said("media_type") == "album" }?.let { of(it, whose) }, whose)
         }
+
+        /** What something is called here: a radio has a name of its own. */
+        internal fun called(uri: String, name: String) = if (uri.startsWith(ENDLESS)) name.removeSuffix(THEIRS) + RADIO else name
 
         /** Everything in an answer, without the lists Music Assistant makes up for itself. */
         fun list(a: JSONArray?, whose: String = ""): List<Tune> = a.objects().filterNot { it.said("media_type") == "playlist" && it.said("owner") == "Music Assistant" && !it.optBoolean("is_editable") }.mapNotNull { of(it, whose) }
@@ -277,7 +294,7 @@ class Music(private val now: () -> Long, private val clock: () -> Double = { Sys
             val title = now?.said("title").orEmpty().ifEmpty { m?.said("name").orEmpty().ifEmpty { i.said("name") } }
             return Song(i.said("queue_item_id"), m?.said("uri").orEmpty(), title, now?.said("artist").orEmpty().ifEmpty { m?.let(Tune::by).orEmpty() },
                 now?.said("image_url").orEmpty().ifEmpty { Tune.image(i.optJSONObject("image")) ?: m?.let(Tune::picture).orEmpty() }, i.optDouble("duration", 0.0).let { if (it.isNaN()) 0 else it.toInt() },
-                i.said("userid"), box?.said("name").orEmpty(), box?.said("uri").orEmpty(), i.optJSONObject("streamdetails")?.said("provider").orEmpty().ifEmpty { m?.optJSONArray("provider_mappings")?.optJSONObject(0)?.said("provider_domain").orEmpty() }.substringBefore("--"), m?.let { Tune.of(it, i.said("userid")) })
+                i.said("userid"), box?.let { Tune.called(it.said("uri"), it.said("name")) }.orEmpty(), box?.said("uri").orEmpty(), i.optJSONObject("streamdetails")?.said("provider").orEmpty().ifEmpty { m?.optJSONArray("provider_mappings")?.optJSONObject(0)?.said("provider_domain").orEmpty() }.substringBefore("--"), m?.let { Tune.of(it, i.said("userid")) })
         }
 
         fun songs(a: JSONArray?): List<Song> = a.objects().mapNotNull(::song)

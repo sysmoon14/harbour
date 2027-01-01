@@ -230,7 +230,7 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
     private fun buttons(l: Leaf): List<List<Button>> {
         val pick = Hub.music.pick(l.tune)
         val who = l.tune.artist?.takeIf { l.tune.kind == "album" }
-        return listOf(listOf(Button("play", "Play", "play"), Button("mix", "Shuffle", "shuffle")),
+        return listOf(listOf(Button("play", "Play", "play"), if (l.tune.endless) Button("endless", "Endless", "repeat") else Button("mix", "Shuffle", "shuffle")),
             listOfNotNull(pick?.let { Button("whose", it.name, "down") }, who?.let { Button("who", it.title, "right") })).filter { it.isNotEmpty() }
     }
 
@@ -272,6 +272,7 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
             when (b.does) {
                 "play" -> play()
                 "mix" -> on.play(MusicLink.Wish(l.tune, shuffle = true))
+                "endless" -> on.play(MusicLink.Wish(l.tune))
                 "whose" -> on.choose(l.tune)
                 "who" -> l.tune.artist?.let { show(it.copy(whose = l.tune.whose, from = it.from.ifEmpty { l.tune.from })) }
             }
@@ -281,11 +282,11 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
         if (playing(l, t)) return on.sing()
         // An artist's best aren't a list of anybody's, so they're sent as they are.
         if (l.tune.kind == "artist") on.play(MusicLink.Wish(t.copy(whose = l.tune.whose), songs = l.songs.drop(l.at)))
-        else on.play(MusicLink.Wish(l.tune, from = t))
+        else on.play(MusicLink.Wish(l.tune, from = t, songs = if (l.tune.endless) l.songs.drop(l.at) else emptyList()))
     }
 
-    /** All of it, from the top. */
-    fun play() { pile.lastOrNull()?.let { on.play(MusicLink.Wish(it.tune)) } }
+    /** All of it, from the top. Of a radio, that's the songs that are there to be seen. */
+    fun play() { pile.lastOrNull()?.let { on.play(MusicLink.Wish(it.tune, songs = if (it.tune.endless) it.songs else emptyList())) } }
 
     fun hold() { val l = pile.lastOrNull() ?: return; on.more((picked ?: l.tune).copy(whose = l.tune.whose)) }
 
@@ -339,11 +340,11 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
         return Side(t, songs, all, if (l.at >= 0) -1 else l.button.coerceIn(0, all.sumOf { it.size } - 1),
             // Said before anything is pressed, as it may be somebody's phone.
             Hub.music.pick(t)?.let { p -> p.busy?.let { "${p.name} is playing ${it.where}" } }.orEmpty(), what,
-            if (l.rows.isNotEmpty()) "" else if (l.asking > 0) waiting(l) else l.wrong.ifEmpty { "Nothing in it" }, art, cover.look(art), worn, Glass.turn)
+            if (l.rows.isNotEmpty()) "" else if (l.asking > 0) waiting(l) else l.wrong.ifEmpty { if (t.endless) "No similar songs were found" else "Nothing in it" }, art, cover.look(art), worn, Glass.turn)
     }
 
     /** Most are here in a moment. For one that isn't, it's said that it's still on its way. */
-    private fun waiting(l: Leaf) = if (SystemClock.uptimeMillis() - l.since < MOMENT_MS) "One moment" else if (l.tune.kind == "playlist") "Still loading. A long playlist can take a minute the first time" else "Still loading"
+    private fun waiting(l: Leaf) = if (SystemClock.uptimeMillis() - l.since < MOMENT_MS) "One moment" else if (l.tune.endless) "Still loading. Finding similar songs can take a while" else if (l.tune.kind == "playlist") "Still loading. A long playlist can take a minute the first time" else "Still loading"
 
     private fun about(c: Canvas, s: Side) {
         Glass.screen(c)

@@ -459,6 +459,8 @@ What you choose plays from the account of whoever's row it's in. To play it from
 
 * The **Music** tab has what you played last, then your playlists and albums. OK opens one, and OK again plays it. The Play button on the remote plays it straight away. Hold OK to shuffle it, play it next, or put it on the end.
 * An album or playlist has its songs, and OK on one plays from there. An artist has their top songs and their albums. Hold OK on a song to go to its album or artist.
+* Hold OK on a song, album, artist or playlist for its radio: similar songs, chosen by Music Assistant. **Play song radio** starts one that doesn't end. **View song radio** shows you some first, and Play has just those. **Endless**, beside it, has one that goes on, with other songs. There are different songs each time, and it isn't the same as Spotify's own radio.
+* Similar songs come from Spotify, through Music Assistant, so a radio can take a few seconds.
 * What's playing sits in the top corner while you do other things. Go up to it: OK opens it, and Back stops it. Home opens it too, from the menus.
 * With it open, OK pauses, and left and right change song. Press a few times to go past several: only the one you stop at is played. Hold OK to go to its album or artist.
 * Up shows what's next. OK on a song jumps to it, and holding OK has moving it, playing it next and taking it out. Above the songs are shuffle, repeat and clear.

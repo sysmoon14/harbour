@@ -28,7 +28,7 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
     val no = HashMap<String, String>()
     @Volatile private var talks = CopyOnWriteArrayList<Talk>()
 
-    class Record(val kind: String, val id: Int, val title: String, val by: String = "", @Volatile var songs: List<String> = emptyList(), val at: String = "spotify") { val uri get() = "$at://$kind/$id" }
+    class Record(val kind: String, val id: Int, val title: String, val by: String = "", @Volatile var songs: List<String> = emptyList(), val at: String = "spotify", private val address: String? = null) { val uri get() = address ?: "$at://$kind/$id" }
     private val songs = listOf("Paper Lanterns", "Slack Water", "Everything the Lighthouse Knew About Us", "Low Sun", "Harbour Lights", "The Long Way Home", "Weather Station", "Salt", "Small Hours")
     val liked = Record("playlist", 1, "Liked Songs", "", songs); val barbecue = Record("playlist", 2, "Summer BBQ", "", songs.reversed()); val slowWeather = Record("album", 3, "Slow Weather", "The Low Tide", songs)
     val all = listOf(liked, barbecue, slowWeather, Record("album", 4, "Tidelands", "Marsh & Fen", songs), Record("playlist", 5, "Low Tide, Late", "", songs), Record("artist", 6, "The Low Tide", "", songs), Record("album", 7, "Night Ferry", "Anna Quill", songs),
@@ -124,7 +124,7 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
             "config/providers" -> return JSONArray(listOf("ben", "ana", "alex").map { n -> JSONObject().put("domain", "spotify").put("instance_id", "spotify--$n").put("name", JSONObject.NULL).put("access", if (owned) JSONObject().put("owner", "u-$n") else JSONObject().put("owner", JSONObject.NULL)) })
             "music/item_by_uri" -> return (lots + public + deep).firstOrNull { it.uri == a.getString("uri") }?.let { record(it).put("year", 2021) }
             "music/artists/get" -> return record(lots.first { it.kind == "artist" }).put("metadata", JSONObject().put("images", JSONArray((listOf("thumb" to 6) + if (scenic) listOf("landscape" to 21) + scenes.map { "fanart" to it } else emptyList()).map { (k, n) -> JSONObject().put("type", k).put("path", "x").put("proxy_id", "$n") })))
-            "music/albums/album_tracks", "music/playlists/playlist_tracks" -> if ("playlist" in what && !sees(who, a.getInt("item_id"))) throw Hidden() else return JSONArray((lots + public).first { it.id == a.getInt("item_id") }.songs.let { s -> if ("playlist" in what) (if (long) List(250) { i -> s[i % s.size] } else s).drop(a.optInt("offset")).take(a.optInt("limit", 500)) else s }.map { track(songs.indexOf(it), it) })
+            "music/albums/album_tracks", "music/playlists/playlist_tracks" -> if (a.optString("provider_instance_id_or_domain") == "radio_playlist") return JSONArray(radio(a.getString("item_id")).songs.map { track(songs.indexOf(it), it) }) else if ("playlist" in what && !sees(who, a.getInt("item_id"))) throw Hidden() else return JSONArray((lots + public).first { it.id == a.getInt("item_id") }.songs.let { s -> if ("playlist" in what) (if (long) List(250) { i -> s[i % s.size] } else s).drop(a.optInt("offset")).take(a.optInt("limit", 500)) else s }.map { track(songs.indexOf(it), it) })
             "music/artists/top_tracks" -> return JSONArray(songs.take(5).mapIndexed { i, s -> track(i, s) })
             "music/artists/artist_albums" -> return list(lots.filter { it.kind == "album" }).also { l -> for (i in 0 until l.length()) l.getJSONObject(i).put("year", 2024 - i) }
             "music/search" -> a.getString("search_query").lowercase().let { q ->
@@ -139,7 +139,7 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
                 starters += who
                 fun song(uri: String) = songs[uri.substringAfterLast('/').toInt() - 100]
                 val some = a.optJSONArray("media")
-                val r = if (some != null) Record("track", 0, "", songs = List(some.length()) { song(some.getString(it)) }) else lots.firstOrNull { it.uri == a.getString("media") } ?: Record("track", 0, "", songs = listOf(song(a.getString("media"))))
+                val r = if (some != null) Record("track", 0, "", songs = List(some.length()) { song(some.getString(it)) }) else a.getString("media").takeIf { it.startsWith(RADIO) }?.let { radio(it.removePrefix(RADIO)) } ?: lots.firstOrNull { it.uri == a.getString("media") } ?: Record("track", 0, "", songs = listOf(song(a.getString("media"))))
                 put(p!!, a.optString("start_item").takeIf { it.isNotEmpty() }?.let { from -> Record(r.kind, r.id, r.title, r.by, r.songs.dropWhile { it != song(from) }) } ?: r, who, a.optString("option"),
                     // As the real one does: not told, a playlist goes on being shuffled if what was on before it was. Anything with an order of its own doesn't.
                     mixed = if (a.has("shuffle")) a.getBoolean("shuffle") else p.shuffled && r.kind == "playlist")
@@ -177,6 +177,9 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
 
     /** Somebody's own playlist is only for them, whoever has its address. */
     private fun sees(who: String, id: Int) = shared || of(who).any { it.kind == "playlist" && it.id == id } || lots.none { it.kind == "playlist" && it.id == id }
+    /** A radio: other songs every time it's asked, from wherever it had got to. It goes by the whole address of what it's like. */
+    private fun radio(seed: String) = Record("playlist", 0, (seed.substringAfterLast('/').toInt().let { n -> (lots + public).firstOrNull { it.uri == seed }?.title ?: songs[n - 100] }) + " Endless Mix", "", List(6) { songs[(radios * 2 + it) % songs.size] }, address = "$RADIO$seed").also { radios++ }
+    @Volatile private var radios = 0
     private class Hidden : Exception("playlist is not available"); private class Stays : Exception("This item was already played, is playing or is lined up next on Snug TV, so it can not be moved or removed anymore.")
 
     private fun out(p: Player) { val l = players.firstOrNull { it.id == p.leader } ?: return; l.with.remove(p.id); if (l.with.size < 2) l.with.clear(); p.leader = ""; p.state = "idle"; tell(p) }
@@ -217,6 +220,7 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
     }
 
     companion object {
+        private const val RADIO = "radio_playlist://playlist/"
         const val KEY = "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg"
         /** What this TV calls itself, having that key. */
         val NAME = Keys(Keys.bytes(KEY)).name
