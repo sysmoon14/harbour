@@ -147,11 +147,11 @@ function show(s) {
   $('vpn-was').hidden = !v.lately.length;
   fill('vpn-lately', v.lately, () => v.lately.map(e => item(e.what, [small(at(e.at))])));
   tag('t-tvs', v.tvs.length, many(v.tvs.length, 'TV'), 'None yet');
-  const w = s.viewing;
-  if (drawn.viewing !== (drawn.viewing = w.url || '')) $('viewing-url').value = drawn.viewing;
-  $('viewing-key').placeholder = w.on ? 'Saved. Leave empty to keep it.' : ''; $('viewing-off').hidden = !w.on;
-  $('viewing-note').textContent = !w.on ? '' : w.trouble ? w.trouble + '.' : w.at ? 'Last read ' + when(w.at) + '.' : 'It\u2019s read the next time a TV asks.';
-  $('viewing-note').className = w.on && w.trouble ? 'err' : '';
+  const seen = s.viewing;
+  if (drawn.viewing !== (drawn.viewing = seen.url || '')) $('viewing-url').value = drawn.viewing;
+  $('viewing-key').placeholder = seen.on ? 'Saved. Leave empty to keep it.' : ''; $('viewing-off').hidden = !seen.on;
+  $('viewing-note').textContent = !seen.on ? '' : seen.trouble ? seen.trouble + '.' : seen.at ? 'Last read ' + when(seen.at) + '.' : 'It\u2019s read the next time a TV asks.';
+  $('viewing-note').className = seen.on && seen.trouble ? 'err' : '';
   fill('vpn-tvs', v.tvs, () => v.tvs.map(t => item(t.name, [small(t.at ? 'last here ' + when(t.at) : 'not since the server started')], button('Remove', 'Remove ' + t.name, async () => { if (confirm('Remove ' + t.name + '? It only has what Silo can do, until it\u2019s let in again.')) show(await call('/api/tv/remove', {id: t.id})) }))));
 
   tag('t-pin', s.pin.chosen, 'Yours', 'Made up');

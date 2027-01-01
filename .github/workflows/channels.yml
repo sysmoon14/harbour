@@ -52,6 +52,14 @@ jobs:
         working-directory: channels/tunnel
         run: go vet ./... && go test -race ./...
 
+      # A mistake in its script leaves the page with nothing but a heading, and none of the other tests would know.
+      - name: Check the page
+        run: |
+          sed -n '/^<script>$/,/^<\/script>$/p' channels/src/main/resources/page/index.html | sed '1d;$d' > /tmp/page.js
+          test -s /tmp/page.js
+          cat app/src/main/assets/page.js /tmp/page.js > /tmp/both.js
+          node --check /tmp/both.js
+
       - name: Test
         working-directory: channels
         run: gradle --console=plain test
