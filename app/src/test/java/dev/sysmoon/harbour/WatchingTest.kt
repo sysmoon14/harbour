@@ -1125,6 +1125,8 @@ class WatchingTest {
     }
 
     @Test fun `stopped for a while, it carries on from what Silo has kept, and none is if that's off`() {
+        // It started longer ago than Silo goes back at first, whatever the time is now.
+        edge = System.currentTimeMillis() + 30 * 60_000L
         guided = true; keeps = true; watching(); until("its listings") { nav.rows.isNotEmpty() && nav.shows.isNotEmpty() }; pass(10_000); keptSince = System.currentTimeMillis() - 600_000
         val at = System.currentTimeMillis(); key(toggle); assertTrue("Skip" in banner.note); pass(120_000); played[0].coming = false; key(toggle)
         until("what's kept", 50) { played.size == 2 }; assertEquals("kept", played[1].stream.id); near("where they left it", at, moment(played[1])); played[1].picture()
