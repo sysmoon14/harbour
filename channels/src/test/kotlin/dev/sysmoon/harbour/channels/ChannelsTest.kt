@@ -1,5 +1,6 @@
 package dev.sysmoon.harbour.channels
 
+import dev.sysmoon.harbour.tv.Logs
 import dev.sysmoon.harbour.tv.data.FootballData
 import dev.sysmoon.harbour.tv.data.SportsGuides
 import kotlinx.serialization.json.Json
@@ -126,9 +127,10 @@ class ChannelsTest {
         it.add(); it.sky()
         val one = ids(it.list()).values.first()
         provider.inUse.set(2)
+        assertEquals("Silo counts its own", 302, it.silo("play/$one").use { it.code })
+        it.ask("/options", """{"ask":true}""")
         assertEquals(509, it.silo("play/$one").use { it.code })
-        it.ask("/options", """{"ask":false}""")
-        assertEquals(302, it.silo("play/$one").use { it.code })
+        assertTrue("2 of 2" in Logs.dump())
     }
 
     @Test fun aChannelIsStillItselfWhenTheProviderRenamesIt() {

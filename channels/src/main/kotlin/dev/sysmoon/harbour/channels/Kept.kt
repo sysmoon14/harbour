@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.channels
 
 import dev.sysmoon.harbour.tv.Logs
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -23,8 +24,11 @@ data class Memory(
     val pin: String = "%06d".format(random.nextInt(1_000_000)),
     /** Whether somebody chose that. One that was made up is in the log, or nobody would know it. */
     val chosen: Boolean = false,
-    /** Ask the provider whether a stream is free before one starts. */
-    val ask: Boolean = true,
+    /**
+     * Ask the provider whether a stream is free before one starts. It was called "ask" when it was on unless somebody turned it off, and was
+     * written down either way, so what's there under that name says nothing of what anybody chose.
+     */
+    @SerialName("ask_first") val ask: Boolean = false,
     val names: List<Lasting.Name> = emptyList(),
     /** Whether Silo is told of the channels that are only there for the football, and those that have been found. */
     val football: Boolean = false,

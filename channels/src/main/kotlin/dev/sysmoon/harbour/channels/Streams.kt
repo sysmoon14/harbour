@@ -54,16 +54,20 @@ class Streams(
         val all = streams(channel)
         // With none left to try, it's back to the best.
         val left = synchronized(this) { all.filter { it.id !in tried[row].orEmpty() }.ifEmpty { tried -= row; all } }
-        val full = HashSet<Long>()
+        val full = HashMap<Long, XtreamClient.Usage>()
         for (s in left) {
             val bbc = BbcIplayer.isBbc(s.streamUrl)
-            if (!bbc && (s.sourceId in full || !free(s))) { full += s.sourceId; continue }
+            if (!bbc) {
+                if (s.sourceId in full) continue
+                val u = taken(s)
+                if (u != null) { full[s.sourceId] = u; continue }
+            }
             val url = (address(s) ?: continue).let { if (bbc) it else onward(it, agent) }
             synchronized(this) { last = Given(row, s.id, clock()) }
             Logs.i(TAG, "${channel.displayName}: sent to ${s.name}" + if (all.size > 1) ", one of ${all.size}" else "")
             return Answer.Go(url, straight = bbc)
         }
-        Logs.i(TAG, "${channel.displayName}: ${if (full.isEmpty()) "none of its streams can be had" else "every stream the provider allows is in use"}")
+        Logs.i(TAG, "${channel.displayName}: ${if (full.isEmpty()) "none of its streams can be had" else "the provider says every stream is in use: ${full.values.joinToString { "${it.inUse} of ${it.allowed}" }}"}")
         return if (full.isEmpty()) Answer.Nothing else Answer.Full
     }
 
@@ -87,16 +91,18 @@ class Streams(
      */
     @Synchronized fun well(row: String) { last?.takeIf { it.channel == row }?.let { doubted -= it.stream; last = null }; tried -= row }
 
-    /** Changing channel, Silo has only just let go of the last one, and a provider takes a moment to notice. */
-    private suspend fun free(s: ChannelEntity): Boolean {
-        if (!ask()) return true
+    /** What the provider says of its streams, if they're all taken. Changing channel, Silo has only just let go of the last one, and a provider takes a moment to notice. */
+    private suspend fun taken(s: ChannelEntity): XtreamClient.Usage? {
+        if (!ask()) return null
+        var last: XtreamClient.Usage? = null
         repeat(LOOKS) { n ->
             if (n > 0) delay(BETWEEN_MS)
             // Not saying isn't the same as being full.
-            val u = withTimeoutOrNull(PATIENCE_MS) { usage(s) } ?: return true
-            if (u.allowed <= 0 || u.inUse < u.allowed) return true
+            val u = withTimeoutOrNull(PATIENCE_MS) { usage(s) } ?: return null
+            if (u.allowed <= 0 || u.inUse < u.allowed) return null
+            last = u
         }
-        return false
+        return last
     }
 
     private companion object {

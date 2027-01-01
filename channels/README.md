@@ -111,7 +111,9 @@ Where a guide only names the teams in a programme's description, they're added t
 
 ## Sharing your provider's streams
 
-Before it sends Silo to a stream, the container asks your provider how many are in use. If they all are, Silo says so rather than cutting somebody off. This only works for playlists with a login. Once every TV plays through Silo, turn it off under **Silo**: Silo counts its own.
+Silo counts the streams it uses, and keeps to the number you gave it as **Concurrent streams**.
+
+If some TVs use your provider without going through Silo, turn on **Leave TVs that don't go through Silo alone**, under **Silo** on the container's page. Before each channel, the container then asks your provider how many streams are in use, and if they all are, the channel doesn't start, rather than cutting somebody off. It's off to begin with, as it makes changing channel slower, and a provider can be slow to notice that the last channel has stopped. It only works for playlists with a login.
 
 ## Good to know
 
