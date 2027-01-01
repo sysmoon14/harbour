@@ -158,15 +158,19 @@ class DetailsTest {
         silo = StandIn(on = ::answer)
         Hub.askWho = false
         Hub.prefs.edit().clear().putString("bg.mode", "PLAIN").putString("silo.url", silo.url).putString("silo.access", "t").putString("silo.refresh", "r").putString("silo.profile", "dad").commit()
-        // The last test's would do for the rows this one waits for.
+        // The last test's would do for the rows this one waits for, here or as Silo's link remembers them.
+        kept.clear()
         Hub.shelves.indices.forEach { Hub.put(it, emptyList(), save = false) }
         Hub.silo.loadProfiles()
         until("signed in") { Hub.silo.profiles.size == 2 }
         c = Robolectric.buildActivity(HomeActivity::class.java).setup()
-        until("rows") { beyond().isNotEmpty() && onward().isNotEmpty() }
+        until("rows") { "dad" in kept && beyond().isNotEmpty() && onward().isNotEmpty() }
         looper.idleFor(Duration.ofSeconds(1))
         started()
     }
+
+    /** What Silo has said is on each person's home screen. */
+    private val kept get() = Hub.silo.javaClass.getDeclaredField("kept").apply { isAccessible = true }.get(Hub.silo) as MutableMap<*, *>
 
     @After fun close() {
         c.pause().stop().destroy()
