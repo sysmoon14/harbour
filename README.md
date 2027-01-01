@@ -343,6 +343,8 @@ If the container is down, Silo's channels still play.
 * Under them, **On now for you** has a few things worth putting on, and each card says why: a match in something you follow, what you often watch, your usual channel at this time of day, a premiere, a well-rated film that has only just started, and then the channels the country watches most. What you usually watch comes from Silo's own record, which the container needs [a key](channels/README.md#what-you-usually-watch) to read. This row isn't shown on a child's profile.
 * Every group has a row of its own below that. A child's profile has those with a name like Kids, or the ones you've chosen for them.
 
+If you've made a channel out of your own library in Silo and turned on its on-screen logo, the logo is over the picture while you watch. Its corner, size, opacity and how often it comes up are whatever you've set for that channel in Silo, and it keeps off the titles and credits if you've asked for that. A change is picked up when you next tune in, or when the next programme starts.
+
 Stop on a channel and it plays behind the menus, silently, with what's on as the headline. **Play channels as you browse**, under **Live TV** in settings, turns that off.
 
 * It uses one of your TV account's streams while it plays, and only ever one. It's let go the moment you move on, before anything else opens, when the screensaver starts, and after three minutes without a press.

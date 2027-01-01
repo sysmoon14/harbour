@@ -1,5 +1,11 @@
 # Changes
 
+## 0.33.0: Your channels' own logos, over the picture
+
+**Live TV**
+
+- Channels you've made in Silo show their on-screen logo while you watch, in the corner and at the size and opacity you've set there. It comes and goes as Silo says, and stays off the titles and credits if you've asked for that.
+
 ## 0.32.0: Rewind from Silo, collections, and rows in your own order
 
 **Live TV**

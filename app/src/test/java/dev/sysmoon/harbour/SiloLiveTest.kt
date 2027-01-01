@@ -28,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowMediaCodec
 import org.robolectric.shadows.ShadowMediaCodecList
 import java.lang.reflect.Proxy
@@ -50,11 +51,12 @@ class SiloLiveTest {
     @Before fun start() {
         Later.start(looper)
         // What there is of it, and then nothing worth having, but the line isn't dead.
-        library = StandIn { r -> Answer(200, stream = { out -> out.write(channel); repeat(120) { out.write(NOTHING); out.flush(); Thread.sleep(500) } }) }
+        library = StandIn { r -> if (r.path == "/logo.png") Answer(200, file = drawn()) else Answer(200, stream = { out -> out.write(channel); repeat(120) { out.write(NOTHING); out.flush(); Thread.sleep(500) } }) }
         silo = PretendSilo { method, path, body ->
             when {
                 path == "/api/v2/profiles" -> 200 to people
                 path == "/api/v2/profiles/mum/verify-pin" -> 200 to """{"valid":${"1234" in body},"profile_token":"proof"}"""
+                path.startsWith("/api/v2/markers/files/") -> { told += "$method marks" to path.substringAfterLast('/'); marks }
                 path.startsWith("/api/v2/playback/") -> { told += "$method ${path.removePrefix("/api/v2/playback/")}" to body; if (path.endsWith("/start")) starting(body) else 200 to "{}" }
                 else -> null
             }
@@ -221,13 +223,13 @@ class SiloLiveTest {
 
     private var player: LivePlayer? = null
     private val ends = CopyOnWriteArrayList<Snag>()
-    private fun play(id: String, loud: Boolean = true, url: String? = null): LivePlayer {
+    private fun play(id: String, loud: Boolean = true, url: String? = null, first: (LivePlayer) -> Unit = {}): LivePlayer {
         val surface = Surface(SurfaceTexture(0))
         val holder = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SurfaceHolder::class.java)) { _, m, _ -> if (m.name == "getSurface") surface else null } as SurfaceHolder
         val (stream, snag) = asked { t -> t.stream(id, emptyList(), true, null) }
         assertNull(snag)
         assertTrue(Tv.seat(stream!!.url)); assertTrue("Silo is on this network", stream.straight)
-        return LivePlayer(RuntimeEnvironment.getApplication(), holder, if (url == null) stream else stream.copy(url = url), {}, {}, { ends += it }).also { player = it; it.loud(loud); it.open() }
+        return LivePlayer(RuntimeEnvironment.getApplication(), holder, if (url == null) stream else stream.copy(url = url), {}, {}, { ends += it }).also { player = it; it.loud(loud); first(it); it.open(); if (!surface.isValid) it.surfaceCreated(holder) }
     }
     private fun id(name: String) = tv("/channels", of("q" to name, "group" to "")).list("channels").single().getString("id")
     private fun gone(p: LivePlayer) { val done = java.util.concurrent.CountDownLatch(1); p.release { done.countDown() }; until("let go") { done.count == 0L }; player = null }
@@ -355,6 +357,7 @@ class SiloLiveTest {
     // ---- A channel made from the library
 
     private var plans = 0
+    @Volatile private var marks = 404 to "{}"
     @Volatile private var refuse = 0
     private fun starting(body: String): Pair<Int, String> {
         if (refuse > 0) { refuse--; return 409 to """{"type":"x/playback_installation_changed","title":"No","status":409}""" }
@@ -391,6 +394,46 @@ class SiloLiveTest {
         val bbc = play(id("bbc one")); until("the other") { bbc.showing }; assertEquals(1, silo.taken.size); gone(bbc)
         val back = play(id("film night")); until("back") { back.showing }; until("nobody in the seat") { silo.taken.isEmpty() }
         gone(back); until("over with") { stopped() == 3 }
+    }
+
+    private fun logo(every: Int = 0) = """{"enabled":true,"corner":"top_left","anchor":"picture","style":"color","width_percent":16,"margin_x_percent":4,"margin_y_percent":4,"opacity_percent":75,"every_seconds":$every,"show_seconds":20,"avoid_credits":true,"show_on_tune":false}"""
+    private fun drawn() = java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(500, 120, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+
+    // The logo is a real picture, which takes real graphics to read.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `a channel's own logo goes over its picture, but not its titles`() {
+        decoders()
+        silo.plan = { Triple("71", 300, 3_600) }
+        ours()
+        silo.logos["950"] = logo() to library.url + "/logo.png?exp=1&sig=a"
+        val seen = CopyOnWriteArrayList<dev.sysmoon.harbour.link.Wears?>()
+        val p = play(id("film night")) { it.wears = { w -> seen += w } }
+        until("its logo") { seen.lastOrNull() != null }
+        assertTrue(p.showing); assertEquals(500, seen.last()!!.logo.width); assertTrue(seen.last()!!.ident.top)
+        assertEquals("the very file that's on", listOf("71"), told.filter { it.first == "GET marks" }.map { it.second })
+        assertEquals("said once, and not every second", 1, seen.size)
+        // Only for somebody watching.
+        p.loud(false); p.loud(true); gone(p)
+        // In the middle of the titles there's none.
+        marks = 200 to """{"file_id":"71","marker_segments":[{"kind":"intro","start_seconds":200,"end_seconds":900}]}"""
+        seen.clear(); told.clear()
+        val again = play(id("film night")) { it.wears = { w -> seen += w } }
+        until("a picture") { again.showing }; until("asked") { told.any { it.first == "GET marks" } }
+        repeat(30) { looper.idle(); Thread.sleep(100) }
+        assertEquals(emptyList<Any?>(), seen.filterNotNull()); gone(again)
+        assertEquals(emptyList<Snag>(), ends)
+    }
+
+    @Test fun `a channel without one is none the worse for it`() {
+        decoders()
+        silo.plan = { Triple("71", 0, 3_600) }
+        ours()
+        silo.logos["950"] = logo() to silo.url + "/nothing.png"
+        val seen = CopyOnWriteArrayList<dev.sysmoon.harbour.link.Wears?>()
+        val p = play(id("film night")) { it.wears = { w -> seen += w } }
+        until("a picture") { p.showing }; until("asked") { silo.asked.any { it.startsWith("GET /tv/channels/950 ") } }
+        repeat(20) { looper.idle(); Thread.sleep(100) }
+        assertTrue(p.showing); assertEquals(emptyList<Any?>(), seen.toList()); gone(p); assertEquals(emptyList<Snag>(), ends)
     }
 
     @Test fun `it asks again when Silo has been set up afresh, and says when there's nothing on`() {

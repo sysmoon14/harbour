@@ -1471,6 +1471,25 @@ class WatchingTest {
         File("build/screens/$name-${android.os.Build.VERSION.SDK_INT}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    @Test fun `a channel's own logo is in the corner of its picture, for as long as somebody is watching`() {
+        watching(); key(back); pass(500)
+        assertFalse(banner.up)
+        val red = 0xFFFF0000.toInt()
+        val logo = Bitmap.createBitmap(500, 120, Bitmap.Config.ARGB_8888).apply { eraseColor(red) }
+        val ident = dev.sysmoon.harbour.core.Ident(left = true, top = true, screen = false, white = false, wide = .16f, x = .04f, y = .04f, opacity = 1f, every = 0, lasts = 20, clear = true, greets = false)
+        // Well inside it, as it's never in quite the same place.
+        fun at(x: Int, y: Int) = drawn(null).getPixel(x, y)
+        assertTrue("nothing yet", at(200, 100) != red)
+        played[0].wears(dev.sysmoon.harbour.link.Wears(ident, logo, emptyList()))
+        assertEquals(red, at(200, 100)); assertEquals(red, at(90, 90)); assertEquals(red, at(370, 140)); assertTrue(at(400, 100) != red); assertTrue(at(200, 60) != red); assertTrue(at(200, 170) != red)
+        shot("channel-logo")
+        // In the corner of the home screen it goes with the picture, and when that's over so is the logo.
+        played[0].wears(dev.sysmoon.harbour.link.Wears(ident.copy(white = true), logo, emptyList()))
+        assertEquals("in white", -1, at(200, 100))
+        key(back); pass(1_000); assertTrue(corner.up); assertTrue(at(200, 100) != -1); shot("channel-logo-corner")
+        key(back); pass(1_000); shot("channel-logo-gone")
+    }
+
     @Test fun `what's drawn over it`() { watching(); shot("watching") }
 
     /** Screens to show someone, over pictures from the folder in HARBOUR_STILLS. */

@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.RectF
 import android.media.MediaPlayer
@@ -20,8 +22,10 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.text.Cue
 import dev.sysmoon.harbour.core.Drift
 import dev.sysmoon.harbour.core.Filling
+import dev.sysmoon.harbour.core.Ident
 import dev.sysmoon.harbour.core.Snag
 import dev.sysmoon.harbour.core.Stream
+import dev.sysmoon.harbour.link.Wears
 import dev.sysmoon.harbour.ui.Glass
 import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Kit
@@ -41,6 +45,8 @@ class Backdrop(context: Context) : FrameLayout(context) {
     /** What the surface stands on. Moving this moves what's playing, with nothing laid out again and nothing about the player changed. */
     private val stage = FrameLayout(context).apply { pivotX = 0f; pivotY = 0f }
     private var surface: SurfaceView? = null
+    /** It stands on the same, so it goes wherever the picture does. */
+    private val badge = Badge(context)
     private var player: Clip? = null
 
     /**
@@ -55,6 +61,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         still.settled = { floor = !it }
         still.hole = ::gap
         still.ground = { if (surface?.visibility == View.VISIBLE) ground else 0 }
+        stage.addView(badge, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(still, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
@@ -177,7 +184,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
         // From one channel to another with nothing over them, the last picture stays up until there's a new one.
         if (loud) { letGo(); removeCallbacks(shut); removeCallbacks(untuck); leftAt = 0 } else stopAerial(LEAVING)
         said(emptyList())
-        player = make(context, layer(), stream, ::fit, { live = true; filled(); still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { picks?.let(it::keep); it.loud(loud); it.said = { all -> said(all) }; it.learnt = { learnt() }; it.dry = { still -> dry(still) } }.open()
+        player = make(context, layer(), stream, ::fit, { live = true; filled(); still.reveal(true, COMING); Glass.moving(nook == null); began() }, ended).also { picks?.let(it::keep); it.loud(loud); it.said = { all -> said(all) }; it.learnt = { learnt() }; it.dry = { still -> dry(still) }; it.wears = ::wear }.open()
     }
 
     /** Somebody is watching the channel, with nothing in front of it: it has its sound, and is all there. */
@@ -186,12 +193,16 @@ class Backdrop(context: Context) : FrameLayout(context) {
             if (field == on) return
             field = on
             player?.loud(on)
+            badge.show(worn.takeIf { on })
             // All there is of it is the last picture, which was only there until the next.
             if (!on && player == null) stopAerial(LEAVING)
             if (floor) { invalidate(); still.invalidate() }
             if (shape > 0f) fit(shape)
         }
     private var shape = 0f
+    /** The channel's own logo, in a corner of its picture. Only for somebody watching: behind the menus it would be one more thing in the way. */
+    private fun wear(what: Wears?) { worn = what; badge.show(what.takeIf { loud }) }
+    private var worn: Wears? = null
     /** What's on is more than belongs behind the menus. */
     val grand get() = player?.grand == true
     fun nudge() { player?.nudge() }
@@ -207,8 +218,9 @@ class Backdrop(context: Context) : FrameLayout(context) {
         set(v) { if (field != v) { field = v; if (shape > 0f) fit(shape) } }
 
     private fun layer(): SurfaceHolder {
-        val view = surface ?: SurfaceView(context).also { surface = it; stage.addView(it, whole()) }
+        val view = surface ?: SurfaceView(context).also { surface = it; stage.addView(it, 0, whole()) }
         shape = 0f
+        badge.place(0, 0)
         if (view.layoutParams.width != LayoutParams.MATCH_PARENT || view.layoutParams.height != LayoutParams.MATCH_PARENT) view.layoutParams = whole()
         if (view.visibility != View.VISIBLE || floor) still.invalidate()
         view.visibility = View.VISIBLE
@@ -228,6 +240,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
             else if (loud && how == Filling.FIT) (if (ratio < screen) LayoutParams((height * ratio).toInt(), height, Gravity.CENTER) else LayoutParams(width, (width / ratio).toInt(), Gravity.CENTER))
             else if (ratio < screen) LayoutParams(width, (width / ratio).toInt(), Gravity.CENTER)
             else LayoutParams((height * ratio).toInt(), height, Gravity.CENTER)
+        badge.place(view.layoutParams.let { if (it.width > 0) it.width else width }, view.layoutParams.let { if (it.height > 0) it.height else height })
     }
 
     /** Gives the video decoder back. Quick to call; the slow part happens on another thread. */
@@ -248,6 +261,7 @@ class Backdrop(context: Context) : FrameLayout(context) {
     private fun letGo() {
         live = false
         filled()
+        wear(null)
         stopped = null
         player?.release()
         player = null
@@ -297,6 +311,46 @@ class Backdrop(context: Context) : FrameLayout(context) {
         /** Tests have one that only pretends. */
         internal var make: (Context, SurfaceHolder, Stream, (Float) -> Unit, () -> Unit, (Snag) -> Unit) -> Clip = ::LivePlayer
         private const val DRIFT_MS = 25L
+    }
+
+    /** It comes and goes slowly, so that it's never what anybody looks at. While it's there nothing is drawn, as it stays where it is. */
+    private class Badge(context: Context) : View(context) {
+        private var now: Wears? = null
+        private val there = Glide(this, 0f, 600, fades = true)
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val to = RectF()
+        /** How much of the screen the picture has. Nought is all of it. */
+        private var w = 0
+        private var h = 0
+        private val along = Runnable { invalidate() }
+
+        fun show(what: Wears?) {
+            if (what != null) {
+                now = what
+                paint.colorFilter = if (what.ident.white) PorterDuffColorFilter(0xFFFFFFFF.toInt(), PorterDuff.Mode.SRC_IN) else null
+                invalidate()
+            }
+            there.to(if (what != null) 1f else 0f, if (what != null) 600 else 300)
+        }
+        fun place(w: Int, h: Int) { if (w != this.w || h != this.h) { this.w = w; this.h = h; invalidate() } }
+        override fun hasOverlappingRendering() = false
+
+        override fun onDraw(canvas: Canvas) {
+            removeCallbacks(along)
+            val a = there.step()
+            val on = now ?: return
+            if (a <= 0f) { if (there.target <= 0f) now = null; return }
+            // Some of a picture that fills the screen is off the edges of it, and that's no place for a logo.
+            val pw = if (on.ident.screen || w == 0) width else minOf(w, width)
+            val ph = if (on.ident.screen || h == 0) height else minOf(h, height)
+            val (x, y, bw, bh) = on.ident.box(floatArrayOf((width - pw) / 2f, (height - ph) / 2f, pw.toFloat(), ph.toFloat()), on.logo.width, on.logo.height)
+            val s = System.currentTimeMillis() / 1000
+            val (dx, dy) = Ident.nudge(s)
+            to.set(x + dx, y + dy, x + dx + bw, y + dy + bh)
+            paint.alpha = (255 * on.ident.opacity * a).toInt()
+            canvas.drawBitmap(on.logo, null, to, paint)
+            postDelayed(along, (Ident.NUDGE - s % Ident.NUDGE) * 1_000)
+        }
     }
 
     private class Still(context: Context) : View(context) {
