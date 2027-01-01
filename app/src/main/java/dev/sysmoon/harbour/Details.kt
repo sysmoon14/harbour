@@ -140,6 +140,8 @@ class Details(private val context: Context, private val home: Home) {
                 if (all != null && (s.marks == marks || s.seasons.isEmpty())) {
                     s.seasons = all
                     s.season = s.season?.let { had -> all.firstOrNull { it.number == had.number } ?: had }
+                    // What plays may have been here first, without its series' name.
+                    s.next?.takeIf { it.id == s.play?.target }?.let { s.play = card(s, it) }
                     page.lay(s)
                     await(s)
                 }

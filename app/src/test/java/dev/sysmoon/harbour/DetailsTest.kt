@@ -77,6 +77,8 @@ class DetailsTest {
     @Volatile private var copies = 2
     /** What a newer Silo has to say: favourites and ratings, the rest of a box set, what's still to come, and names for some series. */
     @Volatile private var newer = false
+    /** How long it takes over which series there are. */
+    @Volatile private var counting = 0L
     @Volatile private var loved = false
     @Volatile private var rated = 0
     /** What a phone has asked of this TV, and what it said. */
@@ -130,7 +132,7 @@ class DetailsTest {
             path.endsWith("/unavailable-episodes") -> Answer(200, """{"items":[${if ("hs2" in path) listOf(9 to 2L, 10 to 9L, 11 to 40L).joinToString(",") { (n, d) -> """{"content_id":"u$n","season_number":2,"episode_number":$n,"title":"${if (n == 11) "Episode 11" else "Part $n"}","overview":"Nobody knows yet what happens in this one.","air_date":"${day(d)}","runtime":45,"still_url":"/api/v2/art/u$n.jpg?sig=1"}""" } else ""}]}""")
             path == "/catalog/items/batch" -> Answer(200, """{"items":[$lantern],"missing_ids":[]}""")
             path.startsWith("/catalog/items/") -> about(path.substringAfterLast('/'))?.let { Answer(200, it) } ?: Answer(404, "")
-            path == "/catalog/series/harbour/seasons" -> Answer(200, """{"items":[${(if (forgotten) listOf(0, 0, 0) else listOf(8, when (ticks) { null -> 6; true -> 8; false -> 0 }, 0)).mapIndexed { i, n -> """{"content_id":"hs${i + 1}","season_number":${i + 1},"title":"${if (newer && i > 0) listOf("The Long Winter", "Season 3: Thaw")[i - 1] else "Season ${i + 1}"}","episode_count":9,"user_data":{"watched_count":$n,"unplayed_count":${8 - n},"played":${n == 8}}}""" }.joinToString(",")}]}""")
+            path == "/catalog/series/harbour/seasons" -> Answer(200.also { Thread.sleep(counting) }, """{"items":[${(if (forgotten) listOf(0, 0, 0) else listOf(8, when (ticks) { null -> 6; true -> 8; false -> 0 }, 0)).mapIndexed { i, n -> """{"content_id":"hs${i + 1}","season_number":${i + 1},"title":"${if (newer && i > 0) listOf("The Long Winter", "Season 3: Thaw")[i - 1] else "Season ${i + 1}"}","episode_count":9,"user_data":{"watched_count":$n,"unplayed_count":${8 - n},"played":${n == 8}}}""" }.joinToString(",")}]}""")
             path.startsWith("/favorites/") || path.startsWith("/ratings/") || path.startsWith("/not-interested/") -> Answer(if (refuses) 500 else 204, "")
             path.startsWith("/playback/remote/") -> { if (path.endsWith("/responses")) { JSONObject(x.body).let { o -> told += o.getString("command_id") + " " + o.getString("result"); orders.removeIf { "\"id\":\"${o.getString("command_id")}\"" in it } } } else if (JSONObject(x.body).getInt("wait_ms") > 0) Thread.sleep(100)
                 Answer(200, """{"self_id":"tv","revision":${++revision},"server_ms":1000000,"devices":[],"groups":[],"operations":[],"commands":[${orders.joinToString(",")}]}""") }
@@ -606,11 +608,12 @@ class DetailsTest {
     }
 
     @Test fun `series go by their names`() {
-        newer = true; showPage(); until("its name") { page.now!!.season!!.name == "The Long Winter" }; row(Kind.EPISODES); shot("details-named")
+        // The episodes come first, before anybody knows what their series is called.
+        newer = true; counting = 700; showPage(); until("its name") { page.now!!.season!!.name == "The Long Winter" }; row(Kind.EPISODES); shot("details-named")
         key(ok, holdMs = 700); assertEquals(listOf("Resume", "From the start", "Mark as watched", "Mark The Long Winter as watched", "Shuffle The Long Winter"), offered); key(back)
         key(up, ok); assertEquals(listOf("Series 1", "The Long Winter", "Thaw"), offered); shot("details-seasons-named"); key(down, ok); until("the third") { page.now!!.season!!.number == 3 && page.now!!.episodes?.size == 8 }; rest()
         key(up, up); assertEquals("Resume The Long Winter, episode 7", names.first()); shot("details-named-other")
-        key(ok); assertTrue(films().single().getStringExtra("line")!!.startsWith("The Long Winter, episode 7"))
+        key(ok); films().single().getStringExtra("line")!!.let { assertTrue(it, it.startsWith("The Long Winter, episode 7")) }
         c.pause().resume(); rest(); key(back, back); rest(1_000)
         until("and on Carry on, once it's known") { Hub.silo.freshen(); onward().any { it.meta.startsWith("The Long Winter, episode 7") } }
     }
