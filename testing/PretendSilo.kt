@@ -19,6 +19,8 @@ class PretendSilo(private val other: (method: String, path: String, body: String
     class Channel(val id: String, val name: String, val number: String? = null, val group: String? = null, val logo: Boolean = true, val made: Boolean = false)
     /** What Silo makes of whatever a channel has on now, as it would say it: `"kind":"movie"`. Nothing leaves it out. */
     @Volatile var kinds: (channel: String) -> String? = { null }
+    /** What's to go over the picture of each channel: how, as Silo says it, and where the logo is. */
+    val logos = ConcurrentHashMap<String, Pair<String, String>>()
     /** What a channel made from the library is playing: the file, how far in, and for how much longer, in seconds. */
     @Volatile var plan: (channel: String) -> Triple<String, Int, Int>? = { null }
     @Volatile var channels = emptyList<Channel>()
@@ -127,6 +129,7 @@ class PretendSilo(private val other: (method: String, path: String, body: String
                 200 to """{"items":[${some.joinToString(",") { c -> """{"id":"${c.id}","name":${said(c.name)},"mode":"${if (c.made) "scheduled" else "live"}","tags":[],"favorite":${c.id in favourites[who].orEmpty()},"listed":true${c.number?.let { """,
 "number":"$it"""" }.orEmpty()}${c.group?.let { ""","group":${said(it)}""" }.orEmpty()}${if (c.logo) ""","logo_url":"/api/v2/tv/channel-logos/${c.id}/a1?exp=${System.currentTimeMillis() / 1000 + 86_400}&sig=${count.incrementAndGet()}"""" else ""}}""" }}],"page":{"has_more":$more${if (more) ""","next_cursor":"${at + some.size}"""" else ""}},"lineup_revision":"r","position":{"offset":$at,"total":${all.size}}}"""
             }
+            bits[1] == "channels" && bits.size == 3 -> has(who).firstOrNull { it.id == bits[2] }?.let { c -> 200 to """{"id":"${c.id}","name":${said(c.name)},"mode":"${if (c.made) "scheduled" else "live"}"${logos[c.id]?.let { (how, where) -> ""","on_screen_logo":$how,"on_screen_logo_url":"$where"""" }.orEmpty()}}""" } ?: refused(404, "not_found")
             bits[1] == "collections" -> 200 to bunches(who).map { b -> b to b.channels.filter { id -> has(who).any { it.id == id } } }.filter { it.second.isNotEmpty() }.joinToString(",", """{"items":[""", """],"uncollected_count":0,"lineup_revision":"r"}""") { (b, all) ->
                 """{"id":"${b.id}","name":${said(b.name)},"channel_ids":[${if (b.long) "" else all.joinToString(",") { "\"$it\"" }}],"channel_count":${all.size},"hidden":false}"""
             }

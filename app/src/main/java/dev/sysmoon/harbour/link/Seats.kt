@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.link
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
@@ -8,6 +9,8 @@ import androidx.media3.common.util.UnstableApi
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.core.Attempt
 import dev.sysmoon.harbour.core.Decision
+import dev.sysmoon.harbour.core.Ident
+import dev.sysmoon.harbour.core.Mark
 import dev.sysmoon.harbour.play.Talents
 import dev.sysmoon.harbour.tv.FromSilo
 import dev.sysmoon.harbour.tv.Tv
@@ -44,12 +47,15 @@ internal class SiloAsks(private val silo: SiloLink) : Asks {
  * Something to play, and what has to be let go of afterwards: a [seat] in front of a channel, or a [reel], where the channel is made from the library.
  * What a reel plays is a film like any other, so it begins [from] so many milliseconds into it, and there are [left] more until the channel moves on to something else.
  */
-class Place internal constructor(val url: String, val hls: Boolean, internal val who: String, internal val seat: SiloTv.Seat? = null, internal val reel: Reel? = null, val from: Long = 0, val left: Long = 0,
+class Place internal constructor(val url: String, val hls: Boolean, internal val who: String, internal val seat: SiloTv.Seat? = null, internal val reel: Reel? = null, /** What to add to the player's clock, in seconds, for how far into the film it is. */ val offset: Double = 0.0, val from: Long = 0, val left: Long = 0,
     /** It's what Silo has kept, so it can be gone back in, and it isn't given up with whatever is playing it. */ val kept: Boolean = false) {
     /** [at] is how many seconds into it things were when it [began]. */
-    internal class Reel(val session: String, val attempt: Attempt, var at: Double, var began: Long)
+    internal class Reel(val channel: String, val file: String, val session: String, val attempt: Attempt, var at: Double, var began: Long)
     val made get() = reel != null
 }
+
+/** A channel's logo to go over its picture, and [marks], the parts of what's on that it may have to keep off. */
+class Wears(val ident: Ident, val logo: Bitmap, val marks: List<Mark>)
 
 /**
  * This TV's seat in front of one of Silo's channels. There's only ever the one, as there's only ever one channel on. Taking it and letting go of it happen in order
@@ -59,6 +65,7 @@ class Place internal constructor(val url: String, val hls: Boolean, internal val
 class Seats(private val context: Context, private val silo: SiloLink, private val tv: () -> Tv) {
     private val turns = one("seats")
     private val beats = one("seat beats")
+    private val logos = one("channel logos")
     private fun one(name: String): ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(ThreadFactory { Thread(it, name).apply { isDaemon = true } })
 
     /** Only on [turns]. */
@@ -162,8 +169,23 @@ class Seats(private val context: Context, private val silo: SiloLink, private va
         val (attempt, answer) = try { start(Hub.prefs.getString("silo.home", null) ?: silo.player.home(who, null)) } catch (e: No) { if (e.code != 409) throw e; start(silo.player.home(who, null)) }
         val plan = when (val d = Decision.of(answer, silo.base + "/api/v2")) { is Decision.Play -> d.plan; is Decision.No -> throw No(409, d.reason, d.message) }
         val now = SystemClock.elapsedRealtime()
-        return Place(plan.url, plan.hls, who, reel = Place.Reel(plan.session, attempt, slot.at, told), from = (plan.start * 1000).toLong(), left = (slot.left - (now - told)).coerceAtLeast(0))
+        return Place(plan.url, plan.hls, who, reel = Place.Reel(channel, slot.file, plan.session, attempt, slot.at, told), offset = plan.offset, from = (plan.start * 1000).toLong(), left = (slot.left - (now - told)).coerceAtLeast(0))
     }
+
+    /**
+     * The logo Silo has for over the picture at [p], told on a thread of its own, as nothing waits for this. It's asked for with
+     * each programme, so a change made in Silo is here by the next. Null when there's none, or it isn't to be had.
+     */
+    fun wears(p: Place, then: (Wears?) -> Unit) { val r = p.reel ?: return; runCatching { logos.execute { then(runCatching {
+        val asks = SiloAsks(silo)
+        val o = JSONObject(asks.ask("/tv/channels/${r.channel}", p.who))
+        val ident = Ident.of(o.optJSONObject("on_screen_logo"))
+        val logo = o.optString("on_screen_logo_url")
+        if (ident == null || logo.isEmpty()) return@runCatching null
+        // Not knowing where the credits are is no reason to go without.
+        val marks = if (ident.clear) runCatching { Ident.marks(JSONObject(asks.ask("/markers/files/${r.file}", p.who))) }.getOrDefault(emptyList()) else emptyList()
+        Wears(ident, Hub.art.ident(asks.address(logo)), marks)
+    }.onFailure { Log.i("Harbour", "No logo for over the channel: ${it.message}") }.getOrNull()) } } }
 
     /** Where it has got to, or near enough. It's only so that Silo knows somebody is still there. */
     private fun tell(p: Place) {
@@ -182,7 +204,7 @@ class Seats(private val context: Context, private val silo: SiloLink, private va
     private fun go(p: Place) { beat?.cancel(false); beat = null; now = null; runCatching { p.seat?.let { tv().silo.leave(it) } ?: p.reel!!.let { r -> SiloAsks(silo).ask("/playback/${r.session}", p.who, synchronized(r) { r.attempt.stop(r.at) }.toString(), "DELETE") } }.onFailure { Log.w("Harbour", "Letting go of a channel: ${it.message}") } }
 
     /** The engine is about to be another one. */
-    fun close() { wanted = null; runCatching { turns.execute { now?.let(::go); forget() } }; turns.shutdown(); keeper.shutdown(); beats.shutdown() }
+    fun close() { wanted = null; runCatching { turns.execute { now?.let(::go); forget() } }; turns.shutdown(); keeper.shutdown(); logos.shutdown(); beats.shutdown() }
 
     private companion object {
         const val SOON_MS = 400L

@@ -326,6 +326,8 @@ class Art(context: Context) : Pictures {
 
     /** On a worker. Where finished lettering is kept, for the player, which is on its own and has no pictures. */
     fun lettering(logo: String): File? = if (logo.isEmpty()) null else kept("logo:" + logo.substringBefore('?')) { logo(logo, LOGO_W, LOGO_H) }
+    /** On a worker. A channel's logo for over its picture, whole: any room left round it is meant. */
+    fun ident(url: String): Bitmap = fast(software(save(url), IDENT))
     /** The same for a face. */
     fun faceFile(p: Profile): File? = if (p.picture.isEmpty()) null else kept("face:" + p.avatar) { round(save(p.avatar, p.picture)) }
 
@@ -569,6 +571,8 @@ class Art(context: Context) : Pictures {
         /** How much of a wide picture is given over to blending it in, at the top and again at the bottom. */
         private const val CARD_LOGO_W = 200
         private const val CARD_LOGO_H = 72
+        /** As wide as Silo ever sends one. */
+        private const val IDENT = 500
         private const val BADGE_W = 220
         private const val BADGE_H = 104
         private const val FACE = 224

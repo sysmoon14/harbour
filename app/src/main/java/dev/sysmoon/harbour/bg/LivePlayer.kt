@@ -49,6 +49,7 @@ import dev.sysmoon.harbour.core.Stream
 import dev.sysmoon.harbour.core.Track
 import dev.sysmoon.harbour.link.Place
 import dev.sysmoon.harbour.link.Seats
+import dev.sysmoon.harbour.link.Wears
 import dev.sysmoon.harbour.link.Way
 import dev.sysmoon.harbour.tv.Tv
 import dev.sysmoon.harbour.tv.net.No
@@ -122,6 +123,8 @@ abstract class Clip(protected val holder: SurfaceHolder) : SurfaceHolder.Callbac
     var learnt: () -> Unit = {}
     /** Somebody is watching and it has run out of anything to show. Said again, as true, if it still has nothing a good while later. Main thread. */
     var dry: (Boolean) -> Unit = {}
+    /** The channel's own logo is to be over its picture, or null when it isn't. Main thread. */
+    var wears: (Wears?) -> Unit = {}
 
     fun open(): Clip = apply {
         holder.addCallback(this)
@@ -202,8 +205,27 @@ class LivePlayer(
         val a = p.audioFormat
         signal = Signal(p.videoSize.width, p.videoSize.height, v?.frameRate?.takeIf { it > 0 } ?: beat.rate, meter.rate(), ColorInfo.isTransferHdr(v?.colorInfo),
             v?.sampleMimeType?.let(::codec).orEmpty(), a?.sampleMimeType?.let(::codec).orEmpty(), a?.channelCount?.takeIf { it > 0 } ?: 0, p.videoDecoderCounters?.droppedBufferCount ?: 0, p.totalBufferedDuration)
+        mark(p)
         if (loud && frozen(p)) { Log.w("Harbour", "Channel: the picture has frozen"); finish(Snag.DROPPED) }
     }
+
+    /** What Silo has to go over the picture. Until it has said, whatever was there for the last programme stays as it is. */
+    private var worn: Wears? = null
+    private var asked = false
+    /** The last that was said of it. */
+    private var marked: Wears? = null
+    /** When somebody could first have seen it, for it to greet them. Another programme isn't somebody coming. */
+    private var greeted = 0L
+    private fun mark(p: ExoPlayer) {
+        if (!asked) return
+        val w = worn
+        val place = p.currentPosition / 1000.0 + (seat?.offset ?: 0.0)
+        val now = SystemClock.elapsedRealtime()
+        if (w != null && loud && showing && greeted == 0L && w.ident.free(place, w.marks)) greeted = now
+        val next = w?.takeIf { loud && showing && it.ident.up(place, it.marks, if (greeted > 0) now - greeted else null) }
+        if (next !== marked) { marked = next; main.post { if (!over) wears(next) } }
+    }
+
     /** The end of what's kept is as good as now, so that's what the rest of it goes by: nothing in it says when it was. */
     @Volatile override var moment = 0L
         private set
@@ -339,6 +361,8 @@ class LivePlayer(
                 p.setMediaItem(item, from)
                 begunAt = SystemClock.elapsedRealtime()
                 overAt = begunAt + made.left
+                asked = false
+                seats?.wears(made) { w -> worker.post { if (!over && seat === made) { worn = w; asked = true; if (loud) look() } } }
                 if (made.left > 0) worker.postDelayed(onward, made.left)
             }
             p.playWhenReady = true
