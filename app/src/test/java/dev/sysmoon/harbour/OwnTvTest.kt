@@ -69,10 +69,12 @@ class OwnTvTest {
     }
 
     /** Switches it on, signed in. */
-    private fun begin(): OwnTv {
+    private fun begin(known: Known? = null): OwnTv {
         signedIn(silo.url)
         val tv = Hub.live.own
         tv.start()
+        // Not before it's signed in, as that begins with no database, and it would have had its own taken from under it.
+        known?.let { tv.ask { keep(it) } }
         fresh()
         Hub.silo.choose("dad")
         until("the channels") { Hub.live.here && tv.favourites().size == 2 }
@@ -83,8 +85,7 @@ class OwnTvTest {
     @Test fun `it's in Home Assistant, as the same TV each time`() {
         val broker = dev.sysmoon.harbour.tv.home.Broker("sesame")
         try {
-            Hub.live.own.also { it.start() }.ask { keep(Known("aaaa1111", "Snug")) }
-            val tv = begin()
+            val tv = begin(Known("aaaa1111", "Snug"))
             tv.ask { setHome(dev.sysmoon.harbour.tv.data.MqttConfig(true, "127.0.0.1", broker.port, "tv", "sesame")) }
             until("Home Assistant has it") { broker.kept["harbour/aaaa1111/availability"] == "online" && "BBC One" in broker.kept["homeassistant/select/harbour_aaaa1111/channel/config"].orEmpty() }
             assertEquals("under the name it had", listOf("harbour-aaaa1111"), broker.clients)

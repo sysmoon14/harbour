@@ -163,6 +163,8 @@ class NightTest {
     }
 
     @After fun close() {
+        // One that went wrong before it got to this would still be there for the next test, doing everything twice.
+        homes.forEach { c -> if (!c.get().isDestroyed) runCatching { c.pause().stop().destroy() } }
         web.close()
         Hub.prefs.edit().clear().commit()
         Hub.house.restart()
@@ -205,7 +207,8 @@ class NightTest {
         File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun home(): ActivityController<HomeActivity> = Robolectric.buildActivity(HomeActivity::class.java).setup().also { looper.idleFor(Duration.ofSeconds(1)) }
+    private val homes = ArrayList<ActivityController<HomeActivity>>()
+    private fun home(): ActivityController<HomeActivity> = Robolectric.buildActivity(HomeActivity::class.java).also { homes += it }.setup().also { looper.idleFor(Duration.ofSeconds(1)) }
     private fun chooser(a: HomeActivity) = find(a.window.decorView, Chooser::class.java)
     private fun browse(a: HomeActivity) = find(a.window.decorView, Browse::class.java)
     private fun page(a: HomeActivity) = find(a.window.decorView, DetailsPage::class.java)
@@ -536,6 +539,8 @@ class NightTest {
         install("Plex", "YouTube")
         val c = home(); val a = c.get(); val root = a.window.decorView
         Hub.apps.javaClass.getDeclaredField("loaded").apply { isAccessible = true }.set(Hub.apps, false); Hub.apps.refresh(); until("the apps on it") { Hub.cards(Hub.APPS).count { it.kind == CardKind.APP } >= 2 }
+        // Until there are rows to come up from, up goes somewhere else.
+        until("their rows") { library().firstOrNull()?.second == titles("kids") }; looper.idleFor(Duration.ofSeconds(1))
         fun choose() { a.key(back, back); a.key(up); repeat(4) { a.key(left) }; a.key(right, right, down); a.key(ok, holdMs = 700); a.key(down, ok) }
         choose(); assertEquals("grown", chooser(a).kind); assertEquals("not the child", listOf("Mum", "Ana Lee"), labels(a)); shot(root, "n7-grown-up")
         a.key(ok); assertEquals("pin", chooser(a).kind); shot(root, "n7-grown-up-pin")

@@ -19,7 +19,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The tests have taken anything from 19 minutes to more than 29, depending on the machine.
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
