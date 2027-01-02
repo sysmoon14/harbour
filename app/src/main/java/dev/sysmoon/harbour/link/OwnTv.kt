@@ -70,6 +70,7 @@ import dev.sysmoon.harbour.tv.data.epgKey
 import dev.sysmoon.harbour.tv.data.shownNumber
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -182,7 +183,7 @@ enum class Stage {
 
 /** Live TV on this TV: the engine in [Tv], and what the cards, the guide and the player ask of it. */
 class OwnTv(private val context: Context) : Telly {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e("Harbour", "Live TV, in the background", e) })
     private val made = CompletableDeferred<Tv>()
     @Volatile private var starting: Job? = null
 

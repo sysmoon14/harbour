@@ -181,7 +181,8 @@ class Live(private val view: Backdrop, private val changed: () -> Unit) {
         // Behind the menus it was never sharper than the menus are. If the channel has better, that's what they came for.
         val mine = turn
         Hub.live.stream(next, tried.toList(), chosen = true, most(next), still = { mine == turn && watched }) { found, _ ->
-            if (mine == turn && watched && found != null && found.id != s.id) { stream = found; tune(found) }
+            // What's up until that one comes is only the last picture of this, so it's as if there were none: it says it's waiting, and why if it doesn't come.
+            if (mine == turn && watched && found != null && found.id != s.id) { stream = found; showing = false; tune(found); changed() }
         }
     }
 

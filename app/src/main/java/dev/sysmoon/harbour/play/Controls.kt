@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
+import dev.sysmoon.harbour.ui.aloud
 import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Following
 import dev.sysmoon.harbour.core.Part
@@ -136,7 +137,7 @@ class Controls(context: Context) : Layer(context) {
     private val note = Kit.text(Kit.body, 25f, Kit.MUTED)
     private val small = Kit.text(Kit.strong, 24f, Kit.gold)
     private val name = Kit.text(Kit.strong, 30f, Kit.TEXT)
-    private val spoken = Kit.text(Kit.body, 30f, Kit.MUTED)
+    private val quoted = Kit.text(Kit.body, 30f, Kit.MUTED)
     private val hour = Kit.text(Kit.strong, 30f, Kit.TEXT).apply { fontFeatureSettings = "tnum" }
     private val foot by Fitted { Paint().apply { shader = fade(620f, 1080f, 0xE6) } }
     private val track = Kit.fill(0x3DFFFFFF)
@@ -236,7 +237,7 @@ class Controls(context: Context) : Layer(context) {
         if (o > 0f) after(c, o)
         if (q > 0f) quoted(c, q)
         if (!waiting || quietly || target != null) return
-        if (turning) spin(c) else postInvalidateDelayed(PATIENT)
+        if (turning) spin(c) else beat.after(PATIENT)
     }
 
     /** The time on the left, and who's watching on the right. */
@@ -362,7 +363,7 @@ class Controls(context: Context) : Layer(context) {
         c.drawCircle(x, y, r, rail)
         if (part <= 0f) return
         c.drawArc(x - r, y - r, x + r, y + r, -90f, 360f * part.coerceAtMost(1f), false, left)
-        if (playing && !waiting) postInvalidateDelayed(50)
+        if (playing && !waiting) beat.after(50)
     }
 
     private fun skippable(c: Canvas, a: Float) {
@@ -415,14 +416,14 @@ class Controls(context: Context) : Layer(context) {
 
     /** What was just said, bottom right, level with what's on. The last of it matters most. */
     private fun quoted(c: Canvas, a: Float) {
-        if (rows.isEmpty()) rows = quotes.mapIndexed { i, s -> Kit.wrap(s, if (i == quotes.lastIndex) name else spoken, 688f, 2) }
+        if (rows.isEmpty()) rows = quotes.mapIndexed { i, s -> Kit.wrap(s, if (i == quotes.lastIndex) name else quoted, 688f, 2) }
         val top = 890f - 96f - rows.sumOf { it.size } * 40f - (rows.size - 1) * 12f
         val all = c.saveLayerAlpha(1040f, top - 40f, 1920f, 940f, (255 * a).toInt())
         c.translate(0f, (1f - a) * 24f)
         Glass.pane(c, 1064f, top, 1824f, 890f, 30f, lone = true)
         c.drawText("Just said", 1100f, top + 50f, small)
         var y = top + 102f
-        rows.forEachIndexed { i, r -> for (s in r) { c.drawText(s, 1100f, y, if (i == rows.lastIndex) name else spoken); y += 40f }; y += 12f }
+        rows.forEachIndexed { i, r -> for (s in r) { c.drawText(s, 1100f, y, if (i == rows.lastIndex) name else quoted); y += 40f }; y += 12f }
         c.restoreToCount(all)
     }
 
@@ -461,6 +462,7 @@ class Panel(context: Context) : Layer(context) {
     private var choices = emptyList<Choice>()
     private var at = 0
     val picked: Choice? get() = choices.getOrNull(at)
+    override val spoken get() = aloud(title, lead, picked?.aloud())
     /** The first list has no title: it's plain what it is. */
     private val first get() = title.isEmpty()
     /** Everything in the first is there to be seen, a little closer together if there's a lot of it. */

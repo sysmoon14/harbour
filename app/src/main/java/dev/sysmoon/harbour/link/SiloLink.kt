@@ -632,7 +632,7 @@ class SiloLink(context: Context) {
     private fun renew(g: Guest, stale: String): String = synchronized(g) {
         if (g.access != stale) return g.access
         try {
-            val t = Net.json("$base/api/v2/auth/refresh", body = JSONObject().put("refresh_token", g.refresh))
+            val t = Net.json("$base/api/v2/auth/refresh", body = JSONObject().put("refresh_token", g.refresh), once = true)
             g.refresh = t.getString("refresh_token")
             g.access = t.getString("access_token")
         } catch (e: HttpFailure) { if (e.code == 401 || e.code == 403) g.alive = false; throw e }
@@ -659,17 +659,32 @@ class SiloLink(context: Context) {
         return try { once(token) } catch (e: HttpFailure) { if (e.code == 401) once(renew(token)) else throw e }
     }
 
-    /** Refresh tokens work once, so only one thread may use them at a time. */
+    /** Refresh tokens work once, so only one thread may use them at a time, and it's never sent twice without our knowing. */
     @Synchronized private fun renew(stale: String): String {
         val now = prefs.getString("silo.access", "").orEmpty()
         if (now != stale) return now
         try {
-            keep(Net.json("$base/api/v2/auth/refresh", body = JSONObject().put("refresh_token", prefs.getString("silo.refresh", ""))))
+            keep(Net.json("$base/api/v2/auth/refresh", body = JSONObject().put("refresh_token", prefs.getString("silo.refresh", "")), once = true))
+            turned = 0
         } catch (e: HttpFailure) {
-            if (e.code == 401 || e.code == 403) { prefs.edit().remove("silo.refresh").remove("silo.access").apply(); Hub.main.post { Hub.live.changed() } }
+            if (e.code == 401 || e.code == 403) refused()
             throw e
         }
         return prefs.getString("silo.access", "").orEmpty()
+    }
+
+    /** Times Silo has turned the sign-in away, and when it last did. Something in between may have said no, or Silo may be starting, and it would be a shame to have to sign in again for that. */
+    private var turned = 0
+    private var last = 0L
+    private fun refused() {
+        val now = SystemClock.elapsedRealtime()
+        // Everything that's asked for at once is turned away at once, and that's only the one time.
+        if (turned > 0 && now - last < APART) return
+        last = now
+        if (++turned < TURNS) return
+        turned = 0
+        prefs.edit().remove("silo.refresh").remove("silo.access").apply()
+        Hub.main.post { Hub.live.changed() }
     }
 
     /** Shown on the setup page: how the last film went, or why it didn't play. */
@@ -687,6 +702,9 @@ class SiloLink(context: Context) {
         private const val GONE = 3
         /** Seconds between asking whether a code has been approved, at the least. */
         internal var PAUSE = 2
+        /** Times that Silo can turn the sign-in away before it's believed, and how long there has to be between them to count, in milliseconds. */
+        private const val TURNS = 3
+        internal var APART = 20_000L
         /** Times in a row that Silo can say it doesn't know a code, before it's believed. */
         private const val REFUSALS = 10
         /** Rows on a tab, and cards on a row. */

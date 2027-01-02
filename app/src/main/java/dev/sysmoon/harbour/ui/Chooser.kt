@@ -45,6 +45,7 @@ class Chooser(context: Context) : Layer(context) {
         private set
     val picked: Choice? get() = choices.getOrNull(grid.at)
     val count get() = choices.size
+    override val spoken get() = aloud(title, picked?.aloud())
 
     private var title = ""
     private var hint = ""

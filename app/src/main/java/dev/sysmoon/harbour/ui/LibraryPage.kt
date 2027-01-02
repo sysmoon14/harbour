@@ -134,6 +134,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     var open = false
         private set
     val picked: Card? get() = library.aisle?.picked
+    override val spoken get() = library.aisle?.let { a -> aloud(a.source.title, a.picked?.title, a.picked?.meta) }.orEmpty()
     /** See [Aisle.among]. */
     val among: Lists? get() = library.aisle?.among
 
@@ -236,6 +237,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
     fun mark(how: (List<Card>) -> List<Card>) { if (open) { library.mark(how); invalidate() } }
 
     private fun landed() { if (open) aim() }
+    private val later = Runnable { landed() }
 
     // Where everything is.
 
@@ -301,6 +303,9 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         if (!a.wide) {
             val first = (to / a.tall).toInt()
             a.look(first * a.source.across until (first + 5) * a.source.across)
+            // Some didn't come. Somebody who stays where they are still gets them, once Silo is back.
+            removeCallbacks(later)
+            a.wait?.let { postDelayed(later, it + 50) }
         }
         invalidate()
     }

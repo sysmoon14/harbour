@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.game
 
 import android.content.Context
+import android.util.Log
 import dev.sysmoon.harbour.core.Adb
 import dev.sysmoon.harbour.core.AdbKey
 import dev.sysmoon.harbour.core.GameAbout
@@ -110,10 +111,14 @@ class Den(context: Context) {
 
     private fun read(name: String) = runCatching { File(dir, name).readText() }.getOrNull()
     private fun write(name: String, what: String) {
-        File(dir, name).parentFile!!.mkdirs()
-        val part = File.createTempFile("part", null, dir)
-        part.writeText(what)
-        if (!part.renameTo(File(dir, name))) part.delete()
+        var part: File? = null
+        // With no room left on the TV it stays as it was. Nothing in here is worth stopping a game for.
+        runCatching {
+            File(dir, name).parentFile!!.mkdirs()
+            part = File.createTempFile("part", null, dir).also { it.writeText(what) }
+            if (part!!.renameTo(File(dir, name))) part = null
+        }.onFailure { Log.w("Harbour", "Keeping $name: ${it.message}") }
+        part?.delete()
     }
 
     private companion object { val MAKING = Any() }

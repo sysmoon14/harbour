@@ -23,10 +23,20 @@ class Reel(val rate: Int, private val channels: Int) {
     var jumps = 0
         private set
 
-    @Synchronized fun add(at: Long, body: ByteArray, from: Int) { pieces += Piece(at, body, from) }
+    /** There's only ever so much of it kept: with nobody taking any away, the oldest goes. */
+    @Synchronized fun add(at: Long, body: ByteArray, from: Int) {
+        pieces += Piece(at, body, from)
+        held += body.size
+        while (held > most && pieces.size > 1) gone(pieces.first())
+    }
+    private var held = 0L
+    /** A minute of it, which is more than is ever sent ahead. */
+    private val most = rate.toLong() * step * 60
+    private fun gone(p: Piece) { pieces.removeFirst(); held -= p.body.size }
 
     @Synchronized fun clear(since: Long? = null) {
         if (since == null) { pieces.clear(); steady = false } else pieces.removeAll { it.at >= since }
+        held = pieces.sumOf { it.body.size.toLong() }
     }
 
     val empty get() = synchronized(this) { pieces.isEmpty() }
@@ -40,19 +50,19 @@ class Reel(val rate: Int, private val channels: Int) {
         while (true) {
             val p = pieces.firstOrNull() ?: return null
             val frames = (p.body.size - p.from) / step
-            if (frames == 0) { pieces.removeFirst(); continue }
+            if (frames == 0) { gone(p); continue }
             val off = heard - due(p.at) + skipped
             late = off
             if (steady) {
                 out += (off - out) * 0.08
-                if (abs(out) < FAR && abs(off) < FAR * 4) { pieces.removeFirst(); return keep(p, frames) }
+                if (abs(out) < FAR && abs(off) < FAR * 4) { gone(p); return keep(p, frames) }
                 steady = false
             }
             val away = (abs(off) * rate / 1_000_000).toInt()
             if (off < 0 && away > 0) return ByteArray(minOf(away, rate / 50) * step)
-            if (away >= frames) { pieces.removeFirst(); continue }
+            if (away >= frames) { gone(p); continue }
             jumps++; steady = true; out = 0.0
-            pieces.removeFirst()
+            gone(p)
             return p.body.copyOfRange(p.from + away * step, p.from + frames * step).also(::rise)
         }
     }

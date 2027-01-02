@@ -243,7 +243,7 @@ class Deal(val total: Int, seed: Long? = null) {
  * Plain arithmetic, like [HomeNav]. What was there stays until what was asked for has come, so choosing never empties the
  * screen. [changed] runs when there is something new to draw.
  */
-class Aisle(val source: Source, private val stock: Stock, private val year: () -> Int = { java.time.LocalDate.now().year }, private val seed: () -> Long = System::nanoTime, private val changed: () -> Unit) {
+class Aisle(val source: Source, private val stock: Stock, private val year: () -> Int = { java.time.LocalDate.now().year }, private val seed: () -> Long = System::nanoTime, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }, private val changed: () -> Unit) {
     enum class Part { HEAD, CHIP, OPTION, JOIN, CARD, LETTER, WIPE }
     data class Spot(val part: Part, val at: Int = 0)
 
@@ -275,6 +275,10 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
     private var choices: Choices? = null
     private var unknown = false
     private var asked = HashSet<Int>()
+    /** The ones that didn't come: when they can be asked for again, and how long that was after the last time. Asked for at once they'd only fail at once, over and over. */
+    private val missed = HashMap<Int, Pair<Long, Long>>()
+    /** How long until some that didn't come are worth asking for again, or null when there are none. */
+    val wait: Long? get() = missed.values.minOfOrNull { it.first }?.let { maxOf(0, it - clock()) }
     private var round = 0
 
     /** How far across the screen something is, for going up and down between things of different sizes. */
@@ -318,6 +322,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
         fun many(i: Int) = "${n(i)} ${if (i == 1) source.one else source.many}"
         // Some of each is no number to go by.
         if (failed || total < 0 || source.wing == Wing.LISTS) return ""
+        if (missed.isNotEmpty()) return "${many(total)} \u00b7 Silo isn\u2019t answering"
         if (sift.on && whole > 0) return "${n(total)} of ${many(whole)}"
         val seen = if (source.wing == null && cards.none { it == null }) cards.count { it?.silo?.seen == true } else 0
         return many(total) + if (seen > 0) " \u00b7 ${n(seen)} seen" else ""
@@ -371,6 +376,7 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
         cards = arrayOfNulls(total)
         deal = Deal(total, if (sift.order == Order.MIXED) seed() else null)
         asked = HashSet()
+        missed.clear()
         lot++
         if (spot.part == Part.CARD || spot.part == Part.WIPE) spot = Spot(Part.CARD, maxOf(0, kept))
         kept = -1
@@ -383,12 +389,12 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
     fun look(places: IntRange) {
         if (total <= 0 || source.grouped) return
         for (n in places.first.coerceIn(0, total - 1) / deal.page..places.last.coerceIn(0, total - 1) / deal.page) {
-            if (!asked.add(n)) continue
+            val last = missed[n]
+            if (last != null && last.first > clock() || !asked.add(n)) continue
             val mine = round
             for (run in deal.runs(n)) stock.titles(source.ask(sift, run.first, run.last - run.first + 1, total = false)) { t ->
                 if (mine != round) return@titles
-                // Asked for again the next time anyone looks.
-                if (t == null) asked -= n else put(run.first, t.cards)
+                if (t == null) { asked -= n; (last?.second?.times(2) ?: AGAIN_MS).coerceAtMost(MOST_MS).let { missed[n] = clock() + it to it } } else { missed -= n; put(run.first, t.cards) }
                 changed()
             }
         }
@@ -509,6 +515,9 @@ class Aisle(val source: Source, private val stock: Stock, private val year: () -
     companion object {
         /** How many choices there are to a line. */
         const val OPTIONS = 5
+        /** How soon what didn't come is asked for again, and the longest that gets to be. */
+        const val AGAIN_MS = 5_000L
+        const val MOST_MS = 60_000L
     }
 }
 

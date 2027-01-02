@@ -32,6 +32,7 @@ import dev.sysmoon.harbour.link.Stills
  * time to read it, shrinks to a word or two.
  */
 class Doorstep(context: Context, private val lone: Boolean = false, private val gone: () -> Unit) : View(context) {
+    private val beat = Beat(this)
     private val board = Board(SystemClock::elapsedRealtime)
     var notice: Notice? = null
         private set
@@ -210,7 +211,7 @@ class Doorstep(context: Context, private val lone: Boolean = false, private val 
             c.drawText(word, box.left + 66f, 89f, brief)
         }
         // It moves about a pixel a time, so ten a second is as smooth as sixty, and leaves the film alone.
-        if (n.bell && notice != null && left(n) > 0f && visibility == VISIBLE) postInvalidateDelayed(100)
+        if (n.bell && notice != null && left(n) > 0f && visibility == VISIBLE) beat.after(100)
     }
 
     private inline fun faded(c: Canvas, a: Float, draw: () -> Unit) {

@@ -147,7 +147,7 @@ class MusicCard(context: Context) : Layer(context) {
                 c.drawRect(l, B - 7f, R, B, track)
                 c.drawRect(l, B - 7f, l + (R - l) * s.through(), B, bar)
                 c.restore()
-                if (up && s.on && !s.starting) postInvalidateDelayed(1_000)
+                if (up && s.on && !s.starting) beat.after(1_000)
             }
         }
         c.slab(box, ROUND, ROUND, edge)
@@ -346,6 +346,7 @@ class NowPage(context: Context) : Layer(context) {
     }
 
     /** What holding OK is about: a song that's coming, or the one that's on. */
+    override val spoken get() = (if (listing && at >= 0) songs.getOrNull(at) else if (listing) null else now?.song)?.let { aloud(it.title, it.by) }.orEmpty()
     val picked: Song? get() = if (moving != null || listing && at < 0) null else songs.getOrNull(if (listing) at else 0) ?: now?.song
     /** It's one that's still to come, so it can go somewhere else, or go. */
     val ahead get() = listing && at > 0
@@ -363,7 +364,7 @@ class NowPage(context: Context) : Layer(context) {
     fun back(): Boolean {
         val m = moving
         // Back where it was.
-        if (m != null) { moving = null; at = m.from; look(); invalidate(); return true }
+        if (m != null) { moving = null; val id = songs.getOrNull(at)?.id; songs = m.was; at = songs.indexOfFirst { it.id == id }.coerceAtLeast(0); scroll.to(top(at)); look(); invalidate(); return true }
         if (!listing) return false
         list(false)
         return true
@@ -388,7 +389,7 @@ class NowPage(context: Context) : Layer(context) {
         if (t <= 0f) one(c, s)
         Kit.words(c, clock, 1824f, 94f, hour)
         c.restore()
-        if (open && s.on && !s.starting) postInvalidateDelayed(500)
+        if (open && s.on && !s.starting) beat.after(500)
     }
 
     private fun one(c: Canvas, s: MusicLink.Showing) {
@@ -641,6 +642,7 @@ class Question(context: Context) : Layer(context) {
     private var answers = emptyList<Answer>()
     private var at = 0
 
+    override val spoken get() = aloud(title, why, answers.getOrNull(at)?.what, answers.getOrNull(at)?.then)
     private val head = Kit.text(Kit.display, 46f, Kit.TEXT)
     private val line = Kit.text(Kit.body, 27f, MusicCard.SOFT)
     private val name = Kit.text(Kit.strong, 31f, Kit.TEXT)

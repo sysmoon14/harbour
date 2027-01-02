@@ -18,7 +18,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 import android.view.Display
 import android.view.Gravity
@@ -52,6 +51,7 @@ import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
+import dev.sysmoon.harbour.ui.Aloud
 import dev.sysmoon.harbour.HomeActivity
 import dev.sysmoon.harbour.core.Attempt
 import dev.sysmoon.harbour.core.Captions
@@ -93,6 +93,7 @@ import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.liked
 import dev.sysmoon.harbour.link.Net
 import dev.sysmoon.harbour.link.Profile
+import dev.sysmoon.harbour.live.steady
 import dev.sysmoon.harbour.ui.Choice
 import dev.sysmoon.harbour.ui.Curtain
 import dev.sysmoon.harbour.ui.Kit
@@ -128,7 +129,17 @@ class PlayerActivity : Activity() {
         val tale = Tale(film.id, film.file, attempt.id, if (film.series.isEmpty()) Here(film.title) else Here(film.title, film.season, film.episode, called = film.names), person, proof)
     }
     /** Where they were when something else came over the film. */
-    private class Left(val film: String, val file: String, val at: Double, val paused: Boolean, val since: Long, val asleep: Boolean)
+    private class Left(val film: String, val file: String, val at: Double, val paused: Boolean, val since: Long, val asleep: Boolean, val person: String, val proof: String?, val title: String, val line: String, val bedtime: Long, val mix: Shuffled?) {
+        /** For Android to keep, as it may need the room all of this takes up while something else is on. */
+        fun keep() = Bundle().apply {
+            putString("film", film); putString("file", file); putDouble("at", at); putBoolean("paused", paused); putLong("since", since); putBoolean("asleep", asleep); putString("person", person); putString("proof", proof)
+            putString("title", title); putString("line", line); putLong("bedtime", bedtime); mix?.let { putStringArray("mix", arrayOf(it.id, it.person, it.proof, it.at)); putBoolean("wide", it.wide) }
+        }
+        companion object {
+            fun of(b: Bundle): Left? = b.getString("film")?.let { film -> Left(film, b.getString("file").orEmpty(), b.getDouble("at"), b.getBoolean("paused"), b.getLong("since"), b.getBoolean("asleep"), b.getString("person").orEmpty(), b.getString("proof"),
+                b.getString("title").orEmpty(), b.getString("line").orEmpty(), b.getLong("bedtime"), b.getStringArray("mix")?.let { m -> Shuffled(m[0], m[1], m[2], m[3], b.getBoolean("wide")) }) }
+        }
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var counter: Counter
@@ -150,6 +161,7 @@ class PlayerActivity : Activity() {
     private lateinit var frames: Frames
     private lateinit var lookout: Lookout
     private lateinit var toast: Toast
+    private val reader by lazy { Aloud(stage) { if (panel.open) panel.spoken else "" } }
     private lateinit var picker: Picker
     private var player: ExoPlayer? = null
     private var session: MediaSession? = null
@@ -290,7 +302,7 @@ class PlayerActivity : Activity() {
             })
             isActive = true
         }
-        asked(intent)
+        asked(intent, state?.getBundle(LEFT)?.let(Left::of))
         // What's on the screen stays there until there's a picture to put in its place, if that's soon.
         val by = SystemClock.uptimeMillis() + 400
         stage.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
@@ -319,10 +331,12 @@ class PlayerActivity : Activity() {
         asked(intent)
     }
 
-    private fun asked(intent: Intent) {
-        left = null
+    /** [was] is where they had got to in it, if Android closed all this while something else was over it. [onResume] goes on from there: what was asked for to begin with is long over. */
+    private fun asked(intent: Intent, was: Left? = null) {
+        left = was
         hand = null
         inOrder()
+        if (was != null) { intent.removeExtra(CUE); intent.putExtra(FILM, was.film); intent.putExtra(TITLE, was.title); intent.putExtra(LINE, was.line) }
         cue = intent.getStringExtra(CUE)?.let { runCatching { Cue.of(JSONObject(it)) }.getOrNull() }
         // It's for the once, however often this is come back to.
         intent.removeExtra(CUE)
@@ -340,6 +354,12 @@ class PlayerActivity : Activity() {
         Tap.ready(intent.getStringExtra(SERVER).orEmpty())
         look(intent)
         opening(intent.getStringExtra(TITLE).orEmpty(), intent.getStringExtra(LINE).orEmpty())
+        if (was != null) {
+            mix = was.mix
+            bedtime = was.bedtime
+            if (bedtime > 0) main.postDelayed(night, (bedtime - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            return
+        }
         val id = intent.getStringExtra(ASKED).orEmpty()
         collect { id }
     }
@@ -377,13 +397,13 @@ class PlayerActivity : Activity() {
         if (l.asleep || SystemClock.elapsedRealtime() - l.since > 5 * 60_000) return leave()
         paused = l.paused
         // The sound stopped for whatever that was, as it does for a pause. Still paused, it goes back when they carry on.
-        again(l.film, if (paused || overture.on && overture.able) l.at else (l.at - rewind).coerceAtLeast(0.0), l.file)
+        again(l.film, if (paused || overture.on && overture.able) l.at else (l.at - rewind).coerceAtLeast(0.0), l.file, l)
     }
 
     /** Nothing is left running behind another app. A doorbell comes and goes, though, so it knows where they were. */
     override fun onStop() {
         val n = now
-        if (!isFinishing && n != null) left = Left(n.film.id, n.film.file, place(), paused, SystemClock.elapsedRealtime(), !getSystemService(PowerManager::class.java).isInteractive)
+        if (!isFinishing && n != null) left = Left(n.film.id, n.film.file, place(), paused, SystemClock.elapsedRealtime(), !getSystemService(PowerManager::class.java).isInteractive, n.person, n.proof, controls.title, controls.line, bedtime, mix)
         end()
         remote?.close()
         remote = null
@@ -392,6 +412,11 @@ class PlayerActivity : Activity() {
         tells.execute { runCatching { counter.left() } }
         super.onStop()
         if (!isFinishing && left == null) finish()
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        left?.let { out.putBundle(LEFT, it.keep()) }
     }
 
     /**
@@ -409,6 +434,7 @@ class PlayerActivity : Activity() {
     override fun onDestroy() {
         gone = true
         turn++
+        hearing?.invoke()
         telling.close()
         main.removeCallbacksAndMessages(null)
         lookout.close()
@@ -555,10 +581,11 @@ class PlayerActivity : Activity() {
     }
 
     /** The same film, or another, from [at]. */
-    private fun again(film: String, at: Double?, file: String = now?.film?.file.orEmpty()) {
+    private fun again(film: String, at: Double?, file: String = now?.film?.file.orEmpty(), by: Left? = null) {
         val n = now
-        val person = n?.person ?: intent.getStringExtra(PERSON).orEmpty()
-        val proof = n?.proof
+        val person = n?.person ?: by?.person ?: intent.getStringExtra(PERSON).orEmpty()
+        // Somebody with a PIN has entered it already.
+        val proof = if (n != null) n.proof else by?.proof
         controls.waiting = true
         engine()
         collect { counter.begin(film, person, at, proof, file).orEmpty() }
@@ -665,13 +692,16 @@ class PlayerActivity : Activity() {
         private fun hdmi(d: AudioDeviceInfo) = d.type == AudioDeviceInfo.TYPE_HDMI
     }
 
+    /** Stops waiting to hear that the screen has changed. */
+    private var hearing: (() -> Unit)? = null
+
     /** Sets the TV to the film's own rate if it has one that suits, and then goes on. */
     private fun suit(rate: Double, then: () -> Unit) {
         val d = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
         val mode = d?.mode
         val modes = d?.supportedModes.orEmpty().filter { it.physicalWidth == mode?.physicalWidth && it.physicalHeight == mode.physicalHeight }
         // Some would rather the screen never blinked, and have told the TV so.
-        val never = Settings.Secure.getInt(contentResolver, "match_content_frame_rate", 1) == 0
+        val never = steady(this)
         val best = if (mode == null || never) null else Rates.best(rate, mode.refreshRate, modes.map { it.refreshRate })
         val to = modes.firstOrNull { it.refreshRate == best } ?: return then()
         var done = false
@@ -683,12 +713,14 @@ class PlayerActivity : Activity() {
             fun go() {
                 if (done) return
                 done = true
+                hearing = null
                 displays.unregisterDisplayListener(this)
                 if (d?.mode?.modeId == to.modeId) cable.await() else cable.rest()
                 then()
             }
         }
         displays.registerDisplayListener(hear, main)
+        hearing = { displays.unregisterDisplayListener(hear) }
         cable.watch()
         window.attributes = window.attributes.apply { preferredDisplayModeId = to.modeId }
         main.postDelayed({ hear.go() }, 2_500)
@@ -1513,23 +1545,35 @@ class PlayerActivity : Activity() {
     }
     /** Paused, so the place is kept, and the TV is left to rest as it would with nothing on. */
     private val night = Runnable {
+        // Between one episode and the next. It's as late as it was, so the next one doesn't get far.
+        if (now == null) return@Runnable late()
         bedtime = 0
-        if (now == null) return@Runnable
         if (!paused) pause(true)
         main.removeCallbacks(restful)
         awake(false)
     }
 
+    private fun late() { main.postDelayed(night, 1_000) }
+
     private fun wear(n: Now, w: Words?) {
         val was = chosen
         if (w?.id == was?.id) return
+        val had = Triple(hand, was, captions)
+        // They wouldn't come, so what there was before is what there is.
+        val undo = {
+            if (now === n) {
+                hand = had.first; chosen = had.second; captions = had.third
+                picker.choose(if (n.plan.hls) -1 else n.plan.sound, n.film.sounds.size, if (n.plan.hls) "" else was?.track.orEmpty())
+                quote()
+            }
+        }
         hand = Hand(whole(n), w?.id.orEmpty(), Wish.like(w))
         chosen = w
         captions = null
         lines.clear()
         picker.choose(if (n.plan.hls) -1 else n.plan.sound, n.film.sounds.size, if (n.plan.hls) "" else w?.track.orEmpty())
         // Into the picture or out of it is a different picture.
-        if (w?.burnt == true || n.plan.burnt.isNotEmpty()) other("track_change", place()) else if (w != null && (w.track.isEmpty() || n.plan.hls)) fetch(w)
+        if (w?.burnt == true || n.plan.burnt.isNotEmpty()) other("track_change", place(), undo = undo) else if (w != null && (w.track.isEmpty() || n.plan.hls)) fetch(w, undo)
         quote()
         val body = remember(n, was, w) ?: return
         tells.execute { runCatching { counter.ask("/subtitle-prefs/${Uri.encode(n.film.series)}", "PUT", body, n.person, n.proof) }.onFailure { Log.w("Harbour", "Remembering subtitles: ${it.message}") } }
@@ -1552,12 +1596,12 @@ class PlayerActivity : Activity() {
         return body
     }
 
-    private fun fetch(w: Words) = asks.execute {
+    private fun fetch(w: Words, undo: () -> Unit = { chosen = null }) = asks.execute {
         val c = runCatching { Captions.of(Net.text(w.url)) }.onFailure { Log.w("Harbour", "Subtitles: ${it.message}") }.getOrNull()
         main.post {
             if (chosen?.id != w.id) return@post
             val n = now
-            if (c == null || c.size == 0) toast.say("Those subtitles wouldn't load")
+            if (c == null || c.size == 0) { undo(); toast.say("Those subtitles wouldn't load") }
             // They came on by themselves for the foreign parts, and it's all of it.
             else if (n != null && hand?.of != whole(n) && n.film.theirs(heard(n)) && n.film.mistaken(w, n.plan.words, c.size, n.plan.length)) { chosen = null; Log.i("Harbour", "Subtitles marked as foreign parts, with ${c.size} lines") }
             else captions = c
@@ -1587,6 +1631,7 @@ class PlayerActivity : Activity() {
         val once = down && e.repeatCount == 0
         val dir = direction(e.keyCode)
         val back = e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE
+        reader.look()
         if (down) touchedAt = SystemClock.uptimeMillis()
         if (once) { holding = false; flipped = false; untouched = 0; if (!back) { touched = true; now?.let { Tap.ready(it.base) } } }
         when {
@@ -1743,6 +1788,8 @@ class PlayerActivity : Activity() {
         /** In bytes a second. Nearly all that Wi-Fi can manage, on some TVs. */
         private const val LARGE = 2_500_000
         private const val ASKED = "asked"
+        /** Where they were, for Android to keep. */
+        private const val LEFT = "left"
         private const val FILM = "film"
         private const val SERVER = "server"
         private const val PERSON = "person"

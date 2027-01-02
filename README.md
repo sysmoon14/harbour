@@ -45,6 +45,8 @@ Harbour looks for a new version when it opens, a few times a day at most. A gold
 
 A TV can be the one that tries new versions: turn on **Get new versions early on this TV** under Updates on the phone page.
 
+If you use TalkBack or another screen reader, Harbour tells it what the highlight is on as you move: cards, search, a title's page, the guide, music, and the lists in settings and while a film plays. The room's controls, the speakers' list and the player's own buttons aren't read out yet.
+
 ### Skins
 
 **Skin** in the same list gives Harbour another layout. Left and right go through them, and each is on at once. Whatever you can do in one, you can do in the others.
@@ -673,7 +675,7 @@ Only the TV's own command line may use these. Other apps can't, and saved keys a
 * If aerials slow the menus on a TV, Harbour goes back to photos there by itself. If channels do, it turns them off and says so.
 * The phone page shows the measured time from press to picture.
 
-Backgrounds use at most 700 MB, or a tenth of the free space if that is less.
+Backgrounds use at most 700 MB, or a tenth of the free space if that is less. If that isn't room for five aerials it makes do with what fits, and changes one a day.
 
 ## Backgrounds
 

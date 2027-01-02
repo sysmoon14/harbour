@@ -30,7 +30,7 @@ object FrontDoor {
     }
 
     /** A screensaver would stay on top of whatever was asked for, which would begin once somebody pressed a button. A TV that's off stays off. */
-    private fun rouse(context: Context) {
+    fun rouse(context: Context) {
         val power = context.getSystemService(PowerManager::class.java)
         @Suppress("DEPRECATION") if (power.isInteractive) runCatching { power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "harbour:asked").acquire(1_000) }
     }

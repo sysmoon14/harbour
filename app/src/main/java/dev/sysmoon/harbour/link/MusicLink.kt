@@ -144,7 +144,9 @@ class MusicLink(private val context: Context) {
     private val asking = LinkedHashMap<String, Asking>()
 
     /** The TV is on, or this has just started. */
-    fun wake() { if (!awake) { awake = true; restart() } else if (set && !running) restart() }
+    fun wake() { if (!awake) { awake = true; restart() } else if (set && !running && !refused) restart() }
+    /** It won't have the token. Asking again each time the TV comes on would only get this TV locked out. */
+    private var refused = false
 
     /** The TV has gone off, and the music here with it. Rooms that were playing along go on. */
     fun sleep() {
@@ -187,6 +189,7 @@ class MusicLink(private val context: Context) {
     private fun begin() {
         end()
         running = true
+        refused = false
         note = ""
         val mine = synchronized(this) { ++run }
         voice = token()
@@ -199,7 +202,7 @@ class MusicLink(private val context: Context) {
                 val since = System.nanoTime()
                 val why = try { follow(mine, at, token); null } catch (e: Exception) { e }
                 if (run != mine) return@Thread
-                Hub.main.post { if (run == mine) { up = false; if (why is Refused) { running = false; note = again(everyone.firstOrNull { it.token == token }) }; said() } }
+                Hub.main.post { if (run == mine) { up = false; if (why is Refused) { running = false; refused = true; note = again(everyone.firstOrNull { it.token == token }) }; said() } }
                 if (why is Refused) return@Thread
                 Log.i("Harbour", "Music Assistant: ${why?.message}")
                 if (System.nanoTime() - since > 30_000_000_000) pause = 500L
@@ -524,11 +527,13 @@ class MusicLink(private val context: Context) {
     fun play(w: Wish, room: String? = null, stop: String? = null) {
         val a = begin(w, room)
         stop?.takeIf { it.isNotEmpty() }?.let { over[it] = SystemClock.uptimeMillis() + 4_000; ask("players/cmd/stop", "player_id" to it) }
-        // What was on is over as soon as they press.
-        stereo.hush()
+        // What was on here is over as soon as they press. What's for another room has nothing to do with this one.
+        if (room == null || room == me || me in music.on(music[room]?.leader?.ifEmpty { null } ?: room)?.rooms.orEmpty()) stereo.hush()
         if (up) start(a) else Hub.main.postDelayed({ if (asked === a) said() }, 1_300)
         said()
     }
+    /** Whatever it was made quiet for isn't to be, so if there's still music here it's heard again. */
+    private fun resume() { if (me?.let(music::on)?.on == true) stereo.unhush() }
     fun play(tune: Tune, shuffle: Boolean = false, room: String? = null) = play(Wish(tune, shuffle), room)
 
     /** Something is wanted, and nothing that was before it matters now. */
@@ -551,7 +556,7 @@ class MusicLink(private val context: Context) {
         val a = begin(c.wish, null)
         fun joined(left: Int) { if (asked === a) if (left == 0 || music[here]?.leader == c.busy.lead) start(a) else Hub.main.postDelayed({ joined(left - 1) }, 100) }
         ask("players/cmd/set_members", "target_player" to c.busy.lead, "player_ids_to_add" to JSONArray(listOf(here))) { _, wrong ->
-            if (asked === a) if (wrong == null) joined(30) else { asked = null; say(wrong); said() }
+            if (asked === a) if (wrong == null) joined(30) else { asked = null; resume(); say(wrong); said() }
         }
         said()
     }
@@ -560,7 +565,7 @@ class MusicLink(private val context: Context) {
         val to = a.room ?: me
         if (to == null) {
             // The server is there, and doesn't know this TV yet: it's still ringing.
-            Hub.main.postDelayed({ if (asked === a && !a.sent) if (SystemClock.uptimeMillis() - a.at > 20_000) { asked = null; say("Music Assistant doesn't know this TV yet"); said() } else if (up) start(a) }, 200)
+            Hub.main.postDelayed({ if (asked === a && !a.sent) if (SystemClock.uptimeMillis() - a.at > 20_000) { asked = null; resume(); say("Music Assistant doesn't know this TV yet"); said() } else if (up) start(a) }, 200)
             return
         }
         a.sent = true
@@ -570,10 +575,10 @@ class MusicLink(private val context: Context) {
         // Whoever asks is whose account it plays from. A song goes by its number, which is the same for everybody.
         send(a, lead) { wrong ->
             if (wrong == null) { if (a.room != null && asked === a) { asked = null; music[a.room]?.let { say("${w.title} is playing ${Rooms.at(it.name)}") } }; return@send }
-            if (asked === a) asked = null
+            if (asked === a) { asked = null; resume() }
             say(if (wrong == NOBODY) wrong else "${w.title} won't play. $wrong"); said()
         }
-        Hub.main.postDelayed({ if (asked === a) { asked = null; if (me?.let(music::on)?.on != true) say("${w.title} didn't start"); said() } }, if (w.tune.endless) LONG_MS.toLong() else 20_000L)
+        Hub.main.postDelayed({ if (asked === a) { asked = null; if (me?.let(music::on)?.on != true) say("${w.title} didn't start") else resume(); said() } }, if (w.tune.endless) LONG_MS.toLong() else 20_000L)
     }
 
     /** Songs that were sent one by one don't say what list they're from. */
@@ -611,7 +616,7 @@ class MusicLink(private val context: Context) {
     }
 
     /** They've thought better of it. */
-    fun nevermind() { asked = null; said() }
+    fun nevermind() { asked = null; resume(); said() }
 
     /** After the song that's on, or after everything. */
     fun add(tune: Tune, next: Boolean) {
@@ -806,7 +811,7 @@ class MusicLink(private val context: Context) {
     fun flip(lead: String, c: Music.Choice): String {
         val id = c.speaker.id
         val now = SystemClock.uptimeMillis()
-        val failed = { _: Any?, wrong: String? -> if (wrong != null) { ticks.clear(); say(wrong); said() } }
+        val failed = { _: Any?, wrong: String? -> if (wrong != null) { ticks.clear(); over -= id; resume(); say(wrong); said() } }
         val all = choices(lead)
         if (c.on) {
             val rest = all.filter { it.on && it.speaker.id != id }

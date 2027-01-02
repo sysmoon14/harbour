@@ -22,6 +22,7 @@ import dev.sysmoon.harbour.core.Shelf
 import dev.sysmoon.harbour.link.HttpFailure
 import dev.sysmoon.harbour.link.Net
 import java.io.File
+import java.io.FileOutputStream
 import java.time.LocalDate
 import java.util.Random
 import java.util.concurrent.atomic.AtomicBoolean
@@ -80,10 +81,20 @@ class Store(private val context: Context, private val gate: QuietGate) {
         }
     }
 
+    private var swept = false
+    /** Takes away pictures that nothing knows of, as one is when Harbour was stopped between fetching it and writing it down. Only a run fetches any, so there's none on its way. */
+    private fun sweep() {
+        if (swept) return
+        swept = true
+        val known = ready.mapTo(HashSet()) { it.key }
+        dir.listFiles()?.filter { f -> f.name !in known && SceneKind.entries.any { f.name.endsWith(it.ending) } }?.forEach { it.delete() }
+    }
+
     /** False when a source could not be reached. */
     private fun fill(cancelled: () -> Boolean): Boolean {
         dir.mkdirs()
         load()
+        sweep()
         val mode = Mode.now()
         if (!gate.awaitQuiet(cancelled)) return true
         // Your own first: they come from inside the house, so they are here in seconds.
@@ -149,7 +160,9 @@ class Store(private val context: Context, private val gate: QuietGate) {
     private fun stock(kind: SceneKind, target: Int, daily: Int, cancelled: () -> Boolean, find: () -> List<Scene>): Boolean {
         val today = System.currentTimeMillis() / 86_400_000L
         val fresh = Hub.prefs.getLong("bg.day.$kind", 0) != today
-        val want = maxOf(target - ready.count { it.kind == kind }, if (fresh) daily else 0)
+        // There may not be room for that many. Then it makes do until tomorrow, when one goes as another comes.
+        val cramped = Hub.prefs.getLong("bg.full.$kind", 0) == today
+        val want = maxOf(if (cramped) 0 else target - ready.count { it.kind == kind }, if (fresh) daily else 0)
         if (want <= 0) return true
         return try {
             take(find(), want, Hub.prefs.getStringSet("bg.bad", emptySet()).orEmpty(), cancelled)
@@ -191,16 +204,20 @@ class Store(private val context: Context, private val gate: QuietGate) {
             }
             if (!add(scene, cancelled)) return
             left--
-            tidy()
+            // Another would only push out one that has just come, which would then be wanted again, and so on for as long as the TV is on.
+            if (tidy() && !own) { Hub.prefs.edit().putLong("bg.full.$kind", System.currentTimeMillis() / 86_400_000L).apply(); return }
         }
     }
 
-    private fun budget() = Shelf.budget(dir.usableSpace, dir.listFiles()?.sumOf { it.length() } ?: 0)
+    /** How much is free on this TV. */
+    internal var free = { dir.usableSpace }
+    private fun budget() = Shelf.budget(free(), dir.listFiles()?.sumOf { it.length() } ?: 0)
 
     /** Your photos may have half of the space, so a TV with little to spare makes do with fewer. */
     private fun full() = ready.sumOf { if (it.key in wanted) file(it).length() else 0L } + MB > budget() / 2
 
-    private fun tidy() {
+    /** True when some had to go for want of room. */
+    private fun tidy(): Boolean {
         val kept = ready.map { Kept(it.key, file(it).length(), file(it).lastModified()) }
         val budget = budget()
         fun over(kind: SceneKind, most: Int) = kept.filter { it.key.endsWith(kind.ending) }.sortedBy { it.savedAt }.let { it.take((it.size - most).coerceAtLeast(0)) }
@@ -208,7 +225,9 @@ class Store(private val context: Context, private val gate: QuietGate) {
         val gone = Shelf.trim(own, OWN, budget / 2, wanted)
         val spare = over(SceneKind.PHOTO, 36)
         val room = budget - own.sumOf { it.bytes } + gone.sumOf { it.bytes }
-        remove((gone + spare + Shelf.evict(kept - own.toSet() - spare.toSet(), room, onScreen)).map { it.key })
+        val squeezed = Shelf.evict(kept - own.toSet() - spare.toSet(), room, onScreen)
+        remove((gone + spare + squeezed).map { it.key })
+        return squeezed.isNotEmpty()
     }
 
     /** False if the choices changed while it was arriving. */
@@ -227,7 +246,8 @@ class Store(private val context: Context, private val gate: QuietGate) {
     @Synchronized private fun save(next: List<Scene>) {
         ready = next
         val tmp = File(dir, "index.tmp")
-        tmp.writeText(Scene.json(next))
+        // All of it on the disk before it takes the old one's place, or a power cut leaves neither.
+        FileOutputStream(tmp).use { it.write(Scene.json(next).toByteArray()); it.fd.sync() }
         tmp.renameTo(index)
     }
 

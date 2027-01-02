@@ -60,7 +60,7 @@ private const val PINK = 0xFFFF00FF.toInt()
 /** Channels watched in Harbour itself: OK gives the one behind the card its sound, and the menus get out of its way. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [30, 34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+@Config(sdk = [30, 34], shadows = [ShadowMatching::class], qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class WatchingTest {
     private class Pretend(holder: SurfaceHolder, val stream: Stream, private val first: () -> Unit, private val end: (Snag) -> Unit) : Clip(holder) {
         val gone get() = over
@@ -128,7 +128,7 @@ class WatchingTest {
         override fun numbered(number: Int) = many.firstOrNull { it.number == number }
         override fun replay(id: String, show: Show, from: Long): Stream? { asked += "$id again ${show.title} +${from / 60_000}"; return if (recorded) Stream("$id-tape", "http://tv/$id/tape", "Harbour") else null }
         override fun follows(id: String, stop: Long) = Show("What came next", stop, stop + HOUR)
-        override fun feeds(id: String) = listOf(Feed("$id-1", "$id HD", "1080p", true, false, true), Feed("$id-2", "$id SD", "576p", false, false, false))
+        override fun feeds(id: String): List<Feed> = fed?.let { it.await(20, java.util.concurrent.TimeUnit.SECONDS); error("nobody there") } ?: if (alone) emptyList() else listOf(Feed("$id-1", "$id HD", "1080p", true, false, true), Feed("$id-2", "$id SD", "576p", false, false, false))
         override fun every(id: String, start: Long, on: Boolean) { asked += "$id every $on" }
         override fun star(id: String, on: Boolean) { asked += "$id star $on" }
         override fun hide(id: String, on: Boolean) { asked += "$id hide $on" }
@@ -136,6 +136,9 @@ class WatchingTest {
         override fun watched(id: String) { asked += "$id watched" }
     }
     @Volatile private var guided = false
+    /** It's a while before the streams say nothing at all. */
+    @Volatile private var fed: java.util.concurrent.CountDownLatch? = null
+    @Volatile private var alone = false
     /** When one programme ends and the next begins, if that isn't to be on the hour. */
     @Volatile private var edge = 0L
     @Volatile private var recorded = true
@@ -1035,6 +1038,16 @@ class WatchingTest {
         matching(); outputs.removeOutputDevice(hdmi, true); outputs.addOutputDevice(hdmi, true); looper.idle(); assertFalse(played[0].plays); screen(2); assertTrue(played[0].plays)
         // Paused meanwhile, it stays paused.
         matching(); key(KeyEvent.KEYCODE_MEDIA_PAUSE); screen(1); pass(5_000); assertFalse(played[0].plays); key(KeyEvent.KEYCODE_MEDIA_PLAY); assertTrue(played[0].plays)
+    }
+
+    @Test fun `a list of streams that isn't here yet, or never comes, changes nothing`() {
+        watching(); val had = played.size
+        fun streams() { hold(ok); repeat(12) { if (panel.picked?.id != "streams") key(down) }; key(ok) }
+        fed = java.util.concurrent.CountDownLatch(1); streams(); assertEquals("wait", panel.picked?.id)
+        key(ok); pass(200); assertTrue("there's nothing to choose yet", asked.none { " pick " in it })
+        fed!!.countDown(); until("it says so") { banner.note == "Its streams can\u2019t be had just now" }; assertFalse(panel.open)
+        fed = null; alone = true; streams(); until("so does that") { banner.note == "It has no others" }; assertFalse(panel.open)
+        assertEquals(had, played.size); assertTrue(asked.none { " pick " in it })
     }
 
     @Test fun `it isn't changed in the middle of anything, or for nothing`() {

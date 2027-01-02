@@ -105,6 +105,8 @@ class PlayerTest {
     private val chapters get() = ""","trickplay_available":true,"chapters":[${names.indices.joinToString { """{"index":$it,"title":"${names[it]}","start_seconds":${it * 160},"end_seconds":${(it + 1) * 160},"thumbnail_url":"/api/v2/still/$it.jpg?sig=1"}""" }}]"""
 
     private fun sub(n: Int, language: String, more: String = "") = """{"track_id":"file:42:subtitle:$n","combined_index":$n,"source":"embedded","codec":"subrip","language":"$language","forced":false,"hearing_impaired":false,"label":"","delivery":"sidecar"$more}"""
+    /** They're listed, and then they aren't there. */
+    @Volatile private var lost = false
     /** A film with no subtitles at all. */
     @Volatile private var wordless = false
     private val inventory get() = if (wordless) "" else """${sub(0, "en", ""","url":"/api/v2/stream/s1/subtitles/0.vtt"""")},${sub(1, "fr", ""","url":"/api/v2/stream/s1/subtitles/1.vtt","native_selectable":true,"container_track_id":"4"""")},${sub(2, "de")}${if (more.isEmpty()) "" else ",$more"}"""
@@ -163,6 +165,7 @@ class PlayerTest {
                 fun one(n: Int) = if (anything && n == 2) """{"content_id":"m2","type":"movie","title":"The Lantern","year":2021,"backdrop_url":"/api/v2/still/8.jpg?sig=1","logo_url":"/api/v2/art/logo.png?sig=1"}""" else """{"content_id":"m$n","type":"episode","title":"${if (n == 2) "Anywhere" else "Somewhere $n"}","season_number":7,"episode_number":$n,"backdrop_url":"/api/v2/still/8.jpg?sig=1"}"""
                 Answer(200, """{"id":"mix-1","current":${one(drawn)},"next":${one(drawn + 1)}}""") }
             path == "/catalog/series/show/seasons" -> Answer(200, """{"items":[{"season_number":1,"title":"$called"}]}""")
+            lost && path.endsWith(".vtt") -> Answer(404, "")
             path.endsWith("/all.vtt") -> Answer(200, "WEBVTT\n\n" + (0 until 400).joinToString("\n\n") { "%02d:%02d.000 --> %02d:%02d.500\nLine $it".format(it / 20, it % 20 * 3, it / 20, it % 20 * 3 + 2) })
             path.startsWith("/playback/remote/") -> phone(x)
             path.endsWith(".vtt") -> Answer(200, "WEBVTT\n\n00:00.000 --> 20:00.000\nHello there,\nit's snowing\n")
@@ -757,6 +760,23 @@ class PlayerTest {
         // The other sound.
         p.picture(); key(down); choose("sound"); choose("1"); until("the commentary") { p.played.size == 4 }
         assertEquals(1, JSONObject(said("/replan").last().body).getJSONObject("selected_tracks").getJSONObject("audio").getInt("index")); assertEquals("Commentary", note("sound"))
+    }
+
+    @Test fun `subtitles that won't come leave it as it was`() {
+        // The ones they have are in the film itself, and the others have to be fetched.
+        watching(); key(down); choose("words"); choose("file:42:subtitle:1"); rest()
+        val had = note("words"); assertEquals("French", had); lost = true
+        key(down); choose("words"); choose("file:42:subtitle:0"); until("it says so") { toasted() == "Those subtitles wouldn't load" }
+        assertEquals(1, said("0.vtt").size); assertEquals(had, note("words"))
+    }
+
+    @Test fun `if Android closes it while something else is on, it still comes back to where they were`() {
+        watching(); p.position = 400_000; c.pause().stop()
+        val kept = android.os.Bundle(); c.saveInstanceState(kept); val asked = a.intent; c.destroy(); val had = players.size
+        looper.idleFor(Duration.ofSeconds(30))
+        c = Robolectric.buildActivity(PlayerActivity::class.java, asked).setup(kept)
+        until("on again") { players.size > had && p.played.isNotEmpty() }
+        assertEquals(397.0, JSONObject(said("/playback/start").last().body).getDouble("start_position"), 1.0); assertEquals("Some Show", controls.title)
     }
 
     @Test fun `subtitles for a language they don't understand are there from the start, and what they choose is remembered`() {

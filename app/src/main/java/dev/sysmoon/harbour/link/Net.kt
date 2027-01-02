@@ -49,8 +49,8 @@ object Net {
     }
 
     /** With [patience], in milliseconds, it's something that takes them a while and is only asked once. */
-    fun json(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, method: String? = null, patience: Int = 0): JSONObject =
-        text(url, headers, body, method = method, readTimeout = if (patience > 0) patience else 12_000, once = patience > 0).let { if (it.isBlank()) JSONObject() else JSONObject(it) }
+    fun json(url: String, headers: Map<String, String> = emptyMap(), body: JSONObject? = null, method: String? = null, patience: Int = 0, once: Boolean = patience > 0): JSONObject =
+        text(url, headers, body, method = method, readTimeout = if (patience > 0) patience else 12_000, once = once).let { if (it.isBlank()) JSONObject() else JSONObject(it) }
 
     /** Sends [body] just as it is, and gives the answer. */
     fun send(url: String, type: String, body: ByteArray): String {

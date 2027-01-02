@@ -20,7 +20,6 @@ import android.os.Looper
 import android.os.Messenger
 import android.os.PowerManager
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 import android.view.Display
 import android.view.InputDevice
@@ -57,6 +56,7 @@ import dev.sysmoon.harbour.core.PcInfo
 import dev.sysmoon.harbour.core.PcSaysNo
 import dev.sysmoon.harbour.core.ScreenMode
 import dev.sysmoon.harbour.core.Seats
+import dev.sysmoon.harbour.live.steady
 import dev.sysmoon.harbour.play.Panel
 import dev.sysmoon.harbour.ui.Choice
 import dev.sysmoon.harbour.ui.Curtain
@@ -244,7 +244,7 @@ class GameActivity : Activity() {
         val now = display?.mode?.let { ScreenMode(it.modeId, it.physicalWidth, it.physicalHeight, it.refreshRate) }
         val lines = look.lines(Streaming.screen(this, display)) { Streaming.able(it, look.fps) }.let { if (safe) minOf(1080, it) else it }
         // Some would rather the screen never blinked, and have told the TV so.
-        val never = Settings.Secure.getInt(contentResolver, "match_content_frame_rate", 1) == 0
+        val never = steady(this)
         val mode = if (now == null || never) now else ScreenMode.best(now, modes, lines, look.fps)
         val prefs = Streaming.preferences(look, lines)
         if (safe) prefs.videoFormat = PreferenceConfiguration.FormatOption.FORCE_H264
@@ -582,7 +582,7 @@ class GameActivity : Activity() {
     private fun menu(at: String = "") {
         val s = stream ?: return
         // Going from one list to another, that has been done.
-        if (!panel.open) s.pads.letGo()
+        if (!panel.open) { s.pads.letGo(); letGo(s) }
         val n = s.pads.players().size
         val all = listOf(
             Choice("play", "Resume"),
@@ -749,9 +749,14 @@ class GameActivity : Activity() {
         if (e.isCtrlPressed) also = also or KeyboardPacket.MODIFIER_CTRL.toInt()
         if (e.isAltPressed) also = also or KeyboardPacket.MODIFIER_ALT.toInt()
         if (e.isMetaPressed) also = also or KeyboardPacket.MODIFIER_META.toInt()
+        if (down) pressed += key else pressed -= key
         s.conn.sendKeyboardInput(key, if (down) KeyboardPacket.KEY_DOWN else KeyboardPacket.KEY_UP, also.toByte(), 0)
         return true
     }
+
+    /** What's held on a keyboard. The menu takes the letting go for itself, so the PC has to be told of it first. */
+    private val pressed = HashSet<Short>()
+    private fun letGo(s: Stream) { pressed.forEach { s.conn.sendKeyboardInput(it, KeyboardPacket.KEY_UP, 0, 0) }; pressed.clear() }
 
     private fun press(code: Int) {
         val dir = direction(code)
@@ -779,10 +784,13 @@ class GameActivity : Activity() {
 
     // Coming and going.
 
+    /** Said again every so often, as the home screen can have been closed and started since, and then it has forgotten. */
+    private val here: Runnable = Runnable { tells.execute { Line.on(applicationContext, line) }; main.postDelayed(here, 30_000) }
+
     /** Only while it can be seen: once it can't, a controller's own button is the TV's again. */
     override fun onStart() {
         super.onStart()
-        tells.execute { Line.on(applicationContext, line) }
+        here.run()
     }
 
     /** Coming back after something else came over it, such as the door. */
@@ -804,6 +812,7 @@ class GameActivity : Activity() {
     /** Home, usually. Nothing is left running here behind another app. The game waits on the PC. */
     override fun onStop() {
         lost = false
+        main.removeCallbacks(here)
         tells.execute { Line.off(applicationContext, line) }
         if (!isFinishing) { left = SystemClock.elapsedRealtime(); asleep = !getSystemService(PowerManager::class.java).isInteractive }
         end()

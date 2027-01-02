@@ -24,6 +24,9 @@ import android.view.Window
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import dev.sysmoon.harbour.ui.Aloud
+import dev.sysmoon.harbour.ui.aloud
+import dev.sysmoon.harbour.core.Post
 import dev.sysmoon.harbour.bg.Backdrop
 import dev.sysmoon.harbour.bg.Director
 import dev.sysmoon.harbour.bg.Habits
@@ -184,6 +187,10 @@ class HomeActivity : Activity() {
     private var moving = false
     private var minutes = 0
     private val onData: () -> Unit = { takeData() }
+    private val onHome = { hasWindowFocus().also { if (it) pressedHome() } }
+    private val onMurmur = { it: String -> if (viewer.full) murmur.say(it) else toast.say(it) }
+    private val onNotice = { it: Post -> doorstep.post(it) }
+    private val onRest = { setResting(true) }
     private val lateData = Runnable { takeData() }
     /** Somebody may be sitting back to watch what's in the corner, of the guide as well as of the menus, so that has the screen rather than anything else. */
     private val doze = Runnable { if (viewer.small) { closeAll(); viewer.shut(); viewer.grow() } else if (song.open && song.now?.on == true) linger() else setResting(true) }
@@ -294,8 +301,8 @@ class HomeActivity : Activity() {
         Hub.listen(onData)
         Hub.music.listen(onMusic)
         Hub.house.watch()
-        Hub.onHome = { doorstep.post(it) }
-        Hub.onRest = { setResting(true) }
+        Hub.onHome = onNotice
+        Hub.onRest = onRest
         Hub.updates.front = this
         Hub.silo.phones.play = ::phoned
         Hub.art.retryFailed()
@@ -318,10 +325,10 @@ class HomeActivity : Activity() {
         super.onResume()
         Hub.main.removeCallbacks(gone)
         Hub.main.postDelayed(settled, 4_000)
-        Hub.homePressed = { hasWindowFocus().also { if (it) pressedHome() } }
+        Hub.homePressed = onHome
         Hub.errand = false
         // Over a channel it's a line at the foot of the picture. In front of the menus it's said where everything is.
-        Hub.onMurmur = { if (viewer.full) murmur.say(it) else toast.say(it) }
+        Hub.onMurmur = onMurmur
         Hub.music.make("")
         speaking = false
         // Back before it had even covered this, so it never began.
@@ -352,8 +359,9 @@ class HomeActivity : Activity() {
      */
     override fun onPause() {
         Hub.main.removeCallbacks(settled)
-        Hub.homePressed = null
-        Hub.onMurmur = null
+        // Another copy of this screen may have come up since, and then they're that one's.
+        if (Hub.homePressed === onHome) Hub.homePressed = null
+        if (Hub.onMurmur === onMurmur) Hub.onMurmur = null
         deafen()
         Hub.main.postAtFrontOfQueue(gone)
         Hub.gate.release("home")
@@ -370,9 +378,9 @@ class HomeActivity : Activity() {
         playing?.let { nav.held = it.id; Hub.silo.started(it) }
         playing = null
         Hub.house.unwatch()
-        Hub.onHome = null
+        if (Hub.onHome === onNotice) Hub.onHome = null
         Hub.leaving.on = false
-        Hub.onRest = null
+        if (Hub.onRest === onRest) Hub.onRest = null
         Hub.tags.waiting = null
         if (Hub.updates.front === this) Hub.updates.front = null
         if (!Hub.errand || !getSystemService(PowerManager::class.java).isInteractive) Hub.askWho = true
@@ -507,7 +515,7 @@ class HomeActivity : Activity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_BACKGROUND) { Hub.art.trim(); Hub.house.pictures.clear(); Hub.music.trim(); details.trim(); stacks.trim() }
+        if (level >= TRIM_MEMORY_BACKGROUND) { Hub.art.trim(); Hub.house.pictures.clear(); Hub.music.trim(); details.trim(); stacks.trim(); browse.trim() }
     }
 
     /**
@@ -515,12 +523,13 @@ class HomeActivity : Activity() {
      * ask for it: on a Shield this counts as being in front even while a film is, so it isn't told that memory is short. The cameras'
      * stay, as holding Home shows them over anything. With the TV asleep nothing else wants the room, and it wakes to them all.
      */
-    private val unseen = Runnable { if (getSystemService(PowerManager::class.java).isInteractive) { Hub.art.trim(); details.trim(); stacks.trim() } }
+    private val unseen = Runnable { if (getSystemService(PowerManager::class.java).isInteractive) { Hub.art.trim(); details.trim(); stacks.trim(); browse.trim() } }
 
     // Presses.
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
+        reader.look()
         if (down) {
             Hub.gate.onInput()
             overLive = backdrop.live && viewer.on == null
@@ -661,6 +670,22 @@ class HomeActivity : Activity() {
         spell(if (back) Finding.BACK else if (c == ' ') Finding.SPACE else c.toString())
         return true
     }
+
+    /** For somebody who has the TV read the screen to them. */
+    private val reader by lazy { Aloud(window.decorView) { when {
+        question.open -> question.spoken
+        chooser.open -> chooser.spoken
+        song.open -> song.spoken
+        record.open -> record.spoken
+        viewer.guide || viewer.full -> viewer.spoken
+        page.open -> page.spoken
+        details.open -> details.page.spoken
+        browse.open -> browse.spoken
+        stacks.open -> stacks.spoken
+        nav.focus.zone == Zone.TABS -> Hub.TABS.getOrNull(nav.tab).orEmpty()
+        nav.focus.zone == Zone.RAIL -> aloud(row()?.title, headline.spoken)
+        else -> ""
+    } } }
 
     /** The title or app the highlight is on, wherever that is. */
     private fun highlighted(): Card? = when {

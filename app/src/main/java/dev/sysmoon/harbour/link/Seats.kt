@@ -157,7 +157,13 @@ class Seats(private val context: Context, private val silo: SiloLink, private va
         val asks = SiloAsks(silo)
         var slot = tv().silo.silo.tune(who, channel)
         // It's all but over, and what's next is worth waiting for instead.
-        if (slot.left in 1..NEARLY_MS) { Thread.sleep(slot.left + 100); slot = tv().silo.silo.tune(who, channel) }
+        if (slot.left in 1..NEARLY_MS) {
+            // Nobody else gets a turn meanwhile, so it's for no longer than it's wanted.
+            val until = SystemClock.elapsedRealtime() + slot.left + 100
+            while (still() && SystemClock.elapsedRealtime() < until) Thread.sleep(50)
+            if (!still()) return null
+            slot = tv().silo.silo.tune(who, channel)
+        }
         if (!still()) return null
         val told = SystemClock.elapsedRealtime()
         fun start(home: String): Pair<Attempt, JSONObject> {

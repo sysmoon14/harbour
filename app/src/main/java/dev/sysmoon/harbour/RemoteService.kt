@@ -46,7 +46,7 @@ class RemoteService : AccessibilityService() {
         val up = card?.notice
         when {
             up == null || up.full.isEmpty() && up.opens.isEmpty() -> toggle()
-            up.full.isNotEmpty() -> { away(); close(); Hub.errand = Hub.onHome != null; startActivity(CameraActivity.of(this, up.full)) }
+            up.full.isNotEmpty() -> { away(); close(); FrontDoor.rouse(this); Hub.errand = Hub.onHome != null; startActivity(CameraActivity.of(this, up.full)) }
             else -> { away(); close(); FrontDoor.follow(this, up.opens) }
         }
     }
@@ -83,6 +83,7 @@ class RemoteService : AccessibilityService() {
 
     private fun goHome() {
         close()
+        FrontDoor.rouse(this)
         if (Hub.homePressed?.invoke() != true) FrontDoor.open(this)
     }
 

@@ -1,5 +1,62 @@
 # Changes
 
+## 0.36.0: Steadier, and it says when something's wrong
+
+**Films & shows**
+
+- If Android closes a paused film to make room for another app, coming back carries on from where you were, as the right person.
+- Subtitles that won't load leave the ones you had, and the menu no longer says they're on.
+- A sleep timer that runs out between two episodes stops the next one. Before, it was forgotten.
+
+**Live TV**
+
+- A stream is no longer marked as bad for being slow when you chose its channel while it was still starting behind the card.
+- **Choose its stream** says when a channel has no others, or when they can't be had. OK on "One moment" no longer forgets the stream you'd picked.
+- The provider's own lists say when they can't be had just now, instead of "Nothing here yet".
+
+**Music**
+
+- If the TV's sound stops working for a moment, Harbour tries again by itself.
+- Playing something in another room no longer quietens this one. If what you asked for doesn't start, what was playing is heard again.
+- Back while moving a song puts it back where it was.
+
+**Everywhere**
+
+- Silo saying no once, as it can while it restarts, no longer signs the TV out. It takes three times, at least twenty seconds apart.
+- On a TV with little free space, Harbour no longer fetches aerials over and over. It keeps as many as fit.
+- A picture that came as an error page by mistake is fetched again, instead of staying blank for good.
+- **Browse everything** keeps trying, less often each time, when Silo stops answering part way, and says so.
+- Home ends Android's screensaver. Before, the home screen could open behind it.
+- The room's controls come back within seconds of the TV waking. It could take a minute and a half.
+- Turning HDR on or off no longer starts the home screen again.
+- The menus use less memory once search is closed, and a few things no longer redraw all the time.
+- On Android 12 and later, Harbour no longer stops when a film or channel asks about the TV's refresh rate.
+- TalkBack and other screen readers are told what the highlight is on. See [Settings and updates](README.md#settings-and-updates) for what isn't read out yet.
+
+**Setting up from your phone**
+
+- Addresses don't need `http://` in front.
+- Ticking two cameras quickly keeps both, and a mistake in a form no longer says "Couldn't connect".
+
+**Games**
+
+- Opening the menu lets go of any key held on a keyboard, so it isn't stuck down on the PC.
+- The Guide button still reaches the game after the home screen has restarted.
+
+## Harbour channels: a guide twice a day, and streams let go
+
+Update the container for these. Some also come with 0.36.0 on TVs that have their own channels.
+
+- Downloading the playlist every hour no longer downloads the whole guide each time. The guide comes about twice a day, and **Refresh** on the container's page fetches both.
+- A TV that's unplugged or drops off the network gives up its stream within about a minute, instead of a quarter of an hour. Pausing isn't affected.
+- There's a new `TZ` setting, `Europe/London` unless you change it, so days and kick-off times are right in summer.
+- Catch-up from a playlist goes by your provider's own clock.
+- Programmes whose guide doesn't say when they end now show up.
+- A slow provider or Silo no longer holds things up past the time it's given.
+- Goal alerts try again within minutes if the first look fails.
+- One favourite that Silo won't take no longer holds up the others.
+- A download that breaks off no longer replaces a good guide, or Sky's channel numbers.
+
 ## 0.35.2: 4K channels start without stopping
 
 - A 4K channel from Silo no longer plays for ten seconds, stops and starts again. Your provider can send the start of one faster than Silo can hold it, and then Silo hangs up. Harbour now asks for it again straight away, usually before there's a picture.

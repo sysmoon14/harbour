@@ -57,6 +57,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     private val head = Kit.text(Kit.display, 60f, Kit.TEXT, -1.5f)
     private val title = Kit.text(Kit.strong, 32f, Kit.TEXT)
     private val meta = Kit.text(Kit.body, 27f, Kit.MUTED)
+    override val spoken get() = if (finder.typing) finder.keys.getOrNull(finder.key).orEmpty().let { when (it) { Finding.SPACE -> "Space"; Finding.BACK -> "Delete"; Finding.SPEAK -> "Say it"; Finding.CLEAR -> "Clear"; else -> it } } else picked?.let { aloud(it.title, it.meta) }.orEmpty()
     private val hint = Kit.text(Kit.strong, 25f, Kit.GOLD)
     private val letter = Kit.text(Kit.display, 36f, Kit.TEXT).apply { textAlign = Paint.Align.CENTER }
     private val plate = Kit.fill(0x1AFFFFFF)
@@ -92,6 +93,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         finder = with
         note = about
         groups = emptyList()
+        downs = FloatArray(1)
         places = emptyMap()
         busy = false
         cards = emptyList()
@@ -127,6 +129,9 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         invalidate()
     }
 
+    /** Lets go of its pictures, as nobody can see it and something else needs the room. They come again as it's drawn. */
+    fun trim() { covers.clear(); looks = art.looks(cards, emptyList(), emptyList()) }
+
     /** The microphone is on, with [prompt] where the words will go. Null is off. */
     fun listen(prompt: String?) { ear = prompt; if (prompt == null) loud.snap(0f); invalidate() }
     fun loud(level: Float) = loud.to(level)
@@ -157,6 +162,7 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         val to = if (!keep || finder.typing && finder.at == 0) 0 else if (all.getOrNull(finder.at)?.id == was) finder.at else all.indexOfFirst { it.id == was }.takeIf { it >= 0 } ?: finder.at
         val from = finder.at
         finder.results(*IntArray(groups.size) { groups[it].second.size }, to = to, across = IntArray(groups.size) { if (round(it)) TUNES else finder.columns }, least = IntArray(groups.size) { if (groups[it].first in places) 1 else 0 })
+        downs = FloatArray(finder.rows + 1).also { for (l in 0 until finder.rows) it[l + 1] = it[l] + high(l) }
         // It's on the same one, which has only been counted differently.
         if (keep && from != finder.at && all.getOrNull(finder.at)?.id == was) spot.snap(finder.at, finder.row)
         aim(jump = !keep)
@@ -182,11 +188,14 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     private fun aim(jump: Boolean) {
         // Until they've gone to any of them it's from the top, whether or not there's anything there yet.
         val top = if (finder.typing && finder.at == 0) 0 else (finder.row - 1).coerceIn(0, maxOf(0, finder.rows - 3))
-        val down = (0 until top).sumOf { high(it).toDouble() }.toFloat() + HEAD * groups.indices.count { headed(it) && finder.line(it) < top }
+        val down = downs[top] + HEAD * groups.indices.count { headed(it) && finder.line(it) < top }
         if (jump) { spot.snap(finder.at, finder.row); scroll.snap(down) } else { spot.to(finder.at, finder.row); scroll.to(down) }
         heat.to(if (finder.typing) 0f else 1f)
         invalidate()
     }
+
+    /** How far down each line is, but for the names above them. Worked out once: there can be thousands of icons, and every one is asked after for each frame. */
+    private var downs = FloatArray(1)
 
     /** Music, which has rows of its own shape. */
     private fun round(group: Int) = groups[group].let { (name, all) -> if (all.isEmpty()) name in places else all[0].kind == CardKind.MUSIC }
@@ -195,14 +204,13 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
     private fun headed(group: Int) = groups[group].first.isNotEmpty() && finder.line(group) > 0
     private fun top(i: Int): Float = top(finder.group(i), finder.row(i))
     private fun top(group: Int, line: Int): Float {
-        var y = TOP + HEAD * (0..group).count(::headed)
-        for (l in 0 until line) y += high(l)
-        return y
+        val y = TOP + HEAD * (0..group).count(::headed)
+        return y + downs[line]
     }
 
     override fun paint(c: Canvas) {
         val a = shade.step()
-        if (a <= 0f) { if (!open) visibility = INVISIBLE; return }
+        if (a <= 0f) { if (!open) { visibility = INVISIBLE; if (!aside) { cards = emptyList(); groups = emptyList(); places = emptyMap(); finder.results(0); downs = FloatArray(1); trim() } }; return }
         if (a >= 1f && open && !covered) { covered = true; post { if (covered) covering(true) } }
         val all = if (a < 1f) c.saveLayerAlpha(0f, 0f, 1920f, 1080f, (255 * a).toInt()) else c.save()
         Glass.screen(c)
@@ -228,12 +236,9 @@ class Browse(context: Context, pictures: Pictures) : Layer(context) {
         }
         results(c, x0)
         c.restoreToCount(all)
-        // One look at a time, however often it's drawn for something else.
-        removeCallbacks(beat)
-        if (busy && open && ValueAnimator.areAnimatorsEnabled()) postDelayed(beat, BEAT - SystemClock.uptimeMillis() % BEAT)
+        if (busy && open && ValueAnimator.areAnimatorsEnabled()) beat.after(BEAT - SystemClock.uptimeMillis() % BEAT)
     }
 
-    private val beat = Runnable { invalidate() }
     /** Three dots that light up in turn for as long as something is being looked for. A few times a second is plenty, and nothing to a slow TV. */
     private fun dots(c: Canvas, x: Float, y: Float, seen: Float = 1f) {
         val on = if (ValueAnimator.areAnimatorsEnabled()) (SystemClock.uptimeMillis() / BEAT % 3).toInt() else -1

@@ -280,7 +280,7 @@ abstract class Board(context: Context, protected val pictures: Pictures) : Layer
         write(c, Kit.cut(m.first, song, r - l - 100f), l + 70f, mid + if (m.third >= 0f) 5f else 9f, song, ink)
         if (m.third >= 0f) {
             bar(c, l + 70f, mid + 17f, r - 28f, 4f, m.third, Pen.part(ink, .22f), ink)
-            if (d.tune?.on == true && isShown) postInvalidateDelayed(1_000)
+            if (d.tune?.on == true && isShown) beat.after(1_000)
         }
         if (!on) return
         val s = tip(d)

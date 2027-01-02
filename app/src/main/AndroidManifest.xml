@@ -47,7 +47,7 @@
 
         <activity
             android:name=".HomeActivity"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|colorMode"
             android:excludeFromRecents="true"
             android:exported="true"
             android:launchMode="singleTask"
@@ -65,7 +65,7 @@
 
         <activity
             android:name=".CameraActivity"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|colorMode"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"

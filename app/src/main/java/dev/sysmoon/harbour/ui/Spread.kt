@@ -47,6 +47,8 @@ abstract class Spread(context: Context) : Layer(context) {
         private set
     protected fun say(it: Said) { said = Said(Kit.cut(it.top, top, room - 30f), it.live, Kit.cut(it.head, head, room), Kit.cut(it.times, times, room), it.about, it.does) }
 
+    override val spoken get() = aloud(said.top, said.head, said.times)
+
     init { alpha = 0f; visibility = INVISIBLE; Glass.watch(this) }
 
     override fun dress() { does.tone = Kit.gold; lay(jump = true) }

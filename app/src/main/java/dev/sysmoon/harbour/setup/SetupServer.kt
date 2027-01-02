@@ -102,8 +102,13 @@ class SetupServer(private val context: Context, val key: String = UUID.randomUUI
             400 to error(e.message.orEmpty())
         } catch (e: HttpFailure) {
             400 to error(if (e.code == 401 || e.code == 403) "That was refused. Check the token, key or PIN." else e.message.orEmpty())
+        } catch (e: IOException) {
+            400 to error("Couldn\u2019t connect: ${e.message}")
+        } catch (e: IllegalArgumentException) {
+            // It got as far as being read, and something about it won't do.
+            400 to error(e.message?.replaceFirstChar(Char::uppercase) ?: "That won\u2019t do")
         } catch (e: Exception) {
-            400 to error("Couldn't connect: ${e.message}")
+            400 to error("That didn\u2019t work: ${e.message}")
         }
         reply(c, status, "application/json", answer.toString().toByteArray())
     }

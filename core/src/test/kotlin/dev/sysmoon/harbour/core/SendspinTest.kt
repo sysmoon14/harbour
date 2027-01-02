@@ -2,6 +2,7 @@ package dev.sysmoon.harbour.core
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -112,6 +113,15 @@ class SendspinTest {
         assertNull(r.next(at(1200)) { it })
         r.add(at(1200), note(1200, 1200), 0); r.clear()
         assertTrue(r.empty)
+    }
+
+    @Test fun `with nobody to play it, only a minute is kept`() {
+        val r = Reel(rate, 2); val each = 1200; val all = rate * 90 / each
+        for (n in 0 until all) r.add(at(n * each), note(n * each, each), 0)
+        // The first of it left is from half a minute in.
+        assertNotNull(r.next(at(rate * 30)) { it }); assertEquals(1, r.jumps); assertTrue("${r.late}", abs(r.late) < 30_000)
+        var left = 1; var heard = at(rate * 30 + each); while (r.next(heard) { it }?.also { heard += it.size / 4 * 1_000_000L / rate } != null) left++
+        assertEquals(60.0, left * each / rate.toDouble(), 0.5)
     }
 
     @Test fun `bytes go both ways on the same line as words, however long`() = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { s ->

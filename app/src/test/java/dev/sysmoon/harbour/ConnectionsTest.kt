@@ -25,6 +25,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 
 /** Set-up from the phone page through to rows and chips, against stand-ins for Home Assistant and Silo. */
 @RunWith(RobolectricTestRunner::class)
@@ -41,6 +42,8 @@ class ConnectionsTest {
     }
     private var approved = false
     private var goodToken = "access-1"
+    /** Silo, or something in front of it, turns everybody away. */
+    @Volatile private var turning = false
     private val servers = ArrayList<StandIn>()
     private lateinit var setup: SetupServer
     private var key = ""
@@ -58,7 +61,7 @@ class ConnectionsTest {
             "/system/identity" -> Answer(200, """{"server_id":"srv-1"}""")
             "/auth/device/start" -> Answer(200, """{"device_code":"dev","user_code":"ABCD-1234","verification_uri":"http://silo/link","interval":1,"expires_in":60}""")
             "/auth/device/poll" -> Answer(200, if (approved) """{"status":"approved","tokens":{"access_token":"access-1","refresh_token":"refresh-1","expires_in":60}}""" else """{"status":"pending","poll_after":1}""")
-            "/auth/refresh" -> if ("refresh-1" in x.body) { goodToken = "access-2"; Answer(200, """{"access_token":"access-2","refresh_token":"refresh-2","expires_in":60}""") } else Answer(401, "")
+            "/auth/refresh" -> if (turning) Answer(401, "") else if ("refresh-1" in x.body) { goodToken = "access-2"; Answer(200, """{"access_token":"access-2","refresh_token":"refresh-2","expires_in":60}""") } else Answer(401, "")
             else -> when {
                 auth != "Bearer $goodToken" -> Answer(401, "")
                 path == "/profiles" -> Answer(200, """{"items":[{"id":"p1","name":"Nell","has_pin":false},{"id":"p2","name":"Kids","has_pin":false}]}""")
@@ -212,7 +215,8 @@ class ConnectionsTest {
         unlock()
         val url = house()
         assertTrue("refused" in page("/api/house", JSONObject().put("url", url).put("token", "wrong")).second.getString("error"))
-        val found = page("/api/house", JSONObject().put("url", "$url/").put("token", "ha-token")).second
+        // Typed as anybody would, without the start of it.
+        val found = page("/api/house", JSONObject().put("url", url.removePrefix("http://") + "/").put("token", "ha-token")).second
         assertEquals("""["light.den_lamp","cover.garage"]""", found.getJSONArray("areas").getJSONObject(0).getJSONArray("suggested").toString())
         assertEquals("every room, and things in none", listOf("Den Lamp", "Garage", "Nell's Hall Light", "Pump", "Outside"), found.getJSONArray("items").let { a -> List(a.length()) { a.getJSONArray(it).getString(1) } })
         val screen = Robolectric.buildActivity(HomeActivity::class.java).setup()
@@ -292,6 +296,24 @@ class ConnectionsTest {
         assertEquals("the refresh token is used once", 1, calls.count { it.startsWith("POST /api/v2/auth/refresh") })
         val shown = page("/api/state").second.toString()
         assertFalse("access-" in shown || "refresh-" in shown)
+    }
+
+    @Test fun `being turned away once doesn't sign it out, but being turned away for good does`() {
+        unlock(); page("/api/silo", JSONObject().put("url", silo())); approved = true
+        until("signed in") { Hub.silo.ready && Hub.silo.profiles.size == 2 }
+        val asks = Executors.newSingleThreadExecutor()
+        /** Everything the home screen asks for at once. */
+        fun ask() { repeat(4) { asks.submit { runCatching { Hub.silo.said("/home/sections", "p1", null) } }.get() }; looper.idle() }
+        turning = true; goodToken = "expired"
+        ask(); assertTrue("once", Hub.silo.ready)
+        looper.idleFor(Duration.ofSeconds(5)); ask(); assertTrue("the same once", Hub.silo.ready)
+        looper.idleFor(Duration.ofSeconds(30)); ask(); assertTrue("twice", Hub.silo.ready)
+        // It was only starting up.
+        turning = false; ask(); assertTrue(Hub.silo.ready); assertEquals("access-2", goodToken)
+        turning = true; goodToken = "expired"
+        repeat(2) { looper.idleFor(Duration.ofSeconds(30)); ask(); assertTrue("from the beginning again", Hub.silo.ready) }
+        looper.idleFor(Duration.ofSeconds(30)); ask(); assertFalse(Hub.silo.ready)
+        asks.shutdown()
     }
 
     /** What comes of a sign-in when Silo answers the question of whether it has been approved with each of [said] in turn, and with the last of them from then on. Each takes three seconds of the code's minute. */

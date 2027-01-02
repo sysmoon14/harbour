@@ -34,4 +34,17 @@ class StoreTest {
         web.close()
         dir.deleteRecursively()
     }
+
+    @Test fun `with little room to spare it stops at what fits, and doesn't go round and round`() {
+        val asked = ArrayList<String>()
+        val web = StandIn { a -> asked += a.path; Answer(200, file = ByteArray(5_000) { 7 }) }
+        val dir = File(Hub.app.noBackupFilesDir, "backdrops").apply { deleteRecursively(); mkdirs() }
+        // Room for two of them, when a tenth of what's free is what it may have.
+        val store = Store(Hub.app, QuietGate(0, System::nanoTime).apply { hold("test") }).apply { free = { 120_000L - dir.listFiles().orEmpty().sumOf { it.length() } } }
+        store.take(List(8) { Scene("${web.url}/$it.mov", SceneKind.AERIAL, "Clip $it", "") }, 5, emptySet()) { false }
+        assertEquals("the third was one too many", listOf("/0.mov", "/1.mov", "/2.mov"), asked)
+        assertEquals(2, store.ready.size)
+        web.close()
+        dir.deleteRecursively()
+    }
 }

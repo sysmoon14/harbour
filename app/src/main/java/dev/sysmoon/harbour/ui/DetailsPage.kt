@@ -426,6 +426,17 @@ class DetailsPage(context: Context, private val pictures: Pictures, private val 
     /** The stars change by a half, from none to five. */
     fun star(right: Boolean) { val s = now ?: return; s.stars = ((s.stars ?: return) + if (right) 1 else -1).coerceIn(0, 10); invalidate() }
 
+    override val spoken: String get() = now?.let { s -> aloud(s.card.title, when (val p = pick) {
+        is Pick.Do -> s.buttons.getOrNull(s.at)?.label
+        is Pick.Watch -> aloud("Episode ${p.episode.number}", p.episode.title)
+        is Pick.Person -> aloud(p.who.name, p.who.part)
+        is Pick.Look -> p.extra.title
+        is Pick.Title -> p.card.title
+        is Pick.Take -> "Another copy of it"
+        Pick.Seasons -> "Seasons"
+        null -> null
+    }) }.orEmpty()
+
     val pick: Pick? get() {
         val s = now ?: return null
         val i = s.focus?.let { s.band(it).at } ?: return s.buttons.getOrNull(s.at)?.let { Pick.Do(it.id) }
