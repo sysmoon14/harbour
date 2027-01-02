@@ -1,5 +1,12 @@
 # Changes
 
+## Harbour channels: the sharpest picture iPlayer has
+
+Only the container has to be updated.
+
+- The BBC has one set of streams for computers and another for TVs, and they needn't be equally sharp. The container now looks at both and plays the sharper. Before, it always took the one for computers, which is 720p.
+- Its log says how sharp each of them was. If the BBC only offers 720p, 720p is still what you get.
+
 ## 0.35.2: 4K channels start without stopping
 
 - A 4K channel from Silo no longer plays for ten seconds, stops and starts again. Your provider can send the start of one faster than Silo can hold it, and then Silo hangs up. Harbour now asks for it again straight away, usually before there's a picture.
