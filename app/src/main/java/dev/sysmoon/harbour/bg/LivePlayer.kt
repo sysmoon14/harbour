@@ -327,23 +327,30 @@ class LivePlayer(
         worker.postDelayed(onward, (overAt - now).coerceIn(0, GAP_MS))
     }
 
-    // Silo hangs up on a player that isn't reading as fast as it's sending, and expects to be asked again. A 4K channel nobody else has on comes all
-    // at once to begin with, and it does that within half a second. What had arrived would play for ten seconds and then stop in front of them, so it's asked
-    // again there and then, while there has hardly been a picture. It begins at much the same place.
+    // Silo holds so much of a channel, and hangs up on a player that hasn't read what it has to let go of. A 4K channel nobody else has on comes all at once
+    // to begin with, faster than that can be read, so it happens a third of a second in. What had arrived would play for ten seconds and then stop in front
+    // of them. So it's asked again there and then. There isn't usually a picture yet, and then the first go is let go of before it has one: they only ever see the next.
 
     /** How often that has been. */
     private var hungUp = 0
+    /** There has been a picture since it last began. Only on [worker]. */
+    private var seen = false
     private fun hungUp(p: ExoPlayer, after: Long) {
         // Later than that there's plenty in hand, which may as well be played first. So may this, if it's no better for being asked again.
         if (over || player !== p || !going || after > EARLY_MS || hungUp >= AGAIN_MS.size) return
         val s = seat ?: return
-        Log.i("Harbour", "Channel: Silo hung up after $after ms, asking again")
+        Log.i("Harbour", "Channel: Silo hung up after $after ms, asking again" + if (seen) ", with a picture up" else "")
+        fun letGo() { flowing(); p.release(); player = null }
+        val early = !seen
+        // It still has its seat, so nothing else is to take one meanwhile.
+        if (early) { letGo(); sitting = true }
         worker.postDelayed({
-            if (over || player !== p || seat !== s || !going) return@postDelayed
-            flowing()
-            p.release()
-            player = null
+            if (early) sitting = false
+            if (over || seat !== s || player !== (if (early) null else p) || !early && !going) return@postDelayed
+            if (!early) letGo()
             begin(s.url, s.hls, s.from)
+            // They may have paused it in between.
+            carryOn()
         }, AGAIN_MS[hungUp++])
     }
 
@@ -354,6 +361,7 @@ class LivePlayer(
     private fun begin(url: String, hls: Boolean = false, from: Long = 0) {
         inPieces = hls
         turned = false
+        seen = false
         try {
             // By way of the VPN, if that's how live TV is to go here.
             val round = if (stream.straight) null else Way.round
@@ -487,6 +495,7 @@ class LivePlayer(
     }
 
     override fun onRenderedFirstFrame() {
+        seen = true
         worker.removeCallbacks(late)
         if (seat?.made == false && seat?.kept == false && !judged) { judged = true; seats?.well(stream.url) }
         main.post { if (!over && !showing) { showing = true; onFirstFrame() } }

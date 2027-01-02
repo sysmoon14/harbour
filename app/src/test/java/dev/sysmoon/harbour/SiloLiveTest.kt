@@ -268,10 +268,13 @@ class SiloLiveTest {
     @Test fun `when Silo hangs up as soon as it has begun, it's asked again before anybody sees it stop`() {
         decoders()
         val times = java.util.concurrent.atomic.AtomicInteger()
-        silo.plays = { _, out -> out.write(channel); out.flush(); if (times.incrementAndGet() > 1) Thread.sleep(60_000) }
+        val asked = CopyOnWriteArrayList<Boolean>()
+        var watched: LivePlayer? = null
+        silo.plays = { _, out -> asked += watched?.showing == true; out.write(channel); out.flush(); if (times.incrementAndGet() > 1) Thread.sleep(60_000) }
         switched()
-        val one = play(id("bbc one"))
+        val one = play(id("bbc one")) { watched = it }
         until("asked again") { times.get() == 2 }
+        assertEquals("nobody had seen the first go", listOf(false, false), asked)
         until("a picture") { one.showing }
         // For longer than there was to play, the first time.
         repeat(400) { looper.idleFor(Duration.ofMillis(20)); Thread.sleep(5) }
