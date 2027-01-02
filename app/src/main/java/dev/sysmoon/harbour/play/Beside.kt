@@ -268,7 +268,7 @@ class Beside(context: Context) : Layer(context) {
             c.drawCircle(x, 288f, 52f, rail)
             c.drawArc(x - 52f, 236f, x + 52f, 340f, (SystemClock.uptimeMillis() % 1_400) * 360f / 1_400f, 110f, false, turning)
             // It can be a minute, and nobody is counting frames.
-            if (open) postInvalidateDelayed(24)
+            if (open) beat.after(24)
         } else {
             val l = loud.step()
             gold.alpha = 34; c.drawCircle(x, 288f, 66f + 38f * l, gold)

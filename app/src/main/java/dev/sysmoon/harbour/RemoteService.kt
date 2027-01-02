@@ -17,6 +17,7 @@ import dev.sysmoon.harbour.core.Post
 import com.limelight.binding.input.ControllerHandler
 import dev.sysmoon.harbour.game.Line
 import dev.sysmoon.harbour.link.FrontDoor
+import dev.sysmoon.harbour.ui.Aloud
 import dev.sysmoon.harbour.ui.Dock
 import dev.sysmoon.harbour.ui.Doorstep
 import dev.sysmoon.harbour.ui.Kit
@@ -46,7 +47,7 @@ class RemoteService : AccessibilityService() {
         val up = card?.notice
         when {
             up == null || up.full.isEmpty() && up.opens.isEmpty() -> toggle()
-            up.full.isNotEmpty() -> { away(); close(); Hub.errand = Hub.onHome != null; startActivity(CameraActivity.of(this, up.full)) }
+            up.full.isNotEmpty() -> { away(); close(); FrontDoor.rouse(this); Hub.errand = Hub.onHome != null; startActivity(CameraActivity.of(this, up.full)) }
             else -> { away(); close(); FrontDoor.follow(this, up.opens) }
         }
     }
@@ -83,6 +84,7 @@ class RemoteService : AccessibilityService() {
 
     private fun goHome() {
         close()
+        FrontDoor.rouse(this)
         if (Hub.homePressed?.invoke() != true) FrontDoor.open(this)
     }
 
@@ -225,6 +227,8 @@ private class Sheet(context: Context, private val close: () -> Unit, speakers: (
         defaultFocusHighlightEnabled = false
     }
 
+    private val reader = Aloud(this) { panel.spoken }
+
     fun open() {
         panel.show(Hub.house.room, Hub.chips, Hub.cameras, Hub.house.note, Hub.music.house())
         place.height = height()
@@ -232,7 +236,7 @@ private class Sheet(context: Context, private val close: () -> Unit, speakers: (
         place.title = "Harbour room controls"
         windows.addView(this, place)
         requestFocus()
-        panel.post { panel.raise(true) }
+        panel.post { panel.raise(true); reader.look() }
         Hub.listen(onData)
         Hub.music.listen(onData)
         Hub.house.watch()
@@ -257,6 +261,7 @@ private class Sheet(context: Context, private val close: () -> Unit, speakers: (
     private fun height() = (resources.displayMetrics.widthPixels * (panel.tall + 8f) / 1920f).toInt()
 
     private fun draw() {
+        reader.look()
         if (!panel.show(Hub.house.room, Hub.chips, Hub.cameras, Hub.house.note, Hub.music.house()) || !isAttachedToWindow) return
         // Only ever taller while it is open: shrinking would cut the glass off as it settles.
         val next = height()
@@ -268,6 +273,7 @@ private class Sheet(context: Context, private val close: () -> Unit, speakers: (
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
         if (down) linger()
+        reader.look()
         val dir = direction(e.keyCode)
         when {
             dir != null -> if (down) { if (!panel.move(dir) && e.repeatCount == 0) leaving = true } else if (leaving) close()
@@ -289,7 +295,7 @@ private class Side(context: Context, private val lead: String, private val close
     private val panel = Speakers(context.also(Kit::load)).also { if (Kit.young) it.dress() }
     private val place = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
-    private val onMusic: () -> Unit = { panel.again() }
+    private val onMusic: () -> Unit = { panel.again(); reader.look() }
     private val away = Runnable { close() }
 
     init {
@@ -299,11 +305,13 @@ private class Side(context: Context, private val lead: String, private val close
         defaultFocusHighlightEnabled = false
     }
 
+    private val reader = Aloud(this) { if (panel.open) panel.spoken else "" }
+
     fun open() {
         place.title = "Harbour speakers"
         windows.addView(this, place)
         requestFocus()
-        panel.post { panel.show(lead) }
+        panel.post { panel.show(lead); reader.look() }
         Hub.music.listen(onMusic)
         linger()
     }
@@ -323,6 +331,7 @@ private class Side(context: Context, private val lead: String, private val close
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
         if (down) linger()
+        reader.look()
         val dir = direction(e.keyCode)
         when {
             dir != null -> if (down) panel.move(dir)

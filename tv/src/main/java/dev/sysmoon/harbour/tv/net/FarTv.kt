@@ -38,6 +38,10 @@ class FarTv(http: OkHttpClient, private val link: () -> Link?) {
 
     /** There's one to ask. Whether it answers is another matter. */
     val here get() = link() != null
+    /** Which one didn't answer, and when. */
+    @Volatile private var missed: Pair<Link, Long>? = null
+    /** It didn't answer only just now, and would most likely be the same wait again. */
+    val away get() = missed?.let { (l, at) -> l == link() && (System.nanoTime() - at) / 1_000_000 < AWAY_MS } == true
     /** See [Link.round]. */
     val round get() = link()?.round == true
 
@@ -45,7 +49,12 @@ class FarTv(http: OkHttpClient, private val link: () -> Link?) {
         val l = link() ?: throw Away("There\u2019s no Harbour channels to ask")
         val r = Request.Builder().url(l.url.trimEnd('/') + "/tv/" + what).header("X-Tv", l.pass).header("User-Agent", Rows.USER_AGENT)
         body?.let { r.post(it.toRequestBody(JSON)) }
-        val a = try { client.newCall(r.build()).execute() } catch (e: IOException) { throw Away("Harbour channels isn\u2019t answering", e) }
+        val a = try { client.newCall(r.build()).execute() } catch (e: IOException) {
+            // Nobody wanted it any more, which says nothing of whether it's there.
+            if (!Thread.currentThread().isInterrupted) missed = l to System.nanoTime()
+            throw Away("Harbour channels isn\u2019t answering", e)
+        }
+        missed = null
         if (a.isSuccessful) return a
         a.close()
         throw Away(when (a.code) { 401 -> "Harbour channels doesn\u2019t know this TV any more"; 503 -> "Harbour channels isn\u2019t ready yet"; else -> "Harbour channels answered ${a.code}" })
@@ -105,5 +114,5 @@ class FarTv(http: OkHttpClient, private val link: () -> Link?) {
     suspend fun teams(competition: String): List<Far.Side> = ask(Far.Teams.serializer(), "teams?of=${enc(competition)}").teams
     suspend fun ideas(asked: Far.Asked): Far.Ideas = tell(Far.Ideas.serializer(), "ideas", asked, Far.Asked.serializer())
 
-    private companion object { val JSON = "application/json".toMediaType() }
+    private companion object { val JSON = "application/json".toMediaType(); const val AWAY_MS = 30_000L }
 }

@@ -167,8 +167,17 @@ class LibraryScreensTest {
                 JSONObject().put("total", all.size).put("letters", JSONArray(all.distinct().map { l -> JSONObject().put("letter", l).put("count", all.count { it == l }).put("position", all.indexOf(l)) }))
             }
             // Whatever is called that, and then whatever they're in.
+            // Seventy of them, thirty at a time.
+            path == "/catalog" && q["q"] == "many" -> (q["cursor"]?.removePrefix("from/")?.toInt() ?: 0).let { from ->
+                Answer(200, JSONObject().put("items", JSONArray((from until minOf(70, from + 30)).map { JSONObject(films[0].toString()).put("content_id", "movie:many$it").put("title", "Many $it") }))
+                    .put("page", JSONObject().put("has_more", from + 30 < 70).put("next_cursor", if (from + 30 < 70) "from/${from + 30}" else JSONObject.NULL)).toString())
+            }
             path == "/catalog" && "q" in q -> q.getValue("q").lowercase().let { t -> Answer(200, JSONObject().put("items", JSONArray((films.filter { t in it.getString("title").lowercase() }.take(4) + cast.filter { it.second.lowercase().startsWith(t) }.flatMap { it.third }).distinct())).toString()) }
-            path == "/catalog" -> Answer(200, JSONObject().put("items", JSONArray(boxes.getValue(q.getValue("collection_id")))).toString())
+            // Ten at a time.
+            path == "/catalog" -> boxes.getValue(q.getValue("collection_id")).let { all ->
+                val from = q["cursor"]?.toInt() ?: 0
+                Answer(200, JSONObject().put("items", JSONArray(all.drop(from).take(10))).put("page", JSONObject().put("has_more", from + 10 < all.size).put("next_cursor", "${from + 10}")).toString())
+            }
             path.startsWith("/catalog/items/") -> Answer(200, films.first { it.getString("content_id") == URLDecoder.decode(path.substringAfterLast('/'), "UTF-8") }.toString())
             else -> Answer(404)
         }
@@ -384,25 +393,58 @@ class LibraryScreensTest {
         }
     }
 
+    private val recent get() = found.firstOrNull { it.first == "Recent searches" }?.second.orEmpty()
+    private fun lookFor(text: String) { key(KeyEvent.KEYCODE_SEARCH); type(text); until("films") { found.any { it.first == "Films and shows" } } }
+
+    @Test fun `there's more as they go along the films, until there isn't`() = start {
+        lookFor("many"); until("the first of them") { search.cards.size == 30 }; assertTrue("nobody has gone that far", asked.none { "cursor=" in it.query }); shot("search-films")
+        repeat(6) { if (search.typing) key(right) }; repeat(20) { key(right) }; assertEquals("Many 20", search.picked!!.title); assertTrue(asked.none { "cursor=" in it.query })
+        repeat(6) { key(right) }; assertEquals("Many 26", search.picked!!.title); until("the next of them") { search.cards.size == 60 }; assertEquals("nothing has moved", "Many 26", search.picked!!.title); shot("search-films-along")
+        repeat(80) { key(right); if (search.cards.size < 70) until("any there are") { search.cards.last() != search.picked } }
+        assertEquals("Many 69", search.picked!!.title); assertEquals(70, search.cards.map { it.id }.distinct().size); assertEquals(listOf("from%2F30", "from%2F60"), asked.filter { "cursor=" in it.query }.map { it.query.substringAfter("cursor=").substringBefore('&') })
+        // Back along it, and a letter more starts again.
+        repeat(69) { key(left) }; assertEquals("Many 0", search.picked!!.title); key(left); assertTrue(search.typing)
+    }
+
+    @Test fun `what they've found something by is there the next time, and can be taken off`() = start {
+        lookFor("north"); key(back, back); key(KeyEvent.KEYCODE_SEARCH); assertEquals("only looking isn't finding", emptyList<String>(), recent); key(back)
+        for (w in listOf("north", "many")) { lookFor(w); repeat(6) { if (search.typing) key(right) }; key(ok); until("its page") { seek(home.window.decorView, DetailsPage::class.java)!!.open }; key(back); while (search.open) key(back) }
+        key(KeyEvent.KEYCODE_SEARCH); assertEquals("the latest first", listOf("many", "north"), recent); shot("search-recent")
+        repeat(6) { if (search.typing) key(right) }; key(right); shot("search-recent-on"); key(ok); assertTrue(search.typing); assertEquals("north", search.text); until("it's looked for") { found.any { it.first == "Films and shows" } }
+        // Nobody else sees them.
+        while (search.open) key(back)
+        assertEquals(listOf("many", "north"), dev.sysmoon.harbour.core.Recent.read(Hub.prefs.getString("search.recent.ana", null)))
+        key(KeyEvent.KEYCODE_SEARCH); repeat(6) { if (search.typing) key(right) }; key(ok, holdMs = 700); val list = seek(home.window.decorView, dev.sysmoon.harbour.ui.Chooser::class.java)!!; assertTrue(list.open); shot("search-recent-hold")
+        key(ok); assertFalse(list.open); assertEquals(listOf("north"), recent); key(ok, holdMs = 700); key(down, ok); assertEquals(emptyList<String>(), recent); assertTrue(search.open); assertTrue(search.typing); assertNull(Hub.prefs.getString("search.recent.ana", null))
+    }
+
+    @Test fun `the home screen says what holding is for, until somebody knows`() = start {
+        fun said() = seek(home.window.decorView, dev.sysmoon.harbour.ui.Headline::class.java)!!.let { h -> h.javaClass.getDeclaredField("now").apply { isAccessible = true }.get(h)!!.let { it.javaClass.getDeclaredField("does").apply { isAccessible = true }.get(it) as String } }
+        assertTrue(said(), "Hold [OK]" in said()); assertFalse("and nothing else about buttons", said().trim().startsWith("[OK]")); shot("home-hold")
+        val menu = seek(home.window.decorView, dev.sysmoon.harbour.ui.Chooser::class.java)!!
+        repeat(3) { key(ok, holdMs = 700); assertTrue(menu.open); key(back); assertFalse(menu.open) }
+        key(right); key(left); looper.idleFor(Duration.ofSeconds(1)); assertFalse(said(), "[OK]" in said())
+    }
+
     @Test fun `what's really called that comes before anybody of the name`() {
         newer(); start {
             key(KeyEvent.KEYCODE_SEARCH); type("north"); until("all of it") { found.size == 2 }
             val north = films.map { it.getString("title") }.filter { it.startsWith("North") }.take(4); assertTrue(north.isNotEmpty())
-            assertEquals(listOf("" to north, "People" to listOf("Norah North")), found); assertEquals("nobody else was", 1, asked.count { it.path.endsWith("/catalog/people") }); shot("search-called")
+            assertEquals(listOf("Films and shows" to north, "People" to listOf("Norah North")), found); assertEquals("nobody else was", 1, asked.count { it.path.endsWith("/catalog/people") }); shot("search-called")
             go(KeyEvent.KEYCODE_DEL); type("x"); until("nothing") { found.isEmpty() }
         }
     }
 
     @Test fun `nobody is looked for on an older Silo`() = start {
         key(KeyEvent.KEYCODE_SEARCH); assertFalse("who" in search.start); type("ada"); until("films") { found.isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1))
-        assertEquals(listOf(""), found.map { it.first }); assertTrue(asked.none { it.path.endsWith("/catalog/people") })
+        assertEquals(listOf("Films and shows"), found.map { it.first }); assertTrue(asked.none { it.path.endsWith("/catalog/people") })
     }
 
     @Test fun `nor is anybody by a child`() {
         newer(); Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && beyond().size == 2 && Hub.silo.can("people") }
         start {
             key(KeyEvent.KEYCODE_SEARCH); assertTrue(search.open); assertFalse("who" in search.start); type("ada"); until("films") { found.isNotEmpty() }; looper.idleFor(Duration.ofSeconds(1))
-            assertEquals(listOf(""), found.map { it.first }); assertTrue(asked.none { it.path.endsWith("/catalog/people") })
+            assertEquals(listOf("Films and shows"), found.map { it.first }); assertTrue(asked.none { it.path.endsWith("/catalog/people") })
         }
         Hub.silo.choose("ana")
     }
@@ -440,6 +482,17 @@ class LibraryScreensTest {
         newer(); Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && beyond().size == 2 && Hub.silo.can("shuffle user_collection") }
         val card = dev.sysmoon.harbour.core.Card("silo:collection:u1", CardKind.COLLECTION, "Rainy days", "Silo", "14 titles", target = "source=user_collection&collection_id=u1")
         start { HomeActivity::class.java.getDeclaredMethod("aboutCollection", card.javaClass).apply { isAccessible = true }.invoke(home, card); val chooser = seek(home.window.decorView, dev.sysmoon.harbour.ui.Chooser::class.java)!!; assertTrue(chooser.open); shot("child-hold-collection"); go(ok); until("asked for") { asked.any { it.path == "/api/v2/shuffles" } } }
+        Hub.silo.choose("ana")
+    }
+
+    @Test fun `a child's collection goes on past the first lot of it`() {
+        newer(); Hub.silo.choose("kit"); until("theirs") { Hub.silo.young && beyond().size == 2 }
+        val card = dev.sysmoon.harbour.core.Card("silo:collection:u1", CardKind.COLLECTION, "Rainy days", "Silo", "14 titles", target = "source=user_collection&collection_id=u1")
+        start {
+            HomeActivity::class.java.getDeclaredMethod("lookInside", card.javaClass).apply { isAccessible = true }.invoke(home, card); until("the first of it") { search.cards.size == 10 }; val first = search.cards.map { it.id }
+            key(right); val on = search.picked!!; until("the rest, as they go") { search.cards.size == 14 }; assertEquals(on.id, search.picked!!.id); assertEquals(first, search.cards.take(10).map { it.id }); shot("child-collection")
+            repeat(14) { key(right, down) }; assertEquals("asked for once", 1, asked.count { "cursor=" in it.query && "collection_id=u1" in it.query })
+        }
         Hub.silo.choose("ana")
     }
 

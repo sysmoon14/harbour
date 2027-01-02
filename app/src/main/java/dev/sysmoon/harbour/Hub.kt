@@ -209,7 +209,7 @@ object Hub {
                 if (i.action != Intent.ACTION_SCREEN_ON) askWho = true
                 // A phone has no business with a TV that's off.
                 if (i.action == Intent.ACTION_SCREEN_ON) silo.door.open() else if (i.action == Intent.ACTION_SCREEN_OFF) silo.door.shut()
-                if (i.action == Intent.ACTION_SCREEN_ON) music.wake() else if (i.action == Intent.ACTION_SCREEN_OFF) music.sleep()
+                if (i.action == Intent.ACTION_SCREEN_ON) { music.wake(); house.woke() } else if (i.action == Intent.ACTION_SCREEN_OFF) music.sleep()
             }
         }, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_DREAMING_STARTED) })
         listOf(Row("only", "", LiveCards.links)).let { whole[LIVE] = it; shelves[LIVE] = it }
@@ -282,7 +282,7 @@ object Hub {
     fun dress() = lay(LIBRARY, leaving.onto(carry.map { it.copy(title = "Carry on") }, silo.onto(library)), save = null)
 
     /** For next time, to show straight away. */
-    fun keep(file: String, rows: List<Row>) = io.execute { runCatching { File(app.filesDir, file).writeText(Row.json(rows)) } }
+    fun keep(file: String, rows: List<Row>) = io.execute { runCatching { val to = File(app.filesDir, file); val part = File(app.filesDir, "$file.part"); part.writeText(Row.json(rows)); part.renameTo(to) } }
 
     /** It's not to be shown again. */
     fun drop(file: String) = io.execute { File(app.filesDir, file).delete() }

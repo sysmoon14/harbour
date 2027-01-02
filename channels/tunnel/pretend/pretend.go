@@ -7,18 +7,24 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/netip"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
+	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/stack"
+	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
 )
 
 const (
@@ -48,6 +54,9 @@ func Start() (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := steady(inside); err != nil {
+		return nil, err
+	}
 	dev := device.NewDevice(tun, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
 	// Left to choose for itself, it doesn't always say which one it chose.
 	free, err := net.ListenPacket("udp4", "127.0.0.1:0")
@@ -68,6 +77,21 @@ func Start() (*Server, error) {
 	}
 	s := &Server{Key: base64.StdEncoding.EncodeToString(k.PublicKey().Bytes()), Endpoint: fmt.Sprintf("127.0.0.1:%d", port), dev: dev, net: inside, opened: map[int]bool{}}
 	return s, s.names()
+}
+
+// steady has it send again what a break lost as anybody else's machine would. Left as it comes, what it's built with (RACK) can send two
+// packets, hear at once that they came, and then say nothing for four seconds, over and over. What's real has the provider at that end, so
+// it would only be this that was being tested. There's no way to ask for it from outside, so it's reached for.
+func steady(inside *netstack.Net) error {
+	f := reflect.ValueOf(inside).Elem().FieldByName("stack")
+	if !f.IsValid() || f.Type() != reflect.TypeFor[*stack.Stack]() {
+		return errors.New("its network isn't where it was")
+	}
+	none := tcpip.TCPRecovery(0)
+	if err := (*(**stack.Stack)(unsafe.Pointer(f.UnsafeAddr()))).SetTransportProtocolOption(tcp.ProtocolNumber, &none); err != nil {
+		return errors.New(err.String())
+	}
+	return nil
 }
 
 // Allow lets in whoever has this key, and nobody it let in before.

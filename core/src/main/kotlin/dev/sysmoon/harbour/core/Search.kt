@@ -3,9 +3,11 @@ package dev.sysmoon.harbour.core
 /**
  * The letters to spell with and the results beside them, as one thing the
  * arrows move around. Without letters it is a plain grid of titles. The results
- * can be in groups, and each starts on a line of its own.
+ * can be in groups, and each starts on a line of its own. With [along] that line is
+ * all there is of a group, however many are in it, and going back to one is to
+ * wherever they'd got to along it.
  */
-class Finder(val keys: List<String>, private val keyColumns: Int, val columns: Int, private val wideFrom: Int = keys.size) {
+class Finder(val keys: List<String>, private val keyColumns: Int, val columns: Int, private val wideFrom: Int = keys.size, private val along: Boolean = false) {
     /** True while the highlight is on the letters. */
     var typing = keys.isNotEmpty()
         private set
@@ -22,6 +24,8 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
     private var wide = intArrayOf(columns)
     /** How many lines each has room for. */
     private var deep = intArrayOf(0)
+    /** How far along each they'd got to. */
+    private var kept = intArrayOf(0)
     val row get() = if (count == 0) 0 else row(at)
     val rows get() = lines.last() + deep.last()
 
@@ -29,17 +33,23 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
     fun group(i: Int): Int = starts.indices.last { starts[it] <= i }
     fun line(group: Int) = lines[group]
     fun deep(group: Int) = deep[group]
+    fun start(group: Int) = starts[group]
+    /** Which one in a group they're on, or would be. */
+    fun kept(group: Int) = if (count > 0 && group(at) == group) at - starts[group] else kept[group]
     fun row(i: Int) = group(i).let { lines[it] + (i - starts[it]) / wide[it] }
     fun column(i: Int) = group(i).let { (i - starts[it]) % wide[it] }
 
     /**
      * New results, so many in each group. The highlight goes to [to], unless it is on the letters: then it stays there. [across] is for groups that aren't all as wide,
-     * and [least] for ones that have room for so many lines whatever is in them: what's still to come has its place, and moves nothing when it's here.
+     * and [least] for ones that have room for so many lines whatever is in them: what's still to come has its place, and moves nothing when it's here. [kept] is how far along each they'd got to.
      */
-    fun results(vararg sizes: Int, to: Int = 0, across: IntArray? = null, least: IntArray? = null) {
+    fun results(vararg sizes: Int, to: Int = 0, across: IntArray? = null, least: IntArray? = null, kept: IntArray? = null) {
+        // No groups at all is one with nothing in it.
+        if (sizes.isEmpty()) return results(0)
         starts = IntArray(sizes.size)
         lines = IntArray(sizes.size)
-        wide = across ?: IntArray(sizes.size) { columns }
+        wide = if (along) IntArray(sizes.size) { maxOf(1, sizes[it]) } else across ?: IntArray(sizes.size) { columns }
+        this.kept = IntArray(sizes.size) { (kept?.getOrNull(it) ?: 0).coerceIn(0, maxOf(0, sizes[it] - 1)) }
         deep = IntArray(sizes.size) { maxOf((sizes[it] + wide[it] - 1) / wide[it], least?.get(it) ?: 0) }
         for (g in 1 until sizes.size) {
             starts[g] = starts[g - 1] + sizes[g - 1]
@@ -92,10 +102,13 @@ class Finder(val keys: List<String>, private val keyColumns: Int, val columns: I
             Dir.RIGHT -> if (at + 1 < count && row(at + 1) == row) at + 1 else at
             // The one above or below, or the last one of a shorter row.
             Dir.UP, Dir.DOWN -> {
-                // Past any line that has nothing on it yet.
-                val lines = (0 until count).groupBy(::row)
-                val near = lines[if (dir == Dir.UP) lines.keys.filter { it < row }.maxOrNull() else lines.keys.filter { it > row }.minOrNull()].orEmpty()
+                // Past any line that has nothing on it yet. They're in order, so the next line is the first that isn't this one.
+                val row = row
+                val one = if (dir == Dir.UP) (at downTo 0).firstOrNull { row(it) < row } else (at until count).firstOrNull { row(it) > row }
+                val line = one?.let(::row) ?: return false
+                val near = if (dir == Dir.UP) (0..one).filter { row(it) == line } else (one until count).takeWhile { row(it) == line }
                 // Where they aren't as wide, whichever is nearest underneath.
+                if (along) { val g = group(near.firstOrNull() ?: return false); kept[group(at)] = col; at = starts[g] + kept[g]; return true }
                 val across = near.firstOrNull()?.let { wide[group(it)] } ?: return false
                 val from = wide[group(at)]
                 val under = if (across == from) col else (2 * col + 1) * across / (2 * from)
@@ -129,6 +142,19 @@ object Heard {
     fun plain(said: String) = said.lowercase().trim().trimEnd('.', ',', '?', '!').take(Finding.MOST)
 }
 
+/** What somebody has looked for and found something by, the latest first. */
+object Recent {
+    const val MOST = 10
+    /** What its card's name starts with. */
+    const val ID = "recent:"
+
+    fun read(kept: String?): List<String> = runCatching { org.json.JSONArray(kept ?: "[]").let { a -> List(a.length()) { a.getString(it) } } }.getOrDefault(emptyList())
+    fun json(all: List<String>) = org.json.JSONArray(all).toString()
+    /** One that goes on from another takes its place, as that was only on the way to it. */
+    fun add(all: List<String>, text: String): List<String> = text.trim().let { t -> if (t.length < 2) all else (listOf(t) + all.filter { it != t && !(it.length < t.length && t.startsWith(it)) }).take(MOST) }
+    fun cards(all: List<String>) = all.map { Card(ID + it, CardKind.LINK, it, "", hint = Prompt.line("[OK] Search", "Hold [OK] Remove"), target = it) }
+}
+
 /** What has been typed, and the things on this TV it matches. */
 object Finding {
     const val SPACE = "space"
@@ -148,6 +174,9 @@ object Finding {
         else -> text + key
     }.take(MOST)
 
+    /** As many of any one kind as anybody would go along. */
+    const val LOTS = 100
+
     /** Channels and apps whose name has a word starting this way, best first. Two letters at least: one matches nearly everything. */
     fun here(text: String, cards: List<Card>): List<Card> {
         val q = plain(text)
@@ -161,7 +190,7 @@ object Finding {
                 name.replace(" ", "").startsWith(q.replace(" ", "")) -> 3
                 else -> null
             }?.let { it to c }
-        }.sortedBy { it.first }.map { it.second }.distinctBy { it.id to it.title }.take(5)
+        }.sortedBy { it.first }.map { it.second }.distinctBy { it.id to it.title }.take(LOTS)
     }
 
     /** Whether something found for a shorter search still belongs in this one. */

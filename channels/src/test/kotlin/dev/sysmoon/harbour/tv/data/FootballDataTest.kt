@@ -96,4 +96,12 @@ class FootballDataTest {
         assertEquals("1", data().saved(c, today, 0)!!.single().homeScore)
         assertEquals(1, dir.root.listFiles()!!.size) // and no half-written file left behind
     }
+
+    @Test fun oldScoresAreClearedEveryDayAndNotOnlyTheFirst() = runBlocking {
+        var now = System.currentTimeMillis()
+        val data = FootballData(http, dir.root) { now }
+        fun old() = dir.root.resolve("football_old.json").apply { writeText("[]"); setLastModified(now - 15 * 86_400_000L) }
+        old().let { data.refresh(c, today, 2); assertTrue(!it.exists()) }
+        old().let { data.refresh(c, today, 2, scoresMaxAge = 0); assertTrue("Not each time", it.exists()); now += 25 * 3_600_000L; data.refresh(c, today, 2, scoresMaxAge = 0); assertTrue(!it.exists()) }
+    }
 }

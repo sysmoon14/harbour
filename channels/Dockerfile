@@ -20,7 +20,8 @@ COPY --from=build /src/channels/build/install/channels /opt/channels
 COPY --from=tunnel /tunnel /opt/channels/tunnel
 COPY channels/start.sh /start.sh
 # What's kept is owned by nobody:users, as everything else on Unraid is.
-ENV CONFIG=/config PORT=8771 PUID=99 PGID=100
+# Days and kick-off times are the household's, and without a zone they'd be Greenwich's all summer. Unraid gives its own.
+ENV CONFIG=/config PORT=8771 PUID=99 PGID=100 TZ=Europe/London
 EXPOSE 8771
 HEALTHCHECK --interval=60s --timeout=5s --start-period=30s CMD curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null || exit 1
 ENTRYPOINT ["/bin/sh", "/start.sh"]

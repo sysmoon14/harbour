@@ -145,45 +145,48 @@ class GamesLink(private val context: Context) {
         asked = SystemClock.elapsedRealtime()
         val list = now || listed == 0L || asked - listed > LIST_AGAIN
         val mark = library.mark
-        Hub.gaming.execute {
-            val h = runCatching { Dial.to(den.passport(), p) }.getOrNull()
-            val i = runCatching { h!!.info() }
-            // It may have been given another address while a game was being started, so what's kept is what counts.
-            val fresh = if (i.isFailure) den.pc?.takeIf { it.id == p.id && it.address != p.address } else null
-            val told = i.exceptionOrNull() !is NotPaired && i.getOrNull()?.paired != false
-            val met = i.getOrNull()?.let { den.heard(p, it) }
-            val g = if (i.isSuccess && told && list) runCatching { h!!.games(i.getOrThrow().knows) }.getOrNull() else null
-            if (g != null) den.games = g
-            Hub.main.post {
-                if (pc?.id != p.id) return@post
-                if (met != null) pc = pc?.copy(mac = met.mac)
-                known = told
-                awake = i.isSuccess || !told && fresh == null
-                // Asleep, it still has whatever it had.
-                i.getOrNull()?.let { running = it.game }
-                if (fresh == null) publish()
-            }
-            // With the plugin on it, there's what Steam knows as well.
-            val steam = if (i.isSuccess && told) steam(p) else null
-            val s = runCatching { checkNotNull(steam).now() }
-            val l = if (s.isSuccess && s.getOrThrow().mark != mark) runCatching { steam!!.library() }.onFailure { Log.w("Harbour", "Library: ${it.javaClass.simpleName} ${it.message}") }.getOrNull() else null
-            if (l != null) den.library = l
-            // It takes a while to be there after the PC has woken, and Steam may be starting again. Gone for good is another matter.
-            val gone = steam != null && s.isFailure && (s.exceptionOrNull() is NotPaired || ++missed >= MISSES)
-            if (s.isSuccess) missed = 0
-            if (gone && mark.isNotEmpty()) den.library = SteamLibrary.NONE
-            val k = kept(null)
-            Hub.main.post {
-                asking = false
-                if (pc?.id != p.id) return@post
-                if (fresh != null) { pc = fresh; asked = 0; return@post refresh() }
-                if (g != null) listed = SystemClock.elapsedRealtime()
-                taken = s.getOrNull()?.taken.orEmpty()
-                take(k)
-                publish()
-                if (g != null && h != null) boxes(h, g)
-                if (s.isSuccess) ahead()
-            }
+        Hub.gaming.execute { runCatching { look(p, list, mark) }.onFailure { Log.w("Harbour", "The PC: ${it.message}"); Hub.main.post { asking = false } } }
+    }
+
+    /** On a worker. */
+    private fun look(p: GamingPc, list: Boolean, mark: String) {
+        val h = runCatching { Dial.to(den.passport(), p) }.getOrNull()
+        val i = runCatching { h!!.info() }
+        // It may have been given another address while a game was being started, so what's kept is what counts.
+        val fresh = if (i.isFailure) den.pc?.takeIf { it.id == p.id && it.address != p.address } else null
+        val told = i.exceptionOrNull() !is NotPaired && i.getOrNull()?.paired != false
+        val met = i.getOrNull()?.let { den.heard(p, it) }
+        val g = if (i.isSuccess && told && list) runCatching { h!!.games(i.getOrThrow().knows) }.getOrNull() else null
+        if (g != null) den.games = g
+        Hub.main.post {
+            if (pc?.id != p.id) return@post
+            if (met != null) pc = pc?.copy(mac = met.mac)
+            known = told
+            awake = i.isSuccess || !told && fresh == null
+            // Asleep, it still has whatever it had.
+            i.getOrNull()?.let { running = it.game }
+            if (fresh == null) publish()
+        }
+        // With the plugin on it, there's what Steam knows as well.
+        val steam = if (i.isSuccess && told) steam(p) else null
+        val s = runCatching { checkNotNull(steam).now() }
+        val l = if (s.isSuccess && s.getOrThrow().mark != mark) runCatching { steam!!.library() }.onFailure { Log.w("Harbour", "Library: ${it.javaClass.simpleName} ${it.message}") }.getOrNull() else null
+        if (l != null) den.library = l
+        // It takes a while to be there after the PC has woken, and Steam may be starting again. Gone for good is another matter.
+        val gone = steam != null && s.isFailure && (s.exceptionOrNull() is NotPaired || ++missed >= MISSES)
+        if (s.isSuccess) missed = 0
+        if (gone && mark.isNotEmpty()) den.library = SteamLibrary.NONE
+        val k = kept(null)
+        Hub.main.post {
+            asking = false
+            if (pc?.id != p.id) return@post
+            if (fresh != null) { pc = fresh; asked = 0; return@post refresh() }
+            if (g != null) listed = SystemClock.elapsedRealtime()
+            taken = s.getOrNull()?.taken.orEmpty()
+            take(k)
+            publish()
+            if (g != null && h != null) boxes(h, g)
+            if (s.isSuccess) ahead()
         }
     }
 

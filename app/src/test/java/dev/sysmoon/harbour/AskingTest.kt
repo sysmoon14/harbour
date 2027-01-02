@@ -451,8 +451,8 @@ class AskingTest {
         val on = browse.picked!!; val at = cards().indexOf(on)
         val under = listOf("On TV" to emptyList<Card>(), "Not in your library" to cards().filter { it.kind == CardKind.WISH })
         val tv = cards().filter { it.id.startsWith("tv:") }; val own = cards() - tv.toSet() - under[1].second.toSet()
-        browse.show(own, "", keep = true, under = under); assertEquals(on, browse.picked); assertTrue(cards().indexOf(on) < at)
-        browse.show(own, "", keep = true, under = listOf("On TV" to tv, under[1])); assertEquals(on, browse.picked); assertEquals(at, cards().indexOf(on))
+        browse.found(listOf("Films and shows" to own) + under, "", keep = true); assertEquals(on, browse.picked); assertTrue(cards().indexOf(on) < at)
+        browse.found(listOf("Films and shows" to own, "On TV" to tv, under[1]), "", keep = true); assertEquals(on, browse.picked); assertEquals(at, cards().indexOf(on))
     }
 
     @Test fun `with no channels here, a search has nothing from TV`() {

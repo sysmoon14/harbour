@@ -19,6 +19,7 @@ import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Icons
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Layer
+import dev.sysmoon.harbour.ui.aloud
 import dev.sysmoon.harbour.ui.fade
 import dev.sysmoon.harbour.ui.slab
 import dev.sysmoon.harbour.ui.tone
@@ -132,6 +133,7 @@ class Bill(context: Context, private val picture: (String) -> Bitmap?, private v
 
     val face: Actor? get() = if (who == null) faces?.getOrNull(people.at) else null
     val film: Card? get() = if (who == null) null else if (beside) role?.card else others?.getOrNull(films.at)
+    override val spoken get() = face?.let { aloud(it.name, it.part) } ?: role?.let { aloud(it.title, it.part) } ?: film?.let { aloud(it.title, it.meta) } ?: note
 
     private val shown = Glide(this, 0f, 170)
     /** From the faces to the films. */

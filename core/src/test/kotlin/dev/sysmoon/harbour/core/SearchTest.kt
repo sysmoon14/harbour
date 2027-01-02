@@ -55,6 +55,31 @@ class SearchTest {
         f.letters(); f.results(0, 0, across = intArrayOf(5, 5), least = intArrayOf(1, 1)); assertEquals(0, f.row); assertEquals(2, f.rows); assertTrue(f.typing)
     }
 
+    @Test fun `along a row there's no end but its own, and each is gone back to where it was left`() {
+        val f = Finder(Finding.keys, 6, 3, along = true)
+        f.results(30, 2, 12); assertEquals(3, f.rows)
+        repeat(6) { f.move(Dir.RIGHT) }; repeat(20) { assertTrue(f.move(Dir.RIGHT)) }; assertEquals(20, f.at); assertEquals(0, f.row); assertEquals(20, f.kept(0))
+        f.go(Dir.DOWN); assertEquals("the first of the next", 30, f.at); f.go(Dir.RIGHT); assertFalse("which ends", f.move(Dir.RIGHT)); assertEquals(31, f.at)
+        f.go(Dir.DOWN, Dir.RIGHT, Dir.RIGHT, Dir.RIGHT); assertEquals(35, f.at); assertFalse(f.move(Dir.DOWN)); assertEquals(3, f.kept(2))
+        f.go(Dir.UP); assertEquals(31, f.at); f.go(Dir.UP); assertEquals(20, f.at); f.go(Dir.DOWN, Dir.DOWN); assertEquals(35, f.at)
+        // More of the first. They're where they were, in all of them.
+        f.results(60, 2, 12, to = 65, kept = intArrayOf(f.kept(0), f.kept(1), f.kept(2))); assertEquals(listOf(20, 1, 3), (0..2).map(f::kept)); f.go(Dir.UP, Dir.UP); assertEquals(20, f.at)
+        // And one that's shorter now hasn't got that place any more.
+        f.results(5, 2, 12, kept = intArrayOf(20, 1, 3)); assertEquals(listOf(0, 1, 3), (0..2).map(f::kept)); assertEquals(0, f.at)
+        // Left from the first of any is back to the letters, and right from them is to where it was left.
+        f.go(Dir.DOWN, Dir.LEFT); assertFalse(f.typing); f.go(Dir.LEFT); assertTrue(f.typing)
+        f.results(); assertEquals(0, f.rows); assertEquals(0, f.row); assertFalse("no rows at all", f.move(Dir.RIGHT) && !f.typing)
+    }
+
+    @Test fun `what somebody has looked for lately`() {
+        fun after(vararg said: String) = said.fold(emptyList<String>()) { l, s -> Recent.add(l, s) }
+        assertEquals("the latest first, and each only once", listOf("dune", "low tide"), after("dune", "low tide", " dune "))
+        assertEquals("one letter is nothing", emptyList<String>(), after("d", " ")); assertEquals("only on the way to it", listOf("dune part two"), after("dune", "dune part two")); assertEquals(listOf("dune", "dune part two"), after("dune part two", "dune"))
+        assertEquals(Recent.MOST, after(*Array(30) { "$it$it${it}x" }).size)
+        val odd = listOf("say \"what\"", "caf\u00e9"); assertEquals(odd, Recent.read(Recent.json(odd))); assertEquals(emptyList<String>(), Recent.read(null)); assertEquals(emptyList<String>(), Recent.read("rubbish"))
+        val c = Recent.cards(listOf("dune")).single(); assertEquals("dune", c.title); assertEquals("dune", c.target); assertEquals("[OK] Search   Hold [OK] Remove", c.does)
+    }
+
     @Test fun `without letters it is a plain grid`() {
         val f = Finder(emptyList(), 1, 5).apply { results(12) }
         assertFalse(f.typing); assertFalse(f.move(Dir.LEFT))

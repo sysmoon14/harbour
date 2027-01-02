@@ -423,7 +423,7 @@ class Director(private val view: Backdrop, private val store: Store, private val
             nextStill()
             if (own) return schedule(OWN_MS)
             // On a new TV nothing has arrived yet, so look again soon.
-            return schedule(if (still == null && !young) 3_000 else if (aside) ASIDE_STILL_MS else STILL_MS)
+            return schedule(if (still == null && !young && mode != Mode.PLAIN) 3_000 else if (aside) ASIDE_STILL_MS else STILL_MS)
         }
         Hub.main.removeCallbacks(cover)
         store.onScreen = clip.key

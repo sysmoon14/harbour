@@ -33,6 +33,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -96,6 +97,12 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
 
     /** Asks Harbour channels, for whatever it's no great loss to go without. */
     private suspend fun <T> ask(what: suspend FarTv.() -> T): T? = if (!far.here) null else try { far.what() } catch (e: FarTv.Away) { Logs.i("Tv", e.message.orEmpty()); null }
+
+    /**
+     * What [what] comes to, or null if that takes longer than [ms]. A socket that has gone quiet takes no notice of being told to stop, so it's
+     * left to give up by itself, and nobody waits for that.
+     */
+    private suspend fun <T> within(ms: Long, what: suspend () -> T): T? = withTimeoutOrNull(ms) { val it = tv.scope.async { what() }; try { it.await() } finally { it.cancel() } }
 
     // ---- Channels that come from Silo
 
@@ -183,8 +190,8 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
     suspend fun tellStars() = telling.withLock {
         for ((who, some) in settings.stars().waiting) for ((channel, on) in some) {
             try { silo.star(who, channel, on) } catch (e: No) {
-                // One that's gone is nobody's favourite. Anything else may be different later.
-                if (e.code != 404) { Logs.w("Silo", "A favourite: ${e.message}"); return@withLock }
+                // One that's gone is nobody's favourite. Anything else may be different later. If it's only about this one, the rest needn't wait for that.
+                if (e.code != 404) { Logs.w("Silo", "A favourite: ${e.message}"); if (e.code in 400..499 && e.code !in NOT_NOW) continue else return@withLock }
             } catch (e: IOException) { Logs.w("Silo", "A favourite: ${Rows.reason(e)}"); return@withLock }
             since[who to channel] = on
             settings.editStars { it.told(who, channel, on) }
@@ -284,10 +291,12 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
         val first = seat != null && seat !in tried && (other == null || !sharp && !Lineup.bbc(c) && siloAway <= now && (picked[c.id] ?: 0) <= now)
         if (seated != null && other != null) beside[seated] = other
         // Silo would let a picture that nobody asked for have the last of the provider's streams. Harbour channels knows whether it's that.
-        if (first && polite && other != null && ask { play(other, emptySet(), max, polite = true) }?.full == true) return Tv.Choice(null, full = true)
+        // While that isn't answering, a preview isn't worth waiting for it each time.
+        val gone = polite && far.away
+        if (first && polite && other != null && !gone && ask { play(other, emptySet(), max, polite = true) }?.full == true) return Tv.Choice(null, full = true)
         if (first) return Tv.Choice(Tv.Playable(seat!!, seat, straight = true), false)
         var away: FarTv.Away? = null
-        if (other != null) try {
+        if (other != null && !gone) try {
             val p = far.play(if (id.startsWith(Tv.EXACTLY)) id else other, tried.filter { !it.startsWith(SILO) }, max, polite)
             if (p.shut) return Tv.Choice(null, full = false, shut = true)
             p.url?.let { return Tv.Choice(Tv.Playable(p.id, it, straight = p.straight || !p.round && !far.round), false) }
@@ -347,10 +356,12 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
         val channel = Lineup.silo(c) ?: return null
         val key = "${c.epgKey} $start"
         told[key]?.let { return it.ifEmpty { null } }
-        var sure = true
-        val said = silo.whose?.let { who -> try { withTimeoutOrNull(5_000) { silo.about(who, channel, start) } } catch (e: No) { null } catch (e: IOException) { sure = false; null } }
+        // Saying nothing of it is an answer too, unlike not answering in time.
+        val who = silo.whose
+        val answer = if (who == null) listOf(null) else try { within(5_000) { listOf(silo.about(who, channel, start)) } } catch (e: No) { listOf(null) } catch (e: IOException) { null }
+        val said = answer?.single()
         val about = said ?: (if (Lineup.far(c) == null) null else ask { listings(listOf(c.epgKey), start, start + 1) }?.values?.flatten()?.firstOrNull { it.start == start }?.description?.takeIf { it.isNotBlank() })
-        if (about != null || sure) { if (told.size > 1_000) told.clear(); told[key] = about.orEmpty() }
+        if (about != null || answer != null) { if (told.size > 1_000) told.clear(); told[key] = about.orEmpty() }
         return about
     }
     private val told = ConcurrentHashMap<String, String>()
@@ -428,7 +439,7 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
         val said = hint?.takeIf { now - it.at in 0 until HINT_MS }?.said
             ?: ask { ideas(Far.Asked(who, Competition.enabled(settings.competitions()).map { it.name }, settings.myTeams.first().toList())) }?.also { hint = Hint(now, it) } ?: hint?.said ?: Far.Ideas()
         val rows = db.channels().visible()
-        val on = withTimeoutOrNull(10_000) { try { silo.onNow(who) } catch (e: No) { null } catch (e: IOException) { null } }.orEmpty()
+        val on = within(10_000) { try { silo.onNow(who) } catch (e: No) { null } catch (e: IOException) { null } }.orEmpty()
         val picks = Suggest.pick(rows, on, said, now)
         val shown = tv.nowOn(picks.map { it.channel }).associateBy { it.id }
         return picks.mapNotNull { p -> (shown[p.channel.id] ?: p.on)?.let { Popular(p.channel, it, p.match, p.why) } }
@@ -447,6 +458,8 @@ class FromSilo internal constructor(private val tv: Tv, from: Tv.From) : Supply 
         fun moment(stream: String): Long? = stream.takeIf { it.startsWith(SILO) && KEPT in it }?.substringAfterLast(KEPT)?.toLongOrNull()
         /** The channel itself, whichever way it's asked for. Null for one that Silo doesn't keep any of: from elsewhere, or made from the library. */
         fun channel(stream: String): String? = stream.takeIf { it.startsWith(SILO) && !it.endsWith(MADE) }?.removePrefix(SILO)?.substringBefore(KEPT)?.removeSuffix(PLAIN)
+        /** Said of whoever is asking, or of how often, and not of what they asked for. */
+        private val NOT_NOW = setOf(401, 408, 425, 429)
         private const val BARRED_MS = 60_000L
         /** A channel that hasn't come in this long is one Silo can't get. */
         private const val PATIENT_MS = 10_000L

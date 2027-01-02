@@ -179,7 +179,8 @@ class Listings(private val telly: () -> Telly, private val clock: () -> Long = S
         changed()
     }
 
-    fun sources(found: (List<Group>) -> Unit) = work { val all = it.sources(); { found(all) } }
+    /** Null when it couldn't be asked. */
+    fun sources(found: (List<Group>?) -> Unit) = work { val all = runCatching(it::sources).onFailure { e -> Log.w("Harbour", "The guide: ${e.message}") }.getOrNull(); { found(all) } }
 
     private fun load(afresh: Boolean, on: String? = nav.dial?.id) {
         val list = nav.group?.id ?: return nav.setRows(emptyList())

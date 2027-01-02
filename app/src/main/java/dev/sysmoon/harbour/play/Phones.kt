@@ -19,6 +19,8 @@ class Phones(private val counter: Counter, private val main: Handler, private va
     @Volatile private var watched = false
     private var last = ""
     private var lastAt = 0L
+    /** When it was last worked out how things are, whether or not that was anything new. */
+    private var looked = 0L
 
     fun start() = Thread({
         while (!over) {
@@ -36,7 +38,8 @@ class Phones(private val counter: Counter, private val main: Handler, private va
     fun say(anyway: Boolean = false) {
         if (over) return
         val now = SystemClock.elapsedRealtime()
-        if (!anyway && now - lastAt < 1_000 && !watched) return
+        if (!anyway && now - looked < 1_000 && !watched) return
+        looked = now
         val o = state()
         val key = JSONObject(o.toString()).apply { remove("currentTime") }.toString()
         if (!anyway && key == last && (!watched || now - lastAt < 1_000)) return

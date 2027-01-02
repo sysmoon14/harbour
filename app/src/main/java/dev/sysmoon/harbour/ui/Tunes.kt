@@ -23,7 +23,9 @@ import dev.sysmoon.harbour.link.MusicLink
 // Everything drawn about music, but for its cards: those are cards like any other.
 
 /** A cover, square, with its corners taken off, or [small] for one of a list. The one before it stays until this one is here, unless that takes too long. */
-class Cover(private val view: View, private val small: Boolean = false) {
+class Cover(private val view: View, private val small: Boolean = false,
+    /** It's somebody's face, from a tall picture of them: that's near the top of it, and with no picture there are their [initials]. */
+    private val initials: String? = null) {
     private var art = NONE
     private var wanted = NONE
     private var since = 0L
@@ -35,13 +37,14 @@ class Cover(private val view: View, private val small: Boolean = false) {
     /** For when there's nothing to show, which with a list of them is seldom. */
     private val plate by lazy(LazyThreadSafetyMode.NONE) { Kit.fill(0xFF1B2F4A.toInt()) }
     private val note by lazy(LazyThreadSafetyMode.NONE) { Kit.stroke(Kit.MUTED, 1.6f) }
+    private val letters by lazy(LazyThreadSafetyMode.NONE) { Kit.text(Kit.display, 64f, Kit.TEXT).apply { textAlign = Paint.Align.CENTER } }
     private val fit = Matrix()
 
     /** Asks for [address] if it isn't here. What there is to draw until it is comes back, or null for none. */
     fun look(address: String): Bitmap? {
         if (address != art) {
             if (address != wanted) { wanted = address; since = SystemClock.uptimeMillis(); late = false }
-            val b = if (address.isEmpty()) null else Hub.art.cover(address, small, landed)
+            val b = if (address.isEmpty()) null else if (initials != null) Hub.art.poster(address, landed) else Hub.art.cover(address, small, landed)
             val left = 2_500 - (SystemClock.uptimeMillis() - since)
             if (b != null || address.isEmpty() || left <= 0) {
                 bitmap = b
@@ -59,12 +62,13 @@ class Cover(private val view: View, private val small: Boolean = false) {
         if (b == null) {
             plate.alpha = a; note.alpha = a
             c.slab(x, y, x + size, y + size, r, r, plate)
-            Icons.draw(c, "note", x + size * .32f, y + size * .32f, size * .36f, note)
+            if (initials == null) Icons.draw(c, "note", x + size * .32f, y + size * .32f, size * .36f, note)
+            else { letters.textSize = size * .32f; letters.alpha = (158 * seen).toInt(); c.drawText(initials, x + size / 2f, y + size * .61f, letters) }
             return
         }
         val s = maxOf(size / b.width, size / b.height)
         fit.setScale(s, s)
-        fit.postTranslate(x + (size - b.width * s) / 2f, y + (size - b.height * s) / 2f)
+        fit.postTranslate(x + (size - b.width * s) / 2f, y + (size - b.height * s) * if (initials == null) .5f else .2f)
         paint.shader.setLocalMatrix(fit)
         paint.alpha = (255 * seen).toInt()
         c.slab(x, y, x + size, y + size, r, r, paint)
@@ -147,7 +151,7 @@ class MusicCard(context: Context) : Layer(context) {
                 c.drawRect(l, B - 7f, R, B, track)
                 c.drawRect(l, B - 7f, l + (R - l) * s.through(), B, bar)
                 c.restore()
-                if (up && s.on && !s.starting) postInvalidateDelayed(1_000)
+                if (up && s.on && !s.starting) beat.after(1_000)
             }
         }
         c.slab(box, ROUND, ROUND, edge)
@@ -346,6 +350,7 @@ class NowPage(context: Context) : Layer(context) {
     }
 
     /** What holding OK is about: a song that's coming, or the one that's on. */
+    override val spoken get() = (if (listing && at >= 0) songs.getOrNull(at) else if (listing) null else now?.song)?.let { aloud(it.title, it.by) }.orEmpty()
     val picked: Song? get() = if (moving != null || listing && at < 0) null else songs.getOrNull(if (listing) at else 0) ?: now?.song
     /** It's one that's still to come, so it can go somewhere else, or go. */
     val ahead get() = listing && at > 0
@@ -363,7 +368,7 @@ class NowPage(context: Context) : Layer(context) {
     fun back(): Boolean {
         val m = moving
         // Back where it was.
-        if (m != null) { moving = null; at = m.from; look(); invalidate(); return true }
+        if (m != null) { moving = null; val id = songs.getOrNull(at)?.id; songs = m.was; at = songs.indexOfFirst { it.id == id }.coerceAtLeast(0); scroll.to(top(at)); look(); invalidate(); return true }
         if (!listing) return false
         list(false)
         return true
@@ -388,7 +393,7 @@ class NowPage(context: Context) : Layer(context) {
         if (t <= 0f) one(c, s)
         Kit.words(c, clock, 1824f, 94f, hour)
         c.restore()
-        if (open && s.on && !s.starting) postInvalidateDelayed(500)
+        if (open && s.on && !s.starting) beat.after(500)
     }
 
     private fun one(c: Canvas, s: MusicLink.Showing) {
@@ -566,6 +571,12 @@ class Speakers(context: Context) : Layer(context) {
 
     fun press() { rows.firstOrNull { it.speaker.id == id }?.let { lead = Hub.music.flip(lead, it); again() } }
 
+    override val spoken: String get() = when (val r = rows.firstOrNull { it.speaker.id == id }) {
+        null -> NONE
+        else -> aloud(r.speaker.name, if (r.fit == Music.Fit.ALONE && !r.on) "Move the music there instead" else if (r.on) "on" else "off", if (r.fit == Music.Fit.HERE) "This TV" else r.speaker.maker,
+            r.speaker.volume?.takeIf { _ -> r.on }?.let { "Volume $it" }, if (r.on) null else HEADS[r.fit])
+    }
+
     private fun aim() {
         val i = rows.indexOfFirst { it.speaker.id == id }
         val y = tops().getOrNull(i) ?: return
@@ -596,7 +607,7 @@ class Speakers(context: Context) : Layer(context) {
         }
         c.restore()
         val on = rows.firstOrNull { it.speaker.id == id }
-        val what = when { on == null -> "No speakers yet"; on.fit == Music.Fit.ALONE && !on.on -> "[OK] Move the music there"; on.on -> "[OK] Take it away   [Left][Right] Volume"; else -> "[OK] Add it" }
+        val what = when { on == null -> NONE; on.fit == Music.Fit.ALONE && !on.on -> "[OK] Move the music there"; on.on -> "[OK] Take it away   [Left][Right] Volume"; else -> "[OK] Add it" }
         Prompts.draw(c, what, 1172f, 1046f, hint)
     }
 
@@ -627,6 +638,7 @@ class Speakers(context: Context) : Layer(context) {
         const val FOOT = 1000f
         const val H = 92f
         const val PART = 54f
+        const val NONE = "No speakers yet"
         val HEADS = mapOf(Music.Fit.IN_TIME to "In time with this TV", Music.Fit.LOOSE to "May be a little out of time", Music.Fit.ALONE to "Can't join in")
     }
 }
@@ -641,6 +653,7 @@ class Question(context: Context) : Layer(context) {
     private var answers = emptyList<Answer>()
     private var at = 0
 
+    override val spoken get() = aloud(title, why, answers.getOrNull(at)?.what, answers.getOrNull(at)?.then)
     private val head = Kit.text(Kit.display, 46f, Kit.TEXT)
     private val line = Kit.text(Kit.body, 27f, MusicCard.SOFT)
     private val name = Kit.text(Kit.strong, 31f, Kit.TEXT)

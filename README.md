@@ -45,6 +45,8 @@ Harbour looks for a new version when it opens, a few times a day at most. A gold
 
 A TV can be the one that tries new versions: turn on **Get new versions early on this TV** under Updates on the phone page.
 
+If you use TalkBack or another screen reader, Harbour tells it what the highlight is on as you move: cards, search, a title's page, the guide, music, the room's controls, the speakers, and the lists in settings. While a film plays it's told where you've skipped to, when it's paused, and what's being offered, such as the next episode.
+
 ### Skins
 
 **Skin** in the same list gives Harbour another layout. Left and right go through them, and each is on at once. Whatever you can do in one, you can do in the others.
@@ -157,11 +159,17 @@ If [Scryer](https://github.com/scryer-media/scryer) clears old films and shows o
 
 The magnifying glass at the top, or the remote's search button. Results come as you type or speak: channels, apps and your own music at once, and Silo's films and shows for whoever is watching, the people in them, and the rest of Spotify as soon as they answer.
 
+* Each kind has a row of its own, with how many there are beside its name: films and shows, channels, apps, games, songs, artists, albums, playlists, radio and what's on TV.
+* Go right from the letters to go along a row. The letters make way, so it has the whole screen. Left from the first one brings them back.
+* A plus after the number means there are more. They're fetched as you get near the end.
+* Up and down go from row to row, and each is where you left it.
+* Before you type anything, **Recent searches** has the last ten you found something with, for whoever is watching. OK looks for one again, and holding OK takes it off the list, or clears them all.
+
 From three letters on, **People** has whoever goes by that name. OK shows their films and shows, newest first, with the same buttons as **Browse everything**, and Back returns to the search. Silo finds a film by who's in it too, so anything really called what you typed comes before the people, and the rest after them, under **Also in your library**. It needs a recent enough Silo, and isn't on a child's screen.
 
 To speak, press the microphone under the letters and wait for **Listening**. The words appear as you say them. Android asks the first time whether Harbour may use the microphone. Harbour only listens while the microphone is lit, keeps nothing, and leaves turning speech into words to the TV's own voice service, which is usually Google's. Asking about a film's story uses it the same way.
 
-Under those, **On TV** is what the guide has by that name, on now, coming up, or already shown on a channel with catch-up. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. A child gets it only once you've chosen their lists of channels, and then only from those.
+**On TV** is what the guide has by that name, on now, coming up, or already shown on a channel with catch-up. OK watches something that's on now, and sets a reminder for anything later. OK again takes the reminder off, and holding OK shows what else is on that channel. A child gets it only once you've chosen their lists of channels, and then only from those.
 
 ## Playing films and shows
 
@@ -673,7 +681,7 @@ Only the TV's own command line may use these. Other apps can't, and saved keys a
 * If aerials slow the menus on a TV, Harbour goes back to photos there by itself. If channels do, it turns them off and says so.
 * The phone page shows the measured time from press to picture.
 
-Backgrounds use at most 700 MB, or a tenth of the free space if that is less.
+Backgrounds use at most 700 MB, or a tenth of the free space if that is less. If that isn't room for five aerials it makes do with what fits, and changes one a day.
 
 ## Backgrounds
 

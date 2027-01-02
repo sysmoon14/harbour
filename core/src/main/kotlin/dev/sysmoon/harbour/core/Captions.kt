@@ -138,6 +138,12 @@ object Skip {
     /** 1:02:03, or 2:03 for less than an hour. */
     fun clock(seconds: Double): String = seconds.toLong().coerceAtLeast(0).let { s -> if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
 
+    /** The same, to be read out: 1 hour 2 minutes, with the seconds only for less than an hour. */
+    fun said(seconds: Double): String = seconds.toLong().coerceAtLeast(0).let { s ->
+        fun some(n: Long, what: String) = if (n == 0L) "" else "$n $what${if (n == 1L) "" else "s"}"
+        listOf(some(s / 3600, "hour"), some(s / 60 % 60, "minute"), if (s >= 3600) "" else some(s % 60, "second")).filter { it.isNotEmpty() }.joinToString(" ").ifEmpty { "The start" }
+    }
+
     /** When to offer what comes next: as the credits begin, or half a minute from the end if nobody has said where that is. */
     fun offer(credits: Double, length: Double): Double = if (credits > length / 2 && credits < length) credits else length - 30
 }

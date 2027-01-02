@@ -95,6 +95,16 @@ class HouseLink {
 
     init { settled() }
 
+    /** The TV has come on. What it was connected by may have died in its sleep, which nothing would say for a minute and a half, so it's asked. */
+    fun woke() {
+        val w = synchronized(this) { wire } ?: return
+        val was = heard
+        Hub.background("Asking after Home Assistant") { synchronized(replies) { if (line === w) send(w, JSONObject().put("type", "ping")) } }
+        Hub.main.postDelayed({ if (heard == was && synchronized(this) { wire === w }) Hub.background("Closing Home Assistant") { w.close() } }, ANSWERS_MS)
+    }
+    /** When anything last came from it. */
+    @Volatile private var heard = 0L
+
     /** Whether [light] is offered dimming, whatever it says it can do. Main thread. */
     fun dims(light: String, yes: Boolean) {
         Hub.prefs.edit().putString("ha.plain", (if (yes) plain - light else plain + light).joinToString(",")).apply()
@@ -191,6 +201,7 @@ class HouseLink {
             val states = HouseStates()
             while (run == mine) {
                 val m = JSONObject(w.receive() ?: throw IOException("Closed"))
+                heard = System.nanoTime()
                 if (m.optInt("id") == letters) { gone = letter(mine, w, m, gone); continue }
                 if (m.optInt("id") == tunes) {
                     songs.take(m.optJSONObject("event") ?: continue)
@@ -502,5 +513,7 @@ class HouseLink {
         const val SILENT = "Home Assistant isn't answering"
         /** How long before asking again for messages. */
         const val AGAIN_MS = 30_000L
+        /** How long it has to answer, once the TV is back on. */
+        const val ANSWERS_MS = 5_000L
     }
 }

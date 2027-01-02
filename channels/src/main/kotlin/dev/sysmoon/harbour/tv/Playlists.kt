@@ -52,7 +52,7 @@ class Playlists internal constructor(private val tv: Tv, round: () -> OkHttpClie
     internal val kept = File(tv.context.filesDir, "live-before.json")
 
     override suspend fun work(jobs: GuideJobs) {
-        if (jobs.sources.isNotEmpty() || jobs.guides.isNotEmpty()) repository.refreshAll(jobs.sources, jobs.guides)
+        if (jobs.sources.isNotEmpty() || jobs.guides.isNotEmpty()) repository.refreshAll(jobs.sources, jobs.guides, jobs.routine, jobs.gaps)
         // A provider may have renamed what a child has, and the next change could be to its stream.
         if (jobs.sources.isNotEmpty()) runCatching { tv.mend() }.onFailure { Logs.w("Tv", "What the children have", it) }
         if (jobs.sources.isEmpty() && jobs.guides.isEmpty()) {

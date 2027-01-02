@@ -191,7 +191,8 @@ class WishLink(private val silo: SiloLink) {
         const val MINE = "/requests/mine?limit=50"
         const val WAITING = "wish.waiting"
         const val LOOK_MS = 4 * 60_000L
-        const val MOST = 12
+        /** A page of what's asked for elsewhere. */
+        const val MOST = 20
         val OVER = setOf("declined", "cancelled", "failed")
     }
 }

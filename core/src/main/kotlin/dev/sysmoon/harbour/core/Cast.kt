@@ -36,12 +36,14 @@ object Cast {
     fun voice(part: String) = "(voice" in part.lowercase()
 
     fun others(person: String, most: Int = MOST) = "/catalog?source=person&person_id=$person&type=video&sort=-release_date&limit=$most&skip_total=true"
-    /** As many as a search has room for, on two lines. */
-    const val FEW = 6
+    /** As many as Silo gives for a search at once. They're in one row, so there's room. */
+    const val FEW = 50
+    /** What the card of one of them starts with. */
+    const val CARD = "silo:person:"
     /** The people a search found by name. Each opens onto everything of theirs, the way a collection does: see [Source.inside]. */
     fun found(o: JSONObject, base: String): List<Card> = o.optJSONArray("items").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
         .filter { it.said("id").isNotEmpty() && it.said("name").isNotBlank() }.distinctBy { it.said("id") }
-        .map { p -> p.said("name").trim().let { name -> Card("silo:person:" + p.said("id"), CardKind.COLLECTION, name, "Silo", "Their films and shows", "[OK] Open", SiloCards.address(base, p.said("photo_url")), name, 0xFF1B2F4A.toInt(),
+        .map { p -> p.said("name").trim().let { name -> Card(CARD + p.said("id"), CardKind.COLLECTION, name, "Silo", "Their films and shows", "[OK] Open", SiloCards.address(base, p.said("photo_url")), name, 0xFF1B2F4A.toInt(),
             target = "source=$PERSON&person_id=" + java.net.URLEncoder.encode(p.said("id"), "UTF-8")) } }
     /** Silo's name for everything somebody is in, or made. */
     const val PERSON = "person"

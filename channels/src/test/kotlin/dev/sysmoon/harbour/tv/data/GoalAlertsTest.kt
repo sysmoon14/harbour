@@ -124,4 +124,13 @@ class GoalAlertsTest {
     @Test fun onlyFootballHasGoals() {
         assertEquals(listOf(Competition.PREMIER_LEAGUE), GoalAlerts.footballOnly(setOf("PREMIER_LEAGUE", "NBA", "FORMULA_1", "SIX_NATIONS")))
     }
+
+    @Test fun onlyAGoodLookThatFoundNothingIsWorthALongRest() {
+        val now = java.time.Instant.parse("2026-12-26T15:20:00Z").toEpochMilli()
+        assertEquals(GoalAlerts.REST_MS, GoalAlerts.lookAgainIn(emptyList(), sure = true, now))
+        assertEquals("the router was still starting", GoalAlerts.RETRY_MS, GoalAlerts.lookAgainIn(emptyList(), sure = false, now))
+        val playing = listOf(look("in", 1, 0))
+        assertEquals(nextScoresIn(playing, now), GoalAlerts.lookAgainIn(playing, sure = true, now)); assertEquals(nextScoresIn(playing, now), GoalAlerts.lookAgainIn(playing, sure = false, now))
+        assertEquals("it's over", GoalAlerts.REST_MS, GoalAlerts.lookAgainIn(listOf(look("post", 1, 0)), sure = true, now))
+    }
 }

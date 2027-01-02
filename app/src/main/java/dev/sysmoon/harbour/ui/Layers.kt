@@ -77,9 +77,19 @@ abstract class Layer(context: Context) : View(context) {
     }
 
     protected abstract fun paint(c: Canvas)
+    protected val beat = Beat(this)
+
+    /** What the highlight is on, for [Aloud] to say. */
+    open val spoken: String get() = ""
 
     /** After [Kit.dress]: the lettering has changed, so whatever was measured or chosen for it must be again. */
     open fun dress() = invalidate()
+}
+
+/** One more look in a while, however often it's drawn before then. Asked for while drawing, [View.postInvalidateDelayed] would be one more each time, and each of those another, for as long as it's there. */
+class Beat(private val view: View) {
+    private val look = Runnable { view.invalidate() }
+    fun after(ms: Long) { view.removeCallbacks(look); view.postDelayed(look, ms) }
 }
 
 /** What goes between a background and the words on it. */
@@ -325,6 +335,8 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
         invalidate()
     }
 
+    override val spoken get() = now?.card?.let { aloud(it.title, it.meta) }.orEmpty()
+
     private inner class Said(var card: Card, var told: Boolean) {
         var lines = emptyList<String>()
         var size = 0f
@@ -346,7 +358,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             lines = wrap(card.title)
             size = title.textSize
             about = if (Kit.young) Small.about(card) else card.meta
-            does = Prompts.cut((if (Kit.young) Small.hint(card) else card.does).let { if (told) it else Prompt.bare(it) }, hint, 1300f)
+            does = Prompts.cut(if (Kit.young) Small.hint(card).let { if (told) it else Prompt.bare(it) } else Holding.home(card, told), hint, 1300f)
         }
     }
 

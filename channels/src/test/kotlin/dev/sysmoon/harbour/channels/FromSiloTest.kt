@@ -15,6 +15,7 @@ import dev.sysmoon.harbour.tv.data.SourceType
 import dev.sysmoon.harbour.tv.data.SportsGuides
 import dev.sysmoon.harbour.tv.data.displayName
 import dev.sysmoon.harbour.tv.feeds
+import dev.sysmoon.harbour.tv.follow
 import dev.sysmoon.harbour.tv.hide
 import dev.sysmoon.harbour.tv.inList
 import dev.sysmoon.harbour.tv.keptMatches
@@ -33,8 +34,11 @@ import dev.sysmoon.harbour.tv.pick
 import dev.sysmoon.harbour.tv.save
 import dev.sysmoon.harbour.tv.star
 import dev.sysmoon.harbour.tv.theirs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -95,8 +99,11 @@ class FromSiloTest {
         PretendSilo.Channel("90$i", of("tvg-name")!!, of("tvg-chno"), of("group-title"))
     } + PretendSilo.Channel("999", "Garden camera", null, "Entertainment")
 
+    /** What's said to somebody who asks for a path, if it isn't for Silo to answer. */
+    private var instead: (path: String) -> String? = { null }
     private val asks = object : Asks {
         override fun ask(path: String, who: String, body: String?, method: String?): String {
+            instead(path)?.let { return it }
             val r = Request.Builder().url("${silo.url}/api/v2$path").header("X-Profile-Id", who).method(method ?: if (body != null) "POST" else "GET", body?.toRequestBody() ?: if (method == "PUT") "".toRequestBody() else null).build()
             return http.newCall(r).execute().use { a -> val said = a.body!!.string(); if (a.isSuccessful) said else throw No.of(a.code, said) }
         }
@@ -325,6 +332,69 @@ class FromSiloTest {
         assertEquals(listOf("UK: Sky Sports Main Event"), tv.favourites().map { it.displayName })
         whose = "ann"; again(tv)
         assertEquals(listOf("UK: BBC TWO"), tv.favourites().map { it.displayName })
+    }
+
+    @Test fun oneFavouriteThatSiloWontHaveDoesntHoldUpTheRest() = runBlocking {
+        val tv = ready()
+        val ids = listOf("UK: BBC ONE", "UK: BBC TWO", "UK: Sky Sports Main Event").map { tv.on(it).id }
+        silo.favourites["ann"] = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        again(tv)
+        var code = 503
+        var tries = 0
+        instead = { if (it == "/tv/favorites/900") { tries++; throw No.of(code, "") } else null }
+        tv.star(ids[0], true); until("Never tried") { tries > 0 }
+        for (id in ids.drop(1)) tv.star(id, true)
+        again(tv)
+        assertEquals("Silo isn't well, so they all wait", emptySet<String>(), silo.favourites["ann"].orEmpty().toSet())
+        code = 422; again(tv)
+        assertEquals(setOf("901", "902"), silo.favourites["ann"]?.toSet())
+        assertTrue("It's one here all the same", ids[0] in tv.favourites().map { it.id })
+        instead = { null }; again(tv)
+        assertEquals(setOf("900", "901", "902"), silo.favourites["ann"]?.toSet())
+    }
+
+    @Test fun whenSiloNeverAnswersNobodyWaitsLongForWhatItsAbout() = runBlocking {
+        val tv = ready()
+        link = null
+        val one = tv.on("UK: BBC ONE").id; val start = tv.airs(one).start
+        silo.asleep = true
+        val from = System.nanoTime()
+        assertNull(tv.about(one, start))
+        val took = (System.nanoTime() - from) / 1_000_000
+        assertTrue("$took ms", took in 4_500..7_500)
+        silo.asleep = false
+        assertEquals("That wasn't an answer", "Silo on 900", tv.about(one, start))
+    }
+
+    @Test fun nonsenseIsNoReasonToStopSayingWhatsOn() = runBlocking {
+        val tv = ready()
+        val one = tv.on("UK: BBC ONE")
+        var said = 0
+        instead = { if ("program" in it) { said++; "{ nonsense" } else null }
+        val on = launch(Dispatchers.Default) { tv.follow(dev.sysmoon.harbour.tv.OnScreen(one.id, null, dev.sysmoon.harbour.tv.play.PlaybackState.PLAYING)) }
+        try {
+            until("Never asked") { said > 0 }; delay(500)
+            assertEquals("On Silo", tv.playing.value.now?.title); assertTrue(on.isActive)
+        } finally { on.cancel() }
+    }
+
+    @Test fun aPreviewDoesntAskHarbourChannelsAgainSoSoonAfterNoAnswer() = runBlocking {
+        val tv = ready()
+        val bbc = tv.on("UK: BBC ONE").id; val sharp = tv.on("UK: Sky Sports Main Event").id
+        val real = link
+        java.net.ServerSocket(0).use { shut ->
+            var calls = 0
+            kotlin.concurrent.thread(isDaemon = true) { try { while (true) { shut.accept().close(); calls++ } } catch (e: java.io.IOException) { } }
+            link = real!!.copy(url = "http://127.0.0.1:${shut.localPort}")
+            suspend fun preview(id: String) = tv.choose(id, emptySet(), 1080, polite = true).stream
+            assertTrue(Tv.seat(preview(bbc)!!.url)); val once = calls; assertTrue(once > 0)
+            assertTrue(Tv.seat(preview(bbc)!!.url)); val before = preview(sharp)
+            assertEquals("It was away only just now", once, calls)
+            // Somebody who's waiting for a picture is worth asking for, and as soon as it's back it's asked again.
+            tv.choose(sharp, emptySet(), 1080); assertTrue(calls > once)
+            link = real
+            assertTrue(before == null || Tv.seat(before.url)); assertTrue(preview(sharp)!!.url.endsWith("/21.ts"))
+        }
     }
 
     @Test fun aChildHasWhatSiloGivesThemAndNoMore() = runBlocking {

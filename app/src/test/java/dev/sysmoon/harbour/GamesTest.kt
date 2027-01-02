@@ -453,7 +453,7 @@ class GamesTest : GamesCase() {
         key(down); repeat(9) { key(right) }; looper.idleFor(Duration.ofSeconds(1)); shot("games-shape-end")
         val games = Hub.games.all.toList()
         val browse = find(dev.sysmoon.harbour.ui.Browse::class.java)
-        browse.search(false); browse.type("a"); browse.show(games.take(3), "9 results", under = listOf("Your games" to games.drop(3).take(6), "Apps" to Hub.cards(Hub.APPS).take(3)))
+        browse.search(false); browse.type("a"); browse.found(listOf("Films and shows" to games.take(3), "Your games" to games.drop(3).take(6), "Apps" to Hub.cards(Hub.APPS).take(3)), "9 results")
         until("all of those") { games.take(9).all { it.art.isEmpty() || Hub.art.card(it) != null } }
         browse.move(dev.sysmoon.harbour.core.Dir.RIGHT); repeat(6) { browse.move(dev.sysmoon.harbour.core.Dir.RIGHT) }
         looper.idleFor(Duration.ofSeconds(1)); shot("games-search")

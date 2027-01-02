@@ -115,6 +115,10 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
                 if (card.kind == CardKind.TITLE && e is HttpFailure && (e.code == 401 || e.code == 403)) refused = true
                 failed += key
                 Log.w("Harbour", "Scenery: ${e.message}")
+            } catch (e: OutOfMemoryError) {
+                // Too large for this TV. The rest may not be, and without this none of them would be asked for again.
+                failed += key
+                Log.w("Harbour", "Scenery: no room for it")
             }
             Hub.main.post { landed(key) }
         }

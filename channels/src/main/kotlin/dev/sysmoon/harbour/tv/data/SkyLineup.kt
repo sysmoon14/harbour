@@ -29,15 +29,17 @@ class SkyLineup(private val http: OkHttpClient, private val cacheDir: File) {
     fun channels(region: Int): List<SkyChannel> {
         val cache = File(cacheDir, "sky_lineup_v3_$region.json")
         val fresh = cache.exists() && System.currentTimeMillis() - cache.lastModified() < 86_400_000L
-        if (!fresh) {
-            runCatching { fetch(region) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { raw ->
-                cache.writeText(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(SkyChannel.serializer()), raw))
-                return raw
-            }
+        // One that can't be read may as well not be there.
+        val kept = runCatching { json.decodeFromString(list, cache.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        if (fresh && kept != null) return kept
+        runCatching { fetch(region) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            val part = File(cacheDir, "${cache.name}.${System.nanoTime()}.tmp")
+            runCatching { part.writeText(json.encodeToString(list, raw)); check(part.renameTo(cache)) }.onFailure { part.delete() }
+            return raw
         }
-        if (!cache.exists()) error("Couldn't load the Sky line-up")
-        return json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(SkyChannel.serializer()), cache.readText())
+        return kept ?: error("Couldn't load the Sky line-up")
     }
+    private val list = kotlinx.serialization.builtins.ListSerializer(SkyChannel.serializer())
 
     private fun fetch(region: Int): List<SkyChannel> {
         // 4096 is the full satellite line-up (SD-box numbering, so HD copies sit at 8xx and are

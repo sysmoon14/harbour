@@ -667,7 +667,8 @@ class Viewer(private val home: Home, private val director: Director, private val
             "sound" -> { panel.close(); clip?.hear(c.id) }
             "picture" -> { panel.close(); backdrop.how = Filling.valueOf(c.id); Hub.prefs.edit().putString(HOW, c.id).apply() }
             "sleep" -> { panel.close(); bed(c.id.toInt()); banner.show(airing(), if (bedtime == 0L) "Sleep timer off" else "Off in ${c.id} minutes") }
-            "streams" -> { panel.close(); on?.let { pick(it, c.id.ifEmpty { null }) } }
+            // There's nothing to choose until they're here.
+            "streams" -> if (c.id != "wait") { panel.close(); on?.let { pick(it, c.id.ifEmpty { null }) } }
         }
     }
 
@@ -680,7 +681,8 @@ class Viewer(private val home: Home, private val director: Director, private val
         Hub.live.ask("A channel's streams", { it.feeds(LiveCards.channel(c)) }) { all ->
             if (panel.kind != "streams" || on?.id != c.id) return@ask
             val playing = live.playing
-            panel.show("streams", "Streams", feeds(all.orEmpty(), playing), all.orEmpty().indexOfFirst { it.id == playing }.coerceAtLeast(0) + if (all.orEmpty().any { it.picked }) 1 else 0)
+            if (all.isNullOrEmpty()) { panel.close(); return@ask banner.show(airing(), if (all == null) "Its streams can\u2019t be had just now" else "It has no others") }
+            panel.show("streams", "Streams", feeds(all, playing), all.indexOfFirst { it.id == playing }.coerceAtLeast(0) + if (all.any { it.picked }) 1 else 0)
         }
     }
 
@@ -1003,9 +1005,12 @@ class Viewer(private val home: Home, private val director: Director, private val
         // That's from everybody, so it's not a child's to do.
         if (child) null else Choice("hide", "Hide this channel")) }.orEmpty()
 
+    /** What its panel is on, when that's open. */
+    val spoken: String get() = if (panel.open) panel.spoken else if (football) views.football.spoken else if (guide) views.guide.spoken else ""
+
     private fun sources() {
         home.choose("sources", Listings.SOURCES.name, "As your provider lists them", listOf(Choice("wait", "One moment")))
-        desk.sources { all -> theirs = all; home.choose("sources", Listings.SOURCES.name, "As your provider lists them", if (all.isEmpty()) listOf(Choice("wait", "Nothing here yet")) else all.map { Choice(it.id, it.name, "${it.count}") }, -1) }
+        desk.sources { all -> theirs = all.orEmpty(); home.choose("sources", Listings.SOURCES.name, "As your provider lists them", if (all.isNullOrEmpty()) listOf(Choice("wait", if (all == null) "They can\u2019t be had just now" else "Nothing here yet")) else all.map { Choice(it.id, it.name, "${it.count}") }, -1) }
     }
 
     /** What was picked from a list of [kind]. False when it isn't one of these. */

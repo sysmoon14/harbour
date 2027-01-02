@@ -106,7 +106,7 @@ class Stereo(private val context: Context, private val home: Home) {
             record?.stop()
             record = Record(rate, channels).also { it.begin() }
         }
-        override fun sound(at: Long, body: ByteArray, from: Int) { record?.reel?.add(at, body, from) }
+        override fun sound(at: Long, body: ByteArray, from: Int) { record?.takeIf { !it.gone }?.reel?.add(at, body, from) }
         // Another song, or another place in this one. It was quiet until now, if they pressed for it here.
         override fun clear(since: Long?) { record?.run { reel.clear(since); if (since == null) { wiped = true; Hub.main.post { fresh(this) } } } }
         override fun end() { record?.stop() }
@@ -181,7 +181,9 @@ class Stereo(private val context: Context, private val home: Home) {
         /** What the loudspeaker still has in hand isn't wanted either. */
         @Volatile var wiped = false
         @Volatile var gain = 0f
-        private var gone = false
+        /** Nobody is playing it any more, so there's no sense in giving it more to play. */
+        @Volatile var gone = false
+            private set
 
         /** The next stretch follows on from this one, if it's not too late. */
         @Synchronized fun again(): Boolean { if (gone) return false; over = false; reel.clear(); wiped = true; Hub.main.post { if (now === this) fresh(this) }; return true }
@@ -197,9 +199,22 @@ class Stereo(private val context: Context, private val home: Home) {
 
         private fun play() {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            try { feed() } catch (e: Exception) { Log.w("Harbour", "The loudspeaker stopped: ${e.message}"); over = true }
-            synchronized(this) { gone = true }
-            Hub.main.post { if (now === this) finish() }
+            // A loudspeaker can go: the sound system was switched, or HDMI let go for a moment. There's most likely another to be had.
+            var tries = 0
+            var failed = false
+            while (true) {
+                val since = System.nanoTime()
+                try { feed(); break } catch (e: Exception) {
+                    Log.w("Harbour", "The loudspeaker stopped: ${e.message}")
+                    if (System.nanoTime() - since > 30_000_000_000) tries = 0
+                    if (leave()) break
+                    if (++tries > TRIES) { failed = true; break }
+                    reel.lost()
+                    Thread.sleep(250L shl tries)
+                }
+            }
+            synchronized(this) { gone = true; over = true; reel.clear() }
+            Hub.main.post { if (now === this) { if (failed) { hush(); home.lost() }; finish() } }
         }
 
         private fun feed() {
@@ -303,6 +318,8 @@ class Stereo(private val context: Context, private val home: Home) {
         /** Where Music Assistant's own way of sending music is answered. */
         var PORT = 8927
         private const val GUESS = 60_000L
+        /** Loudspeakers that can fail one after another before the music stops here, which is after half a minute. */
+        internal var TRIES = 6
         /** Something to be heard from. A test has one of its own. */
         var loudspeaker: (Int, Int) -> Out = ::Track
         val MUSIC: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()

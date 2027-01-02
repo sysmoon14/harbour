@@ -149,7 +149,8 @@ class FootballPage(context: Context, private val desk: Fixtures, private val pic
         // What's sliding in or out goes under the edge, but the highlight's ring needs a little room.
         c.clipRect(0f, TOP - 8f, 1920f, 1080f)
         c.translate(0f, TOP - off)
-        for (i in lines.indices) {
+        // As it fades away there may be fewer of them than were drawn.
+        for (i in 0 until minOf(lines.size, nav.lines.size)) {
             val y = nav.top(i)
             if (y > off + 1080f - TOP) break
             if (y + lines[i].line.tall > off - 8f) line(c, lines[i], y, hot = false)

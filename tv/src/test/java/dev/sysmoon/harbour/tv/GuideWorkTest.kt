@@ -162,4 +162,16 @@ class GuideWorkTest {
         val at = (1..12).map { it * hour / 2 }.filter { now -> (!GuideWork.due(listOf(list.copy(lastRefreshed = last)), now, filled = now).none).also { if (it) last = now + 2_000 } }
         assertEquals((1L..6L).map { it * hour }, at)
     }
+
+    @Test
+    fun whatSomebodyAskedForIsMoreThanWhatIsOnlyDue() {
+        val due = GuideJobs(setOf(1, 2), routine = setOf(1, 2)); val asked = GuideJobs(setOf(1))
+        for (both in listOf(due + asked, asked + due)) assertEquals(GuideJobs(setOf(1, 2), routine = setOf(2)), both)
+        assertEquals(due, due + due)
+        assertEquals("the guide hasn't been fetched for it", asked, asked - due)
+        assertEquals(GuideJobs(setOf(2), routine = setOf(2)), due - asked)
+        assertTrue((due - due).none)
+        // The gaps are only filled by way of a guide.
+        assertTrue((GuideJobs(gaps = true) - due).gaps); assertFalse((GuideJobs(gaps = true) - asked).gaps)
+    }
 }

@@ -148,9 +148,24 @@ class LibraryTest {
     }
 
     @Test fun `a page that didn't come is asked for again`() {
-        val silo = Pretend(films(200)); val a = aisle(silo)
-        silo.down = true; a.look(60..70); assertNull(a.card(60))
-        silo.down = false; a.look(60..70); assertTrue(a.card(60) != null)
+        var now = 0L; var told = 0
+        val silo = Pretend(films(200)); val a = Aisle(Source.of(Wing.FILMS), silo, { 2026 }, { 7L }, { now }) { told++ }.also { it.start() }
+        assertNull(a.wait); silo.down = true; val asked = silo.asks.size
+        a.look(60..70); assertNull(a.card(60)); assertEquals("200 films \u00b7 Silo isn\u2019t answering", a.count)
+        // Whoever draws it looks again each time it changes, which used to be as fast as Silo could say no.
+        repeat(50) { a.look(60..70) }; assertEquals(asked + 1, silo.asks.size); assertEquals(Aisle.AGAIN_MS, a.wait)
+        now += Aisle.AGAIN_MS; a.look(60..70); assertEquals(asked + 2, silo.asks.size); assertEquals("and longer each time", Aisle.AGAIN_MS * 2, a.wait)
+        repeat(8) { now += a.wait!!; a.look(60..70) }; assertEquals("up to a minute", Aisle.MOST_MS, a.wait)
+        silo.down = false; a.look(60..70); assertNull(a.card(60))
+        now += a.wait!!; a.look(60..70); assertTrue(a.card(60) != null); assertNull(a.wait); assertEquals("200 films", a.count)
+    }
+
+    @Test fun `what fails at once doesn't go round in circles`() {
+        val silo = Pretend(films(200)); lateinit var a: Aisle
+        // The page on the screen asks for what's missing as soon as it's told of anything.
+        a = Aisle(Source.of(Wing.FILMS), silo, { 2026 }, { 7L }, { 0L }) { if (silo.down) a.look(60..70) }; a.start()
+        silo.down = true; val asked = silo.asks.size
+        a.look(60..70); assertEquals(asked + 1, silo.asks.size)
     }
 
     @Test fun `choosing genres narrows it as they're chosen`() {

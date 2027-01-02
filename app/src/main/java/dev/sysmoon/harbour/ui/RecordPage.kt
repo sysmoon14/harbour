@@ -87,6 +87,7 @@ class RecordPage(context: Context, private val on: Home) : Layer(context) {
     private val pile = ArrayList<Leaf>()
     val tune: Tune? get() = pile.lastOrNull()?.tune
     /** What the highlight is on, if it's something in the list. */
+    override val spoken get() = picked?.let { aloud(it.title, it.by) }.orEmpty()
     val picked: Tune? get() = pile.lastOrNull()?.let { it.rows.getOrNull(it.at) }
     val listing get() = (pile.lastOrNull()?.at ?: -1) >= 0
 

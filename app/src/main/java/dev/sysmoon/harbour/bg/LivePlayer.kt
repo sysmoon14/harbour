@@ -291,8 +291,11 @@ class LivePlayer(
         sitting = true
         val seats = Hub.live.own.seats.also { seats = it }
         // With nowhere else to have it from, it's worth waiting for as long as Silo goes on trying.
-        val until = SystemClock.elapsedRealtime() + if (!loud) LATE_MS.toLong() else if (Way.link == null) LONGEST_MS else LONGER_MS
-        seats.sit(stream.url, { !over && SystemClock.elapsedRealtime() < until }) { got ->
+        fun patience() = SystemClock.elapsedRealtime() + if (!loud) LATE_MS.toLong() else if (Way.link == null) LONGEST_MS else LONGER_MS
+        var until = patience()
+        // Somebody may choose it while it's only being tried for its card, and then it has as long as if they'd chosen it to begin with.
+        var was = loud
+        seats.sit(stream.url, { if (loud && !was) { was = true; until = patience() }; !over && SystemClock.elapsedRealtime() < until }) { got ->
             worker.post {
                 sitting = false
                 val s = got.getOrNull()
@@ -399,6 +402,7 @@ class LivePlayer(
             }
             p.playWhenReady = true
             p.prepare()
+            worker.removeCallbacks(late)
             worker.postDelayed(late, if (loud) LONGER_MS else LATE_MS.toLong())
         } catch (e: Exception) {
             Log.w("Harbour", "Channel: $e")
@@ -418,6 +422,8 @@ class LivePlayer(
         // Losing the sound to something else pauses it. Nothing behind the menus is ever paused.
         if (!on) p.playWhenReady = true
         worker.removeCallbacks(again)
+        // It was only being tried until now. Chosen, it has as long as anything that's chosen.
+        if (on && going && (!showing || ran > 0)) { worker.removeCallbacks(late); worker.postDelayed(late, if (showing) STUCK_MS else LONGER_MS) }
         if (on) look.run()
     }
 

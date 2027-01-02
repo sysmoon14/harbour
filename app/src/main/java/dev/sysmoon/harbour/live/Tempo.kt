@@ -1,15 +1,23 @@
 package dev.sysmoon.harbour.live
 
+import android.content.Context
 import android.hardware.display.DisplayManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Build
 import android.provider.Settings
 import android.view.Display
 import android.view.Window
 import dev.sysmoon.harbour.Hub
 import dev.sysmoon.harbour.bg.Clip
 import dev.sysmoon.harbour.core.Rates
+
+/** Somebody would rather the screen never blinked, and has told the TV so. From Android 12 on there's a proper way to ask, and the setting itself is nobody else's to read: an app that tries is stopped. */
+fun steady(context: Context): Boolean = runCatching {
+    if (Build.VERSION.SDK_INT >= 31) context.getSystemService(DisplayManager::class.java).matchContentFrameRateUserPreference == DisplayManager.MATCH_CONTENT_FRAMERATE_NEVER
+    else Settings.Secure.getInt(context.contentResolver, "match_content_frame_rate", 1) == 0
+}.getOrDefault(false)
 
 /**
  * How fast the screen goes. Fifty pictures a second jerk on one that shows sixty, which is plainest in football, so it can be had to go at
@@ -27,7 +35,7 @@ class Tempo(private val window: Window) {
 
     val can get() = modes.size > 1
     /** Some would rather the screen never blinked, and have told the TV so. */
-    val never get() = Settings.Secure.getInt(window.context.contentResolver, "match_content_frame_rate", 1) == 0
+    val never get() = steady(window.context)
     /** It's going at something other than its usual rate. */
     var changed = false
         private set

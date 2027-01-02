@@ -115,7 +115,7 @@ class CamerasTest {
         looper.idleFor(Duration.ofSeconds(1))
         send({ c.get().dispatchKeyEvent(it) }, KeyEvent.KEYCODE_DPAD_DOWN)
         val panel = find(root, Dock::class.java)!!
-        assertTrue(panel.up)
+        assertTrue(panel.up); assertTrue(panel.spoken, panel.spoken.startsWith("Lamp, On"))
         until("pictures") { Hub.house.pictures.cameras == setOf("camera.front", "camera.back") }
         until("they move") { stills("camera.front") >= 2 }
         assertEquals("not woken for a glance", 0, stills("camera.bell"))
@@ -129,7 +129,7 @@ class CamerasTest {
         root.dispatchWindowVisibilityChanged(View.VISIBLE)
         until("and on again") { house.asked.size > asleep }
         send({ c.get().dispatchKeyEvent(it) }, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)
-        shot(root, "v4-panel")
+        shot(root, "v4-panel"); assertEquals("Back, Camera, OK: Full screen", panel.spoken)
         send({ c.get().dispatchKeyEvent(it) }, KeyEvent.KEYCODE_DPAD_CENTER)
         val sent = shadowOf(c.get()).nextStartedActivity
         assertEquals(CameraActivity::class.java.name, sent.component!!.className); assertEquals("camera.back", sent.getStringExtra("camera"))

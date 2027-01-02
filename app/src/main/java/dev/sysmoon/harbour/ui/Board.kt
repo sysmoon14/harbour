@@ -239,7 +239,7 @@ abstract class Board(context: Context, protected val pictures: Pictures) : Layer
     }
 
     /** What else there is to know about it, without the buttons: when it goes, or what's next. */
-    protected fun note(d: Desk) = if (d.moving) (if (d.lines) "[Left][Right][Up][Down] Move   [OK] Done" else "[Left][Right] Move   [OK] Done") else d.card.does.let { if (d.told) it else Prompt.bare(it) }
+    protected fun note(d: Desk) = if (d.moving) (if (d.lines) "[Left][Right][Up][Down] Move   [OK] Done" else "[Left][Right] Move   [OK] Done") else Holding.home(d.card, d.told)
 
     /** As a channel says it: what's on comes first. */
     protected fun aired(card: Card) = LiveCards.onAir(card)
@@ -280,7 +280,7 @@ abstract class Board(context: Context, protected val pictures: Pictures) : Layer
         write(c, Kit.cut(m.first, song, r - l - 100f), l + 70f, mid + if (m.third >= 0f) 5f else 9f, song, ink)
         if (m.third >= 0f) {
             bar(c, l + 70f, mid + 17f, r - 28f, 4f, m.third, Pen.part(ink, .22f), ink)
-            if (d.tune?.on == true && isShown) postInvalidateDelayed(1_000)
+            if (d.tune?.on == true && isShown) beat.after(1_000)
         }
         if (!on) return
         val s = tip(d)

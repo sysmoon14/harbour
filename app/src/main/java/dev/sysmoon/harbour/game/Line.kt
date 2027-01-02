@@ -20,7 +20,7 @@ class Line : ContentProvider() {
         val game = arg?.toIntOrNull() ?: 0
         when (method) {
             // Whoever is playing may be gone without saying so.
-            ON -> extras?.getBinder(WHO)?.let { b -> runCatching { b.linkToDeath({ if (who === b) who = null }, 0); who = b } }
+            ON -> extras?.getBinder(WHO)?.takeIf { it != who }?.let { b -> runCatching { b.linkToDeath({ if (who === b) who = null }, 0); who = b } }
             OFF -> if (extras?.getBinder(WHO) == who) who = null
             RUNNING -> Hub.main.post { Hub.games.running(game) }
         }

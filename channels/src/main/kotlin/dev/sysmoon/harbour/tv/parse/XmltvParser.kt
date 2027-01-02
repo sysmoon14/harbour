@@ -20,6 +20,9 @@ data class XmltvProgramme(
  * With [onChannel], a feed that lists its channels first and has none that [accept] wants is
  * left at its first programme: the rest would be megabytes read for nothing.
  *
+ * A guide may leave out when a programme ends, and then it's when the next one on its channel starts. So one of those waits
+ * until that comes by: no more than one for each channel, however big the guide.
+ *
  * Throws if the feed stops before its closing tag: half a guide mustn't look like a guide with half
  * its programmes removed. Throws too if it isn't a guide at all, but a page to say what went wrong.
  */
@@ -37,6 +40,7 @@ object XmltvParser {
         var wanted = 0
         var guide = false
         var complete = false
+        val open = HashMap<String, XmltvProgramme>()
         while (tags.next()) when (tags.name) {
             GUIDE -> { guide = true; if (tags.ends || tags.empty) complete = true }
             CHANNEL -> if (onChannel != null && !tags.ends) {
@@ -53,12 +57,20 @@ object XmltvParser {
                 if (channels > 1 && wanted == 0) return
                 val channel = tags["channel"]?.takeIf(accept) ?: continue
                 val start = XmltvTime.parse(tags["start"]) ?: continue
-                val stop = XmltvTime.parse(tags["stop"]) ?: continue
-                programme(tags, channel, start, stop)?.let { onProgramme(it) }
+                val stop = XmltvTime.parse(tags["stop"])
+                open[channel]?.let { last ->
+                    // The same one again. The first counts.
+                    if (stop == null && start == last.start) return@let
+                    open -= channel
+                    onProgramme(last.copy(stop = if (start == last.start) stop!! else if (start > last.start) minOf(start, last.start + DAY) else last.start + USUAL))
+                }
+                val p = programme(tags, channel, start, stop ?: start) ?: continue
+                if (stop != null) onProgramme(p) else open.putIfAbsent(channel, p)
             }
         }
         if (!guide) throw IOException("that isn't a TV guide")
         if (!complete) throw IOException("the guide was cut off")
+        for (last in open.values) onProgramme(last.copy(stop = last.start + USUAL))
     }
 
     private fun names(tags: Tags): List<String> {
@@ -90,6 +102,9 @@ object XmltvParser {
         }
     }
 
+    /** How long a programme is taken to be when nothing at all says. */
+    private const val USUAL = 3_600_000L
+    private const val DAY = 24 * USUAL
     private const val GUIDE = "tv"
     private const val CHANNEL = "channel"
     private const val PROGRAMME = "programme"

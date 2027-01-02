@@ -93,7 +93,7 @@ class Tv internal constructor(internal val context: Context, busy: Flow<Boolean>
         supply.begin()
         delay(20_000) // thousands of channels shouldn't compete with starting up
         while (isActive) {
-            runCatching { guide.later(GuideWork.due(db.sources().all(), System.currentTimeMillis(), settings.gapsFilled())) }.onFailure { Logs.w("Tv", "Couldn't see what's due", it) }
+            runCatching { guide.later(GuideWork.due(db.sources().all(), System.currentTimeMillis(), settings.gapsFilled()).let { it.copy(routine = it.sources) }) }.onFailure { Logs.w("Tv", "Couldn't see what's due", it) }
             delay(30 * 60_000L)
         }
     }

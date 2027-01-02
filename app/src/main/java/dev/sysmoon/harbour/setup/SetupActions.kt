@@ -11,6 +11,7 @@ import dev.sysmoon.harbour.bg.Habits
 import dev.sysmoon.harbour.bg.Idle
 import dev.sysmoon.harbour.bg.Live
 import dev.sysmoon.harbour.bg.Mode
+import dev.sysmoon.harbour.core.address
 import dev.sysmoon.harbour.core.Caller
 import dev.sysmoon.harbour.core.CardKind
 import dev.sysmoon.harbour.core.Dawn
@@ -51,7 +52,7 @@ class SetupActions(private val closed: () -> Boolean) {
             // Asked every few seconds while the page is open, so a run that had to wait for another to stop gets its turn.
             "/api/state" -> Hub.backdrops.refill(closed)
             "/api/house" -> {
-                val url = o.getString("url").trim().trimEnd('/')
+                val url = address(o.getString("url"))
                 // A saved token is only ever used with the address it was saved for.
                 val token = o.optString("token").trim().ifEmpty { if (url == Hub.prefs.getString("ha.url", "")) Hub.prefs.getString("ha.token", "").orEmpty() else "" }
                 val found = Hub.house.choices(url, token)
@@ -102,7 +103,7 @@ class SetupActions(private val closed: () -> Boolean) {
                 Hub.main.post(Hub::changed)
             }
             "/api/silo" -> {
-                val c = Hub.silo.begin(o.getString("url").trim())
+                val c = Hub.silo.begin(address(o.getString("url")))
                 code = c
                 Hub.silo.note("")
                 Thread({
