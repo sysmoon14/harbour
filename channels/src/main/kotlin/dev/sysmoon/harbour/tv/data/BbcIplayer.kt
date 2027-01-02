@@ -16,9 +16,6 @@ import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -88,56 +85,23 @@ class BbcIplayer(private val http: OkHttpClient) {
         )
     }
 
-    /** What one of [PLATFORMS] has of a service, and how sharp that goes. [height] is 0 if its playlist didn't say, or couldn't be had. */
-    private class Offer(val platform: String, val result: Resolved, val height: Int, val frames: Float)
-
-    /** Which of [PLATFORMS] had the sharpest of a service, and until when that's taken to be so. */
-    private val sharpest = ConcurrentHashMap<String, Pair<String, Long>>()
-
-    /**
-     * Resolves a `bbc:` URL to a playable HLS URL, from the first service there is. The BBC doesn't have the same sizes of picture for every
-     * platform, so the first time they're all looked at, and it's the sharpest that's played.
-     */
+    /** Resolves a `bbc:` URL to a playable HLS URL, trying each service and platform. */
     fun resolve(pseudoUrl: String): Resolved {
         val services = pseudoUrl.removePrefix(SCHEME).split(',').filter { it.isNotBlank() }
         var lastReason = "No BBC services listed"
         val began = System.nanoTime()
-        fun left() = CALL_MS - (System.nanoTime() - began) / 1_000_000
         for (service in services) {
-            if (left() <= 0) return Resolved.Failed(lastReason)
-            sharpest[service]?.takeIf { it.second > System.currentTimeMillis() }?.let { (platform, _) ->
-                (ask(service, platform) as? Resolved.Ok)?.let { return it }
-                sharpest -= service
+            for (platform in PLATFORMS) {
+                if (System.nanoTime() - began > CALL_MS * 1_000_000) return Resolved.Failed(lastReason)
+                val result = runCatching { select(service, platform) }
+                    .getOrElse { Resolved.Failed(it.message ?: it.javaClass.simpleName) }
+                when (result) {
+                    is Resolved.Ok -> return result
+                    is Resolved.Failed -> lastReason = result.reason
+                }
             }
-            val asked = PLATFORMS.map { p -> CompletableFuture.supplyAsync({ offer(service, p) }, aside) }
-            fun wait(ms: Long) { runCatching { CompletableFuture.allOf(*asked.toTypedArray()).get(ms.coerceAtLeast(1), TimeUnit.MILLISECONDS) } }
-            fun got() = asked.mapNotNull { it.getNow(null) }
-            wait(minOf(LOOK_MS, left()))
-            // Nobody waits for a sharper one than they could have had already.
-            if (got().none { it.result is Resolved.Ok }) wait(left())
-            val all = got()
-            val offers = all.filter { it.result is Resolved.Ok }
-            // The first of those that are as good as each other.
-            offers.maxWithOrNull(compareBy<Offer> { it.height }.thenBy { it.frames })?.let { best ->
-                Logs.i(TAG, "$service: " + offers.joinToString { "${it.platform} ${if (it.height > 0) "${it.height} lines at ${it.frames}" else "unknown"}" } + ", playing ${best.platform}")
-                if (all.size == PLATFORMS.size && offers.all { it.height > 0 }) sharpest[service] = best.platform to System.currentTimeMillis() + KNOWN_MS
-                return best.result
-            }
-            (all.lastOrNull()?.result as? Resolved.Failed)?.let { lastReason = it.reason }
         }
         return Resolved.Failed(lastReason)
-    }
-
-    private fun ask(service: String, platform: String) = runCatching { select(service, platform) }
-        .getOrElse { Resolved.Failed(it.message ?: it.javaClass.simpleName) }
-
-    private fun offer(service: String, platform: String): Offer {
-        val result = ask(service, platform)
-        val sizes = if (result is Resolved.Ok) runCatching {
-            quick.newCall(Request.Builder().url(result.url).header("User-Agent", BROWSER_UA).build()).execute().use { r -> if (r.isSuccessful) sizes(r.body?.string().orEmpty()) else emptyList() }
-        }.getOrDefault(emptyList()) else emptyList()
-        val best = sizes.maxWithOrNull(compareBy({ it.first }, { it.second }))
-        return Offer(platform, result, best?.first ?: 0, best?.second ?: 0f)
     }
 
     private fun select(service: String, platform: String): Resolved {
@@ -284,15 +248,6 @@ class BbcIplayer(private val http: OkHttpClient) {
         @Volatile var selector = "https://open.live.bbc.co.uk"
         @Volatile var listings = "https://ibl.api.bbci.co.uk"
         private const val CALL_MS = 4_000L
-        private const val LOOK_MS = 2_000L
-        private const val KNOWN_MS = 6 * 3_600_000L
-        private val aside = Executors.newCachedThreadPool { Thread(it, "iplayer").apply { isDaemon = true } }
-
-        private val SIZE = Regex("""[:,]RESOLUTION=\d+x(\d+)""")
-        private val FRAMES = Regex("""[:,]FRAME-RATE=([\d.]+)""")
-        /** The lines and frames a second of each picture a playlist has to choose from. */
-        internal fun sizes(playlist: String): List<Pair<Int, Float>> = playlist.lines().filter { it.startsWith("#EXT-X-STREAM-INF:") }
-            .mapNotNull { l -> SIZE.find(l)?.let { it.groupValues[1].toInt() to (FRAMES.find(l)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f) } }
 
         /** What else providers call them. iPlayer only has England's BBC Two. */
         private val ALSO = mapOf("bbctwoengland" to "bbctwo", "bbcnewschannel" to "bbcnews", "bbcnews24" to "bbcnews", "bbcnewsuk" to "bbcnews")
