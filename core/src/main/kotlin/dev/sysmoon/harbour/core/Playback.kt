@@ -30,7 +30,7 @@ data class Words(
         // Files often say which is which only in the name they give them: "English (SDH)", "English (Commentary)".
         val tongue = Locale(Tongues.plain(language))
         val said = title.split('(', ')', '[', ']', '|', ',', '/').flatMap { it.split(" - ") }.map { it.trim() }
-            .filter { t -> t.isNotEmpty() && t.length <= 32 && listOf(tongue.getDisplayLanguage(Locale.UK), tongue.getDisplayLanguage(tongue), language, name).none { it.equals(t, true) } && t.lowercase() !in DULL }
+            .filter { t -> t.isNotEmpty() && t.length <= 32 && listOf(tongue.getDisplayLanguage(Locale.UK), tongue.getDisplayLanguage(tongue), language, name).none { it.equals(t, true) } && t.lowercase() !in DULL && !Tongues.placed(language, t) }
         val (sounds, rest) = said.partition { it.lowercase() in DEAF }
         val more = rest.filterNot { FORCED.containsMatchIn(it) }
         return (listOf(if (this.parts) "Foreign parts only" else "", if (deaf || sounds.isNotEmpty()) "With sounds described" else "") + (if (Tongues.plain(language).isEmpty()) emptyList() else more))
@@ -63,8 +63,23 @@ object Tongues {
         val p = plain(code)
         if (p.isEmpty()) return ""
         val name = Locale(p).getDisplayLanguage(Locale.UK)
-        val where = code.substringAfter('-', "").takeIf { it.length == 2 }?.let { Locale("", it).getDisplayCountry(Locale.UK) }
+        val where = place(code)?.getDisplayCountry(Locale.UK)
         return (if (name == p) code.uppercase() else name) + if (where.isNullOrEmpty()) "" else " ($where)"
+    }
+
+    private fun place(code: String) = code.substringAfter('-', "").takeIf { it.length == 2 }?.let { Locale("", it) }
+    /** What files say for a country that [name] has already given. */
+    private val FROM = mapOf(
+        "BR" to "brazilian", "PT" to "european", "FR" to "european|parisian", "CA" to "canadian|canadien", "ES" to "european|castilian|castellano",
+        "MX" to "mexican", "GB" to "british|uk", "US" to "american|us|usa", "AU" to "australian", "BE" to "belgian", "CH" to "swiss", "AT" to "austrian").mapValues { it.value.split('|') }
+
+    /** Whether [said] only repeats the country in the name of [code]: "Brazilian" for pt-BR, or "Brazilian Portuguese". */
+    fun placed(code: String, said: String): Boolean {
+        val where = place(code) ?: return false
+        val tongue = Locale(plain(code))
+        val own = listOf(tongue.getDisplayLanguage(Locale.UK), tongue.getDisplayLanguage(tongue)).map { it.lowercase() }
+        val left = own.fold(said.lowercase()) { s, l -> if (l.isEmpty()) s else s.replace(l, "") }.trim()
+        return left in FROM[where.country].orEmpty() || left == where.getDisplayCountry(Locale.UK).lowercase() || left == where.getDisplayCountry(tongue).lowercase()
     }
 }
 

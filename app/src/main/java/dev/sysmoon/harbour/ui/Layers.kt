@@ -149,7 +149,8 @@ class Scrim(context: Context) : Layer(context) {
         val DEEP by lazy { listOf(
             Fall(0f, 1080f, true, listOf(0xB8081454, 0x80081454, 0x00081454), listOf(0f, .24f, .54f), kept = true),
             Fall(605f, 1080f, false, listOf(0x00081454, 0x99081454, 0xDB081454), listOf(0f, .5f, 1f), kept = true),
-            Fall(0f, 162f, false, listOf(0x61081454, 0x00081454), listOf(0f, 1f), kept = true)) }
+            // The time is up here, and some pictures are white.
+            Fall(0f, 210f, false, listOf(0xB3081454, 0x8C081454, 0x00081454), listOf(0f, .5f, 1f), kept = true)) }
     }
 }
 

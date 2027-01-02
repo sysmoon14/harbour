@@ -275,6 +275,11 @@ class PlaybackTest {
         assertEquals("English" to "", note("en", "Full Subtitles | SRT")); assertEquals("English" to "", note("en", ""))
         assertEquals("English" to "", note("en", "Brought to you by somebody with a great deal to say for themselves"))
         assertEquals("nothing but its name", "Signs" to "", note("und", "Signs"))
+        assertEquals("the country is in its name", "Portuguese (Brazil)" to "", note("pt-BR", "Portuguese (Brazilian)"))
+        assertEquals("Portuguese (Brazil)" to "", note("pt-BR", "Brazilian Portuguese")); assertEquals("French (France)" to "", note("fr-FR", "Fran\u00e7ais (European)"))
+        assertEquals("With sounds described", note("pt-BR", "Portuguese (Brazilian) (SDH)").second)
+        assertEquals("this one isn't", "Portuguese" to "Brazilian", note("por", "Portuguese (Brazilian)"))
+        assertEquals("nor is this", "Chinese (Taiwan)" to "Traditional", note("zh-TW", "Chinese (Traditional)"))
     }
 
     @Test fun `their own language first`() {

@@ -139,6 +139,7 @@ class Details(private val context: Context, private val home: Home) {
                 // Something was marked while this was on its way, and it'll be asked for again after that.
                 if (all != null && (s.marks == marks || s.seasons.isEmpty())) {
                     s.seasons = all
+                    s.about = s.about?.counted(all)
                     s.season = s.season?.let { had -> all.firstOrNull { it.number == had.number } ?: had }
                     page.lay(s)
                     await(s)
@@ -157,7 +158,7 @@ class Details(private val context: Context, private val home: Home) {
             // It was marked while this was on its way, and they know best.
             val a = (if (said == null || had == null || s.marks == marks) said else said.copy(listed = had.listed, seen = had.seen, loved = had.loved, rated = had.rated))
                 ?.let { if (young) it.copy(extras = it.extras.filter { x -> x.tube.isEmpty() }) else it }
-            if (a == null) { if (!again) home.say(QUIET) } else s.about = a
+            if (a == null) { if (!again) home.say(QUIET) } else s.about = a.counted(s.seasons)
             if (a != null && s.file !in a.copies.map { it.file }) { s.file = a.file; s.took = false }
             if (a != null && !s.show) { s.play = a.card(s.card); recall(s, id(s)) }
             page.lay(s)

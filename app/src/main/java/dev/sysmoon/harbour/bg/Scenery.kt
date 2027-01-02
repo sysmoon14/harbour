@@ -237,8 +237,8 @@ class Scenery(private val dir: File, private val gate: QuietGate) {
     private fun missing(key: String) = File(dir, CHOSEN + name(key) + ".none")
 
     private companion object {
-        /** Goes up when the choosing changes, so that every title is chosen for again. */
-        const val CHOSEN = "2-"
+        /** Goes up when the choosing or a child's shading changes, so that every title is chosen for again. */
+        const val CHOSEN = "3-"
         const val GAME = "game "
         const val SONG = "song "
         /** Any narrower than this and it would look soft over the whole of a TV. */

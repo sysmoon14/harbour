@@ -78,7 +78,7 @@ class Updates(private val context: Context) {
         if (busy || !may() && permit()) return
         busy = true
         answer = say
-        say("Fetching Harbour ${r.version}")
+        say("Fetching Harbour ${r.version}. It closes to update, then comes back.")
         Thread({
             val sent = runCatching { fetch(r).let { hand(it, wants(it)) } }.onFailure { Log.w("Harbour", "Update: ${it.message}") }.isSuccess
             Hub.main.post { if (!sent) { busy = false; say("Couldn't fetch the update. Try again later.") } }

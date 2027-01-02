@@ -79,6 +79,10 @@ class AboutTest {
 
     @Test fun `a show`() {
         assertEquals("2024 \u00b7 2 series \u00b7 U \u00b7 Animation", show.facts())
+        val two = Series.list(JSONObject("""{"items":[{"season_number":0,"is_specials":true},{"season_number":3}]}"""))
+        assertEquals("specials aren't a series", "2024 \u00b7 1 series \u00b7 U \u00b7 Animation", show.counted(two).facts())
+        assertEquals("nobody knows yet", show, show.counted(emptyList()))
+        assertEquals("only specials", "2024 \u00b7 Series \u00b7 U \u00b7 Animation", show.counted(two.filter { it.specials }).facts())
         assertEquals(listOf("First shown 3 April 2024", "Shown on Channel 9"), show.lines)
         assertEquals("e4" to "s1", show.card().let { it.target to it.silo?.series })
         assertEquals(listOf("Series 1", "Series 2", "Specials"), Series.list(JSONObject("""{"items":[{"season_number":0},{"season_number":2},{"season_number":1}]}""")).map { it.name })
