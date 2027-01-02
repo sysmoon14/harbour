@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import dev.sysmoon.harbour.HomeActivity
 import dev.sysmoon.harbour.core.Called
@@ -28,24 +29,36 @@ object FrontDoor {
         context.startActivity(home.apply(with).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
 
+    /** A screensaver would stay on top of whatever was asked for, which would begin once somebody pressed a button. A TV that's off stays off. */
+    private fun rouse(context: Context) {
+        val power = context.getSystemService(PowerManager::class.java)
+        @Suppress("DEPRECATION") if (power.isInteractive) runCatching { power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "harbour:asked").acquire(1_000) }
+    }
+
     /** What a note was about: a channel, a football match, a title in Silo, which opens here with its menu up, or what's leaving. */
-    fun follow(context: Context, address: String) = open(context) {
-        val what = Uri.decode(address.substringAfterLast('/'))
-        when {
-            address.startsWith("silo:") -> putExtra(HomeActivity.ABOUT, address.removePrefix("silo:"))
-            address.startsWith(Leaving.OPENS) -> putExtra(HomeActivity.LEAVING, true)
-            address.startsWith(LiveCards.CHANNEL) -> putExtra(HomeActivity.CHANNEL, what)
-            address.startsWith(LiveCards.MATCH) -> putExtra(HomeActivity.MATCH, what)
+    fun follow(context: Context, address: String) {
+        rouse(context)
+        open(context) {
+            val what = Uri.decode(address.substringAfterLast('/'))
+            when {
+                address.startsWith("silo:") -> putExtra(HomeActivity.ABOUT, address.removePrefix("silo:"))
+                address.startsWith(Leaving.OPENS) -> putExtra(HomeActivity.LEAVING, true)
+                address.startsWith(LiveCards.CHANNEL) -> putExtra(HomeActivity.CHANNEL, what)
+                address.startsWith(LiveCards.MATCH) -> putExtra(HomeActivity.MATCH, what)
+            }
         }
     }
 
     /** What an address from outside points to: see [Called]. */
-    fun call(context: Context, what: Called) = open(context) {
-        when (what) {
-            is Called.Channel -> putExtra(HomeActivity.SAID, what.said.toTypedArray())
-            is Called.Last -> Viewer.last()?.let { putExtra(HomeActivity.CHANNEL, LiveCards.channel(it)) }
-            is Called.Guide -> putExtra(HomeActivity.GUIDE, true)
-            is Called.Football -> putExtra(HomeActivity.MATCH, what.match.orEmpty())
+    fun call(context: Context, what: Called) {
+        rouse(context)
+        open(context) {
+            when (what) {
+                is Called.Channel -> putExtra(HomeActivity.SAID, what.said.toTypedArray())
+                is Called.Last -> Viewer.last()?.let { putExtra(HomeActivity.CHANNEL, LiveCards.channel(it)) }
+                is Called.Guide -> putExtra(HomeActivity.GUIDE, true)
+                is Called.Football -> putExtra(HomeActivity.MATCH, what.match.orEmpty())
+            }
         }
     }
 
