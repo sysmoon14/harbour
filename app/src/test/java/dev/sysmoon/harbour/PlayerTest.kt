@@ -553,7 +553,7 @@ class PlayerTest {
 
     @Test fun `left and right show where, and then go once`() {
         watching()
-        key(right, 3); assertEquals(91.0, controls.target!!, 1.0); assertTrue(p.sought.isEmpty())
+        key(right, 3); assertEquals(91.0, controls.target!!, 1.0); assertTrue(p.sought.isEmpty()); assertEquals("1 minute 31 seconds", controls.spoken)
         shot("player-skipping")
         looper.idleFor(Duration.ofMillis(700)); assertEquals(listOf(91_000L), p.sought); assertNull(controls.target); assertEquals("quick, more than exact", 5_000L to 5_000L, p.near)
         key(left); key(ok); assertEquals("OK goes at once, and doesn't pause", 81_000L, p.sought.last()); assertTrue(p.going)
@@ -594,9 +594,9 @@ class PlayerTest {
     }
 
     @Test fun `OK shows what's on, and OK again pauses and says so`() {
-        watching(); looper.idleFor(Duration.ofSeconds(5)); assertFalse(controls.up)
-        key(ok); assertTrue(controls.up); assertTrue("nothing has stopped", p.going); looper.idleFor(Duration.ofSeconds(5)); assertFalse("and it goes by itself", controls.up)
-        key(ok); key(ok); assertFalse(p.going); shot("player-paused")
+        watching(); looper.idleFor(Duration.ofSeconds(5)); assertFalse(controls.up); assertEquals("there's only the film", "", controls.spoken)
+        key(ok); assertTrue(controls.up); assertTrue(controls.spoken, controls.spoken.startsWith("Playing, ")); assertTrue("nothing has stopped", p.going); looper.idleFor(Duration.ofSeconds(5)); assertFalse("and it goes by itself", controls.up)
+        key(ok); key(ok); assertFalse(p.going); assertTrue(controls.spoken, controls.spoken.startsWith("Paused, ") && " of " in controls.spoken); shot("player-paused")
         looper.idleFor(Duration.ofSeconds(60)); assertTrue("for as long as it's paused", controls.up); assertFalse(controls.playing)
         key(down); assertFalse("the menu has the screen to itself", controls.up); key(back); assertTrue(controls.up)
         key(ok); assertTrue(p.going); looper.idleFor(Duration.ofSeconds(5)); assertFalse(controls.up)

@@ -19,6 +19,7 @@ import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.GameCards
 import dev.sysmoon.harbour.core.Library
 import dev.sysmoon.harbour.core.Lists
+import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Sieve
 import dev.sysmoon.harbour.core.Source
 import dev.sysmoon.harbour.core.Stock
@@ -360,7 +361,7 @@ class LibraryPage(context: Context, pictures: Pictures, stock: Stock, private va
         val card = a.picked
         var left = 96f
         val does = when {
-            card != null -> card.leaves?.hint ?: if (a.wide || card.kind == CardKind.TITLE) card.hint else "[OK] Details"
+            card != null -> card.leaves?.hint ?: if (a.wide || card.kind == CardKind.TITLE) Holding.does(card, home = false) else Prompt.line("[OK] Details", Holding.hint(card, home = false))
             s.part == Part.LETTER -> "[OK] Go   [Up][Down] Letter"
             else -> ""
         }

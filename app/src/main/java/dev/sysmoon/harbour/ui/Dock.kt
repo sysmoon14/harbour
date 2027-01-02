@@ -286,6 +286,16 @@ class Dock(context: Context, private val lone: Boolean = false, private val spea
         invalidate()
     }
 
+    /** What the highlight is on, how that is, and what can be done about it. */
+    override val spoken: String get() {
+        if (!up) return ""
+        val (what, how) = cameras.getOrNull(nav.camera)?.let { it.name to if (it.there) "Camera" else "Camera, not answering" }
+            ?: tune?.takeIf { on >= 0 }?.let { m -> (when (on) { 0 -> if (m.on) "Pause" else "Play"; 1 -> "Next song"; else -> "Speakers" }) to aloud(m.song.title, m.song.by) }
+            ?: chip()?.let { aloud(chosen?.label, it.label) to aloud(it.value, it.big) }
+            ?: return note
+        return aloud(what, message.ifEmpty { how }, if (message.isEmpty()) Prompt.plain(help()) else null)
+    }
+
     private fun help(): String {
         if (message.isNotEmpty()) return message
         if (turning != null) return "[Left][Right] Change   [OK] Done"

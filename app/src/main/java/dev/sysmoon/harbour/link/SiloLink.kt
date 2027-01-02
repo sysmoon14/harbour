@@ -328,8 +328,11 @@ class SiloLink(context: Context) {
         }
     }
 
-    /** Main thread. Titles matching [text] that the person watching may see, if they're [still] wanted by the time there's a chance to ask. Null means Silo didn't answer. */
-    fun find(text: String, still: () -> Boolean = { true }, found: (List<Card>?) -> Unit) = titles("q=${Uri.encode(text)}&type=video&skip_total=true&limit=30", still, found)
+    /** Some titles, and where the next lot starts, or empty after the last. */
+    class Batch(val cards: List<Card>, val next: String)
+
+    /** Main thread. Titles matching [text] that the person watching may see, from wherever the last lot said the [next] starts, if they're [still] wanted by the time there's a chance to ask. Null means Silo didn't answer. */
+    fun find(text: String, still: () -> Boolean = { true }, next: String = "", found: (Batch?) -> Unit) = titles("q=${Uri.encode(text)}&type=video&skip_total=true&limit=30", next, still, found)
 
     /** People called that, or something like it, who are in anything the person watching may see. */
     fun people(text: String, found: (List<Card>?) -> Unit) = tell("/catalog/people?q=${Uri.encode(text)}&media_scope=video&limit=${Cast.FEW}", found) { Cast.found(it, base) }
@@ -362,17 +365,18 @@ class SiloLink(context: Context) {
     }
     private var puts = 0
 
-    /** What is in a collection. */
-    fun inside(card: Card, found: (List<Card>?) -> Unit) = titles(card.target + "&limit=100", { true }, found)
+    /** What is in a collection, a hundred at a time. */
+    fun inside(card: Card, next: String = "", found: (Batch?) -> Unit) = titles(card.target + "&limit=100", next, { true }, found)
 
-    private fun titles(query: String, still: () -> Boolean, found: (List<Card>?) -> Unit) {
-        val who = profile?.takeIf { ready && open(it) } ?: return found(emptyList())
+    private fun titles(query: String, next: String, still: () -> Boolean, found: (Batch?) -> Unit) {
+        val who = profile?.takeIf { ready && open(it) } ?: return found(Batch(emptyList(), ""))
         Hub.quick.execute {
             if (!still()) return@execute
-            val cards = runCatching { SiloCards.titles(ask("/catalog?$query&$SIZES", who.id).optJSONArray("items") ?: JSONArray(), base, tastes(who.id).veils) }
+            val from = if (next.isEmpty()) "" else "&cursor=" + Uri.encode(next)
+            val batch = runCatching { ask("/catalog?$query&$SIZES$from", who.id).let { o -> Batch(SiloCards.titles(o.optJSONArray("items") ?: JSONArray(), base, tastes(who.id).veils), Ratings.next(o)) } }
                 .onFailure { Log.w("Harbour", "Silo titles: ${it.message}") }.getOrNull()
             // Whoever is watching now may not be allowed what the last person was.
-            Hub.main.post { if (showing(who)) found(cards) }
+            Hub.main.post { if (showing(who)) found(batch) }
         }
     }
 

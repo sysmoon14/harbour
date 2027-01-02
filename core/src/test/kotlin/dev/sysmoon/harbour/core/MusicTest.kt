@@ -94,17 +94,18 @@ class MusicTest {
         assertEquals(emptyList<Tune>(), Tune.among("  ", mine))
     }
 
-    @Test fun `what a search finds is in two rows, and somebody going along them has nothing taken from under them`() {
+    @Test fun `what a search finds is in a row for each kind, and somebody going along one has nothing taken from under them`() {
         val theirs = listOf(Tune("a", "playlist", "Wedding Pizza Party"), Tune("b", "playlist", "Wedding"), Tune("c", "playlist", "The Wedding 2.0"), Tune("d", "album", "Wedding Songs"))
-        val songs = listOf(Tune("e", "track", "Wedding"), Tune("f", "artist", "Weddings"), Tune("g", "track", "White Dress"))
+        val songs = listOf(Tune("e", "track", "Wedding"), Tune("f", "artist", "Weddings"), Tune("g", "track", "White Dress"), Tune("k", "album", "Wedding"))
         fun uris(l: List<Tune>) = l.joinToString("") { it.uri }
-        assertEquals("theirs, before anybody else has said anything", "badc", uris(Tune.songs("wedding", theirs, emptyList(), emptyList(), 5)))
-        val first = Tune.songs("wedding", theirs, songs, emptyList(), 5); assertEquals("beadf", uris(first))
-        assertEquals("what was there stays, and there's more after it", "badce", uris(Tune.songs("wedding", theirs, songs, theirs.let { Tune.songs("wedding", it, emptyList(), emptyList(), 5) }, 5)))
-        // The playlist of theirs that there wasn't room for comes before anybody else's, and none is there twice.
+        fun row(kind: String, found: List<Tune>, already: List<Tune> = emptyList()) = Tune.row("wedding", listOf(kind), theirs, found, already)
+        assertEquals("only that kind, the best of them first", listOf("eg", "f", "dk"), listOf("track", "artist", "album").map { uris(row(it, songs)) })
+        assertEquals("theirs, before anybody else has said anything", "bac", uris(row("playlist", emptyList())))
+        // Anybody else's come after theirs, and none is there twice.
         val found = listOf(Tune("h", "playlist", "Big Wedding"), Tune("b", "playlist", "Wedding"), Tune("i", "playlist", "Wedding"))
-        assertEquals("c", uris(Tune.lists("wedding", theirs, emptyList(), first, emptyList(), 5))); val lists = Tune.lists("wedding", theirs, found, first, emptyList(), 5); assertEquals("cih", uris(lists))
-        assertEquals("cihj", uris(Tune.lists("wedding", theirs, listOf(Tune("j", "playlist", "Wedding")) + found, first, lists, 5))); assertEquals("ci", uris(Tune.lists("wedding", theirs, found, first, emptyList(), 2)))
+        val lists = row("playlist", found); assertEquals("bacih", uris(lists))
+        assertEquals("what was there stays, and there's more after it", "bacihj", uris(row("playlist", listOf(Tune("j", "playlist", "Wedding")) + found, lists)))
+        assertEquals("and is among the best for anybody who hasn't gone to it", "bacjih".toList().sorted(), uris(row("playlist", listOf(Tune("j", "playlist", "Wedding")) + found)).toList().sorted())
         assertEquals("ei", uris(Tune.best("wedding", songs + found).filter { it.uri in "ei" })); assertEquals(Tune.KINDS, Tune.SONGS + Tune.LISTS)
     }
 

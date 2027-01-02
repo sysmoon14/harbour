@@ -239,7 +239,7 @@ abstract class Board(context: Context, protected val pictures: Pictures) : Layer
     }
 
     /** What else there is to know about it, without the buttons: when it goes, or what's next. */
-    protected fun note(d: Desk) = if (d.moving) (if (d.lines) "[Left][Right][Up][Down] Move   [OK] Done" else "[Left][Right] Move   [OK] Done") else d.card.does.let { if (d.told) it else Prompt.bare(it) }
+    protected fun note(d: Desk) = if (d.moving) (if (d.lines) "[Left][Right][Up][Down] Move   [OK] Done" else "[Left][Right] Move   [OK] Done") else Holding.home(d.card, d.told)
 
     /** As a channel says it: what's on comes first. */
     protected fun aired(card: Card) = LiveCards.onAir(card)

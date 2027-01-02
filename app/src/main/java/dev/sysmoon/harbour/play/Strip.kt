@@ -17,6 +17,7 @@ import dev.sysmoon.harbour.ui.Fitted
 import dev.sysmoon.harbour.ui.Glide
 import dev.sysmoon.harbour.ui.Kit
 import dev.sysmoon.harbour.ui.Layer
+import dev.sysmoon.harbour.ui.aloud
 import dev.sysmoon.harbour.ui.fade
 import dev.sysmoon.harbour.ui.slab
 import dev.sysmoon.harbour.ui.tone
@@ -59,6 +60,7 @@ class Strip(context: Context, private val picture: (Part) -> Bitmap?) : Layer(co
     private var place = 0.0
     private var start = 0
     val picked: Part? get() = parts.getOrNull(at)
+    override val spoken get() = picked?.let { aloud(it.name, Skip.said(it.start)) }.orEmpty()
     var onOpen: (Boolean) -> Unit = {}
 
     private val shown = Glide(this, 0f, 170)

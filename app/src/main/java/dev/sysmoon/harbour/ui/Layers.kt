@@ -358,7 +358,7 @@ class Headline(context: Context, private val pictures: Pictures) : Layer(context
             lines = wrap(card.title)
             size = title.textSize
             about = if (Kit.young) Small.about(card) else card.meta
-            does = Prompts.cut((if (Kit.young) Small.hint(card) else card.does).let { if (told) it else Prompt.bare(it) }, hint, 1300f)
+            does = Prompts.cut(if (Kit.young) Small.hint(card).let { if (told) it else Prompt.bare(it) } else Holding.home(card, told), hint, 1300f)
         }
     }
 

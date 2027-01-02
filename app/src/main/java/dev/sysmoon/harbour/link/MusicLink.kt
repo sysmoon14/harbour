@@ -1137,7 +1137,7 @@ class MusicLink(private val context: Context) {
             "album" -> if (from > 0) got(Inside(whole = true), null) else askAs(t.reader, "music/albums/album_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, then = back)
             // Music Assistant has to have all of it before it says anything of it. For a long one that isn't theirs, Spotify can make that most of a minute, the first time.
             "playlist" -> askOnce(t.reader, "music/playlists/playlist_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to many, "offset" to from, patience = LONG_MS, then = back)
-            else -> if (from > 0) got(Inside(whole = true), null) else askAs(t.reader, "music/artists/top_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to FOUND, then = back)
+            else -> if (from > 0) got(Inside(whole = true), null) else askAs(t.reader, "music/artists/top_tracks", "item_id" to id, "provider_instance_id_or_domain" to at, "limit" to ALL, then = back)
         }
     }
 
@@ -1163,7 +1163,7 @@ class MusicLink(private val context: Context) {
     // Looking for something.
 
     /** What's theirs already, at once. */
-    fun mine(words: String): List<Tune> = Tune.among(words, stock().distinctBy { it.uri }).take(FOUND)
+    fun mine(words: String): List<Tune> = Tune.among(words, stock().distinctBy { it.uri })
     private fun stock() = if (!here) emptyList() else ours.sortedBy { it.user != lastly() }.mapNotNull { shelves[it.user] }.let { l -> l.flatMap { it.last } + l.flatMap { it.lists } + l.flatMap { it.albums } }
     /**
      * Everything that answers to [words] in all of their libraries, and not only on the shelves. Music Assistant has those itself, so it's a moment.
@@ -1173,17 +1173,20 @@ class MusicLink(private val context: Context) {
         if (!here || !up) return
         val who = ours.sortedBy { it.user != lastly() }
         val found = arrayOfNulls<List<Tune>>(who.size)
-        who.forEachIndexed { i, v -> askAs(v.user, "music/search", "search_query" to words, "limit" to FOUND, "media_types" to JSONArray(Tune.KINDS), "providers" to JSONArray(listOf("library")), still = still) { r, _ ->
+        who.forEachIndexed { i, v -> askAs(v.user, "music/search", "search_query" to words, "limit" to ALL, "media_types" to JSONArray(Tune.KINDS), "providers" to JSONArray(listOf("library")), still = still) { r, _ ->
             found[i] = (r as? JSONObject)?.let { Tune.found(words, it, v.user) } ?: return@askAs
             got(found.toList().filterNotNull().flatten().distinctBy { it.uri })
         } }
     }
-    /** And then everything there is of some [kinds]. Playlists can take Spotify seconds, and Music Assistant answers for all it's asked at once, so they're asked for apart from the rest. Null when nobody answered, with why. */
-    fun find(words: String, kinds: List<String>, still: () -> Boolean = { true }, got: (List<Tune>?, String?) -> Unit) {
+    /**
+     * And then everything there is of some [kinds], up to so [many] of each. Playlists can take Spotify seconds, and Music Assistant answers for all it's asked at once, so
+     * they're asked for apart from the rest. Null when nobody answered, with why.
+     */
+    fun find(words: String, kinds: List<String>, still: () -> Boolean = { true }, many: Int = FOUND, got: (List<Tune>?, String?) -> Unit) {
         if (!here || !up) return got(null, NOBODY)
         // Everything there is, is there for everybody, so it's whoever played something last who looks.
         val user = (ours.firstOrNull { it.user == lastly() } ?: ours[0]).user
-        askAs(user, "music/search", "search_query" to words, "limit" to 6, "media_types" to JSONArray(kinds), still = still) { r, wrong -> got((r as? JSONObject)?.let { Tune.found(words, it, user).take(FOUND) }, wrong) }
+        askAs(user, "music/search", "search_query" to words, "limit" to many, "media_types" to JSONArray(kinds), still = still) { r, wrong -> got((r as? JSONObject)?.let { Tune.found(words, it, user) }, wrong) }
     }
 
     /** "Play Slow Weather in the kitchen": what they want and where, or null if it wasn't an order. */
@@ -1234,7 +1237,10 @@ class MusicLink(private val context: Context) {
         /** How long something paused is still there to go on with. */
         private const val LATELY_MS = 3 * 3_600_000L
         private const val MOST = 40
-        private const val FOUND = 10
+        /** As many of each kind as a search asks for to begin with, which is more than the screen has room for. */
+        const val FOUND = 10
+        /** And for somebody who goes along them, or of what's theirs already. It's as many as Spotify gives at a time. */
+        const val ALL = 50
         fun owned(name: String) = if (name.endsWith("s")) "$name'" else "$name's"
     }
 }

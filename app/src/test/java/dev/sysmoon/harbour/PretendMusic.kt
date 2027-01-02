@@ -41,6 +41,8 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
     /** In everybody's library, and not among what they've played or had out lately. */
     @Volatile var deep = emptyList<Record>()
     /** On Spotify for anybody to find, and in nobody's library. */
+    /** As much as anybody could want of it. */
+    @Volatile var many = emptyList<Record>()
     val public = listOf(Record("playlist", 31, "Low Light", "", songs.take(6)), Record("playlist", 32, "Slow Sunday", "", songs.take(4)))
     /** Everybody can see everybody's Spotify, and it may be that nobody has said whose is whose. */
     @Volatile var shared = false; @Volatile var owned = true
@@ -130,7 +132,7 @@ class PretendMusic(private val paint: (Int) -> ByteArray) : AutoCloseable {
             "music/search" -> a.getString("search_query").lowercase().let { q ->
                 // Only what was asked for. Its own library is what each of them has, and in deep there's more than is on any shelf.
                 val kinds = a.getJSONArray("media_types").let { l -> List(l.length()) { l.getString(it) } }; val own = a.has("providers")
-                fun some(kind: String) = if (kind !in kinds) JSONArray() else list((if (own) of(who) + deep else lots + public).filter { it.kind == kind && (q in it.title.lowercase() || q in it.by.lowercase()) }.take(a.optInt("limit", 25)))
+                fun some(kind: String) = if (kind !in kinds) JSONArray() else list((if (own) of(who) + deep else lots + public + many).filter { it.kind == kind && (q in it.title.lowercase() || q in it.by.lowercase()) }.take(a.optInt("limit", 25)))
                 return JSONObject().put("artists", some("artist")).put("albums", some("album")).put("playlists", some("playlist")).put("radio", JSONArray())
                     .put("tracks", if ("track" !in kinds || own) JSONArray() else JSONArray(songs.withIndex().filter { q in it.value.lowercase() }.map { (i, s) -> track(i, s) }))
             }

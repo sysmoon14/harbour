@@ -1,6 +1,14 @@
 # Changes
 
-## 0.36.0: Steadier, and it says when something's wrong
+## 0.36.0: A new search, and steadier
+
+**Search**
+
+- Each kind of thing has a row of its own that goes along for as long as there are results: films and shows, channels, apps, games, songs, artists, albums, playlists, radio and what's on TV. Music used to stop at five.
+- The letters make way once you go along a row, so it has the whole screen. The top says what you typed, what you're on and what the buttons do.
+- Each row says how many there are. More films and music are fetched as you get near the end.
+- Your recent searches are there before you type, for each person. Hold OK on one to take it off.
+- More people are found, and an artist has up to 50 top songs instead of 10. On a child's profile, a collection of more than 100 titles now goes on past them.
 
 **Films & shows**
 
@@ -31,7 +39,8 @@
 - Turning HDR on or off no longer starts the home screen again.
 - The menus use less memory once search is closed, and a few things no longer redraw all the time.
 - On Android 12 and later, Harbour no longer stops when a film or channel asks about the TV's refresh rate.
-- TalkBack and other screen readers are told what the highlight is on. See [Settings and updates](README.md#settings-and-updates) for what isn't read out yet.
+- Cards on the home screen say what holding OK is for, until somebody has done it three times. Search, collections and **Browse everything** always say so.
+- TalkBack and other screen readers are told what the highlight is on, in the menus, the room's controls, the speakers and the player. See [Settings and updates](README.md#settings-and-updates).
 
 **Setting up from your phone**
 

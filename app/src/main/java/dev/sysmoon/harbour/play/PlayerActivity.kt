@@ -101,6 +101,7 @@ import dev.sysmoon.harbour.ui.Layer
 import dev.sysmoon.harbour.ui.OK
 import dev.sysmoon.harbour.ui.Skin
 import dev.sysmoon.harbour.ui.Toast
+import dev.sysmoon.harbour.ui.aloud
 import dev.sysmoon.harbour.ui.direction
 import java.io.File
 import java.time.LocalDate
@@ -161,7 +162,7 @@ class PlayerActivity : Activity() {
     private lateinit var frames: Frames
     private lateinit var lookout: Lookout
     private lateinit var toast: Toast
-    private val reader by lazy { Aloud(stage) { if (panel.open) panel.spoken else "" } }
+    private val reader by lazy { Aloud(stage) { if (panel.open) panel.spoken else if (side.open) side.picked?.aloud().orEmpty() else if (strip.open) strip.spoken else if (bill.open) bill.spoken else controls.spoken } }
     private lateinit var picker: Picker
     private var player: ExoPlayer? = null
     private var session: MediaSession? = null
@@ -283,6 +284,7 @@ class PlayerActivity : Activity() {
             controls.quietly = curtain.up && !curtain.bare
         }
         controls.onUp = { rise() }
+        controls.news = { reader.look() }
         // One thing at a time to look at.
         val over = { on: Boolean -> if (on) controls.show(false) else if (paused) wake(); rise() }
         panel.onOpen = over

@@ -14,6 +14,7 @@ import dev.sysmoon.harbour.core.Dir
 import dev.sysmoon.harbour.core.Following
 import dev.sysmoon.harbour.core.Part
 import dev.sysmoon.harbour.core.Parts
+import dev.sysmoon.harbour.core.Prompt
 import dev.sysmoon.harbour.core.Skip
 import dev.sysmoon.harbour.link.Profile
 import dev.sysmoon.harbour.ui.Badges
@@ -69,7 +70,7 @@ class Controls(context: Context) : Layer(context) {
     var taps: () -> Pair<Double, Double> = { Skip.TAP to Skip.TAP }
     /** Something OK would skip, such as the intro, and where in the film the offer runs out. */
     var leap = ""
-        set(v) { if (field != v) { field = v; jump.to(if (v.isEmpty()) 0f else 1f); if (v.isNotEmpty()) leapt = v; invalidate() } }
+        set(v) { if (field != v) { field = v; jump.to(if (v.isEmpty()) 0f else 1f); if (v.isNotEmpty()) leapt = v; news(); invalidate() } }
     var leapEnds = 0.0
     private var leapt = ""
     /** The last things anybody said, the newest last, for whoever stops it to ask. They're only up while it's paused, and not while there's anything else there. */
@@ -82,7 +83,7 @@ class Controls(context: Context) : Layer(context) {
     private var length = 0.0
     private var buffered = 0.0
     var playing = true
-        set(v) { if (field != v) { field = v; mark(); invalidate() } }
+        set(v) { if (field != v) { field = v; mark(); news(); invalidate() } }
     /** Nothing to watch yet, or it has run dry. */
     var waiting = false
         set(v) { if (field != v) { field = v; since = SystemClock.uptimeMillis(); invalidate() } }
@@ -101,7 +102,20 @@ class Controls(context: Context) : Layer(context) {
         }
     /** What plays after this, once it's time to say so. */
     var next: Following.Episode? = null
-        set(v) { if (field != v) { field = v; offer.to(if (v == null) 0f else 1f); if (v != null) { offered = v; offeredAt = place; called = emptyList() }; invalidate() } }
+        set(v) { if (field != v) { field = v; offer.to(if (v == null) 0f else 1f); if (v != null) { offered = v; offeredAt = place; called = emptyList() }; news(); invalidate() } }
+    /** Runs when there's something new to offer, or it has stopped or started: for whoever is having the screen read to them. */
+    var news: () -> Unit = {}
+    /** What they're choosing, or else what's offered, or else how the film is getting on. Nothing while there's nothing to see but the film. */
+    override val spoken: String get() = target.let { to ->
+        val n = next
+        when {
+            to != null -> Skip.said(to)
+            n != null -> aloud("Next episode", n.number, n.name, Prompt.plain(if (nextIn >= 0) "[Back] Keep watching" else "[OK] Play"))
+            leap.isNotEmpty() -> aloud(leap, Prompt.plain("[OK] Skip"))
+            up -> aloud(if (waiting) "Loading" else if (playing) "Playing" else "Paused", if (length > 0) "${Skip.said(place)} of ${Skip.said(length)}" else null, title, line)
+            else -> ""
+        }
+    }
     /** How long until it does by itself, or -1 if it won't. */
     var nextIn = -1
         set(v) { if (field != v) { field = v; invalidate() } }
