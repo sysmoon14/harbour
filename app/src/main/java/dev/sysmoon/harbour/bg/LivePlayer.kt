@@ -363,12 +363,12 @@ class LivePlayer(
                     .setReadTimeoutMs(if (seat != null) LONGER_MS.toInt() else LATE_MS)
             // Only of a channel just as it comes, as anything else has an end.
             var whole: (Long) -> Unit = {}
-            val from: DataSource.Factory = if (seat == null || hls || seat?.made == true) http else DataSource.Factory { ToItsEnd(http.createDataSource()) { whole(it) } }
+            val read: DataSource.Factory = if (seat == null || hls || seat?.made == true) http else DataSource.Factory { ToItsEnd(http.createDataSource()) { whole(it) } }
             // Channels often have no complete picture for seconds at a time, so it starts from the next best.
             val kinds = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
             val p = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
                 .setLooper(worker.looper)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(ResolvingDataSource.Factory(from, ::connecting), kinds).setLoadErrorHandlingPolicy(errors))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(ResolvingDataSource.Factory(read, ::connecting), kinds).setLoadErrorHandlingPolicy(errors))
                 .setLoadControl(Reach { loud })
                 .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
                 .build()
