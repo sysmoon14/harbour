@@ -60,10 +60,10 @@ class Updates(private val context: Context) {
         }
     }
 
-    /** Something worth saying once: that there is a new version, or that this is one. */
-    fun news(): String? {
+    /** Something worth saying once: that there is a new version, or that this is one. [settings] is whether they can get to settings. A child may not, and then a new version waits for somebody who can. */
+    fun news(settings: Boolean = true): String? {
         if (was.isNotEmpty() && !welcomed && was != BuildConfig.VERSION_NAME) { welcomed = true; return "Harbour is now ${BuildConfig.VERSION_NAME}" }
-        val r = ready ?: return null
+        val r = ready?.takeIf { settings } ?: return null
         if (Hub.prefs.getString("update.told", "") == r.version) return null
         Hub.prefs.edit().putString("update.told", r.version).apply()
         return "Harbour ${r.version} is ready, in settings"

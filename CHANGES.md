@@ -16,6 +16,10 @@ Only the container has to be updated.
 - That uses none of your provider's streams. 101 is the region you chose for iPlayer.
 - Silo can't record a channel that plays this way, so rewinding one needs your provider's catch-up. To go back to your provider's, choose it from the channel's streams.
 
+## 0.35.1: New versions are for grown-ups
+
+- A child's profile no longer says that a new version is ready in settings, which they can't open. It waits for a grown-up's profile.
+
 ## 0.35.0: Small fixes
 
 **Films & shows**

@@ -2014,7 +2014,7 @@ class HomeActivity : Activity() {
         ticked()
         gaming.redraw()
         draw()
-        if (!resting && !chooser.open && !Hub.askWho) { Hub.updates.news()?.let(toast::say); if (!away) Hub.leaving.tell() }
+        if (!resting && !chooser.open && !Hub.askWho) { Hub.updates.news(settings = !(Hub.kept && Hub.silo.profile?.child == true))?.let(toast::say); if (!away) Hub.leaving.tell() }
         // Behind "Who's watching?" nothing is drawn, but whoever it is wants their cards when it clears. Last asked, first made.
         if (asking) row()?.let { Hub.art.ahead(it.cards) }
     }
