@@ -1,5 +1,9 @@
 # Changes
 
+## Not released yet
+
+- A 4K channel from Silo no longer plays for ten seconds, stops and starts again. Silo hangs up on a TV that isn't reading as fast as it's sending, which is likeliest as a 4K channel begins. Harbour now asks for it again straight away.
+
 ## Harbour channels: changing channel without asking first
 
 Only the container has to be updated.

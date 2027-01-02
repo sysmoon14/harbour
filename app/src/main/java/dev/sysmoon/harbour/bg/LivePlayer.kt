@@ -327,6 +327,26 @@ class LivePlayer(
         worker.postDelayed(onward, (overAt - now).coerceIn(0, GAP_MS))
     }
 
+    // Silo hangs up on a player that isn't reading as fast as it's sending, and expects to be asked again. A 4K channel nobody else has on comes all
+    // at once to begin with, and it does that within half a second. What had arrived would play for ten seconds and then stop in front of them, so it's asked
+    // again there and then, while there has hardly been a picture. It begins at much the same place.
+
+    /** How often that has been. */
+    private var hungUp = 0
+    private fun hungUp(p: ExoPlayer, after: Long) {
+        // Later than that there's plenty in hand, which may as well be played first. So may this, if it's no better for being asked again.
+        if (over || player !== p || !going || after > EARLY_MS || hungUp >= AGAIN_MS.size) return
+        val s = seat ?: return
+        Log.i("Harbour", "Channel: Silo hung up after $after ms, asking again")
+        worker.postDelayed({
+            if (over || player !== p || seat !== s || !going) return@postDelayed
+            flowing()
+            p.release()
+            player = null
+            begin(s.url, s.hls, s.from)
+        }, AGAIN_MS[hungUp++])
+    }
+
     private var inPieces = false
     /** Silo has changed how it's sent since there was last something to show, so being told so again means that it's over. */
     private var turned = false
@@ -341,15 +361,19 @@ class LivePlayer(
                 else DefaultHttpDataSource.Factory().setTransferListener(meter).setUserAgent(stream.agent).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(LATE_MS)
                     // Silo waits a while for a picture to begin with, and answers when there isn't one.
                     .setReadTimeoutMs(if (seat != null) LONGER_MS.toInt() else LATE_MS)
+            // Only of a channel just as it comes, as anything else has an end.
+            var whole: (Long) -> Unit = {}
+            val from: DataSource.Factory = if (seat == null || hls || seat?.made == true) http else DataSource.Factory { ToItsEnd(http.createDataSource()) { whole(it) } }
             // Channels often have no complete picture for seconds at a time, so it starts from the next best.
             val kinds = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
             val p = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
                 .setLooper(worker.looper)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(ResolvingDataSource.Factory(http, ::connecting), kinds).setLoadErrorHandlingPolicy(errors))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(ResolvingDataSource.Factory(from, ::connecting), kinds).setLoadErrorHandlingPolicy(errors))
                 .setLoadControl(Reach { loud })
                 .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
                 .build()
             player = p
+            whole = { after -> worker.post { hungUp(p, after) } }
             picks?.let { p.trackSelectionParameters = it }
             louder()
             p.addListener(this)
@@ -559,6 +583,11 @@ class LivePlayer(
         private const val DRY_MS = 1_000L
         private const val DRIER_MS = 8_000L
 
+        /** Hung up on this soon after it began to arrive, a channel has only what Silo had in hand. */
+        private const val EARLY_MS = 5_000L
+        /** How long to leave it before asking again, each time. */
+        private val AGAIN_MS = longArrayOf(250, 1_000)
+
         /** Why Silo has no seat to give. */
         fun snag(e: Throwable): Snag = when {
             e !is No -> if (e is IOException) Snag.UNREACHED else Snag.BROKEN
@@ -592,6 +621,22 @@ internal class Stuck(private val most: Long) {
         reset()
         return true
     }
+}
+
+/** Says when everything there was to read has been, and how many milliseconds that was after the first of it. Nothing, if it's let go of before then. */
+@OptIn(UnstableApi::class)
+private class ToItsEnd(private val of: DataSource, private val ended: (Long) -> Unit) : DataSource by of {
+    private var began = 0L
+    private var said = false
+    override fun open(spec: DataSpec): Long { began = 0; said = false; return of.open(spec) }
+    override fun read(to: ByteArray, at: Int, most: Int): Int {
+        val n = of.read(to, at, most)
+        if (n > 0 && began == 0L) began = SystemClock.elapsedRealtime()
+        if (n == C.RESULT_END_OF_INPUT && began > 0 && !said) { said = true; ended(SystemClock.elapsedRealtime() - began) }
+        return n
+    }
+    // Java's own default isn't passed on with the rest.
+    override fun getResponseHeaders(): Map<String, List<String>> = of.responseHeaders
 }
 
 /** How fast a channel is arriving: what came in the last ten seconds or so. */

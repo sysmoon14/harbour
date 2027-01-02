@@ -264,6 +264,34 @@ class SiloLiveTest {
         gone(one)
     }
 
+    /** A 4K channel that nobody else has on comes faster than a TV can read it, and then Silo hangs up. */
+    @Test fun `when Silo hangs up as soon as it has begun, it's asked again before anybody sees it stop`() {
+        decoders()
+        val times = java.util.concurrent.atomic.AtomicInteger()
+        silo.plays = { _, out -> out.write(channel); out.flush(); if (times.incrementAndGet() > 1) Thread.sleep(60_000) }
+        switched()
+        val one = play(id("bbc one"))
+        until("asked again") { times.get() == 2 }
+        until("a picture") { one.showing }
+        // For longer than there was to play, the first time.
+        repeat(400) { looper.idleFor(Duration.ofMillis(20)); Thread.sleep(5) }
+        assertEquals("once was enough", 2, times.get())
+        assertEquals("the one seat all along", 1, silo.seats.size)
+        assertEquals(emptyList<Snag>(), ends); assertTrue(one.showing)
+        gone(one)
+    }
+
+    @Test fun `one that Silo always hangs up on is played as far as it goes, and isn't asked for for ever`() {
+        decoders()
+        val times = java.util.concurrent.atomic.AtomicInteger()
+        silo.plays = { _, out -> times.incrementAndGet(); out.write(channel); out.flush() }
+        switched()
+        val one = play(id("bbc one"))
+        until("stopped") { ends.isNotEmpty() }
+        assertEquals(3, times.get()); assertEquals(listOf(Snag.DROPPED), ends)
+        gone(one)
+    }
+
     @Test fun `somebody else's seat is given up before theirs is taken`() {
         decoders()
         silo.plays = { _, out -> out.write(channel); out.flush(); Thread.sleep(60_000) }
