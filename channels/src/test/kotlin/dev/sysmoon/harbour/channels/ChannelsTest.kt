@@ -3,6 +3,7 @@ package dev.sysmoon.harbour.channels
 import dev.sysmoon.harbour.tv.Logs
 import dev.sysmoon.harbour.tv.data.FootballData
 import dev.sysmoon.harbour.tv.data.SportsGuides
+import androidx.room.useWriterConnection
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -19,6 +20,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -84,6 +86,15 @@ class ChannelsTest {
         val shows = doc.getElementsByTagName("programme")
         assertTrue("${shows.length} programmes", shows.length in 90..96)
         assertTrue(shows.item(0).textContent, shows.item(0).textContent.startsWith("News at Six & more"))
+    }
+
+    @Test fun halfAGuideDoesntPassForAllOfIt() {
+        it.add(); it.sky(); it.silo("list.m3u").close()
+        kotlinx.coroutines.runBlocking { it.tv.db.useWriterConnection { c -> c.usePrepared("DROP TABLE programmes") { s -> s.step() } } }
+        for (how in listOf("identity", "gzip")) it.get("/silo/${it.kept.now.token}/guide.xml", "Accept-Encoding" to how).use { r ->
+            assertEquals(how, 200, r.code)
+            assertThrows(how, java.io.IOException::class.java) { r.body!!.bytes() }
+        }
     }
 
     /** A TV that has its channels from here reads this guide as it would a provider's. */

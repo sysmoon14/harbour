@@ -77,7 +77,9 @@ class Web(port: Int, private val kept: Kept, private val silo: Silo, private val
                 x.responseHeaders.apply { set("Content-Type", "application/xml; charset=utf-8"); if (zip) set("Content-Encoding", "gzip") }
                 if (head) return x.sendResponseHeaders(200, -1)
                 x.sendResponseHeaders(200, 0)
-                (if (zip) GZIPOutputStream(x.responseBody, 1 shl 16) else x.responseBody).bufferedWriter().use { silo.guide(all, it, picture = picture(base(x) + "/silo/$token")) }
+                val out = (if (zip) GZIPOutputStream(x.responseBody, 1 shl 16) else x.responseBody).bufferedWriter()
+                // Closed properly, half a guide would pass for all of it.
+                try { silo.guide(all, out, picture = picture(base(x) + "/silo/$token")); out.close() } catch (e: Exception) { Logs.w("Silo", "The guide broke off", e); throw Cut() }
             }
             what.startsWith("play/") -> {
                 val channel = silo.channel(what.removePrefix("play/")) ?: return x.say(404, "text/plain", "That channel isn't in the list any more")

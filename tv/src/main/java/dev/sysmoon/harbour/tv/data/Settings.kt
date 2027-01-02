@@ -68,6 +68,9 @@ data class Learnt(
     /** When all of Silo's guide was last read, and for which channels. In between it's only the next couple of days. */
     val whole: Long = 0,
     val of: Int = 0,
+    /** When a playlist's own guide was last read, and whether channels have come since that it may have something for. */
+    val read: Long = 0,
+    val more: Boolean = false,
 )
 
 /** North West HD, in Sky's own numbering. */
@@ -138,6 +141,8 @@ class Settings(private val context: Context, silo: Boolean = false) {
         p[Keys.myTeams] = if (id in old) old - id else old + id
     }
 
+    suspend fun setMyTeam(id: String, on: Boolean) = store.edit { p -> p[Keys.myTeams] = (p[Keys.myTeams] ?: emptySet()).let { if (on) it + id else it - id } }
+
     /** Competitions shown on the Sports screen (Competition names); the defaults until set. */
     val competitions: Flow<Set<String>> = store.data.map { it[Keys.competitions] ?: Competition.DEFAULT }.distinctUntilChanged()
     suspend fun competitions(): Set<String> = competitions.first()
@@ -199,6 +204,8 @@ class Settings(private val context: Context, silo: Boolean = false) {
 
     suspend fun hiddenGroups(): Set<String> = store.data.first()[Keys.hiddenGroups] ?: emptySet()
     suspend fun setHiddenGroups(groups: Set<String>) = store.edit { it[Keys.hiddenGroups] = groups }
+    /** In one go, so two changes at once can't lose one another. */
+    suspend fun editHiddenGroups(change: (Set<String>) -> Set<String>) = store.edit { it[Keys.hiddenGroups] = change(it[Keys.hiddenGroups] ?: emptySet()) }
 
     /** Fold backup / other-quality copies of a channel into one row (on by default). */
     suspend fun mergeDuplicates(): Boolean = store.data.first()[Keys.mergeDuplicates] ?: true

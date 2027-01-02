@@ -203,4 +203,15 @@ class XmltvTest {
         runBlocking { XmltvParser.parse(ByteArrayInputStream(said.toByteArray())) { got += it.picture } }
         assertEquals("the first of them, and only one that's on the web", listOf("https://x/one.jpg", null, null), got)
     }
+
+    @Test fun aProgrammeWithoutAnEndLastsUntilTheNext() {
+        fun p(channel: String, start: String, title: String, stop: String? = null) = """<programme start="2026103$start +0000"${stop?.let { " stop=\"2026103$it\"" } ?: ""} channel="$channel"><title>$title</title><desc>About $title</desc></programme>"""
+        fun on(vararg p: String) = read("<tv>${p.joinToString("")}</tv>".byteInputStream()).map { Triple(it.channel, it.title, (it.stop - it.start) / 60_000) }
+        assertEquals("whatever comes between them", listOf(Triple("b", "Long", 60L), Triple("a", "One", 30L), Triple("a", "Two", 90L), Triple("a", "Last", 60L)),
+            on(p("a", "0110000", "One"), p("b", "0110000", "Long", "0120000 +0000"), p("a", "0113000", "Two", "soon"), p("a", "0130000", "Last")))
+        assertEquals("the next one may have one", listOf(Triple("a", "One", 30L), Triple("a", "Two", 15L)), on(p("a", "0110000", "One"), p("a", "0113000", "Two", "0114500 +0000")))
+        assertEquals("nothing for days", listOf(Triple("a", "One", 1_440L), Triple("a", "Two", 60L)), on(p("a", "0110000", "One"), p("a", "1110000", "Two")))
+        assertEquals("out of order", setOf("One" to 60L, "Two" to 60L), on(p("a", "0110000", "One"), p("a", "0090000", "Two")).map { it.second to it.third }.toSet())
+        assertEquals("the same one twice", listOf(Triple("a", "One", 30L), Triple("a", "Two", 60L)), on(p("a", "0110000", "One"), p("a", "0110000", "One"), p("a", "0113000", "Two")))
+    }
 }

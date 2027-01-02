@@ -41,7 +41,7 @@ import java.util.concurrent.TimeUnit
  * Fixtures and clubs from ESPN's public site API (free, no key, unofficial). Cached on disk so the
  * screen opens instantly and works through brief outages.
  */
-class FootballData(http: OkHttpClient, private val cacheDir: File) : Scores {
+class FootballData(http: OkHttpClient, private val cacheDir: File, private val clock: () -> Long = System::currentTimeMillis) : Scores {
     /** Someone's waiting at the TV: a slow answer is no better than none, and the saved one is there. */
     private val http = http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
 
@@ -157,13 +157,14 @@ class FootballData(http: OkHttpClient, private val cacheDir: File) : Scores {
         return file.lastModified()
     }
 
-    private var tidied = false
-    /** Last month's scores are never asked for again: cleared once a launch. */
+    @Volatile private var tidied = 0L
+    /** Last month's scores are never asked for again: cleared once a day, as the container can be left on for months. */
     private fun tidy() {
-        if (tidied) return
-        tidied = true
-        val old = System.currentTimeMillis() - 14 * 86_400_000L
-        cacheDir.listFiles { f -> f.name.startsWith("football_") && f.lastModified() < old }?.forEach { it.delete() }
+        val now = clock()
+        if (now - tidied in 0 until 86_400_000L) return
+        tidied = now
+        val old = now - 14 * 86_400_000L
+        cacheDir.listFiles { f -> f.name.startsWith("football_") && f.lastModified() < old }?.forEach { it.delete(); read -= it.name }
     }
 
     companion object {

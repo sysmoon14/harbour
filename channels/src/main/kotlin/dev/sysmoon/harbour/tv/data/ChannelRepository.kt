@@ -11,6 +11,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Request
 import java.io.BufferedInputStream
@@ -37,9 +41,7 @@ class ChannelRepository(
     /** How much of its allowance the account behind [streamUrl] is using, if the provider will say within a few seconds. */
     suspend fun accountUsage(streamUrl: String): XtreamClient.Usage? {
         val account = XtreamClient.account(streamUrl) ?: return null
-        return kotlinx.coroutines.withTimeoutOrNull(5_000) {
-            kotlinx.coroutines.runInterruptible(Dispatchers.IO) { runCatching { xtream.usage(account) }.getOrNull() }
-        }
+        return withTimeoutOrNull(5_000) { try { xtream.usage(account) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } }
     }
 
     data class SkyReport(
@@ -331,7 +333,7 @@ class ChannelRepository(
         ).take(MAX_COUNTRY_FEEDS)
         // epgshare01's file names change now and then (US1 went away): read its listing (daily).
         val index = runCatching {
-            cachedFeed(SportsGuides.site, maxAgeMs = 24 * HOUR).use { SportsGuides.parseIndex(it.reader().readText()) }
+            cachedFeed(SportsGuides.site, maxAgeMs = 24 * HOUR, check = { check(SportsGuides.parseIndex(it.reader().readText()).isNotEmpty()) { "there are no guides listed there" } }).use { SportsGuides.parseIndex(it.reader().readText()) }
         }.getOrNull()?.takeIf { it.isNotEmpty() }
         for (code in feeds) for (file in SportsGuides.filesFor(code, index)) {
             val left = rows.filter { it.key !in filled && (code == SportsGuides.BEIN || it.country == code) }
@@ -356,11 +358,14 @@ class ChannelRepository(
     private fun isSports(row: NamedKey) =
         TeamNames.isSportsChannel(ChannelEntity("", 0, row.name, row.tvgId, null, row.groupTitle, "", 0, null))
 
-    /** Backup feeds are big and change slowly: download at most every 6 hours. The last copy serves when a download fails. */
-    private fun cachedFeed(url: String, maxAgeMs: Long = 6 * HOUR): InputStream {
+    /**
+     * Backup feeds are big and change slowly: download at most every 6 hours. The last copy serves when a download fails, or when what comes isn't
+     * what it should be: [check] throws then. A page that says "try again later" comes as well as any guide does.
+     */
+    private suspend fun cachedFeed(url: String, maxAgeMs: Long = 6 * HOUR, check: suspend (InputStream) -> Unit = ::checkGuide): InputStream {
         val file = java.io.File(cacheDir, FEED_PREFIX + Integer.toHexString(url.hashCode()))
         if (!file.exists() || System.currentTimeMillis() - file.lastModified() > maxAgeMs) {
-            runCatching { download(url, file) }.onFailure {
+            runCatching { download(url, file, check) }.onFailure {
                 if (!file.exists()) throw it
                 Logs.w(TAG, "${redact(url)}: ${reason(it)}. Using the copy from ${java.util.Date(file.lastModified())}")
             }
@@ -368,13 +373,27 @@ class ChannelRepository(
         return gunzipIfNeeded(BufferedInputStream(file.inputStream()))
     }
 
-    private fun download(url: String, file: java.io.File) {
+    /** A whole guide, with something on in it. */
+    private suspend fun checkGuide(input: InputStream) {
+        var some = false
+        XmltvParser.parse(input, accept = { some = true; false }) { }
+        check(some) { "there's nothing in that guide" }
+    }
+
+    /** Has [write] make a new [file], which only takes the place of the old one once it's all there. */
+    private inline fun swap(file: java.io.File, write: (java.io.File) -> Unit) {
+        val tmp = java.io.File(file.path + ".part")
+        try { write(tmp); check(tmp.renameTo(file)) { "couldn't save ${file.name}" } } finally { tmp.delete() }
+    }
+
+    private suspend fun download(url: String, file: java.io.File, check: suspend (InputStream) -> Unit) {
         val response = http.newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build()).execute()
         response.use {
             if (!it.isSuccessful) error("HTTP ${it.code}")
-            val tmp = java.io.File(file.path + ".part")
-            tmp.outputStream().use { out -> it.body!!.byteStream().copyTo(out) }
-            tmp.renameTo(file)
+            swap(file) { tmp ->
+                tmp.outputStream().use { out -> it.body!!.byteStream().copyTo(out) }
+                gunzipIfNeeded(BufferedInputStream(tmp.inputStream())).use { new -> check(new) }
+            }
         }
     }
 
@@ -422,8 +441,7 @@ class ChannelRepository(
 
     /** Hides or shows one group, now and after every refresh. Hiding it hides channels shown by hand too. */
     suspend fun setGroupHidden(group: String, hidden: Boolean) {
-        val before = settings.hiddenGroups()
-        settings.setHiddenGroups(if (hidden) before + group else before - group)
+        settings.editHiddenGroups { if (hidden) it + group else it - group }
         db.withTransaction {
             if (hidden) { db.channels().forgetShown(listOf(group)); db.channels().hideGroups(listOf(group)) }
             else db.channels().showGroups(listOf(group))
@@ -433,9 +451,9 @@ class ChannelRepository(
     /** Shows only [visible] groups, now and after every refresh. Channels hidden or shown one at a time stay so. */
     suspend fun showOnlyGroups(visible: Set<String>) {
         val all = db.channels().groups()
-        val before = settings.hiddenGroups()
-        val hidden = ChannelChoices.groupsToHide(all, visible, before)
-        settings.setHiddenGroups(hidden)
+        var before = emptySet<String>()
+        var hidden = emptySet<String>()
+        settings.editHiddenGroups { was -> before = was; ChannelChoices.groupsToHide(all, visible, was).also { hidden = it } }
         db.withTransaction {
             (hidden - before).chunked(CHUNK).forEach { db.channels().forgetShown(it) }
             hidden.chunked(CHUNK).forEach { db.channels().hideGroups(it) }
@@ -456,29 +474,32 @@ class ChannelRepository(
             db.sources().delete(id)
         }
         providerList.delete(id)
+        stampFile(id).delete()
     }
 
     // ---- Refreshing
 
     /**
      * Refreshes the sources [ids] in turn, and only the guides of [guidesOnly], then lays out Sky and fills
-     * guide gaps once for all of them. When, and that it isn't twice at once, is up to GuideWork.
+     * guide gaps once for all of them. Those that are [routine] only have their guides fetched if it's time for that as well, and without any guide
+     * the gaps are only filled if [gaps] says so. When, and that it isn't twice at once, is up to GuideWork.
      */
-    suspend fun refreshAll(ids: Set<Long>, guidesOnly: Set<Long> = emptySet()) {
+    suspend fun refreshAll(ids: Set<Long>, guidesOnly: Set<Long> = emptySet(), routine: Set<Long> = emptySet(), gaps: Boolean = false) {
         if (ids.isEmpty() && guidesOnly.isEmpty()) return
         refreshLock.withLock {
             withContext(Patient) {
                 // Channels first: they take seconds, and a guide can take minutes.
-                val results = ids.associateWith { refreshChannels(it) }
-                val newRows = results.values.any { it == true }
+                val results = ids.associateWith { refreshChannels(it, it in routine) }
+                val newRows = results.values.any { it?.changed == true }
                 if (newRows) layOutSky()
-                val guides = ids.filter { results[it] != null } + (guidesOnly - ids)
+                val guides = ids.filter { results[it]?.guide == true } + (guidesOnly - ids)
                 // Nothing could be reached: the gaps are as they were, until the backup feeds are due again.
-                if (guides.isEmpty() && System.currentTimeMillis() - (gapReport?.at ?: 0) < 6 * HOUR) return@withContext
+                val unreached = guides.isEmpty() && results.values.all { it == null }
+                if (unreached && System.currentTimeMillis() - (gapReport?.at ?: 0) < 6 * HOUR) return@withContext
                 val newListings = guides.map { refreshGuide(it) }.any { it }
                 // Again only if there are new listings to compare with Sky's schedule.
                 if (!newRows || newListings) layOutSky()
-                runCatching { fillGuideGaps() }.onFailure { Logs.w(TAG, "Guide gap fill failed", it) }
+                if (gaps || unreached || guides.isNotEmpty()) runCatching { fillGuideGaps() }.onFailure { Logs.w(TAG, "Guide gap fill failed", it) }
                 runCatching { Rows.dropOldListings(db) }.onFailure { Logs.w(TAG, "Couldn't clear old listings", it) }
             }
         }
@@ -486,11 +507,16 @@ class ChannelRepository(
 
     private suspend fun layOutSky() = runCatching { applySky() }.onFailure { Logs.w(TAG, "Sky layout failed", it) }
 
-    /** Whether any channel changed, or null if the refresh failed (the source says why). */
-    private suspend fun refreshChannels(sourceId: Long): Boolean? {
+    /** Whether any channel [changed], and whether the [guide] is to be fetched as well. */
+    private class Refreshed(val changed: Boolean, val guide: Boolean)
+
+    /** Null if the refresh failed (the source says why). */
+    private suspend fun refreshChannels(sourceId: Long, routine: Boolean): Refreshed? {
         val src = db.sources().get(sourceId) ?: return null
         try {
             val started = System.currentTimeMillis()
+            val had = db.channels().epgKeys(src.id).toHashSet()
+            val unnamed = settings.learnt(src.id).guides.isEmpty()
             var timezone: String? = null
             val stored = when (src.type) {
                 SourceType.XTREAM -> {
@@ -505,14 +531,17 @@ class ChannelRepository(
                     // Xtream-style M3Us also list films and series; this is live TV only.
                     storeChannels(src, M3uParser.parse(reader) { guides = guides + it }.filterNot { it.isVod() })
                         .also { settings.learn(src.id) { it.copy(guides = guides.distinct()) } }
-                }
+                }.also { timezone = clock(src) }
                 SourceType.BBC -> storeChannels(src, bbc.entries(bbcRegion(src)).asSequence())
                 SourceType.SILO -> error("Silo isn't a playlist")
             }
             val now = System.currentTimeMillis()
             Logs.i(TAG, "${src.name}: ${stored.count} channels in ${now - started}ms")
-            db.sources().channelsDone(src.id, src.url, now, stored.count, timezone, guideBy = now + Rows.guideRetryDelay(0))
-            return stored.changed
+            val named = unnamed && settings.learnt(src.id).guides.isNotEmpty()
+            if (named || stored.changed && db.channels().guideIds(src.id).any { it !in had }) settings.learn(src.id) { it.copy(more = true) }
+            val guide = !routine || guideDue(src, started)
+            db.sources().channelsDone(src.id, src.url, now, stored.count, timezone, guideBy = if (guide) now + Rows.guideRetryDelay(0) else 0)
+            return Refreshed(stored.changed, guide)
         } catch (e: CancellationException) {
             throw e
         } catch (e: ShortPlaylist) {
@@ -525,9 +554,27 @@ class ChannelRepository(
         return null
     }
 
+    /**
+     * Whether it's time for the guide of [src] too. That's about twice a day however often the playlist is wanted, and sooner for channels that weren't
+     * there last time. One that has failed has a time of its own to be tried again. Channels that only go by their names don't count: those set up for a
+     * match have another name each day, and no guide has anything for them.
+     */
+    private suspend fun guideDue(src: SourceEntity, now: Long): Boolean {
+        if (src.guideRetryAt != 0L) return src.guideRetryAt <= now
+        val l = settings.learnt(src.id)
+        return now - l.read !in 0 until if (l.more) MORE_MS else GUIDE_MS
+    }
+
+    /** The zone the server behind a playlist keeps its recordings in, if there are any. Only the server can say. */
+    private suspend fun clock(src: SourceEntity): String? {
+        val account = db.channels().recorded(src.id)?.let(XtreamClient::account) ?: return null
+        return withTimeoutOrNull(10_000) { try { xtream.zone(account) } catch (e: CancellationException) { throw e } catch (e: Exception) { Logs.i(TAG, "${src.name}: its server\u2019s clock: ${reason(e)}"); null } }
+    }
+
     /** Whether any listing changed. A failure is noted on the source and tried again later, on its own. */
     private suspend fun refreshGuide(sourceId: Long): Boolean {
         val src = db.sources().get(sourceId) ?: return false
+        val began = System.currentTimeMillis()
         val changed = try {
             val writer = when (src.type) {
                 SourceType.BBC -> refreshBbcSchedules(src)
@@ -535,6 +582,7 @@ class ChannelRepository(
             }
             writer?.let { Logs.i(TAG, "${src.name}: guide for ${it.listed.size} channels, ${it.changes} changes") }
             db.sources().guideDone(src.id)
+            settings.learn(src.id) { it.copy(read = began, more = false) }
             writer != null && writer.changes > 0
         } catch (e: CancellationException) {
             throw e
@@ -638,9 +686,11 @@ class ChannelRepository(
         // football finder searches those days ahead.
         val hidden = db.channels().hiddenKeys(src.id).groupBy { it.epgKey }
         val brief = HashMap<String, Boolean>()
-        // Some guides give everything that's on its channel's logo, which isn't a picture of it.
+        // Some guides give everything that's on its channel's logo, which isn't a picture of it. Those found last time are left out from the start: put in and
+        // taken out again, each of them would look like something new every time.
         val logos = db.channels().logos(src.id).toHashSet()
         val stamps = Stamps()
+        val known = stamped(src.id)
         val writer = ListingWriter(db.programmes(), src.id)
         var failed: Exception? = null
         /** Channels that only part of their listings came for. */
@@ -656,7 +706,7 @@ class ChannelRepository(
                         here += p.channel
                         val picture = p.picture?.takeIf { it !in logos }
                         stamps.add(p.channel, p.title, picture)
-                        writer.add(ProgrammeEntity(p.channel, p.start, p.stop, p.title, p.description, src.id, picture = picture))
+                        writer.add(ProgrammeEntity(p.channel, p.start, p.stop, p.title, p.description, src.id, picture = picture?.takeIf { it != known[p.channel] }))
                     }
                 }
             } catch (e: CancellationException) {
@@ -666,11 +716,16 @@ class ChannelRepository(
                 part += here
             }
         }
-        db.withTransaction { writer.finish(part); if (failed == null) writer.dropUnlisted(keys, now); stamps.found.forEach { (key, picture) -> db.programmes().unstamp(key, picture) } }
+        db.withTransaction { writer.finish(part); if (failed == null) writer.dropUnlisted(keys, now); stamps.found.forEach { (key, picture) -> if (known[key] != picture) db.programmes().unstamp(key, picture) } }
         failed?.let { throw it }
+        if (stamps.found != known) runCatching { swap(stampFile(src.id)) { f -> f.writeText(Json.encodeToString(stampMap, stamps.found)) } }
         if (writer.listed.isEmpty() && db.programmes().hasUpcoming(src.id, now)) error("the provider sent an empty guide, so Harbour kept the old one")
         return writer
     }
+
+    private fun stampFile(source: Long) = java.io.File(cacheDir, "stamps_$source.json")
+    /** What the last guide had for a picture of everything on a channel, by the channel. */
+    private fun stamped(source: Long): Map<String, String> = runCatching { Json.decodeFromString(stampMap, stampFile(source).readText()) }.getOrNull() ?: emptyMap()
 
     private fun open(url: String): InputStream {
         val response = http.newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build()).execute()
@@ -694,6 +749,11 @@ class ChannelRepository(
         private const val CHUNK = Rows.CHUNK
         private const val HOUR = Rows.HOUR
         private const val DAY = Rows.DAY
+        /** How old a guide gets before it comes with its playlist again. An hour short of half a day, as the playlist is never quite on time. */
+        private const val GUIDE_MS = 11 * HOUR
+        /** The same when there are channels that it hasn't been read for. */
+        private const val MORE_MS = 3 * HOUR - HOUR / 4
+        private val stampMap = MapSerializer(String.serializer(), String.serializer())
         private const val FEED_PREFIX = "backup_epg_"
         const val SKY_GUIDE_SOURCE = Rows.SKY_GUIDE_SOURCE
         const val BACKUP_GUIDE_SOURCE = Rows.BACKUP_GUIDE_SOURCE

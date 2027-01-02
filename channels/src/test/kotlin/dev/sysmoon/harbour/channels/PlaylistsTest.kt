@@ -1,6 +1,7 @@
 package dev.sysmoon.harbour.channels
 
 import android.content.Context
+import androidx.room.useReaderConnection
 import dev.sysmoon.harbour.tv.data.BbcIplayer
 import dev.sysmoon.harbour.tv.data.ChannelRepository
 import dev.sysmoon.harbour.tv.data.FootballData
@@ -15,7 +16,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -213,5 +217,98 @@ class PlaylistsTest {
         all.refreshAll(emptySet(), setOf(id))
         assertEquals(pic("task"), pictures("dave.uk")["Taskmaster"]); assertNull(pictures("dave.uk")["Only here"]); assertEquals(pic("bake"), pictures("bbc1")["Bake Off: The Final"])
         assertEquals("nothing here has been put in Sky's order", emptyList<Int>(), db.channels().skyAll().map { it.skyNumber })
+    }
+
+    @Test fun aProviderThatNeverSaysHowManyAreInUseIsntWaitedFor() = runBlocking {
+        java.net.ServerSocket(0).use { quiet ->
+            val all = ChannelRepository(db, OkHttpClient(), settings, BbcIplayer(http), SkyLineup(http, folder.root), folder.root)
+            val from = System.nanoTime()
+            assertNull(all.accountUsage("http://127.0.0.1:${quiet.localPort}/live/me/x/1.ts"))
+            val took = (System.nanoTime() - from) / 1_000_000
+            assertTrue("$took ms", took in 4_500..7_000)
+        }
+    }
+
+    @Test fun theGuideDoesntComeEveryTimeThePlaylistDoes() = runBlocking {
+        val guide = "http://epg.example/a.xml"; val playlist = "http://tv.example/tv.m3u"
+        web[playlist] = list("BBC One" to "bbc1", "Event 1" to ""); web[guide] = guide(on("bbc1", "The News"))
+        val id = add("tv", guide)
+        suspend fun refresh(asked: Boolean = false): List<String> { synchronized(this@PlaylistsTest.asked) { this@PlaylistsTest.asked.clear() }; all.refreshAll(setOf(id), routine = if (asked) emptySet() else setOf(id)); return this@PlaylistsTest.asked.toList() }
+        suspend fun earlier(hours: Int) = settings.learn(id) { it.copy(read = it.read - hours * hour) }
+        assertTrue("it has none yet", guide in refresh())
+        assertEquals("nor are the gaps filled", listOf(playlist), refresh())
+        assertEquals("and it isn't due before its time", 0L, db.sources().get(id)!!.guideRetryAt)
+        // A match has given a channel another name. The guide has nothing for those.
+        web[playlist] = list("BBC One" to "bbc1", "Leeds v Everton" to "")
+        earlier(4); assertEquals(listOf(playlist), refresh())
+        assertTrue("The name did come", db.channels().visible().any { it.name == "Leeds v Everton" })
+        assertTrue("somebody asked", guide in refresh(asked = true)); assertEquals(listOf(playlist), refresh())
+        // One that the guide may well have something for.
+        web[playlist] = list("BBC One" to "bbc1", "BBC Two" to "bbc2"); web[guide] = guide(on("bbc1", "The News"), on("bbc2", "Snooker"))
+        assertEquals("It has only just been read", listOf(playlist), refresh())
+        earlier(3); assertTrue(guide in refresh()); assertEquals(listOf("Snooker"), titles("bbc2"))
+        earlier(3); assertEquals(listOf(playlist), refresh())
+        earlier(9); assertTrue("half a day", guide in refresh())
+        // It fails, and is tried again when it said it would be.
+        web -= guide; earlier(12); assertTrue(guide in refresh())
+        assertEquals(listOf(playlist), refresh())
+        web[guide] = guide(on("bbc1", "The Late News"))
+        db.sources().update(db.sources().get(id)!!.copy(guideRetryAt = 1)); assertTrue(guide in refresh()); assertEquals(listOf("The Late News"), titles("bbc1"))
+    }
+
+    @Test fun aGuideThatIsJustTheSameChangesNothing() = runBlocking {
+        fun drawn(on: String, icon: String) = on.replace("</programme>", "<icon src=\"$icon\"/></programme>")
+        val logo = "http://pictures.example/dave.png"
+        web["http://tv.example/tv.m3u"] = list("Dave" to "dave.uk")
+        web["http://epg.example/a.xml"] = guide(drawn(on("dave.uk", "Taskmaster"), logo), drawn(on("dave.uk", "Red Dwarf", 1), logo), drawn(on("dave.uk", "QI", 2), logo), drawn(on("dave.uk", "Storage Hunters", 3), logo))
+        val id = add("tv", "http://epg.example/a.xml")
+        // Each time a listing is written it's a new row, so the numbers say whether it was.
+        suspend fun rows() = db.useReaderConnection { c -> c.usePrepared("SELECT rowid, title, picture FROM programmes ORDER BY start") { s -> buildList { while (s.step()) add(Triple(s.getLong(0), s.getText(1), if (s.isNull(2)) null else s.getText(2))) } } }
+        all.refreshAll(setOf(id))
+        val first = rows()
+        assertEquals(4, first.size); assertTrue("It's the channel's logo", first.all { it.third == null })
+        all.refreshAll(setOf(id))
+        assertEquals(first, rows())
+        // It has pictures of its own after all.
+        web["http://epg.example/a.xml"] = guide(*listOf("Taskmaster", "Red Dwarf", "QI", "Storage Hunters").mapIndexed { i, t -> drawn(on("dave.uk", t, i), "http://pictures.example/$i.jpg") }.toTypedArray())
+        all.refreshAll(setOf(id))
+        assertEquals((0..3).map { "http://pictures.example/$it.jpg" }, rows().map { it.third })
+    }
+
+    @Test fun aBackupGuideThatIsntOneDoesntReplaceTheLast() = runBlocking {
+        val more = "http://epg.example/more.xml"
+        web["http://tv.example/tv.m3u"] = list("Nowhere TV" to "nowhere")
+        fun feed(title: String) = """<tv><channel id="x"><display-name>Nowhere TV</display-name></channel>${on("x", title)}</tv>"""
+        web[more] = feed("Something")
+        settings.setBackupEpgUrls(listOf(more))
+        all.refreshAll(setOf(add("tv")))
+        assertEquals(listOf("Something"), titles("nowhere"))
+        suspend fun later(what: String): List<String> {
+            web[more] = what
+            folder.root.walk().filter { it.name.startsWith("backup_epg_") }.forEach { it.setLastModified(System.currentTimeMillis() - 7 * hour) }
+            db.programmes().deleteForSource(ChannelRepository.BACKUP_GUIDE_SOURCE)
+            all.fillGuideGaps(); return titles("nowhere")
+        }
+        for (bad in listOf("<html><body>Back in five minutes</body></html>", "", "<tv></tv>", feed("Something else").dropLast(8))) assertEquals(bad, listOf("Something"), later(bad))
+        assertEquals(listOf("Something else"), later(feed("Something else")))
+        assertEquals("nothing left lying about", emptyList<String>(), folder.root.walk().map { it.name }.filter { it.endsWith(".part") }.toList())
+    }
+
+    @Test fun aPlaylistsServerIsAskedWhereItsClockIs() = runBlocking {
+        val api = "http://tv.example/player_api.php?username=me&password=x"
+        web[api] = """{"user_info":{"auth":1},"server_info":{"timezone":"Europe/Amsterdam"}}"""
+        web["http://tv.example/tv.m3u"] = list("BBC One" to "bbc1")
+        val id = add("tv"); all.refreshAll(setOf(id))
+        assertTrue("There's nothing to play again", api !in asked); assertNull(db.sources().get(id)!!.serverTimezone)
+        web["http://tv.example/tv.m3u"] = list("BBC One" to "bbc1").replace("tvg-id", "catchup=\"xc\" catchup-days=\"7\" tvg-id")
+        all.refreshAll(setOf(id)); assertEquals(asked.toString(), "Europe/Amsterdam", db.sources().get(id)!!.serverTimezone)
+        // It won't say today, which changes nothing.
+        web -= api; all.refreshAll(setOf(id)); assertEquals("Europe/Amsterdam", db.sources().get(id)!!.serverTimezone); assertNull(db.sources().get(id)!!.lastError)
+    }
+
+    @Test fun twoChangesAtOnceAreBothKept() = runBlocking {
+        coroutineScope { for (i in 1..40) launch(Dispatchers.Default) { if (i % 2 == 0) all.setGroupHidden("Group $i", true) else settings.setMyTeam("$i", true) } }
+        assertEquals((2..40 step 2).map { "Group $it" }.toSet(), settings.hiddenGroups())
+        assertEquals((1..39 step 2).map { "$it" }.toSet(), settings.myTeams.first())
     }
 }

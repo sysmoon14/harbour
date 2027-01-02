@@ -6,6 +6,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
@@ -62,5 +63,17 @@ class OnwardTest {
         assertEquals("https://round.example/1.ts", from("https://round.example/1.ts"))
         leads["https://odd.example/1.ts"] = "rtmp://odd.example/1"
         assertEquals("https://odd.example/1.ts", from("https://odd.example/1.ts"))
+    }
+
+    /** One that takes the call and then says nothing. Waiting on a socket can't be interrupted, so the limit has to hang up on it. */
+    @Test fun oneThatNeverAnswersIsOnlyWaitedForSoLong() {
+        java.net.ServerSocket(0).use { quiet ->
+            val onward = Onward(OkHttpClient()) { now }
+            val from = System.nanoTime()
+            val url = "https://127.0.0.1:${quiet.localPort}/1.ts"
+            assertEquals(url, runBlocking { onward.from(url, "Silo/1") })
+            val took = (System.nanoTime() - from) / 1_000_000
+            assertTrue("$took ms", took in 3_500..6_000)
+        }
     }
 }

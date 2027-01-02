@@ -190,6 +190,14 @@ interface ChannelDao {
     @Query("SELECT DISTINCT COALESCE(tvgId, name) FROM channels WHERE sourceId = :sourceId")
     suspend fun epgKeys(sourceId: Long): List<String>
 
+    /** Those that are a guide's own ids, and not only the names of channels without one. */
+    @Query("SELECT DISTINCT tvgId FROM channels WHERE sourceId = :sourceId AND tvgId IS NOT NULL")
+    suspend fun guideIds(sourceId: Long): List<String>
+
+    /** One of a source's streams that there are recordings of. */
+    @Query("SELECT streamUrl FROM channels WHERE sourceId = :sourceId AND catchupDays > 0 LIMIT 1")
+    suspend fun recorded(sourceId: Long): String?
+
     @Query("SELECT DISTINCT COALESCE(tvgId, name) FROM channels")
     suspend fun allEpgKeys(): List<String>
 

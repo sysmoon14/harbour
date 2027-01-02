@@ -1,5 +1,6 @@
 package dev.sysmoon.harbour.tv.data
 
+import dev.sysmoon.harbour.tv.net.answer
 import dev.sysmoon.harbour.tv.parse.M3uEntry
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
@@ -11,6 +12,7 @@ import kotlinx.serialization.json.decodeToSequence
 import kotlinx.serialization.json.jsonObject
 import okhttp3.Call
 import okhttp3.Request
+import okhttp3.Response
 import java.io.InputStream
 import java.net.URLEncoder
 
@@ -143,6 +145,10 @@ class XtreamClient(private val http: Call.Factory) {
         user.str("status")?.let { status ->
             if (!status.equals("Active", ignoreCase = true)) error("Xtream account status: $status")
         }
+        return zoneIn(info)
+    }
+
+    private fun zoneIn(info: JsonObject): String? {
         val server = info["server_info"]?.obj() ?: return null
         return clockZone(server.str("timezone")?.takeIf { it.isNotBlank() }, server.str("time_now"), server.str("timestamp_now")?.toLongOrNull())
     }
@@ -153,7 +159,10 @@ class XtreamClient(private val http: Call.Factory) {
     }
 
     /** What the provider says about the connections in use, or null if it doesn't. */
-    fun usage(account: Account): Usage? = open(account.api()).use(::readUsage)
+    suspend fun usage(account: Account): Usage? = call(account.api()).answer { body(it, account.api()).use(::readUsage) }
+
+    /** The zone that the server behind a playlist's [account] keeps, as the playlist itself can't say. Null if the server doesn't either. */
+    suspend fun zone(account: Account): String? = call(account.api()).answer { r -> body(r, account.api()).use { json.decodeFromStream<JsonElement>(it) }.obj()?.let(::zoneIn) }
 
     internal fun readUsage(input: InputStream): Usage? {
         val user = objects(input).firstOrNull()?.get("user_info")?.obj() ?: return null
@@ -162,9 +171,12 @@ class XtreamClient(private val http: Call.Factory) {
     }
 
     private fun open(url: String): InputStream {
-        val response = http.newCall(
-            Request.Builder().url(url).header("User-Agent", ChannelRepository.USER_AGENT).build()
-        ).execute()
+        return body(call(url).execute(), url)
+    }
+
+    private fun call(url: String) = http.newCall(Request.Builder().url(url).header("User-Agent", ChannelRepository.USER_AGENT).build())
+
+    private fun body(response: Response, url: String): InputStream {
         if (!response.isSuccessful) {
             response.close()
             error("HTTP ${response.code} from ${ChannelRepository.redact(url)}")

@@ -8,6 +8,7 @@ import dev.sysmoon.harbour.tv.data.Scores
 import dev.sysmoon.harbour.tv.data.StreamCandidate
 import dev.sysmoon.harbour.tv.play.NowPlaying
 import dev.sysmoon.harbour.tv.play.PlaybackState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -57,7 +58,7 @@ suspend fun Tv.remindOf(f: Fixture, on: Boolean, every: Boolean) {
 }
 
 /** Puts [team] among yours, or takes it off. */
-suspend fun Tv.support(team: String, on: Boolean) { settings.setMyTeams(settings.myTeams.first().let { if (on) it + team else it - team }) }
+suspend fun Tv.support(team: String, on: Boolean) { settings.setMyTeam(team, on) }
 
 // ---- What's on this TV's screen
 
@@ -72,15 +73,22 @@ internal suspend fun Tv.follow(on: OnScreen?) {
     val count = supply.streams(c)
     while (true) {
         val now = System.currentTimeMillis()
-        val shown = if (on.tape != null) emptyList() else tidy(window(listOf(c), now, now + 6 * 3_600_000L))
-        val current = on.tape ?: shown.firstOrNull { now in it.start until it.stop }
-        val was = playing.value.now?.takeIf { it.channelKey == current?.channelKey && it.start == current.start && it.title == current.title }
-        fun say(p: ProgrammeEntity?) { playing.value = NowPlaying(c, p, if (on.tape != null) null else shown.firstOrNull { it.start > now && it.start >= (current?.stop ?: now) - 60_000 }, on.state, catchup = on.tape != null, stream = s, streamCount = count) }
-        say(current?.copy(description = current.description?.ifEmpty { null } ?: was?.description))
-        // What it's about can say which match it is, and has to be asked for by itself.
-        if (current != null && playing.value.now?.description == null) supply.about(c, current.start)?.let { say(current.copy(description = it)) }
+        var stop = Long.MAX_VALUE
+        try {
+            val shown = if (on.tape != null) emptyList() else tidy(window(listOf(c), now, now + 6 * 3_600_000L))
+            val current = on.tape ?: shown.firstOrNull { now in it.start until it.stop }
+            stop = current?.stop ?: stop
+            val was = playing.value.now?.takeIf { it.channelKey == current?.channelKey && it.start == current.start && it.title == current.title }
+            fun say(p: ProgrammeEntity?) { playing.value = NowPlaying(c, p, if (on.tape != null) null else shown.firstOrNull { it.start > now && it.start >= (current?.stop ?: now) - 60_000 }, on.state, catchup = on.tape != null, stream = s, streamCount = count) }
+            say(current?.copy(description = current.description?.ifEmpty { null } ?: was?.description))
+            // What it's about can say which match it is, and has to be asked for by itself.
+            if (current != null && playing.value.now?.description == null) supply.about(c, current.start)?.let { say(current.copy(description = it)) }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            // An answer that makes no sense is no reason to stop here, with this on the screen for as long as the channel is.
+            Logs.w("Tv", "What's on now", e)
+        }
         if (on.tape != null) return
         // The next programme, or a guide that has only just come.
-        delay(minOf(60_000L, (current?.stop ?: Long.MAX_VALUE) - now).coerceAtLeast(1_000))
+        delay(minOf(60_000L, stop - now).coerceAtLeast(1_000))
     }
 }

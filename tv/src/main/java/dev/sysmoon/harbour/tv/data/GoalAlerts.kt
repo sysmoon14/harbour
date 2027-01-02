@@ -184,12 +184,14 @@ class GoalAlerts(
                 val late = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).hour < 4
                 val from = Scores.today().minusDays(if (late) 1 else 0)
                 val days = if (late) 1 else 0
+                var sure = false
                 fun mine(all: List<Fixture>) = all.filter { it.home.id in w.teams || it.away.id in w.teams }
                 try {
                     val before = known[c] ?: mine(football.saved(c, from, days).orEmpty())
                     val near = nextScoresIn(before, now) <= NEAR_MS
                     val answer = football.refresh(c, from, days, scoresMaxAge = if (near) 45_000L else 30 * 60_000L)
                     if (answer.known) known[c] = mine(answer.fixtures)
+                    sure = answer.known && answer.error == null
                     for (f in known[c].orEmpty()) {
                         val last = seen.put(f.id, Seen(now, f)) ?: continue
                         // After a gap it's old news.
@@ -201,9 +203,7 @@ class GoalAlerts(
                 } catch (e: Exception) {
                     Logs.w("Football", "Goal alerts: couldn't look at ${c.label}: ${e.message}")
                 }
-                val list = known[c].orEmpty()
-                val going = list.any { it.isAhead(now) }
-                next[c] = now + if (going) nextScoresIn(list, now) else REST_MS
+                next[c] = now + lookAgainIn(known[c].orEmpty(), sure, now)
             }
             delay(((next.values.minOrNull() ?: 0) - System.currentTimeMillis()).coerceIn(5_000L, REST_MS))
         }
@@ -225,6 +225,9 @@ class GoalAlerts(
 
     internal companion object {
         internal fun footballOnly(followed: Set<String>) = Competition.enabled(followed).filter { it.sport == Sport.FOOTBALL }
+        /** How long until the next look, after one that found [mine]. Nothing to follow is worth a long rest, but only if it's [sure]: a look that failed is soon tried again. */
+        internal fun lookAgainIn(mine: List<Fixture>, sure: Boolean, now: Long): Long = if (mine.any { it.isAhead(now) }) nextScoresIn(mine, now) else if (sure) REST_MS else RETRY_MS
+        const val RETRY_MS = 2 * 60_000L
         const val START_MS = 15_000L
         const val NEAR_MS = 60_000L
         const val STALE_MS = 4 * 60_000L

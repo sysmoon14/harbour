@@ -23,14 +23,18 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 data class GuideJobs(
     val sources: Set<Long> = emptySet(), val sky: Boolean = false, val gaps: Boolean = false, val guides: Set<Long> = emptySet(),
+    /** Those of [sources] that nobody asked for: it's only that their time has come. A guide is far bigger than its playlist, so it has a time of its own. */
+    val routine: Set<Long> = emptySet(),
 ) {
     val none: Boolean get() = sources.isEmpty() && guides.isEmpty() && !sky && !gaps
-    operator fun plus(o: GuideJobs) = GuideJobs(sources + o.sources, sky || o.sky, gaps || o.gaps, guides + o.guides)
+    /** All of these were asked for. */
+    private val whole get() = sources - routine
+    operator fun plus(o: GuideJobs) = GuideJobs(sources + o.sources, sky || o.sky, gaps || o.gaps, guides + o.guides, (routine + o.routine) - whole - o.whole)
 
-    /** What is left once [done] is: downloading a playlist ends with the layout and the gaps. */
+    /** What is left once [done] is: downloading a playlist ends with the layout, and with the gaps if its guide came too. */
     operator fun minus(done: GuideJobs): GuideJobs {
-        val all = done.sources.isNotEmpty()
-        return GuideJobs(sources - done.sources, sky && !done.sky && !all, gaps && !done.gaps && !all, guides - done.guides - done.sources)
+        val left = sources - done.whole - (done.routine intersect routine)
+        return GuideJobs(left, sky && !done.sky && done.sources.isEmpty(), gaps && !done.gaps && done.whole.isEmpty(), guides - done.guides - done.sources, routine intersect left)
     }
 }
 

@@ -30,6 +30,7 @@ docker run -d --name harbour-channels --restart unless-stopped -p 8771:8771 -v /
 | `PIN` | The PIN for its page, if you'd rather set it here than choose it there. It's also the way back in if you've forgotten yours. |
 | `PORT` | Where it answers, 8771 unless you change it. |
 | `PUID`, `PGID` | Who owns its folder: 99 and 100, as on Unraid. |
+| `TZ` | Your time zone, `Europe/London` unless you change it. It's what days and kick-off times go by. Unraid fills it in for you. |
 
 ## Add your channels
 
@@ -104,7 +105,7 @@ Besides football it knows rugby union, Super League, Formula 1, cricket, tennis,
 
 You can give those channels to Silo as well, for every match of the week ahead in the competitions you follow. The container's page says how many there are, under **Sport**. Tick **Give Silo the sport channels** and Silo gets them in groups of their own, **Football**, **Football clubs** and **Football events**. They have no number, so they come after all your other channels. One that has had a match stays for six weeks, and an event for a day.
 
-* Some event channels only get the teams in their name on the day. To have those in time, download the playlist every hour on the container's page, and set the source's **Refresh interval** in Silo to every hour.
+* Some event channels only get the teams in their name on the day. To have those in time, download the playlist every hour on the container's page, and set the source's **Refresh interval** in Silo to every hour. That's only the channels: your provider's guide is far bigger, and comes about twice a day however often the playlist does. **Refresh** on the container's page fetches both there and then.
 * If you turn it off again, Silo may hold on to the longer list, as so many channels went at once. Choose **Apply anyway** on the source.
 
 Where a guide only names the teams in a programme's description, they're added to its title, so searching for a team in Silo finds the match. That's done for every channel.
