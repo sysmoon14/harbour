@@ -1,5 +1,9 @@
 # Changes
 
+## 0.35.2: 4K channels start without stopping
+
+- A 4K channel from Silo no longer plays for ten seconds, stops and starts again. Your provider can send the start of one faster than Silo can hold it, and then Silo hangs up. Harbour now asks for it again straight away, usually before there's a picture.
+
 ## Harbour channels: changing channel without asking first
 
 Only the container has to be updated.
