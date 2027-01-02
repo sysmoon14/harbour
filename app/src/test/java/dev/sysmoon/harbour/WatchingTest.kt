@@ -316,6 +316,11 @@ class WatchingTest {
         out(); key(back); pass(500); assertFalse(Hub.watching)
         open("harbour://last"); until("the last one", 50) { Hub.watching && banner.about == "live:film4" }
 
+        // A screensaver would stay on top of it. A TV that's off isn't turned on.
+        val screen = org.robolectric.Shadows.shadowOf(Hub.app.getSystemService(android.os.PowerManager::class.java)) as org.robolectric.shadows.ShadowPowerManager
+        fun roused(on: Boolean): Boolean { screen.turnScreenOn(on); org.robolectric.shadows.ShadowPowerManager.clearWakeLocks(); open("harbour://last"); return org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock() != null }
+        assertFalse(roused(false)); assertTrue(roused(true))
+
         // And Android knows to bring them here.
         val said = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("harbour://last"))
         assertEquals(dev.sysmoon.harbour.link.Caller::class.java.name, Hub.app.packageManager.resolveActivity(said, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.name)

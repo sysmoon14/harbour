@@ -16,8 +16,9 @@ Only the container has to be updated.
 - That uses none of your provider's streams. 101 is the region you chose for iPlayer.
 - Silo can't record a channel that plays this way, so rewinding one needs your provider's catch-up. To go back to your provider's, choose it from the channel's streams.
 
-## 0.35.1: New versions are for grown-ups
+## 0.35.1: A channel you ask for ends the screensaver
 
+- Putting a channel on from Home Assistant or a `harbour://` link works while the TV's screensaver is up. Before, it waited out of sight until somebody pressed a button.
 - A child's profile no longer says that a new version is ready in settings, which they can't open. It waits for a grown-up's profile.
 
 ## 0.35.0: Small fixes
